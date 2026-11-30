@@ -7,8 +7,16 @@ runs it like any other Task.
 
 ## Install
 
-You need Fleet v3 (with thurbox, or the fleet-only install), `jq`, and a
-coding agent on PATH that you have logged in to. Then:
+You need Fleet v3 (with thurbox, or the fleet-only install), `jq`, a coding
+agent on PATH that you have logged in to, and
+[thurstack](https://github.com/Thurbeen/thurstack), which every worker runs:
+
+```sh
+npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
+```
+
+Then tell your agent `Set up thurstack.` Its setup skill can install VEGA too.
+Or install VEGA yourself:
 
 ```sh
 git clone https://github.com/Thurbeen/vega
@@ -20,7 +28,9 @@ On Windows, in PowerShell 7: `./install.ps1`.
 
 The installer:
 
-1. checks that `fleet` is Fleet v3 and that `jq` is on PATH;
+1. checks that `fleet` is Fleet v3, that `jq` is on PATH and that the
+   thurstack skills are in `~/.agents/skills` (and in `~/.claude/skills` for
+   Claude Code);
 2. runs `fleet init` when there is no Fleet config yet; an existing one is kept;
 3. picks the agent: `--harness NAME`, else the first one `fleet doctor` finds
    on PATH;
@@ -66,10 +76,13 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
   default branch. Deleting the Task keeps the branch and
   commits uncommitted work to `refs/fleet/preserved/…`. See
   [task-intake](workspace/.agents/skills/task-intake/SKILL.md).
-- **Forge work.** An authorized worker opens a draft, declares it with
-  `fleet declare TASK --change-request URL` and ends every post with
-  `<!-- fleet:worker <task uid> -->`. Fleet follows the change and never
-  merges. A Task grants no permission to publish.
+- **Workers run thurstack.** Each brief opens with
+  `Use the thurstack skill.` and names a playbook and its first stage, one
+  skill, or nothing for the router to pick. thurstack's fleet-worker and
+  publish skills carry the rest: draft changes declared to Fleet, marked
+  posts, Questions, merges and results. VEGA writes only the request, the
+  user's limits and the thurstack settings, such as `merge: ask`, with
+  per-repository settings from the git-ignored `workspace/private/thurstack.yaml`.
 
 ## Files
 

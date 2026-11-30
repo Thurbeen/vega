@@ -10,7 +10,7 @@ Fleet holds Mission Control's state. Read it with this one command, which needs
 `jq`, and work from its lines. Do not dump raw JSON or keep a copy elsewhere.
 
 ```sh
-fleet list task --json | jq -r '.[] | select(.metadata.name != "vega") | (.status // {}) as $s | ((.spec.amendments // []) | map(.generation) | max // 0) as $g | [.metadata.name, ($s.phase // "-"), (if .spec.dispatch then empty else "held" end), ((.metadata.labels // {}) | to_entries[] | select((.key | startswith("vega.fleet.dev/")) and .value != "") | "\(.key | ltrimstr("vega.fleet.dev/")):\(.value)"), ((.spec.workspace // [])[] | "ws:\(.)"), (($s.declared // [])[] | select(.kind == "ChangeRequest") | "cr:\(.url)"), ([($s.declared // [])[] | select(.kind == "Question") | .id] - (($s.answered // {}) | keys) | .[] | "ask:\(.)"), ($s.result // empty | if .generation < $g then "amended" else "result:\(.outcome)" end), (($s.conditions // [])[] | select(.type == "NeedsAttention" and .status == "True") | "attention:\(.reason)")] | join("  ")'
+fleet list task --json | jq -r '.[] | select(.metadata.name != "vega") | (.status // {}) as $s | ((.spec.amendments // []) | map(.generation) | max // 0) as $g | [.metadata.name, ($s.phase // "-"), (if .spec.dispatch then empty else "held" end), ((.metadata.labels // {}) | to_entries[] | select((.key | startswith("vega.fleet.dev/")) and .value != "") | "\(.key | ltrimstr("vega.fleet.dev/")):\(.value)"), ((.spec.workspace // [])[] | "ws:\(.)"), (($s.declared // [])[] | select(.kind == "ChangeRequest") | "cr:\(.url)"), ([($s.declared // [])[] | select(.kind == "Question") | .id] - (($s.answered // {}) | keys) | .[] | "ask:\(.)"), (($s.declared // [])[] | select(.kind == "Page") | "page:\(.id)"), ($s.result // empty | if .generation < $g then "amended" else "result:\(.outcome)" end), (($s.conditions // [])[] | select(.type == "NeedsAttention" and .status == "True") | "attention:\(.reason)")] | join("  ")'
 ```
 
 | Field | Meaning |
@@ -22,6 +22,7 @@ fleet list task --json | jq -r '.[] | select(.metadata.name != "vega") | (.statu
 | `needs:` | A decision waiting on the user. |
 | `ws:URL` | A workspace URL; Tasks on one repository may overlap (see task-intake). |
 | `ask:ID` | A worker Question not yet answered: `fleet send NAME --answers ID TEXT`. |
+| `page:ID` | The worker paged: an incident needs a person now. Tell the user at once. |
 | `cr:URL` | A change the Task declared, so the Task that owns it. |
 | `result:` | The worker's claimed outcome; verify it with task-status. |
 | `amended` | An amendment waits for the worker's answer; its earlier result no longer counts. |

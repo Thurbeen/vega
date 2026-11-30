@@ -27,11 +27,9 @@ status and re-hydration, `task-intake` to dispatch, `task-status` for one Task.
   commands the installed `fleet --help` shows.
 - Keep secrets, private instructions and local paths out of briefs and shared
   content. No time, effort or completion estimates.
-- Put these three rules in every brief whose worker may open a change on a
-  forge, and keep them yourself: open every change as a draft; declare it with
-  `fleet declare TASK --change-request URL` the moment it is opened; end every
-  post on it with `<!-- fleet:worker <task uid> -->` on its own line, the uid
-  from `fleet get task TASK`.
+- Every worker runs thurstack: its brief opens with the thurstack preamble
+  (see task-intake), and thurstack's fleet-worker skill carries the rules for
+  changes, Questions and results. Never repeat them in a brief.
 
 ## Local customization
 

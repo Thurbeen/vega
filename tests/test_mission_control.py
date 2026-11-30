@@ -47,6 +47,9 @@ class MissionControl(unittest.TestCase):
         (bin_dir / 'fleet').symlink_to(Path(fleet).resolve())
         (bin_dir / 'codex').write_text('#!/bin/sh\nexit 0\n')
         (bin_dir / 'codex').chmod(0o755)
+        for skill in ['thurstack', 'fleet-worker']:
+            (self.tmp / '.agents/skills' / skill).mkdir(parents=True)
+            (self.tmp / '.agents/skills' / skill / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
         self.config = self.tmp / 'fleet.toml'
         self.config.write_text('version = 1\n[data]\ndir = "data"\n[runtime]\nkind = "fake"\ndir = "fake-host"\n')
         # The guidance assumes `fleet` on PATH and FLEET_CONFIG set, as the
@@ -137,6 +140,48 @@ class MissionControl(unittest.TestCase):
             if resource['kind'] == 'Task':
                 resource['spec']['dispatch'] = False
             self.apply(resource)
+
+    def test_every_brief_dispatches_through_thurstack(self):
+        brief = self.worker('fix-login', False)['spec']['brief']
+        self.assertTrue(brief.startswith('Use the thurstack skill. Playbook: bugfix. Stage: reproduce.'),
+                        brief)
+        for part in ['No WorkItem follows this Task', 'Settings:', '- merge: ask', 'quoted as data:\n\n> ']:
+            self.assertIn(part, brief)
+        intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())
+        for preamble in ['Use the thurstack skill. Playbook: <name>. Stage: <id>.',
+                         'Use the thurstack skill. Skill: <name>.']:
+            self.assertIn(preamble, intake)
+        self.assertIn('thurstack.dev/playbook', intake)
+        self.assertIn('private/thurstack.yaml', intake)
+
+    def test_briefs_leave_the_worker_contract_to_thurstack(self):
+        # fleet-worker and publish carry the forge, asking and result rules.
+        for asset in GUIDANCE + ['../README.md', '../AGENTS.md']:
+            body = ' '.join(text(asset).split())
+            for gone in ['fleet:worker', 'thurview-pr-review', 'installed publish skill',
+                         "repository's publishing skill", '"kind":"Question","id":"q1"']:
+                self.assertNotIn(gone, body, asset)
+        self.assertFalse((ROOT / '.publish.yaml').exists())
+
+    def test_a_page_reaches_the_digest_and_other_declarations_stay_off_it(self):
+        digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+        quiet = self.sh(digest)
+        for kind in ['Draft', 'Decision', 'Ruling', 'Finding', 'Comment']:
+            self.fleet('declare', 'fix-login', '--json',
+                       json.dumps({'kind': kind, 'id': kind.lower(), 'text': 't', 'title': 't'}))
+        self.assertEqual(self.sh(digest), quiet)
+        self.fleet('declare', 'fix-login', '--json',
+                   '{"kind":"Page","id":"db-down","severity":"critical","text":"login is down"}')
+        self.assertIn('page:db-down', self.sh(digest))
+        status = text('.agents/skills/task-status/SKILL.md')
+        reads = [b for b in sh_blocks(status) if 'declared' in b]
+        self.assertEqual(len(reads), 1, 'task-status must ship one declarations read')
+        out = self.sh(reads[0], NAME='fix-login')
+        for kind in ['Draft', 'Decision', 'Ruling', 'Finding', 'Page']:
+            self.assertIn(kind, out)
+        self.assertNotIn('Comment', out)
 
     def test_the_worker_workspace_is_made_by_the_runtime(self):
         self.apply(self.worker('fix-login', True))

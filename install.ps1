@@ -111,6 +111,20 @@ if ($missing) {
     Die "harness ${Harness}: $($missing.detail)$hint"
 }
 
+$skillDirs = @(Join-Path $HOME '.agents/skills')
+if ($Harness -eq 'claude') { $skillDirs += Join-Path $HOME '.claude/skills' }
+foreach ($dir in $skillDirs) {
+    foreach ($skill in 'thurstack', 'fleet-worker') {
+        if (-not (Test-Path -LiteralPath (Join-Path $dir "$skill/SKILL.md") -PathType Leaf)) {
+            Die @"
+thurstack is not installed in ${dir}: every worker runs it. Run
+  npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
+then tell your agent "Set up thurstack." and run this again
+"@
+        }
+    }
+}
+
 # Workers declare the changes they open; Fleet follows a change only on a
 # forge host the config names. Add the hosts whose CLI is here, once.
 $added = @()

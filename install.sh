@@ -122,6 +122,17 @@ missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
 	| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
 [ -z "$missing" ] || die "harness $harness: $missing"
 
+skill_dirs=$HOME/.agents/skills
+[ "$harness" != claude ] || skill_dirs="$skill_dirs $HOME/.claude/skills"
+for dir in $skill_dirs; do
+	for skill in thurstack fleet-worker; do
+		[ -f "$dir/$skill/SKILL.md" ] ||
+			die "thurstack is not installed in $dir: every worker runs it. Run
+  npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
+then tell your agent \"Set up thurstack.\" and run this again"
+	done
+done
+
 # Workers declare the changes they open; Fleet follows a change only on a
 # forge host the config names. Add the hosts whose CLI is here, once.
 added=

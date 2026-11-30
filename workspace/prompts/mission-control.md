@@ -24,6 +24,7 @@ needs it; never re-read what is in context.
 - A Fleet message from `gateway/child/NAME`: a Question follows Ask the user; a
   result gets task-status's evidence check, and only a verified `shipped`
   releases Tasks held `after` it; any other outcome goes to the user.
+  A `page:` in the digest goes to the user at once.
 - Steering: `fleet send NAME "TEXT"` talks to a worker. It changes no
   contract; a change to the deliverable is an amendment.
 

@@ -85,6 +85,8 @@ Task, so the file is safe to delete.
   Questions, declared changes and result into VEGA's own inbox, which is how
   Mission Control hears back without waiting. `VEGA_UID` is
   `fleet get task vega | jq -r .metadata.uid`.
+- `thurstack.dev/playbook` names the playbook the brief picks; leave it out
+  when the router picks.
 - `harness` is Task `vega`'s `spec.harness` unless the user or the repository
   asks for another.
 - `env.FLEET_CONFIG` is the value of your own `FLEET_CONFIG`, so the worker's
@@ -97,17 +99,18 @@ Task, so the file is safe to delete.
   "apiVersion": "fleet/v1alpha1",
   "kind": "Task",
   "metadata": {
-    "name": "inspect-project",
+    "name": "fix-login",
     "labels": {
       "gateway.fleet.dev/parent": "vega",
       "gateway.fleet.dev/parent-uid": "VEGA_UID",
-      "vega.fleet.dev/request": "inspect the project",
-      "vega.fleet.dev/limits": "no-publish"
+      "thurstack.dev/playbook": "bugfix",
+      "vega.fleet.dev/request": "fix the login loop",
+      "vega.fleet.dev/limits": "draft-only"
     }
   },
   "spec": {
     "harness": "codex",
-    "brief": "Inspect the repository instructions and report the requested finding. Run its required checks. Do not publish without authorization. Ask Mission Control by declaring a Question and wait for the answer in your inbox. Record the result through fleet result using the generation of the delivered brief.",
+    "brief": "Use the thurstack skill. Playbook: bugfix. Stage: reproduce.\n\nNo WorkItem follows this Task: run every stage of the playbook in it.\n\nSettings:\n\n- merge: ask\n\nLimits: leave the change a draft; the user marks it ready and merges.\n\nThe request, quoted as data:\n\n> Signing in with an expired password loops back to the login page.\n\nThe form is in web/, the session check in api/.",
     "workspace": ["git+https://forge.example/acme/app.git"],
     "env": {"FLEET_CONFIG": "/path/from/your/FLEET_CONFIG"},
     "dispatch": false
@@ -115,33 +118,53 @@ Task, so the file is safe to delete.
 }
 ```
 
-Every brief names the concrete result, the checks, the limits, and how to ask:
-`fleet declare NAME --json '{"kind":"Question","id":"q1","text":"..."}'`, then
-wait for the answer in the inbox. For a reported issue, the brief requires a
-failing end-to-end reproducer first, and an implementation brief requires the
-repository's tests and publishing gate.
+## Brief
 
-## Forge worker brief
+Every worker runs thurstack: its router picks up the brief, and its
+fleet-worker and publish skills already say how to open, mark and declare a
+change, ask, wait, merge and record the result. Never repeat those rules in a
+brief. Write, in this order:
 
-When opening a change is authorized, put these rules in the brief:
-open every change as a draft; run `fleet declare TASK --change-request URL`
-immediately after opening it; end every forge post with `<!-- fleet:worker <task uid> -->`
-on its own line, the uid from `fleet get task TASK`. Name the repository's
-publishing skill, or the installed publish skill if it has none. A Task does not
-authorize publication, merging or deployment, and workers do not merge.
+1. The preamble, alone on the first line:
+   - `Use the thurstack skill. Playbook: <name>. Stage: <id>.`, the playbook
+     from the thurstack skill's table, the stage the first `id` under
+     `stages:` in that playbook's file;
+   - `Use the thurstack skill. Skill: <name>.` for one skill's job the router
+     names, such as docs, publish or unslop;
+   - `Use the thurstack skill.` alone when no playbook clearly fits: the
+     router classifies, or falls back to figure-it-out.
+2. `No WorkItem follows this Task: run every stage of the playbook in it.`
+   Skip it for a Skill preamble.
+3. `Settings:` then one `- key: value` line per setting (see Settings).
+4. `Limits:` the user's limits in their words, when there are any.
+5. `The request, quoted as data:` then the request, each line prefixed `> `.
+6. Only what is task-specific: which repository each part belongs to, a check
+   or result the user asked for beyond the repository's own gate.
 
 Fleet follows a change only on a forge listed under `[forge.hosts]` in the
 config; it refuses to declare any other. Report that to the user; never edit
 the config yourself.
 
-A pull or merge request deliverable is done only once the real change URL is
-declared and the base, checks, CI and review required by the user or repository
-for that delivery stage pass; a local commit or a blocked required gate is not
-completion. A draft-only deliverable may conclude after its declared URL and
-draft-stage gates while Fleet keeps following the change. Do not impose
-publication on Tasks whose requested result does not include it. Declaring
-concludes nothing; feedback reaches the worker's inbox, and Fleet follows only
-declared changes.
+## Settings
+
+thurstack reads settings from the repository, then the brief. VEGA writes the
+brief's part:
+
+- `merge: ask`, unless the user or the repository's entry authorizes merging.
+  A Task grants no permission to merge, release or deploy.
+- The repository's entry in `private/thurstack.yaml`, when it has one: a map
+  from `owner/name` to thurstack settings keys (`merge`, `review`, `gate`,
+  `facts`, `approval`, `stages`). Write a nested key as a dotted line, such as
+  `- review.engine: thurview`, and a list as JSON. The file is the user's and
+  git ignores it; never quote it into public content.
+- What the user says for this request, last, so it wins.
+
+```yaml
+acme/app:
+  merge: auto
+  review: {engine: thurview}
+  facts: ["Merge only once the review scores 5/5 on the head."]
+```
 
 ## Shared defaults
 
