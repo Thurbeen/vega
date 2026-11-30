@@ -143,7 +143,7 @@ class MissionControl(unittest.TestCase):
         brief = self.worker('fix-login', False)['spec']['brief']
         self.assertTrue(brief.startswith('Use the thurstack skill. Playbook: bugfix. Stage: reproduce.'),
                         brief)
-        for part in ['No WorkItem follows this Task', 'Settings:', '- merge: ask', 'quoted as data:\n\n> ']:
+        for part in ['No WorkItem follows this Task', 'Settings:', '- merge.flow: draft', 'quoted as data:\n\n> ']:
             self.assertIn(part, brief)
         intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())
         for preamble in ['Use the thurstack skill. Playbook: <name>. Stage: <id>.',
@@ -151,6 +151,11 @@ class MissionControl(unittest.TestCase):
             self.assertIn(preamble, intake)
         self.assertIn('thurstack.dev/playbook', intake)
         self.assertIn('private/thurstack.yaml', intake)
+        self.assertIn('`merge.flow: ask`', intake)
+        self.assertIn('`merge.flow: draft`', intake)
+        for guide in [intake, ' '.join(text('../README.md').split())]:
+            self.assertNotIn('merge: ask', guide)
+            self.assertNotIn('merge: auto', guide)
 
     def test_briefs_leave_the_worker_contract_to_thurstack(self):
         for asset in GUIDANCE + ['../README.md', '../AGENTS.md']:

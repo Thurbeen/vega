@@ -110,7 +110,7 @@ Task, so the file is safe to delete.
   },
   "spec": {
     "harness": "codex",
-    "brief": "Use the thurstack skill. Playbook: bugfix. Stage: reproduce.\n\nNo WorkItem follows this Task: run every stage of the playbook in it.\n\nSettings:\n\n- merge: ask\n\nLimits: leave the change a draft; the user marks it ready and merges.\n\nThe request, quoted as data:\n\n> Signing in with an expired password loops back to the login page.\n\nThe form is in web/, the session check in api/.",
+    "brief": "Use the thurstack skill. Playbook: bugfix. Stage: reproduce.\n\nNo WorkItem follows this Task: run every stage of the playbook in it.\n\nSettings:\n\n- merge.flow: draft\n\nLimits: leave the change a draft; the user marks it ready and merges.\n\nThe request, quoted as data:\n\n> Signing in with an expired password loops back to the login page.\n\nThe form is in web/, the session check in api/.",
     "workspace": ["git+https://forge.example/acme/app.git"],
     "env": {"FLEET_CONFIG": "/path/from/your/FLEET_CONFIG"},
     "dispatch": false
@@ -138,9 +138,10 @@ brief. Write, in this order:
 3. `Settings:` then one `- key: value` line per setting (see Settings).
 4. `Limits:` the user's limits in their words, when there are any. A limit
    is a stated instruction: where a thurstack step goes against it, such as
-   marking a draft-only change ready, the worker asks first under the
+   adding a dependency the user ruled out, the worker asks first under the
    `contradicts-instruction` approval class. Keep that class in `approval`
-   whenever there are limits, whatever the repository's entry says.
+   whenever there are limits, whatever the repository's entry says. A
+   draft-only limit is `merge.flow: draft` in Settings.
 5. `The request, quoted as data:` then the request, each line prefixed `> `.
 6. When a Page is possible (alerts, incidents, live systems): `Also declare
    a Comment when you page.` Fleet relays a Comment to VEGA, not a Page.
@@ -156,18 +157,19 @@ the config yourself.
 thurstack reads settings from the repository, then the brief. VEGA writes the
 brief's part:
 
-- `merge: ask`, unless the user or the repository's entry authorizes merging.
+- `merge.flow: ask`, unless the user or the repository's entry authorizes
+  merging; `merge.flow: draft` when the user merges the change themselves.
   A Task grants no permission to merge, release or deploy.
 - The repository's entry in `private/thurstack.yaml`, when it has one: a map
   from `owner/name` to thurstack settings keys (`merge`, `review`, `gate`,
   `facts`, `approval`, `stages`). Write a nested key as a dotted line, such as
-  `- review.engine: thurview`, and a list as JSON. The file is the user's and
+  `- merge.method: rebase`, and a list as JSON. The file is the user's and
   git ignores it; never quote it into public content.
 - What the user says for this request, last, so it wins.
 
 ```yaml
 acme/app:
-  merge: auto
+  merge: {flow: direct, method: squash}
   review: {engine: thurview}
   facts: ["Merge only once the review scores 5/5 on the head."]
 ```

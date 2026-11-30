@@ -81,7 +81,7 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
   skill, or nothing for the router to pick. thurstack's fleet-worker and
   publish skills carry the rest: draft changes declared to Fleet, marked
   posts, Questions, merges and results. VEGA writes only the request, the
-  user's limits and the thurstack settings, such as `merge: ask`, with
+  user's limits and the thurstack settings, such as `merge.flow: ask`, with
   per-repository settings from the git-ignored `workspace/private/thurstack.yaml`.
 
 ## Files
