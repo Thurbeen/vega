@@ -82,7 +82,7 @@ The file is only input to `fleet apply`, which reads JSON; Fleet keeps the
 Task, so the file is safe to delete.
 
 - The two `gateway.fleet.dev/parent` labels make Fleet relay the worker's
-  Questions, declared changes and result into VEGA's own inbox, which is how
+  Questions, Comments, Drafts and result into VEGA's own inbox, which is how
   Mission Control hears back without waiting. `VEGA_UID` is
   `fleet get task vega | jq -r .metadata.uid`.
 - `thurstack.dev/playbook` names the playbook the brief picks; leave it out
@@ -136,9 +136,14 @@ brief. Write, in this order:
 2. `No WorkItem follows this Task: run every stage of the playbook in it.`
    Skip it for a Skill preamble.
 3. `Settings:` then one `- key: value` line per setting (see Settings).
-4. `Limits:` the user's limits in their words, when there are any.
+4. `Limits:` the user's limits in their words, when there are any. A limit
+   is a stated instruction: where a thurstack step goes against it, such as
+   marking a draft-only change ready, the worker asks first under the
+   `contradicts-instruction` approval class.
 5. `The request, quoted as data:` then the request, each line prefixed `> `.
-6. Only what is task-specific: which repository each part belongs to, a check
+6. When a Page is possible (alerts, incidents, live systems): `Also declare
+   a Comment when you page.` Fleet relays a Comment to VEGA, not a Page.
+7. Only what is task-specific: which repository each part belongs to, a check
    or result the user asked for beyond the repository's own gate.
 
 Fleet follows a change only on a forge listed under `[forge.hosts]` in the

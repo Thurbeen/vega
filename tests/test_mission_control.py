@@ -52,8 +52,6 @@ class MissionControl(unittest.TestCase):
             (self.tmp / '.agents/skills' / skill / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
         self.config = self.tmp / 'fleet.toml'
         self.config.write_text('version = 1\n[data]\ndir = "data"\n[runtime]\nkind = "fake"\ndir = "fake-host"\n')
-        # The guidance assumes `fleet` on PATH and FLEET_CONFIG set, as the
-        # installer sets it on the Task.
         self.env = {'HOME': str(self.tmp), 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
                     'FLEET_CONFIG': str(self.config)}
         self.sh(f'{shlex.quote(str(ROOT / "install.sh"))} --harness codex')
@@ -155,7 +153,6 @@ class MissionControl(unittest.TestCase):
         self.assertIn('private/thurstack.yaml', intake)
 
     def test_briefs_leave_the_worker_contract_to_thurstack(self):
-        # fleet-worker and publish carry the forge, asking and result rules.
         for asset in GUIDANCE + ['../README.md', '../AGENTS.md']:
             body = ' '.join(text(asset).split())
             for gone in ['fleet:worker', 'thurview-pr-review', 'installed publish skill',
@@ -175,6 +172,8 @@ class MissionControl(unittest.TestCase):
         self.fleet('declare', 'fix-login', '--json',
                    '{"kind":"Page","id":"db-down","severity":"critical","text":"login is down"}')
         self.assertIn('page:db-down', self.sh(digest))
+        intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())
+        self.assertIn('Also declare a Comment when you page.', intake)
         status = text('.agents/skills/task-status/SKILL.md')
         reads = [b for b in sh_blocks(status) if 'declared' in b]
         self.assertEqual(len(reads), 1, 'task-status must ship one declarations read')

@@ -234,6 +234,12 @@ class Install(unittest.TestCase):
         self.assertIsNone(box.task())
         self.assertNotIn('forge.hosts', box.config.read_text())
 
+    def test_install_without_thurstack_writes_no_fleet_config(self):
+        box = Sandbox(self, skills=None)
+        result = box.run('--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((box.home / '.config').exists())
+
     def test_claude_code_needs_thurstack_in_its_own_skills_folder(self):
         box = Sandbox(self, agents=('claude',))
         result = box.run('--config', str(box.config), '--harness', 'claude', check=False)

@@ -22,7 +22,7 @@ fleet list task --json | jq -r '.[] | select(.metadata.name != "vega") | (.statu
 | `needs:` | A decision waiting on the user. |
 | `ws:URL` | A workspace URL; Tasks on one repository may overlap (see task-intake). |
 | `ask:ID` | A worker Question not yet answered: `fleet send NAME --answers ID TEXT`. |
-| `page:ID` | The worker paged: an incident needs a person now. Tell the user at once. |
+| `page:ID` | The worker paged: an incident needs a person now. Fleet relays no Page, so tell the user as soon as the digest shows it. |
 | `cr:URL` | A change the Task declared, so the Task that owns it. |
 | `result:` | The worker's claimed outcome; verify it with task-status. |
 | `amended` | An amendment waits for the worker's answer; its earlier result no longer counts. |
