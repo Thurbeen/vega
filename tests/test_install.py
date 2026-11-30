@@ -145,6 +145,14 @@ class Install(unittest.TestCase):
         box.run('--harness', 'codex', env=box.env(FLEET_CONFIG=str(box.config)))
         self.assertEqual(box.task()['spec']['env'], {'FLEET_CONFIG': str(box.config)})
 
+    def test_without_a_named_config_it_installs_into_the_native_one(self):
+        box = Sandbox(self)
+        native = box.home / '.config' / 'fleet' / 'config.toml'
+        native.parent.mkdir(parents=True)
+        shutil.copy(box.config, native)
+        box.run('--harness', 'codex')
+        self.assertEqual(box.task(config=native)['spec']['env'], {'FLEET_CONFIG': str(native)})
+
     def test_without_a_fleet_config_points_to_thurstack_setup(self):
         box = Sandbox(self)
         result = box.run('--harness', 'codex', check=False)

@@ -149,8 +149,9 @@ brief. Write, in this order:
    or result the user asked for beyond the repository's own gate.
 
 Fleet follows a change only on a forge listed under `[forge.hosts]` in the
-config; it refuses to declare any other. Report that to the user, whose
-thurstack setup adds forges; never edit the config yourself.
+config; it refuses to declare any other. Report that to the user: thurstack's
+setup adds github.com and gitlab.com, and other forges go there by hand. Never
+edit the config yourself.
 
 ## Settings
 
