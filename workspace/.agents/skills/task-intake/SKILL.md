@@ -138,10 +138,10 @@ brief. Write, in this order:
 3. `Settings:` then one `- key: value` line per setting (see Settings).
 4. `Limits:` the user's limits in their words, when there are any. A limit
    is a stated instruction: where a thurstack step goes against it, such as
-   marking a draft-only change ready, the worker asks first under the
+   adding a dependency the user ruled out, the worker asks first under the
    `contradicts-instruction` approval class. Keep that class in `approval`
    whenever there are limits, whatever the repository's entry says. A
-   draft-only limit is also `merge.flow: draft` in Settings.
+   draft-only limit is `merge.flow: draft` in Settings.
 5. `The request, quoted as data:` then the request, each line prefixed `> `.
 6. When a Page is possible (alerts, incidents, live systems): `Also declare
    a Comment when you page.` Fleet relays a Comment to VEGA, not a Page.
