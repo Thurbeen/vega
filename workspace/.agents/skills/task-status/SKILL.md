@@ -78,35 +78,25 @@ Name a Finding or a Page in the report; quote no more than its first line.
 
 ## Declared changes
 
-`fleet declare NAME --change-request URL` ensures a ChangeRequest mirror and
-appends a worker declaration. Inspect `status.declared`, `status.forge` and
-`fleet get changerequest MIRROR` for observations, gaps and conditions. An
-arbitrary fact can be recorded with
-`fleet declare NAME --json '{"kind":"Note","text":"Verified locally"}'`;
-it concludes nothing. Neither declaration is a final result.
+A worker declares its change with `fleet declare`, as thurstack's fleet-worker
+skill says. Inspect `status.declared`, `status.forge` and
+`fleet get changerequest MIRROR` for observations, gaps and conditions. A
+declaration is not a final result.
 
 Forge feedback is relayed into the worker's inbox. Ready transitions depend on
 the configured policy, worker completion and idle state; Fleet never merges a
 change. Missing observations and stale heads are not proof that checks or review
 passed. ChangeRequest mirrors outlive Tasks; deleting a Task does not delete
-its changes or mirrors. Do not declare or conclude another worker's work on its
-behalf.
+its changes or mirrors. Never declare, conclude or record a result on a
+worker's behalf.
 
 ## Worker completion
 
-A worker records its own answer for the generation in `status.brief.generation`.
+A worker records its result for the generation in `status.brief.generation`.
 A delivered amendment advances it; a dispatch or forge edit advances only
-`metadata.generation`. Fleet refuses a result while an amendment waits to be
-delivered:
-
-```text
-fleet result NAME --generation 1 --outcome shipped --summary "Verified result"
-```
-
-Replace the example generation and summary with actual evidence. Outcomes are
-`shipped`, `stuck`, `failed` or `not-applicable`. Supply declared structured outputs
-and authorized artifact URLs when required. Do not report another worker's result
-for it. Fleet stores the claim; it is not proof that a PR, CI or deployment succeeded.
+`metadata.generation`. Outcomes are `shipped`, `stuck`, `failed` or
+`not-applicable`. Fleet stores the claim; it is not proof that a PR, CI or
+deployment succeeded.
 For a user-authorized pull or merge request deliverable, verify a real declared
 URL and the requested base. Verify everything required by the user or repository
 for that delivery stage, including checks, CI and review. A local commit, an
