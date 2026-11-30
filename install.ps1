@@ -92,6 +92,19 @@ if ($Uninstall) {
     exit 0
 }
 
+function Assert-Thurstack([string]$Dir) {
+    foreach ($skill in 'thurstack', 'fleet-worker') {
+        if (-not (Test-Path -LiteralPath (Join-Path $Dir "$skill/SKILL.md") -PathType Leaf)) {
+            Die @"
+thurstack is not installed in ${Dir}: every worker runs it. Run
+  npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
+then tell your agent "Set up thurstack." and run this again
+"@
+        }
+    }
+}
+Assert-Thurstack (Join-Path $HOME '.agents/skills')
+
 $r = if ($named) { Fleet @('--config', $Config, 'init') } else { Fleet @('init') }
 if ($r.Code -ne 0) { Die ($r.Out + $r.Err).Trim() }
 
@@ -110,9 +123,8 @@ if ($missing) {
     $hint = if ($missing.hint) { ": $($missing.hint)" } else { '' }
     Die "harness ${Harness}: $($missing.detail)$hint"
 }
+if ($Harness -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
 
-# Workers declare the changes they open; Fleet follows a change only on a
-# forge host the config names. Add the hosts whose CLI is here, once.
 $added = @()
 if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts\s*=|forge\.hosts)' -Quiet)) {
     $hosts = ''

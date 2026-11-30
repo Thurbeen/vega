@@ -17,13 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['sh', 'bash', 'env', 'cat', 'grep', 'sed', 'mkdir', 'mv', 'cp', 'rm', 'dirname',
          'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'uname', 'chmod', 'cmp', 'ls']
 PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall'}
+THURSTACK = ('thurstack', 'fleet-worker')
 
 
 
 class Sandbox:
     """A HOME, a PATH and a fake-runtime Fleet config, all under one temp dir."""
 
-    def __init__(self, case, fleet=None, jq=True, agents=('codex',)):
+    def __init__(self, case, fleet=None, jq=True, agents=('codex',), skills='.agents/skills'):
         self.case = case
         self.dir = Path(tempfile.mkdtemp(prefix='vega-test-', dir=ROOT))
         case.addCleanup(shutil.rmtree, self.dir)
@@ -45,10 +46,18 @@ class Sandbox:
             self.script('fleet', fleet)
         for agent in agents:
             self.script(agent, 'exit 0')
+        if skills:
+            self.add_thurstack(skills)
         self.config = self.dir / 'conf' / 'fleet.toml'
         self.config.parent.mkdir()
         self.config.write_text('version = 1\n\n[data]\ndir = "data"\n\n'
                                '[runtime]\nkind = "fake"\ndir = "fake-host"\n')
+
+    def add_thurstack(self, skills):
+        for skill in THURSTACK:
+            folder = self.home / skills / skill
+            folder.mkdir(parents=True)
+            (folder / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
 
     def script(self, name, body):
         path = self.bin / name
@@ -215,6 +224,30 @@ class Install(unittest.TestCase):
         result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('being deleted', result.stderr)
+
+    def test_install_without_thurstack_points_to_its_install(self):
+        box = Sandbox(self, skills=None)
+        result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('npx skills add Thurbeen/thurstack', result.stderr)
+        self.assertIn('Set up thurstack', result.stderr)
+        self.assertIsNone(box.task())
+        self.assertNotIn('forge.hosts', box.config.read_text())
+
+    def test_install_without_thurstack_writes_no_fleet_config(self):
+        box = Sandbox(self, skills=None)
+        result = box.run('--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((box.home / '.config').exists())
+
+    def test_claude_code_needs_thurstack_in_its_own_skills_folder(self):
+        box = Sandbox(self, agents=('claude',))
+        result = box.run('--config', str(box.config), '--harness', 'claude', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('claude-code', result.stderr)
+        box.add_thurstack('.claude/skills')
+        box.run('--config', str(box.config), '--harness', 'claude')
+        self.assertEqual(box.task()['spec']['harness'], 'claude')
 
     def test_uninstall_without_vega_does_nothing(self):
         box = Sandbox(self)

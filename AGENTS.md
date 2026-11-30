@@ -15,7 +15,7 @@ and have `jq` installed, then run `uv run --no-project python -m unittest
 discover -s tests -v` and `prek run --all-files`. Hooks run that same test.
 Do not skip integration because a binary is missing; report the blocker.
 
-Use the installed publish skill to publish. Require an independent exact-head
+Publish with thurstack's publish skill. Require an independent exact-head
 local review and answer all PR feedback. Squash merge only; workers do not merge.
 No time, effort or completion estimates. Skills under workspace/.agents/skills
 are the canonical packages; do not keep agent-specific copies.

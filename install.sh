@@ -102,6 +102,16 @@ if [ -n "$uninstall" ]; then
 	exit 0
 fi
 
+need_thurstack() {
+	for skill in thurstack fleet-worker; do
+		[ -f "$1/$skill/SKILL.md" ] ||
+			die "thurstack is not installed in $1: every worker runs it. Run
+  npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
+then tell your agent \"Set up thurstack.\" and run this again"
+	done
+}
+need_thurstack "$HOME/.agents/skills"
+
 if [ -n "$named" ]; then
 	init=$(fleet --config "$config" init 2>&1) || die "$init"
 else
@@ -121,9 +131,8 @@ missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
 	| select(.area == "harness" and .name == $h and .level != "ok")
 	| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
 [ -z "$missing" ] || die "harness $harness: $missing"
+[ "$harness" != claude ] || need_thurstack "$HOME/.claude/skills"
 
-# Workers declare the changes they open; Fleet follows a change only on a
-# forge host the config names. Add the hosts whose CLI is here, once.
 added=
 if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$config"; then
 	hosts=
