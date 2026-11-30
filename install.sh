@@ -9,7 +9,7 @@ Usage: ./install.sh [--config PATH] [--harness NAME]
        ./install.sh --uninstall [--config PATH]
 
   --config PATH   Fleet config to install into (else FLEET_CONFIG, then
-                  Fleet's per-user config, which `fleet init` writes if absent)
+                  Fleet's per-user config, which thurstack's setup writes)
   --harness NAME  The coding agent VEGA runs (default: the first one
                   `fleet doctor` finds on PATH)
   --uninstall     Delete the Task `vega`; this checkout and its files stay
@@ -71,7 +71,6 @@ printf '%s' "$version" | jq -e '(.runtimeProtocol // 0) >= 2
 	and ((.kinds // []) | index("Task"))' >/dev/null 2>&1 ||
 	die "$(command -v fleet) is not Fleet v3 ($(printf '%s' "$version" | jq -r '.version // "unknown"' 2>/dev/null)): install Fleet v3 (see README.md)"
 
-# Fleet's own selection: --config, then FLEET_CONFIG, then the per-user file.
 named=${config:-${FLEET_CONFIG:-}}
 if [ -n "$named" ]; then
 	config=$named
@@ -112,11 +111,9 @@ then tell your agent \"Set up thurstack.\" and run this again"
 }
 need_thurstack "$HOME/.agents/skills"
 
-if [ -n "$named" ]; then
-	init=$(fleet --config "$config" init 2>&1) || die "$init"
-else
-	init=$(fleet init 2>&1) || die "$init"
-fi
+[ -f "$config" ] ||
+	die "no Fleet config at $config: tell your agent \"Set up thurstack.\", which writes it
+and lists your forges, or run fleet --config '$config' init"
 
 doctor=$(fleet --config "$config" doctor --json 2>/dev/null) || true
 if [ -z "$harness" ]; then
@@ -132,33 +129,6 @@ missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
 	| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
 [ -z "$missing" ] || die "harness $harness: $missing"
 [ "$harness" != claude ] || need_thurstack "$HOME/.claude/skills"
-
-added=
-if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$config"; then
-	hosts=
-	for entry in github.com:github:gh gitlab.com:gitlab:glab; do
-		cli=${entry##*:}
-		host=${entry%%:*}
-		kind=${entry#*:}
-		kind=${kind%:*}
-		if command -v "$cli" >/dev/null 2>&1; then
-			hosts="$hosts\"$host\" = { kind = \"$kind\", cli = \"$cli\" }
-"
-			added="$added $host"
-		fi
-	done
-	if [ -n "$hosts" ]; then
-		candidate=$(mktemp "$config.vega.XXXXXX")
-		cp "$config" "$candidate"
-		printf '\n[forge.hosts]\n%s' "$hosts" >>"$candidate"
-		if check=$(fleet --config "$candidate" list task --json 2>&1 >/dev/null); then
-			mv "$candidate" "$config"
-		else
-			rm -f "$candidate"
-			die "adding [forge.hosts] to $config failed: $check"
-		fi
-	fi
-fi
 
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
 manifest=$(jq -c --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
@@ -181,15 +151,11 @@ else
 	printf '%s' "$manifest" | fleet --config "$config" apply -f - --create-only >/dev/null
 	echo "Installed VEGA in $config: the Task vega runs $harness in $here/workspace."
 fi
-[ -z "$added" ] || echo "Added forge hosts to the config:$added."
 
 echo
 echo "Talk to VEGA:"
 [ -z "$named" ] || echo "  export FLEET_CONFIG='$config'"
 echo "  thurbox                       # VEGA is the session vega"
 echo "  fleet send vega \"MESSAGE\"     # or queue a message for it"
-if [ "$(fleet --config "$config" version --json | jq -r '.manager.held')" = true ]; then
-	[ -z "$added" ] || echo "Restart fleet up to follow changes on the new forge hosts."
-else
+[ "$(fleet --config "$config" version --json | jq -r '.manager.held')" = true ] ||
 	echo "Fleet is not running: thurbox starts it, or run fleet up."
-fi

@@ -149,8 +149,8 @@ brief. Write, in this order:
    or result the user asked for beyond the repository's own gate.
 
 Fleet follows a change only on a forge listed under `[forge.hosts]` in the
-config; it refuses to declare any other. Report that to the user; never edit
-the config yourself.
+config; it refuses to declare any other. Report that to the user, whose
+thurstack setup adds forges; never edit the config yourself.
 
 ## Settings
 
@@ -161,10 +161,10 @@ brief's part:
   merging; `merge.flow: draft` when the user merges the change themselves.
   A Task grants no permission to merge, release or deploy.
 - The repository's entry in `private/thurstack.yaml`, when it has one: a map
-  from `owner/name` to thurstack settings keys (`merge`, `review`, `gate`,
-  `facts`, `approval`, `stages`). Write a nested key as a dotted line, such as
-  `- merge.method: rebase`, and a list as JSON. The file is the user's and
-  git ignores it; never quote it into public content.
+  from `owner/name` to the keys of thurstack's settings reference
+  (`references/settings.md` in the thurstack skill). Write a nested key as a
+  dotted line, such as `- merge.method: rebase`, and a list as JSON. The file
+  is the user's and git ignores it; never quote it into public content.
 - What the user says for this request, last, so it wins.
 
 ```yaml

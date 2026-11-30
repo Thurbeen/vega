@@ -15,8 +15,9 @@ agent on PATH that you have logged in to, and
 npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
 ```
 
-Then tell your agent `Set up thurstack.` Its setup skill can install VEGA too.
-Or install VEGA yourself:
+Then tell your agent `Set up thurstack.` Its setup skill installs Fleet, writes
+its config with your forges under `[forge.hosts]`, and installs VEGA when you
+answer yes to `vega`. Or install VEGA yourself once thurstack is set up:
 
 ```sh
 git clone https://github.com/Thurbeen/vega
@@ -31,15 +32,14 @@ The installer:
 1. checks that `fleet` is Fleet v3, that `jq` is on PATH and that the
    thurstack skills are in `~/.agents/skills` (and in `~/.claude/skills` for
    Claude Code);
-2. runs `fleet init` when there is no Fleet config yet; an existing one is kept;
+2. picks the Fleet config: `--config PATH`, else `FLEET_CONFIG`, else Fleet's
+   per-user config, and stops when it does not exist yet;
 3. picks the agent: `--harness NAME`, else the first one `fleet doctor` finds
    on PATH;
-4. adds `[forge.hosts]` for `github.com` and `gitlab.com` when the config has
-   none and `gh` or `glab` is on PATH, so workers can declare their changes;
-5. applies the Task `vega`, which works in this checkout's `workspace/`.
+4. applies the Task `vega`, which works in this checkout's `workspace/`.
 
-It installs into `--config PATH`, else `FLEET_CONFIG`, else Fleet's per-user
-config. Run it again at any time: it changes only what is missing.
+It never edits the Fleet config. Run it again at any time: it changes only
+what is missing.
 
 Talk to VEGA in thurbox, where it is the session `vega`, or queue a message
 with `fleet send vega "MESSAGE"`. Fleet must be running: thurbox starts

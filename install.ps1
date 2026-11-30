@@ -14,7 +14,7 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME]
        ./install.ps1 -Uninstall [-Config PATH]
 
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
-                 Fleet's per-user config, which `fleet init` writes if absent)
+                 Fleet's per-user config, which thurstack's setup writes)
   -Harness NAME  The coding agent VEGA runs (default: the first one
                  `fleet doctor` finds on PATH)
   -Uninstall     Delete the Task `vega`; this checkout and its files stay
@@ -60,7 +60,6 @@ if (-not $version -or -not ($version.runtimeProtocol -ge 2) -or
     Die "$script:fleet is not Fleet v3 ($v): install Fleet v3 (see README.md)"
 }
 
-# Fleet's own selection: -Config, then FLEET_CONFIG, then the per-user file.
 $named = if ($Config) { $Config } elseif ($env:FLEET_CONFIG) { $env:FLEET_CONFIG } else { '' }
 if ($named) {
     $Config = $named
@@ -105,8 +104,12 @@ then tell your agent "Set up thurstack." and run this again
 }
 Assert-Thurstack (Join-Path $HOME '.agents/skills')
 
-$r = if ($named) { Fleet @('--config', $Config, 'init') } else { Fleet @('init') }
-if ($r.Code -ne 0) { Die ($r.Out + $r.Err).Trim() }
+if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) {
+    Die @"
+no Fleet config at ${Config}: tell your agent "Set up thurstack.", which writes it
+and lists your forges, or run fleet --config '$Config' init
+"@
+}
 
 $doctor = $null
 try { $doctor = (Fleet @('--config', $Config, 'doctor', '--json')).Out | ConvertFrom-Json } catch {}
@@ -124,28 +127,6 @@ if ($missing) {
     Die "harness ${Harness}: $($missing.detail)$hint"
 }
 if ($Harness -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
-
-$added = @()
-if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts\s*=|forge\.hosts)' -Quiet)) {
-    $hosts = ''
-    foreach ($h in @(@('github.com', 'github', 'gh'), @('gitlab.com', 'gitlab', 'glab'))) {
-        if (Get-Command $h[2] -CommandType Application -ErrorAction SilentlyContinue) {
-            $hosts += "`"$($h[0])`" = { kind = `"$($h[1])`", cli = `"$($h[2])`" }`n"
-            $added += $h[0]
-        }
-    }
-    if ($hosts) {
-        $candidate = "$Config.vega.$PID"
-        Copy-Item -LiteralPath $Config -Destination $candidate
-        [System.IO.File]::AppendAllText($candidate, "`n[forge.hosts]`n$hosts")
-        $r = Fleet @('--config', $candidate, 'list', 'task', '--json')
-        if ($r.Code -ne 0) {
-            Remove-Item -LiteralPath $candidate
-            Die "adding [forge.hosts] to $Config failed: $($r.Err.Trim())"
-        }
-        Move-Item -LiteralPath $candidate -Destination $Config -Force
-    }
-}
 
 $workspaceDir = Join-Path $here 'workspace'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $here 'tasks/vega.json') | ConvertFrom-Json
@@ -172,7 +153,6 @@ if ($vega) {
     if ($r.Code -ne 0) { Die $r.Err.Trim() }
     Write-Output "Installed VEGA in ${Config}: the Task vega runs $Harness in $workspaceDir."
 }
-if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
 
 Write-Output ''
 Write-Output 'Talk to VEGA:'
@@ -181,8 +161,4 @@ Write-Output '  thurbox                       # VEGA is the session vega'
 Write-Output '  fleet send vega "MESSAGE"     # or queue a message for it'
 $held = $false
 try { $held = ((Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json).manager.held -eq $true } catch {}
-if ($held) {
-    if ($added) { Write-Output 'Restart fleet up to follow changes on the new forge hosts.' }
-} else {
-    Write-Output 'Fleet is not running: thurbox starts it, or run fleet up.'
-}
+if (-not $held) { Write-Output 'Fleet is not running: thurbox starts it, or run fleet up.' }

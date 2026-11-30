@@ -145,14 +145,12 @@ class Install(unittest.TestCase):
         box.run('--harness', 'codex', env=box.env(FLEET_CONFIG=str(box.config)))
         self.assertEqual(box.task()['spec']['env'], {'FLEET_CONFIG': str(box.config)})
 
-    def test_without_a_config_fleet_init_writes_the_native_one(self):
+    def test_without_a_fleet_config_points_to_thurstack_setup(self):
         box = Sandbox(self)
-        box.run('--harness', 'codex')
-        native = box.home / '.config' / 'fleet' / 'config.toml'
-        self.assertTrue(native.is_file())
-        vega = box.task(config=native)
-        self.assertIsNotNone(vega)
-        self.assertEqual(vega['spec']['env'], {'FLEET_CONFIG': str(native)})
+        result = box.run('--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Set up thurstack', result.stderr)
+        self.assertFalse((box.home / '.config').exists())
 
     def test_the_harness_defaults_to_one_on_path(self):
         box = Sandbox(self, agents=('opencode',))
@@ -186,19 +184,8 @@ class Install(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('jq', result.stderr)
 
-    def test_forge_hosts_are_added_for_the_forge_clis_on_path(self):
-        box = Sandbox(self, agents=('codex', 'gh'))
-        out = box.run('--config', str(box.config), '--harness', 'codex').stdout
-        self.assertIn('"github.com" = { kind = "github", cli = "gh" }', box.config.read_text())
-        self.assertIn('github.com', out)
-        # A worker can now declare the change it opens.
-        box.fleet('reconcile')
-        box.fleet('declare', 'vega', '--change-request', 'https://github.com/o/r/pull/1')
-
-    def test_configured_forge_hosts_are_left_alone(self):
-        box = Sandbox(self, agents=('codex', 'gh'))
-        with box.config.open('a') as f:
-            f.write('\n[forge.hosts]\n"gitlab.com" = { kind = "gitlab", cli = "glab" }\n')
+    def test_the_fleet_config_is_never_changed(self):
+        box = Sandbox(self, agents=('codex', 'gh', 'glab'))
         before = box.config.read_bytes()
         box.run('--config', str(box.config), '--harness', 'codex')
         self.assertEqual(box.config.read_bytes(), before)
@@ -232,7 +219,6 @@ class Install(unittest.TestCase):
         self.assertIn('npx skills add Thurbeen/thurstack', result.stderr)
         self.assertIn('Set up thurstack', result.stderr)
         self.assertIsNone(box.task())
-        self.assertNotIn('forge.hosts', box.config.read_text())
 
     def test_install_without_thurstack_writes_no_fleet_config(self):
         box = Sandbox(self, skills=None)
