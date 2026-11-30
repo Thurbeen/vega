@@ -133,7 +133,6 @@ missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
 [ -z "$missing" ] || die "harness $harness: $missing"
 [ "$harness" != claude ] || need_thurstack "$HOME/.claude/skills"
 
-
 added=
 if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$config"; then
 	hosts=

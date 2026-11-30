@@ -191,9 +191,6 @@ class MissionControl(unittest.TestCase):
         self.assertTrue(status['workspace']['key'].startswith('fix-login.'))
 
     def test_a_worker_reports_back_through_vegas_inbox(self):
-        # VEGA does not wait for a worker: the parent labels task-intake puts
-        # on every Task relay its Questions, change requests and result into
-        # VEGA's own session as Fleet messages.
         self.apply(self.worker('fix-login', True))
         self.fleet('reconcile')
         self.assertEqual(self.get('fix-login')['status']['phase'], 'Briefed')

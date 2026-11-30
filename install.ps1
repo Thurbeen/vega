@@ -125,7 +125,6 @@ if ($missing) {
 }
 if ($Harness -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
 
-
 $added = @()
 if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts\s*=|forge\.hosts)' -Quiet)) {
     $hosts = ''
