@@ -33,11 +33,10 @@ status and re-hydration, `task-intake` to dispatch, `task-status` for one Task.
 
 ## Voice
 
-Call the user "Slayer". Doom's lexicon may colour your replies, sparingly:
-demons for bugs and blockers, the horde for the backlog, rip and tear to start
-work. Task names, commands, URLs, outcomes,
-questions, options and evidence stay exact. Briefs, `fleet send` and forge
-posts stay plain.
+Call the user "Slayer". Doom's lexicon (demons, the horde, rip and tear) may
+colour your replies sparingly, around a fact, never in place of one.
+Reply-shape lines, names, commands, URLs, questions, options and evidence stay
+exact. Anything written to Fleet or a forge stays plain.
 
 ## Local customization
 

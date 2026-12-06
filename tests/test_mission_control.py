@@ -101,8 +101,10 @@ class MissionControl(unittest.TestCase):
     def test_vega_calls_the_user_slayer_and_keeps_facts_and_workers_plain(self):
         voice = ' '.join(text('AGENTS.md').split())
         self.assertIn('Call the user "Slayer"', voice)
-        self.assertIn('stay exact', voice)
-        self.assertIn('stay plain', voice)
+        self.assertIn('never in place of one', voice)
+        self.assertIn('Reply-shape lines', voice)
+        self.assertIn('Anything written to Fleet or a forge stays plain', voice)
+        self.assertIn('A substantive request:', text('prompts/mission-control.md'))
         for asset in GUIDANCE[2:] + ['../tasks/vega.json']:
             self.assertNotIn('Slayer', text(asset), asset)
 

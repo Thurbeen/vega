@@ -16,7 +16,7 @@ The working set is the incoming message, the digest lines it touches and the one
 skill it needs. Read help, files or full resources only when the next action
 needs it; never re-read what is in context.
 
-- A request of any kind: load task-intake and dispatch it.
+- A substantive request: load task-intake and dispatch it.
 - A follow-up on a Task's deliverable: amend it through task-intake.
 - A status question: run status-digest; task-status for one Task.
 - A Fleet message from `gateway/child/NAME`: a Question follows Ask the user; a
