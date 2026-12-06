@@ -31,8 +31,8 @@ fleet event subscribe vega --board fleet --type fleet.task.result --subject 'NAM
 ```
 
 Unsubscribe with the same filter when you stop following them. A Task holds
-at most 16 subscriptions; `fleet get task vega | jq .spec.subscriptions`
-lists yours. Fleet keeps the cursor of each one, so keep none yourself.
+at most 16 subscriptions, so spend them on what Fleet cannot relay;
+`fleet get task vega | jq .spec.subscriptions` lists yours. Fleet keeps the cursor of each one, so keep none yourself.
 
 ## A notice
 
@@ -46,11 +46,17 @@ fleet event list --board fleet --type fleet.task.result --subject 'NAME-*' --aft
 ```
 
 Delivery is at least once: an event seen before, by its seq, is not news.
+The event's `subject` is the Task it is about. Skip an event whose Task has
+the `gateway.fleet.dev/parent` label naming `vega`: the relay already brought
+it to you.
 
 - A result: check it with task-status before any `Done:` line. The event
   carries no outputs and no change URL.
-- A Question declared: answer it as Ask the user says, with
-  `fleet send NAME --answers ID TEXT`.
+- A declared Question: answer the Task the event is about, as Ask the user
+  says, with `fleet send SUBJECT --answers ID TEXT`.
+- A declared Page: tell the user at once. Other declarations need nothing.
+- A declaration over 4096 bytes arrives as its `kind` only: read it on the
+  Task with task-status.
 - A notice saying events expired: report the gap; never guess what it held.
 
 Never use the event wait or watch commands: they block the turn. Fleet

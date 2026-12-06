@@ -28,7 +28,9 @@ section writes it. Fleet adds to a node's brief what its needs left, their
 summaries and outputs, quoted as data; ask a need to record a value in its
 result's outputs when a later node must use it.
 
-- `id`: a DNS label, so `<workflow>-<node>` names no existing Task.
+- `id`: a DNS label. Pick the Workflow's name and node ids so that no
+  `<workflow>-<node>` is another Task's name: Fleet fails such a node with
+  `CreateFailed`.
 - `when: always` runs a node after its needs whatever their outcome, such as
   a node that reports or cleans up.
 - `parallelism` caps how many nodes run at once.

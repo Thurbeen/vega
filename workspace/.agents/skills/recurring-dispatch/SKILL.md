@@ -23,7 +23,8 @@ alone; the brief's Settings and Limits apply to every run.
 
 - `schedule`: five cron fields, or `@hourly`, `@daily`, `@weekly`. Fleet reads
   it in UTC: convert the user's time with the offset `date +%z` prints, and
-  say the UTC time back.
+  say the UTC time back. It stays in UTC, so a local time moves by an hour
+  when daylight saving changes; tell the user.
 - `concurrencyPolicy`: `Forbid`, the default, skips a time while the last run
   works. `Replace` deletes that run and its worktree; use it only when the
   user accepts losing an unfinished run.
@@ -66,19 +67,22 @@ fleet event subscribe vega --board fleet --type fleet.task.result --subject 'NAM
 fleet event subscribe vega --board fleet --type fleet.task.declared --subject 'NAME-*'
 ```
 
-Choose a name no other Task starts with, so the subject prefix matches only
-these runs. Reply with `Dispatched: NAME, schedule in UTC`.
+Choose a name no other Task starts with, and never give a later Task a name
+that starts with it, so the subject prefix matches only these runs. Each
+schedule spends two of the 16 subscriptions a Task may hold. Reply with `Dispatched: NAME, schedule in UTC`.
 
 ## Follow and change
 
 - `fleet status crontask NAME` shows the phase, the last and next time, and
   the runs still working. Each run is also a line on the status digest.
 - A run's result reaches you as a fleet-events notice: check it with
-  task-status. A run that failed stays for the user to read.
+  task-status, and report a failed run at once: `historyLimit` deletes older
+  finished runs, failed or not.
 - Change the schedule or brief: edit the file and `fleet apply -f` it. It
   applies from the next run; runs already made keep their brief.
 - Pause: set `spec.suspend` to `true` and apply; `false` resumes. Running
   runs go on.
-- Stop: `fleet delete crontask NAME`, then unsubscribe with the same filters.
-  Its runs stay: delete them only when the user authorizes cleanup, as
-  task-status explains.
+- Stop: `fleet delete crontask NAME`. Runs already working go on, so keep the
+  subscriptions until every run left has a result on the digest, then
+  unsubscribe with the same filters. The runs stay: delete them only when the
+  user authorizes cleanup, as task-status explains.

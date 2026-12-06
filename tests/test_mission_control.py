@@ -336,11 +336,21 @@ class MissionControl(unittest.TestCase):
                'metadata': {'name': f'{name}-29913300'}, 'spec': cron['spec']['template']['spec']}
         self.apply(run)
         self.fleet('reconcile')
-        self.fleet('result', run['metadata']['name'], '--generation', '1', '--outcome', 'failed',
-                   '--summary', 'tests red')
+        self.fleet('declare', run['metadata']['name'], '--json',
+                   '{"kind":"Question","id":"q1","text":"Restart the service?"}')
         self.fleet('reconcile')
         self.assertEqual(len(self.board_notices()), 1)
         events = text('.agents/skills/fleet-events/SKILL.md')
+        flat = ' '.join(events.split())
+        answer = re.search(r'`(fleet send SUBJECT --answers ID TEXT)`', flat).group(1)
+        self.sh(answer.replace('TEXT', "'Not yet'"), SUBJECT=run['metadata']['name'], ID='q1')
+        self.assertIn('q1', self.get(run['metadata']['name'])['status'].get('answered', {}))
+        self.assertIn('Page', flat)
+        self.assertIn('gateway.fleet.dev/parent', flat, 'a relayed child is not reported twice')
+        self.fleet('result', run['metadata']['name'], '--generation', '1', '--outcome', 'failed',
+                   '--summary', 'tests red')
+        self.fleet('reconcile')
+        self.assertEqual(len(self.board_notices()), 2)
         read = [b for b in sh_blocks(events) if b.startswith('fleet event list')]
         self.assertTrue(read, 'fleet-events must ship the read a notice asks for')
         self.assertIn('tests red', self.sh(read[0], NAME=name, SEQ='0'))
@@ -362,11 +372,12 @@ class MissionControl(unittest.TestCase):
         self.assertIn('Succeeded', self.sh(status[0], NAME=flow['metadata']['name']))
 
     def test_board_notices_reach_the_events_skill(self):
-        prompt = ' '.join(text('prompts/mission-control.md').split())
-        self.assertIn('`board/`', prompt)
-        self.assertIn('fleet-events', prompt)
+        prompt = text('prompts/mission-control.md')
+        notice = prompt.split('- A notice from `board/`', 1)[1].split('\n- ', 1)[0]
+        self.assertIn('fleet-events', notice)
+        request = prompt.split('- A substantive request', 1)[1].split('\n- ', 1)[0]
         for dispatch in ['task-intake', 'recurring-dispatch', 'workflow-dispatch']:
-            self.assertIn(dispatch, prompt.split('A substantive request', 1)[1].split('\n', 1)[0])
+            self.assertIn(dispatch, request)
 
     def test_vega_rehydrates_through_its_own_inbox_without_a_clear(self):
         prompt = text('prompts/mission-control.md')

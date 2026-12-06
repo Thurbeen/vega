@@ -64,7 +64,7 @@ fleet send vega "VEGA re-hydrate: read AGENTS.md and prompts/mission-control.md,
 ```
 
 Never queue one in reply to a re-hydrate. Fleet delivers to your agent's
-inbox, so `/clear` sent this way is plain text: never send
+inbox, not its composer, so `/clear` sent this way is plain text: never send
 it. Clearing is the user's.
 
 ## Mission Control stays up
