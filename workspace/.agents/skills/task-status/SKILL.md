@@ -78,42 +78,34 @@ Name a Finding or a Page in the report; quote no more than its first line.
 
 ## Declared changes
 
-`fleet declare NAME --change-request URL` ensures a ChangeRequest mirror and
-appends a worker declaration. Inspect `status.declared`, `status.forge` and
-`fleet get changerequest MIRROR` for observations, gaps and conditions. An
-arbitrary fact can be recorded with
-`fleet declare NAME --json '{"kind":"Note","text":"Verified locally"}'`;
-it concludes nothing. Neither declaration is a final result.
+A worker's `cr:` line is a ChangeRequest Fleet mirrors from the forge. Read
+`status.declared` and `status.forge` on the Task, and
+`fleet get changerequest MIRROR` for its observations, gaps and conditions.
+Forge feedback goes to the worker's inbox, not yours. Fleet never merges a
+change, and missing observations or a stale head are not proof that checks or
+review passed. Mirrors outlive their Task. Results and declarations are the
+worker's to record: never record, declare or conclude for a worker.
 
-Forge feedback is relayed into the worker's inbox. Ready transitions depend on
-the configured policy, worker completion and idle state; Fleet never merges a
-change. Missing observations and stale heads are not proof that checks or review
-passed. ChangeRequest mirrors outlive Tasks; deleting a Task does not delete
-its changes or mirrors. Do not declare or conclude another worker's work on its
-behalf.
+## Verify a result
 
-## Worker completion
+A result is the worker's claim; Fleet stores it without checking it. Before a
+`Done:` line, check in order and stop at the first that fails:
 
-A worker records its own answer for the generation in `status.brief.generation`.
-A delivered amendment advances it; a dispatch or forge edit advances only
-`metadata.generation`. Fleet refuses a result while an amendment waits to be
-delivered:
+1. The result's generation equals `status.brief.generation`. An older one is
+   `amended` on the digest and no longer counts; Fleet refuses a result while
+   an amendment waits to be delivered.
+2. The outcome is `shipped`. `stuck`, `failed` or `not-applicable` goes to the
+   user with the worker's summary.
+3. A change deliverable has a real declared URL on the requested base, and its
+   ChangeRequest shows every check, CI run and review the user or the
+   repository requires for this stage. A local commit, an undeclared change or
+   a blocked required gate is not shipped.
+4. A draft-only deliverable needs no ready or merge gate unless the user asked
+   for one. Never infer authorization to publish that the request did not give.
+5. Read the declarations above and name any Finding or Page in the report.
 
-```text
-fleet result NAME --generation 1 --outcome shipped --summary "Verified result"
-```
-
-Replace the example generation and summary with actual evidence. Outcomes are
-`shipped`, `stuck`, `failed` or `not-applicable`. Supply declared structured outputs
-and authorized artifact URLs when required. Do not report another worker's result
-for it. Fleet stores the claim; it is not proof that a PR, CI or deployment succeeded.
-For a user-authorized pull or merge request deliverable, verify a real declared
-URL and the requested base. Verify everything required by the user or repository
-for that delivery stage, including checks, CI and review. A local commit, an
-undeclared change or blocked required gates do not satisfy that result. A
-draft-only deliverable does not require later ready or merge gates unless
-requested. Do not infer publication authorization for Tasks whose requested
-result did not include it.
+Report it as `Done: NAME, outcome, URL`. When a check fails, say which one and
+what the evidence shows.
 
 A Concluded Task keeps its session and workspace until deletion. Delete only
 when the user authorizes cleanup and the conversation no longer needs it:

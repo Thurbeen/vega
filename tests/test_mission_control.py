@@ -18,8 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT / 'workspace'
-GUIDANCE = ['AGENTS.md', 'prompts/mission-control.md', '.agents/skills/task-intake/SKILL.md',
-            '.agents/skills/task-status/SKILL.md', '.agents/skills/status-digest/SKILL.md']
+SKILLS = sorted(str(p.relative_to(WORKSPACE)) for p in (WORKSPACE / '.agents/skills').rglob('*.md'))
+GUIDANCE = ['AGENTS.md', 'prompts/mission-control.md', *SKILLS]
 
 
 def text(asset):
@@ -107,6 +107,26 @@ class MissionControl(unittest.TestCase):
         self.assertIn('A substantive request:', text('prompts/mission-control.md'))
         for asset in GUIDANCE[2:] + ['../tasks/vega.json']:
             self.assertNotIn('Slayer', text(asset), asset)
+
+    def test_vega_ships_no_command_that_records_for_a_worker(self):
+        for asset in GUIDANCE:
+            for workers_own in ['fleet result', 'fleet declare']:
+                self.assertNotIn(workers_own, text(asset), asset)
+
+    def test_task_intake_keeps_rare_detail_in_references_it_links(self):
+        intake = text('.agents/skills/task-intake/SKILL.md')
+        self.assertLessEqual(len(intake.split()), 1650)
+        references = [a for a in SKILLS if '/references/' in a]
+        self.assertTrue(references)
+        for reference in references:
+            self.assertIn(reference.split('/task-intake/', 1)[1], intake, reference)
+
+    def test_task_status_checks_a_result_as_a_numbered_list(self):
+        status = text('.agents/skills/task-status/SKILL.md')
+        section = status.split('\n## Verify a result\n', 1)[1].split('\n## ', 1)[0]
+        self.assertRegex(section, r'(?m)^1\. ')
+        self.assertIn('status.brief.generation', section)
+        self.assertIn('Done:', section)
 
     def test_guidance_never_waits_in_the_foreground(self):
         surfaces = {a: text(a) for a in GUIDANCE}
