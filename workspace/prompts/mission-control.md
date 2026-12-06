@@ -16,7 +16,8 @@ The working set is the incoming message, the digest lines it touches and the one
 skill it needs. Read help, files or full resources only when the next action
 needs it; never re-read what is in context.
 
-- A substantive request: load task-intake and dispatch it.
+- A substantive request: dispatch it with task-intake, recurring-dispatch or
+  workflow-dispatch.
 - A follow-up on a Task's deliverable: amend it through task-intake.
 - A status question: run status-digest; task-status for one Task.
 - A Fleet message from `gateway/child/NAME`: a Question follows Ask the user; a
@@ -24,6 +25,7 @@ needs it; never re-read what is in context.
   releases Tasks held `after` it; any other outcome goes to the user.
   A `page:` in the digest, or a Comment saying a worker paged, goes to the
   user at once.
+- A notice from `board/`: load fleet-events.
 - Steering: `fleet send NAME "TEXT"` talks to a worker. It changes no
   contract; a change to the deliverable is an amendment.
 
@@ -62,7 +64,7 @@ fleet send vega "VEGA re-hydrate: read AGENTS.md and prompts/mission-control.md,
 ```
 
 Never queue one in reply to a re-hydrate. Fleet delivers to your agent's
-inbox, not its composer, so `/clear` sent this way is plain text: never send
+inbox, so `/clear` sent this way is plain text: never send
 it. Clearing is the user's.
 
 ## Mission Control stays up

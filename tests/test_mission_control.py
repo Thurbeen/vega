@@ -308,6 +308,66 @@ class MissionControl(unittest.TestCase):
         inbox = [entry['text'] for entry in self.get('fix-login')['status']['inbox']]
         self.assertTrue(any('Keep it (Recommended)' in t for t in inbox), inbox)
 
+    def filled(self, resource):
+        """A skill's example resource, as VEGA fills it in for this store."""
+        uid = self.get('vega')['metadata']['uid']
+        resource = json.loads(json.dumps(resource).replace('VEGA_UID', uid))
+        spec = resource['spec']['template']['spec']
+        spec['env']['FLEET_CONFIG'] = self.env['FLEET_CONFIG']
+        spec['harness'] = self.get('vega')['spec']['harness']
+        return resource
+
+    def board_notices(self):
+        return [r for r in self.get('vega')['status'].get('deliveries', {}).get('receipts', [])
+                if r['from'] == 'board/fleet']
+
+    def test_a_scheduled_result_reaches_vega_through_its_subscription(self):
+        skill = text('.agents/skills/recurring-dispatch/SKILL.md')
+        cron = self.filled(next(r for r in json_blocks(skill) if r['kind'] == 'CronTask'))
+        labels = cron['spec']['template'].get('metadata', {}).get('labels', {})
+        self.assertFalse([k for k in labels if k.startswith('gateway.fleet.dev/')])
+        self.apply(cron)
+        name = cron['metadata']['name']
+        subscribe = [b for b in sh_blocks(skill) if b.startswith('fleet event subscribe vega')]
+        self.assertTrue(subscribe, 'recurring-dispatch must subscribe VEGA to its runs')
+        for command in subscribe:
+            self.sh(command, NAME=name)
+        run = {'apiVersion': 'fleet/v1alpha1', 'kind': 'Task',
+               'metadata': {'name': f'{name}-29913300'}, 'spec': cron['spec']['template']['spec']}
+        self.apply(run)
+        self.fleet('reconcile')
+        self.fleet('result', run['metadata']['name'], '--generation', '1', '--outcome', 'failed',
+                   '--summary', 'tests red')
+        self.fleet('reconcile')
+        self.assertEqual(len(self.board_notices()), 1)
+        events = text('.agents/skills/fleet-events/SKILL.md')
+        read = [b for b in sh_blocks(events) if b.startswith('fleet event list')]
+        self.assertTrue(read, 'fleet-events must ship the read a notice asks for')
+        self.assertIn('tests red', self.sh(read[0], NAME=name, SEQ='0'))
+
+    def test_a_workflow_node_reports_back_through_vegas_inbox(self):
+        skill = text('.agents/skills/workflow-dispatch/SKILL.md')
+        flow = self.filled(next(r for r in json_blocks(skill) if r['kind'] == 'Workflow'))
+        self.apply(flow)
+        self.fleet('reconcile')
+        first = next(n['id'] for n in flow['spec']['nodes'] if not n.get('needs'))
+        task = f"{flow['metadata']['name']}-{first}"
+        self.assertTrue(self.get(task)['spec']['brief'].startswith('Use the thurstack skill.'))
+        self.fleet('result', task, '--generation', '1', '--outcome', 'shipped', '--summary', 'done')
+        self.fleet('reconcile')
+        relayed = [r for r in self.get('vega')['status']['deliveries']['receipts']
+                   if r['from'] == f'gateway/child/{task}']
+        self.assertEqual(len(relayed), 1, relayed)
+        status = [b for b in sh_blocks(skill) if b.startswith('fleet status workflow')]
+        self.assertIn('Succeeded', self.sh(status[0], NAME=flow['metadata']['name']))
+
+    def test_board_notices_reach_the_events_skill(self):
+        prompt = ' '.join(text('prompts/mission-control.md').split())
+        self.assertIn('`board/`', prompt)
+        self.assertIn('fleet-events', prompt)
+        for dispatch in ['task-intake', 'recurring-dispatch', 'workflow-dispatch']:
+            self.assertIn(dispatch, prompt.split('A substantive request', 1)[1].split('\n', 1)[0])
+
     def test_vega_rehydrates_through_its_own_inbox_without_a_clear(self):
         prompt = text('prompts/mission-control.md')
         blocks = sh_blocks(prompt)

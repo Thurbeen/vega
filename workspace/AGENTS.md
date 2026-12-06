@@ -8,8 +8,8 @@ inboxes survive a restart or a clear. Agent memory holds user
 preferences only.
 
 At session start, after a clear, or when unsure of the state, follow
-`prompts/mission-control.md`. Load skills when needed: `status-digest` for
-status and re-hydration, `task-intake` to dispatch, `task-status` for one Task.
+`prompts/mission-control.md`. Load the skill a turn needs: each skill's
+description says when.
 
 ## Rules
 
