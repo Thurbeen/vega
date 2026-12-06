@@ -116,16 +116,22 @@ class MissionControl(unittest.TestCase):
     def test_task_intake_keeps_rare_detail_in_references_it_links(self):
         intake = text('.agents/skills/task-intake/SKILL.md')
         self.assertLessEqual(len(intake.split()), 1650)
+        self.assertIn('WorkerGone', ' '.join(intake.split()), 'a gone worker takes no amend')
+        self.assertIn('Brief workers to push', ' '.join(intake.split()))
         references = [a for a in SKILLS if '/references/' in a]
         self.assertTrue(references)
         for reference in references:
-            self.assertIn(reference.split('/task-intake/', 1)[1], intake, reference)
+            skill, linked = reference.split('/references/', 1)
+            self.assertIn(f'references/{linked}', text(f'{skill}/SKILL.md'), reference)
 
     def test_task_status_checks_a_result_as_a_numbered_list(self):
         status = text('.agents/skills/task-status/SKILL.md')
         section = status.split('\n## Verify a result\n', 1)[1].split('\n## ', 1)[0]
         self.assertRegex(section, r'(?m)^1\. ')
         self.assertIn('status.brief.generation', section)
+        self.assertIn('`amended`', section)
+        lead = section.split('\n1. ', 1)[0]
+        self.assertIn('Finding', lead, 'Findings and Pages are named whatever check fails')
         self.assertIn('Done:', section)
 
     def test_guidance_never_waits_in_the_foreground(self):

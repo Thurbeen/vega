@@ -72,7 +72,6 @@ repositories in one Task, or for what deleting a Task keeps.
 
 Write the manifest with a JSON serializer to `dispatch/NAME.json` in this
 workspace, replacing every example value, and never echo the brief in a reply.
-Fleet keeps the Task, so the file is safe to delete.
 
 - The two `gateway.fleet.dev/parent` labels make Fleet relay the worker's
   Questions, Comments, Drafts and result into VEGA's own inbox, which is how
@@ -141,9 +140,11 @@ brief. Write, in this order:
 7. Only what is task-specific: which repository each part belongs to, a check
    or result the user asked for beyond the repository's own gate.
 
-Fleet follows a change only on a forge listed under `[forge.hosts]` in the
-config; it refuses to declare any other. Report that to the user; never edit
-the config yourself.
+Brief workers to push, declare or record anything others need before they
+record their result: deleting a Task removes its worktree.
+
+Fleet follows changes only on forges listed under `[forge.hosts]`: report a
+missing one to the user and never edit the config.
 
 ## Settings
 
@@ -204,8 +205,9 @@ The digest's `ws:` fields show which Tasks share a repository.
   The worker keeps its session, worktree, branch and declared changes. A
   delivered amendment re-opens a Concluded Task, and the worker's next result
   names the new generation. Update the Task's `limits` label when the user
-  changes them. When Fleet refuses an amend, or before retrying one, read
-  [references/amend.md](references/amend.md).
+  changes them. Never amend a Task with `attention:WorkerGone`: no session
+  will read it, so use a new Task. When Fleet refuses
+  an amend, or before a retry, read [references/amend.md](references/amend.md).
 - Amendments only add. A wrong brief, or another deliverable, repository,
   harness or place, needs a new Task. `fleet send` is conversation: it changes
   no contract and re-opens nothing.

@@ -83,26 +83,31 @@ A worker's `cr:` line is a ChangeRequest Fleet mirrors from the forge. Read
 `fleet get changerequest MIRROR` for its observations, gaps and conditions.
 Forge feedback goes to the worker's inbox, not yours. Fleet never merges a
 change, and missing observations or a stale head are not proof that checks or
-review passed. Mirrors outlive their Task. Results and declarations are the
+review passed. Deleting a Task deletes neither its changes nor their mirrors.
+Results and declarations are the
 worker's to record: never record, declare or conclude for a worker.
 
 ## Verify a result
 
-A result is the worker's claim; Fleet stores it without checking it. Before a
-`Done:` line, check in order and stop at the first that fails:
+A result is the worker's claim; Fleet stores it without checking it. Whatever
+the checks find, read the declarations above and name any Finding or Page in
+the report. Before a `Done:` line, check in order and stop at the first that
+fails:
 
-1. The result's generation equals `status.brief.generation`. An older one is
-   `amended` on the digest and no longer counts; Fleet refuses a result while
-   an amendment waits to be delivered.
+1. The digest does not show `amended` for the Task, and the result's
+   generation equals `status.brief.generation`. An amendment that is queued
+   or not yet answered means the result no longer counts.
 2. The outcome is `shipped`. `stuck`, `failed` or `not-applicable` goes to the
    user with the worker's summary.
-3. A change deliverable has a real declared URL on the requested base, and its
-   ChangeRequest shows every check, CI run and review the user or the
-   repository requires for this stage. A local commit, an undeclared change or
-   a blocked required gate is not shipped.
+3. The evidence the brief asked for is real. A change deliverable has a real
+   declared URL on the requested base, and its ChangeRequest shows every
+   check, CI run and review the user or the repository requires for this
+   stage; a local commit, an undeclared change or a blocked required gate is
+   not shipped. Any other deliverable, such as a deployment or a report, has
+   the artifact or evidence its brief named, read from the Task rather than
+   the summary.
 4. A draft-only deliverable needs no ready or merge gate unless the user asked
    for one. Never infer authorization to publish that the request did not give.
-5. Read the declarations above and name any Finding or Page in the report.
 
 Report it as `Done: NAME, outcome, URL`. When a check fails, say which one and
 what the evidence shows.
