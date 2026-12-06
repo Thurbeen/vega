@@ -61,25 +61,17 @@ git+https://forge.example/acme/app.git        repository, default branch
 - A mapped checkout has a working tree and its `origin` is the repository on
   the forge; a bare or missing one falls back to `git+https`. Its path stays in
   the manifest: never put it in public content.
-- Several URLs give one directory each under the same Task. Say in the brief
-  which repository each part of the work belongs to.
 - Work with no repository: ask the user for a repository, or for an existing
   absolute directory, written `file:///abs/dir`. Fleet uses that directory as it
   is and isolates nothing, so never give one to two live Tasks.
-- Deleting the Task removes its worktree. The branch stays, and uncommitted
-  work goes to `refs/fleet/preserved/<key>/<name>` in the repository. Brief
-  workers to push, declare or record anything others need before they record
-  their result.
 
-A Task waiting with `WorkspaceUnsupported` named a URL its runtime cannot make:
-fix the URL in a new Task.
+Read [references/workspace.md](references/workspace.md) for several
+repositories in one Task, or for what deleting a Task keeps.
 
 ## Manifest
 
 Write the manifest with a JSON serializer to `dispatch/NAME.json` in this
 workspace, replacing every example value, and never echo the brief in a reply.
-The file is only input to `fleet apply`, which reads JSON; Fleet keeps the
-Task, so the file is safe to delete.
 
 - The two `gateway.fleet.dev/parent` labels make Fleet relay the worker's
   Questions, Comments, Drafts and result into VEGA's own inbox, which is how
@@ -91,8 +83,8 @@ Task, so the file is safe to delete.
   asks for another.
 - `env.FLEET_CONFIG` is the value of your own `FLEET_CONFIG`, so the worker's
   `fleet` commands reach this store.
-- Omit `host` to run on this machine. Another place is `<runtime>/<place>`,
-  from `fleet runtime places`, only when the user asks for it.
+- Omit `host` to run on this machine; read
+  [references/workspace.md](references/workspace.md) when the user names another place.
 
 ```json
 {
@@ -148,9 +140,11 @@ brief. Write, in this order:
 7. Only what is task-specific: which repository each part belongs to, a check
    or result the user asked for beyond the repository's own gate.
 
-Fleet follows a change only on a forge listed under `[forge.hosts]` in the
-config; it refuses to declare any other. Report that to the user; never edit
-the config yourself.
+Brief workers to push, declare or record anything others need before they
+record their result: deleting a Task removes its worktree.
+
+Fleet follows changes only on forges listed under `[forge.hosts]`: report a
+missing one to the user and never edit the config.
 
 ## Settings
 
@@ -176,37 +170,8 @@ acme/app:
 
 ## Shared defaults
 
-A TaskConfig holds defaults several Tasks share, and an EnvProvider supplies
-environment values. Both are JSON resources applied like a Task: the provider,
-then the config, then the Task.
-
-```json
-{
-  "apiVersion": "fleet/v1alpha1",
-  "kind": "EnvProvider",
-  "metadata": {"name": "project-env"},
-  "spec": {"data": {"PROJECT_MODE": "review"}}
-}
-```
-
-```json
-{
-  "apiVersion": "fleet/v1alpha1",
-  "kind": "TaskConfig",
-  "metadata": {"name": "reviewer"},
-  "spec": {
-    "harness": "codex",
-    "envFrom": [{"name": "project-env"}],
-    "env": {"PROJECT_MODE": "careful"}
-  }
-}
-```
-
-A Task names it with `"configRef": {"name": "reviewer"}`; its own fields win.
-Fleet freezes the resolved values before the first launch, so a later edit
-affects only later Tasks. Literal values are readable by anyone who reads the
-store: keep credentials in the user's own sources, and read Fleet's TaskConfig
-and EnvProvider documentation before going beyond these examples.
+Read [references/shared-defaults.md](references/shared-defaults.md) when several
+Tasks should share a harness or environment values.
 
 ## Apply and dispatch
 
@@ -239,14 +204,10 @@ The digest's `ws:` fields show which Tasks share a repository.
 
   The worker keeps its session, worktree, branch and declared changes. A
   delivered amendment re-opens a Concluded Task, and the worker's next result
-  names the new generation. Fleet refuses an amend for a Stalled or deleting
-  Task or a full inbox. It accepts one while the worker is gone, but it waits
-  for a session Fleet never respawns, so follow up on a Task with
-  `attention:WorkerGone` with a new Task instead.
-  A retry passes `--if-generation N`, where N is `metadata.generation` read
-  before the first try; exit code 5 means the Task moved on, so re-read it
-  rather than assume the amend landed. Update the Task's `limits` label when
-  the user changes them.
+  names the new generation. Update the Task's `limits` label when the user
+  changes them. Never amend a Task with `attention:WorkerGone`: no session
+  will read it, so use a new Task. When Fleet refuses
+  an amend, or before a retry, read [references/amend.md](references/amend.md).
 - Amendments only add. A wrong brief, or another deliverable, repository,
   harness or place, needs a new Task. `fleet send` is conversation: it changes
   no contract and re-opens nothing.
