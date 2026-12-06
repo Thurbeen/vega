@@ -49,8 +49,10 @@ session, since Fleet never does; VEGA starts once you do.
 
 Update with `git pull`: VEGA reads its instructions from this checkout.
 Uninstall with `./install.sh --uninstall` (`./install.ps1 -Uninstall`). It
-deletes the Task `vega`; its workers and this checkout stay. To change the
-agent, uninstall, then install with another `--harness`.
+deletes the Task `vega`; its workers and this checkout stay. Fleet removes
+the Task once its session is at rest, so finish or exit VEGA's agent in
+thurbox; until then the installer says what Fleet waits for. To change the
+agent or the checkout, uninstall, then install again.
 
 ## How it works
 

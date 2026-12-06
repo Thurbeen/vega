@@ -209,7 +209,32 @@ class Install(unittest.TestCase):
         result = box.run('--config', str(box.config), '--harness', 'opencode', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('uninstall', result.stderr.lower())
+        self.assertIn('harness: codex, this run wants opencode', result.stderr)
         self.assertEqual(box.task()['spec']['harness'], 'codex')
+
+    def test_a_setup_field_missing_from_the_installed_vega_reads_none(self):
+        box = Sandbox(self)
+        vega = json.loads((ROOT / 'tasks' / 'vega.json').read_text())
+        vega['spec'].update(harness='codex', workspace=[(ROOT / 'workspace').as_uri()])
+        vega['spec'].pop('env', None)
+        subprocess.run([str(self.fleet), '--config', str(box.config), 'apply', '-f', '-',
+                        '--create-only'], input=json.dumps(vega), text=True, check=True,
+                       capture_output=True, env=box.env(), cwd=box.dir)
+        result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'env: none, this run wants FLEET_CONFIG={box.config}', result.stderr)
+
+    def test_a_pending_removal_says_what_fleet_waits_for(self):
+        box = Sandbox(self)
+        box.run('--config', str(box.config), '--harness', 'codex')
+        box.fleet('reconcile')
+        box.run('--uninstall', '--config', str(box.config))
+        box.fleet('reconcile')
+        result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('waiting for the session to be at rest', result.stderr)
+        self.assertIn('exit its agent', result.stderr)
+        self.assertIn('fleet up is not running', result.stderr)
 
     def test_uninstall_deletes_the_task_and_is_idempotent(self):
         box = Sandbox(self)
@@ -223,7 +248,7 @@ class Install(unittest.TestCase):
         box.run('--uninstall', '--config', str(box.config))
         result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('being deleted', result.stderr)
+        self.assertIn('still being removed', result.stderr)
 
     def test_install_without_thurstack_points_to_its_install(self):
         box = Sandbox(self, skills=None)
