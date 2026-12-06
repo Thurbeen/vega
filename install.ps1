@@ -159,6 +159,7 @@ function Test-FleetUp {
 }
 
 function Show-Spec($Value) {
+    if ($null -eq $Value) { return 'none' }
     if ($Value -is [array]) { return $Value -join ', ' }
     if ($Value -is [System.Management.Automation.PSCustomObject] -or $Value -is [System.Collections.IDictionary]) {
         $pairs = if ($Value -is [System.Collections.IDictionary]) { $Value.GetEnumerator() } else { $Value.PSObject.Properties }
@@ -170,7 +171,7 @@ function Show-Spec($Value) {
 $vega = Get-Vega
 if ($vega) {
     if ($vega.metadata.deletionTimestamp) {
-        $released = @($vega.status.conditions | Where-Object { $_.type -eq 'Released' }) | Select-Object -First 1
+        $released = @($vega.status.conditions | Where-Object { $_.type -eq 'Released' -and $_.message }) | Select-Object -First 1
         $waitsFor = if ($released) { $released.message } else { 'fleet up has not released its session yet' }
         $why = "VEGA is still being removed from ${Config}: $waitsFor."
         if ($released.reason -eq 'SessionBusy') {

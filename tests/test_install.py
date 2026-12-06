@@ -212,6 +212,18 @@ class Install(unittest.TestCase):
         self.assertIn('harness: codex, this run wants opencode', result.stderr)
         self.assertEqual(box.task()['spec']['harness'], 'codex')
 
+    def test_a_setup_field_missing_from_the_installed_vega_reads_none(self):
+        box = Sandbox(self)
+        vega = json.loads((ROOT / 'tasks' / 'vega.json').read_text())
+        vega['spec'].update(harness='codex', workspace=[(ROOT / 'workspace').as_uri()])
+        vega['spec'].pop('env', None)
+        subprocess.run([str(self.fleet), '--config', str(box.config), 'apply', '-f', '-',
+                        '--create-only'], input=json.dumps(vega), text=True, check=True,
+                       capture_output=True, env=box.env(), cwd=box.dir)
+        result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'env: none, this run wants FLEET_CONFIG={box.config}', result.stderr)
+
     def test_a_pending_removal_says_what_fleet_waits_for(self):
         box = Sandbox(self)
         box.run('--config', str(box.config), '--harness', 'codex')

@@ -173,7 +173,7 @@ fleet_up_runs() {
 if get_vega; then
 	if ! printf '%s' "$vega" | jq -e '.metadata.deletionTimestamp == null' >/dev/null; then
 		released=$(printf '%s' "$vega" | jq -r 'first(.status.conditions[]?
-			| select(.type == "Released")) | "\(.reason)\t\(.message)"' 2>/dev/null) || true
+			| select(.type == "Released" and .message)) | "\(.reason)\t\(.message)"')
 		reason=${released%%"	"*}
 		waits_for=${released#*"	"}
 		[ -n "$released" ] || waits_for="fleet up has not released its session yet"
@@ -188,7 +188,8 @@ if get_vega; then
   Then run ./install.sh again."
 	fi
 	differs=$(printf '%s' "$vega" | jq -r --argjson want "$manifest" '
-		def show: if type == "array" then join(", ")
+		def show: if . == null then "none"
+			elif type == "array" then join(", ")
 			elif type == "object" then to_entries | map("\(.key)=\(.value)") | join(" ")
 			else tostring end;
 		("harness", "workspace", "env") as $k | select(.spec[$k] != $want.spec[$k])
