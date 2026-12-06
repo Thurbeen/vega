@@ -209,7 +209,20 @@ class Install(unittest.TestCase):
         result = box.run('--config', str(box.config), '--harness', 'opencode', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('uninstall', result.stderr.lower())
+        self.assertIn('harness: codex, this run wants opencode', result.stderr)
         self.assertEqual(box.task()['spec']['harness'], 'codex')
+
+    def test_a_pending_removal_says_what_fleet_waits_for(self):
+        box = Sandbox(self)
+        box.run('--config', str(box.config), '--harness', 'codex')
+        box.fleet('reconcile')
+        box.run('--uninstall', '--config', str(box.config))
+        box.fleet('reconcile')
+        result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('waiting for the session to be at rest', result.stderr)
+        self.assertIn('exit its agent', result.stderr)
+        self.assertIn('fleet up is not running', result.stderr)
 
     def test_uninstall_deletes_the_task_and_is_idempotent(self):
         box = Sandbox(self)
@@ -223,7 +236,7 @@ class Install(unittest.TestCase):
         box.run('--uninstall', '--config', str(box.config))
         result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('being deleted', result.stderr)
+        self.assertIn('still being removed', result.stderr)
 
     def test_install_without_thurstack_points_to_its_install(self):
         box = Sandbox(self, skills=None)

@@ -87,7 +87,8 @@ if ($Uninstall) {
     }
     $r = Fleet @('--config', $Config, 'delete', 'task', 'vega')
     if ($r.Code -ne 0) { Die $r.Err.Trim() }
-    Write-Output "Deleted the Task vega from ${Config}: fleet up releases its session."
+    Write-Output "Removing the Task vega from ${Config}."
+    Write-Output 'fleet up releases its session once its agent is at rest: finish or exit it in thurbox.'
     Write-Output 'Its worker Tasks keep running; this checkout stays.'
     exit 0
 }
@@ -153,13 +154,39 @@ $manifest.spec.harness = $Harness
 $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::Absolute).AbsoluteUri)
 $manifest.spec | Add-Member -NotePropertyName env -NotePropertyValue ([ordered]@{ FLEET_CONFIG = $Config }) -Force
 
+function Test-FleetUp {
+    try { return ((Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json).manager.held -eq $true } catch { return $false }
+}
+
+function Show-Spec($Value) {
+    if ($Value -is [array]) { return $Value -join ', ' }
+    if ($Value -is [System.Management.Automation.PSCustomObject] -or $Value -is [System.Collections.IDictionary]) {
+        $pairs = if ($Value -is [System.Collections.IDictionary]) { $Value.GetEnumerator() } else { $Value.PSObject.Properties }
+        return ($pairs | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '
+    }
+    return "$Value"
+}
+
 $vega = Get-Vega
 if ($vega) {
-    if ($vega.metadata.deletionTimestamp) { Die 'VEGA is being deleted: run this again once fleet up has released it' }
+    if ($vega.metadata.deletionTimestamp) {
+        $released = @($vega.status.conditions | Where-Object { $_.type -eq 'Released' }) | Select-Object -First 1
+        $waitsFor = if ($released) { $released.message } else { 'fleet up has not released its session yet' }
+        $why = "VEGA is still being removed from ${Config}: $waitsFor."
+        if ($released.reason -eq 'SessionBusy') {
+            $why += "`n  Open the session vega in thurbox, let it finish or exit its agent."
+        }
+        if (-not (Test-FleetUp)) {
+            $why += "`n  fleet up is not running: start it, or thurbox, so it can release the session."
+        }
+        Die "$why`n  Then run ./install.ps1 again."
+    }
     $differs = @('harness', 'workspace', 'env') | Where-Object {
         ($vega.spec.$_ | ConvertTo-Json -Compress -Depth 5) -ne ($manifest.spec.$_ | ConvertTo-Json -Compress -Depth 5)
+    } | ForEach-Object { "  ${_}: $(Show-Spec $vega.spec.$_), this run wants $(Show-Spec $manifest.spec.$_)" }
+    if ($differs) {
+        Die "VEGA is already installed with another setup:`n$($differs -join "`n")`n  Run ./install.ps1 -Uninstall first to replace it."
     }
-    if ($differs) { Die "VEGA is installed with another $($differs -join ', '): run ./install.ps1 -Uninstall first" }
     if (-not $vega.spec.dispatch) {
         $vega.spec.dispatch = $true
         $vega.PSObject.Properties.Remove('status')
@@ -179,9 +206,7 @@ Write-Output 'Talk to VEGA:'
 if ($named) { Write-Output "  `$env:FLEET_CONFIG = '$Config'" }
 Write-Output '  thurbox                       # VEGA is the session vega'
 Write-Output '  fleet send vega "MESSAGE"     # or queue a message for it'
-$held = $false
-try { $held = ((Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json).manager.held -eq $true } catch {}
-if ($held) {
+if (Test-FleetUp) {
     if ($added) { Write-Output 'Restart fleet up to follow changes on the new forge hosts.' }
 } else {
     Write-Output 'Fleet is not running: thurbox starts it, or run fleet up.'

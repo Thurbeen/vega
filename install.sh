@@ -97,7 +97,8 @@ if [ -n "$uninstall" ]; then
 		exit 0
 	fi
 	fleet --config "$config" delete task vega >/dev/null
-	echo "Deleted the Task vega from $config: fleet up releases its session."
+	echo "Removing the Task vega from $config."
+	echo "fleet up releases its session once its agent is at rest: finish or exit it in thurbox."
 	echo "Its worker Tasks keep running; this checkout stays."
 	exit 0
 fi
@@ -165,13 +166,37 @@ manifest=$(jq -c --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
 	'.spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}' \
 	"$here/tasks/vega.json")
 
+fleet_up_runs() {
+	[ "$(fleet --config "$config" version --json | jq -r '.manager.held')" = true ]
+}
+
 if get_vega; then
-	printf '%s' "$vega" | jq -e '.metadata.deletionTimestamp == null' >/dev/null ||
-		die "VEGA is being deleted: run this again once fleet up has released it"
-	differs=$(printf '%s' "$vega" | jq -r --argjson want "$manifest" \
-		'[("harness", "workspace", "env") as $k | select(.spec[$k] != $want.spec[$k]) | $k] | join(", ")')
+	if ! printf '%s' "$vega" | jq -e '.metadata.deletionTimestamp == null' >/dev/null; then
+		released=$(printf '%s' "$vega" | jq -r 'first(.status.conditions[]?
+			| select(.type == "Released")) | "\(.reason)\t\(.message)"' 2>/dev/null) || true
+		reason=${released%%"	"*}
+		waits_for=${released#*"	"}
+		[ -n "$released" ] || waits_for="fleet up has not released its session yet"
+		why="VEGA is still being removed from $config: $waits_for."
+		[ "$reason" != SessionBusy ] ||
+			why="$why
+  Open the session vega in thurbox, let it finish or exit its agent."
+		fleet_up_runs ||
+			why="$why
+  fleet up is not running: start it, or thurbox, so it can release the session."
+		die "$why
+  Then run ./install.sh again."
+	fi
+	differs=$(printf '%s' "$vega" | jq -r --argjson want "$manifest" '
+		def show: if type == "array" then join(", ")
+			elif type == "object" then to_entries | map("\(.key)=\(.value)") | join(" ")
+			else tostring end;
+		("harness", "workspace", "env") as $k | select(.spec[$k] != $want.spec[$k])
+		| "  \($k): \(.spec[$k] | show), this run wants \($want.spec[$k] | show)"')
 	[ -z "$differs" ] ||
-		die "VEGA is installed with another $differs: run ./install.sh --uninstall first"
+		die "VEGA is already installed with another setup:
+$differs
+  Run ./install.sh --uninstall first to replace it."
 	if ! printf '%s' "$vega" | jq -e '.spec.dispatch' >/dev/null; then
 		printf '%s' "$vega" | jq '.spec.dispatch = true | del(.status)' |
 			fleet --config "$config" apply -f - >/dev/null
@@ -188,7 +213,7 @@ echo "Talk to VEGA:"
 [ -z "$named" ] || echo "  export FLEET_CONFIG='$config'"
 echo "  thurbox                       # VEGA is the session vega"
 echo "  fleet send vega \"MESSAGE\"     # or queue a message for it"
-if [ "$(fleet --config "$config" version --json | jq -r '.manager.held')" = true ]; then
+if fleet_up_runs; then
 	[ -z "$added" ] || echo "Restart fleet up to follow changes on the new forge hosts."
 else
 	echo "Fleet is not running: thurbox starts it, or run fleet up."
