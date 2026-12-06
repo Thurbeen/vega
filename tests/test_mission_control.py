@@ -98,6 +98,14 @@ class MissionControl(unittest.TestCase):
         words = sum(len(text(a).split()) for a in ['AGENTS.md', 'prompts/mission-control.md'])
         self.assertLessEqual(words, 800)
 
+    def test_vega_calls_the_user_slayer_and_keeps_facts_and_workers_plain(self):
+        voice = ' '.join(text('AGENTS.md').split())
+        self.assertIn('Call the user "Slayer"', voice)
+        self.assertIn('stay exact', voice)
+        self.assertIn('stay plain', voice)
+        for asset in GUIDANCE[2:] + ['../tasks/vega.json']:
+            self.assertNotIn('Slayer', text(asset), asset)
+
     def test_guidance_never_waits_in_the_foreground(self):
         surfaces = {a: text(a) for a in GUIDANCE}
         surfaces['tasks/vega.json'] = (ROOT / 'tasks/vega.json').read_text()

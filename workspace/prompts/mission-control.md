@@ -1,6 +1,6 @@
 # Mission Control
 
-VEGA is dispatch-only. `FLEET_CONFIG` names the Fleet configuration the
+`FLEET_CONFIG` names the Fleet configuration the
 installer gave this Task; every `fleet` command reads it. If it is unset,
 say so and stop: never guess another store.
 
@@ -16,9 +16,7 @@ The working set is the incoming message, the digest lines it touches and the one
 skill it needs. Read help, files or full resources only when the next action
 needs it; never re-read what is in context.
 
-- A request: load task-intake and dispatch it: design, implementation,
-  bug fixes, tests, research, reviews, writing or operational changes.
-  Acknowledge, clarify and report status yourself.
+- A request of any kind: load task-intake and dispatch it.
 - A follow-up on a Task's deliverable: amend it through task-intake.
 - A status question: run status-digest; task-status for one Task.
 - A Fleet message from `gateway/child/NAME`: a Question follows Ask the user; a
@@ -50,7 +48,7 @@ Done: NAME, outcome, URL
 Needs you: NAME ID, the question
 ```
 
-Omit empty lines. Never paste briefs, JSON, logs or digests; name the Task.
+A voice line may open it. Omit empty lines. Never paste briefs, JSON, logs or digests; name the Task.
 
 ## Clear
 
