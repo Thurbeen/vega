@@ -2,7 +2,7 @@
 
 VEGA is a Mission Control for [Fleet](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet):
 one Fleet Task whose agent only dispatches work to worker Tasks, follows them
-and reports back. It is instructions, prompts and three agent skills; Fleet
+and reports back. It is instructions, prompts and six agent skills; Fleet
 runs it like any other Task.
 
 ## Install
@@ -87,6 +87,10 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
   posts, Questions, merges and results. VEGA writes only the request, the
   user's limits and the thurstack settings, such as `merge.flow: ask`, with
   per-repository settings from the git-ignored `workspace/private/thurstack.yaml`.
+- **Schedules and graphs.** Recurring work is a CronTask; its runs are not
+  VEGA's children, so VEGA subscribes itself to their results on the Board
+  `fleet`. Several known steps with a fixed order are one Workflow, whose
+  nodes report back like any worker.
 
 ## Files
 
@@ -99,6 +103,9 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
 | `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering and result checks |
 | `workspace/.agents/skills/status-digest/SKILL.md` | One line per Task, and the labels that hold order and limits |
+| `workspace/.agents/skills/recurring-dispatch/SKILL.md` | Run a brief on a schedule as a CronTask |
+| `workspace/.agents/skills/workflow-dispatch/SKILL.md` | Dispatch ordered steps as one Workflow |
+| `workspace/.agents/skills/fleet-events/SKILL.md` | Hear about Tasks Fleet does not relay, through Board subscriptions |
 
 The skills are standard `SKILL.md` packages; `npx skills add . --list` lists
 them. Installing the skills alone creates no Task.
