@@ -25,6 +25,8 @@ const reply = atom({ plugin: 'vega-focus', key: 'reply' } as const, '')
 const failure = atom({ plugin: 'vega-focus', key: 'failure' } as const, '')
 const unreadable = atom({ plugin: 'vega-focus', key: 'unreadable' } as const, '')
 
+const cut = (name: string, width: number) => (name.length > width ? `${name.slice(0, width - 1)}…` : name)
+
 const isFromUser = ({ kind }: { kind: string }) => kind === 'composer' || kind === 'bridge'
 
 async function refresh($: EngineInterface) {
@@ -45,6 +47,11 @@ async function refresh($: EngineInterface) {
 async function showLastReply($: EngineInterface) {
   const last = (await $.session.messages()).filter(({ role, text }) => role === 'assistant' && text !== '').at(-1)
   await update($, reply, () => printable(last?.text ?? ''))
+}
+
+async function showKeptPalette($: EngineInterface) {
+  const kept = await $.store.get('palette')
+  if (typeof kept === 'string') await update($, palette, () => kept)
 }
 
 let choices = 0
@@ -68,8 +75,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'vega-focus', description: 'Leave or enter the focus screen' })
     await $.command.register({ name: 'vega-palette', description: 'Choose the colours of the focus screen', argumentHint: '[name]' })
-    const kept = await $.store.get('palette')
-    if (typeof kept === 'string') await update($, palette, () => kept)
+    await showKeptPalette($)
     await showLastReply($)
     const tick = async () => {
       if (isRefreshing) return
@@ -87,6 +93,7 @@ export const register: Register = on => {
     if (loaded.skip === undefined) {
       isUsersFailure = false
       await update($, failure, () => '')
+      await showKeptPalette($)
       await showLastReply($)
     }
     return loaded
@@ -103,7 +110,7 @@ export const register: Register = on => {
     const name = names.find(each => each.toLowerCase() === wanted)
     if (!name) return { text: `Palettes: ${names.join(', ')}. Choose one with /vega-palette NAME, or press ctrl+x c for the next one.` }
     await choose($, name)
-    return {}
+    return (await read($, mode)) === 'on' ? {} : { text: `The focus screen now uses ${name}.` }
   })
 
   on('ui.key', { component: 'Prompt', key: ['ctrl+x c'] }, async $ => {
@@ -194,7 +201,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { surface: 'terminal', component: 'AbovePrompt' }, async ($, e, next) => {
-    const { hasSurvey, isWorking, maxRows } = e.props
+    const { bodyColumns, hasSurvey, isWorking, maxRows } = e.props
     if ((await read($, mode)) !== 'on' || hasSurvey) return next(e)
 
     const { Box, Markdown, Text } = $.ui.resolve(e)
@@ -212,7 +219,7 @@ export const register: Register = on => {
     const isWhole = full || items.length === 1
     const hint = full ? 'ctrl+x n: short' : items.length > pages && !isWhole ? 'ctrl+x n: in full' : ''
     const kindWidth = Math.max(0, ...shown.map(({ kind }) => kind.length))
-    const taskWidth = Math.max(0, ...shown.map(({ task }) => task.length))
+    const taskWidth = Math.min(Math.floor(bodyColumns / 3), Math.max(0, ...shown.map(({ task }) => task.length)))
 
     return (
       <Box flexDirection="column">
@@ -223,6 +230,7 @@ export const register: Register = on => {
               {now && <Text color={colours.text}>{`  ${now.counts.running} running`}</Text>}
               {now && <Text color={colours.muted}>{` · ${now.counts.waiting} waiting · `}</Text>}
               {now && <Text color={colours.done}>{`${now.counts.finished} finished`}</Text>}
+              {now && now.counts.unshipped > 0 && <Text color={colours.needs}>{` · ${now.counts.unshipped} stuck or failed`}</Text>}
               {now && rows.length === 0 && <Text color={colours.muted}>{' · nothing needs you'}</Text>}
             </Text>
             {(await read($, isChoosing))
@@ -236,7 +244,7 @@ export const register: Register = on => {
             <Box flexDirection="row">
               <Box flexShrink={0}>
                 <Text bold color={item.kind === 'PAGE' ? colours.error : colours.needs}>{item.kind.padEnd(kindWidth)}</Text>
-                <Text bold color={colours.text}>{`  ${item.task.padEnd(taskWidth)}  `}</Text>
+                <Text bold color={colours.text}>{`  ${cut(item.task, taskWidth).padEnd(taskWidth)}  `}</Text>
               </Box>
               <Box flexGrow={1} flexShrink={1}>
                 <Text color={colours.text} wrap={isWhole || item.kind === 'PAGE' ? 'wrap' : 'truncate-end'}>{item.text}</Text>

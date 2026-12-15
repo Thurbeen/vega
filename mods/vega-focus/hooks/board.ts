@@ -8,12 +8,13 @@ export type Task = {
   status?: {
     phase?: string
     agentState?: string
+    result?: { outcome: string }
     declared?: Fact[]
     answered?: Record<string, unknown>
     conditions?: Condition[]
   }
 }
-export type Attention = { kind: string; task: string; summary: string }
+export type Attention = { id?: string; kind: string; task: string; summary: string }
 export type Row = Item & { others: number }
 
 const MISSION_CONTROL = 'vega'
@@ -44,15 +45,17 @@ function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[]
 
 export function boardOf(tasks: Task[], attention: Attention[]): Board {
   const workers = tasks.filter(({ metadata }) => metadata.name !== MISSION_CONTROL)
-  const finished = workers.filter(({ status }) => status?.phase === 'Concluded').length
+  const concluded = workers.filter(({ status }) => status?.phase === 'Concluded')
+  const finished = concluded.length
+  const unshipped = concluded.filter(({ status }) => ['stuck', 'failed'].includes(status?.result?.outcome ?? '')).length
   const running = workers.filter(({ status }) => status?.phase !== 'Concluded' && status?.agentState === 'working').length
-  const reported = attention.flatMap(({ kind, task, summary }): Item[] => {
-    const shown = FROM_ATTENTION[kind]
+  const reported = attention.flatMap(({ id, kind, task, summary }): Item[] => {
+    const shown = id?.includes('/Repair/Forge/') ? 'attention' : FROM_ATTENTION[kind]
     return shown && task !== MISSION_CONTROL ? [{ kind: shown, task, text: oneLine(summary) }] : []
   })
 
   return {
-    counts: { running, waiting: workers.length - running - finished, finished },
+    counts: { running, waiting: workers.length - running - finished, finished, unshipped },
     items: [...workers.flatMap(itemsOf), ...reported]
       .sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind)),
   }

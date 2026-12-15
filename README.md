@@ -61,12 +61,13 @@ agent or the checkout, uninstall, then install again.
 An opt-in mod for VEGA on Claude Code. The screen shows the input, VEGA's last
 reply or error, and an overview: how many workers run, wait and finished, then
 one line per worker that needs you. Those are Pages, decisions, worker
-questions, and what `fleet attention` reports: blocked workers, stuck results,
-failed checks, and changes to review or merge. Pages and errors show in full;
-workers that do not fit are named on the last line. Claude Code still draws its
-own permission prompts and questions, and commands you type (`/rename`, `! ls`)
-stay visible with their output. The mod reads Fleet every 5 seconds and makes
-no model request.
+questions, and what `fleet attention` reports: blocked workers, repairs, stuck
+results, failed checks, and changes to review or merge. Fleet sends the results
+of VEGA's own workers to VEGA, so a stuck one is only counted here. Pages and
+errors show in full; the last line names the workers that do not fit, as far as
+it goes. Claude Code still draws its own permission prompts and questions, and
+commands you type (`/rename`, `! ls`) stay visible with their output. The mod
+reads Fleet every 5 seconds and makes no model request.
 
 ```sh
 ./install.sh --focus-screen   # ./install.ps1 -FocusScreen
@@ -85,7 +86,8 @@ The palettes are Slate (the default), Doom, Phosphor, Paper, Frost and Terminal,
 which uses your Claude Code theme's colours. A palette colours the overview and
 the count under the input. The input's lines, hints, questions and permission
 prompts follow your Claude Code theme, so each palette but Terminal has a
-matching one. To use it for VEGA only, run in `workspace/`, then restart VEGA:
+matching one. The Paper and Frost themes need a light terminal; the Slate, Doom
+and Phosphor themes need a dark one. To use one for VEGA only, run in `workspace/`, then restart VEGA:
 
 ```sh
 jq '.theme = "custom:vega-focus:slate"' .claude/settings.local.json > settings.new

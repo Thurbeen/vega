@@ -271,10 +271,10 @@ def rows(screen):
     return [re.split(r'\s{2,}', line) for line in content(screen)]
 
 
-def task(name, labels=None, declared=(), answered=None, conditions=(), dispatch=True, phase='Briefed', agent='idle'):
+def task(name, labels=None, declared=(), answered=None, conditions=(), dispatch=True, phase='Briefed', agent='idle', outcome=None):
     return {'metadata': {'name': name, 'labels': {f'vega.fleet.dev/{k}': v for k, v in (labels or {}).items()}},
             'spec': {'dispatch': dispatch, 'workspace': []},
-            'status': {'phase': phase, 'agentState': agent, 'declared': list(declared), 'answered': answered or {},
+            'status': {'phase': phase, 'agentState': agent, **({'result': {'outcome': outcome}} if outcome else {}), 'declared': list(declared), 'answered': answered or {},
                        'conditions': list(conditions)}}
 
 
@@ -488,6 +488,16 @@ class Screen(NeedsClaude):
         terminal.say('/vega-palette nonesuch')
         terminal.see('Palettes: Slate, Doom, Phosphor, Paper, Frost, Terminal')
         self.assertTrue(terminal.paints(doom['background']), 'an unknown name changes nothing')
+        terminal.say('/clear')
+        terminal.see('nothing needs you', absent=['nonesuch'])
+        terminal.settle()
+        self.assertTrue(terminal.paints(doom['background']), 'the choice outlives a clear')
+        terminal.key('C-x', 'v')
+        terminal.see('Claude Code v')
+        terminal.say('/vega-palette phosphor')
+        terminal.see('The focus screen now uses Phosphor')
+        terminal.key('C-x', 'v')
+        terminal.see('nothing needs you')
         terminal.say('/vega-palette frost')
         terminal.see('Frost · ctrl')
         self.assertFalse((self.machine.home / '.claude/settings.json').exists()
@@ -533,6 +543,27 @@ class Screen(NeedsClaude):
         terminal.see('(?m)^ *\\S* *general-purpose +count the files', timeout=5)
         terminal.key('C-x', 'v')
         terminal.see('VEGA', absent=['count the files'], timeout=4)
+
+    def test_nothing_needs_you_is_said_only_when_it_is_true(self):
+        self.board(task('child', phase='Concluded', outcome='stuck'), task('fine', phase='Concluded', outcome='shipped'))
+        terminal = self.open()
+        terminal.see('2 finished · 1 stuck or failed')
+        stalled = {'type': 'NeedsAttention', 'status': 'True', 'reason': 'Stalled'}
+        self.board(task('opener'), task('sleeper', conditions=[stalled]),
+                   attention=[{'id': 'task/opener/Repair/Forge/MarkReadyFailed', 'kind': 'Repair', 'task': 'opener',
+                               'summary': 'MarkReadyFailed: the forge refused'},
+                              {'id': 'task/sleeper/Repair/Task/Stalled', 'kind': 'Repair', 'task': 'sleeper', 'summary': 'Stalled: twice'}])
+        screen = terminal.see(r'attention +opener +MarkReadyFailed: the forge refused', absent=['nothing needs you'])
+        self.assertIn('2 need you', screen)
+        self.assertRegex(screen, r'attention +sleeper +Stalled *│')
+
+    def test_a_long_worker_name_leaves_room_for_what_it_says(self):
+        name = 'a-worker-whose-name-goes-on-for-much-longer-than-anyone-would-like'
+        self.board(task(name, declared=[{'kind': 'Page', 'id': 'p', 'text': 'Checkout is down for every order'}]),
+                   task('asker', {'needs': 'pick one'}))
+        terminal = self.open()
+        terminal.see(r'PAGE +a-worker-whose\S*… +Checkout is down for every order')
+        terminal.see(r'needs you +asker +pick one')
 
     def test_a_small_window_keeps_the_needs_the_count_and_the_reply(self):
         self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': 'Checkout is down'}]),
