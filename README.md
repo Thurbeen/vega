@@ -78,7 +78,8 @@ fleet restart vega
 
 Claude Code loads the mod for `workspace/` only, straight from this checkout,
 so `git pull` and `fleet restart vega` update it. Installing adds the
-marketplace `vega` to your Claude Code user settings. Removing VEGA removes the
+marketplace `vega` to your Claude Code user settings; it names one checkout, so
+only the last one installed has the focus screen. Removing VEGA removes the
 mod too; to remove the mod alone, run in `workspace/`:
 
 ```sh

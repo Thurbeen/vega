@@ -285,6 +285,35 @@ class Screen(NeedsClaude):
         self.assertIn('Dispatched: fix-login, repair it (starting)',
                       content(again.see('Dispatched', absent=['SAYreply'])))
 
+    def test_the_reply_and_the_error_belong_to_the_conversation(self):
+        terminal = self.open()
+        terminal.say('SAYreply please')
+        terminal.see('Dispatched: fix-login', absent=['working'])
+        terminal.say('/rename my-board')
+        terminal.see('Session renamed', absent=['working'])
+        self.assertIn('Dispatched: fix-login', terminal.screen(), 'a local command keeps the reply')
+        terminal.say('SAYerror please')
+        terminal.see('API Error: 400')
+        for _ in range(2):
+            terminal.say('/vega-focus')
+            time.sleep(1)
+        terminal.see('API Error: 400', absent=['SAYerror'])
+        terminal.say('/clear')
+        terminal.see('manual mode on', absent=['API Error', 'a turn failed', 'Dispatched'])
+        first = next(f for f in (self.machine.home / '.claude/projects').glob('*/*.jsonl') if 'SAYreply' in f.read_text())
+        terminal.say('SAYlong please')
+        terminal.see(r'Row 40\.|more', absent=['working'])
+        terminal.say(f'/resume {first.stem}')
+        terminal.see('API Error: 400', absent=[r'Row \d+\.', 'a turn failed'])
+
+    def test_a_malformed_fact_does_not_stop_the_board(self):
+        self.board(task('pager', declared=[{'kind': 'Page', 'severity': 'high'}, {'kind': 'Question', 'id': 'q7', 'text': 5}]),
+                   task('plain', {'needs': 'pick one'}))
+        screen = self.open().see('pick one')
+        self.assertRegex(screen, r'PAGE +pager +Page')
+        self.assertRegex(screen, r'needs you +pager +q7')
+        self.assertNotIn('Fleet cannot be read', screen)
+
     def test_control_characters_hide_nothing(self):
         self.board(task('plain', {'needs': 'pick one'}),
                    task('coloured', declared=[{'kind': 'Question', 'id': 'q', 'text': 'is \x1b[31mred\x1b[0m\x07\x00 \x9bfine?'}]))
@@ -319,7 +348,7 @@ class Screen(NeedsClaude):
         terminal.see('Fleet cannot be read')
         terminal.key('C-x', 'C-a')
         terminal.see('plugin panel hidden', timeout=3)
-        terminal.see('Fleet cannot be read · the last turn failed', timeout=3)
+        terminal.see('Fleet cannot be read · a turn failed', timeout=3)
 
     def test_the_board_matches_the_status_digest_without_a_model_request(self):
         terminal = self.open()
@@ -465,11 +494,18 @@ class Delivery(NeedsFleet):
                           absent=['working'])
         self.assertNotIn('half of the login page works', screen, 'a relayed message is hidden')
         self.assertIn('API Error: 400', screen, "a worker's turn keeps the error of the user's own")
+        vega.say('SAYreply please')
+        vega.see('Dispatched: fix-login', absent=['API Error', 'working'])
+        for comment, shown, gone in [('SAYerror', 'a turn failed', 'no such text'),
+                                     ('SAYreply', 'Dispatched: fix-login', 'a turn failed')]:
+            fact = {'kind': 'Comment', 'id': f'c-{comment}', 'text': f'{comment} from the worker'}
+            self.sh(f'fleet declare fix-login --json {shlex.quote(json.dumps(fact))}')
+            vega.see(shown, absent=[gone, 'working'])
         page = {'kind': 'Page', 'id': 'p1', 'severity': 'high', 'text': 'Checkout is down'}
         self.sh(f'fleet declare fix-login --json {shlex.quote(json.dumps(page))}')
         vega.see(r'PAGE +fix-login +Checkout is down')
         vega.key('C-o')
-        vega.see('half of the login page works')
+        vega.see('SAYreply from the worker')
 
 
 class Installer(NeedsFleet):

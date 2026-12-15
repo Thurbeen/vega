@@ -33,14 +33,20 @@ async function refresh($: EngineInterface) {
   }
 }
 
+async function showLastReply($: EngineInterface) {
+  const last = (await $.session.messages()).filter(({ role, text }) => role === 'assistant' && text !== '').at(-1)
+  await update($, reply, () => printable(last?.text ?? ''))
+}
+
 export const register: Register = on => {
   let isRefreshing = false
   let apiError = ''
+  let isUsersTurn = false
+  let isUsersFailure = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'vega-focus', description: 'Leave or enter the focus screen' })
-    const last = (await $.session.messages()).filter(({ role, text }) => role === 'assistant' && text !== '').at(-1)
-    if (last) await update($, reply, () => printable(last.text))
+    await showLastReply($)
     const tick = async () => {
       if (isRefreshing) return
       isRefreshing = true
@@ -50,6 +56,16 @@ export const register: Register = on => {
     void tick()
     $.clock.every(REFRESH_MS, () => void tick())
     return next(e)
+  })
+
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    if (loaded.skip === undefined) {
+      isUsersFailure = false
+      await update($, failure, () => '')
+      await showLastReply($)
+    }
+    return loaded
   })
 
   on('command.run', { command: 'vega-focus' }, async $ => {
@@ -72,6 +88,8 @@ export const register: Register = on => {
       await update($, mode, now => (now === 'transcript' ? 'on' : now))
       await update($, reply, () => '')
       await update($, failure, () => '')
+      isUsersTurn = true
+      isUsersFailure = false
     }
     return next(e)
   })
@@ -89,8 +107,15 @@ export const register: Register = on => {
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       const why = hasFailed ? apiError || `The turn ended: ${e.reason}` : ''
       apiError = ''
-      if (hasFailed) await update($, failure, () => printable(why))
-      else if (e.answer !== '') await update($, reply, () => printable(e.answer))
+      if (hasFailed) {
+        isUsersFailure ||= isUsersTurn
+        await update($, failure, () => printable(why))
+      } else if (e.reason === 'answer') {
+        if (isUsersTurn) isUsersFailure = false
+        if (!isUsersFailure) await update($, failure, () => '')
+        if (e.answer !== '') await update($, reply, () => printable(e.answer))
+      }
+      isUsersTurn = false
     }
     return next(e)
   })
@@ -108,7 +133,7 @@ export const register: Register = on => {
     const count = (await read($, items)).length
     const errors = [
       ...((await read($, unreadable)) ? ['Fleet cannot be read'] : []),
-      ...((await read($, failure)) ? ['the last turn failed'] : []),
+      ...((await read($, failure)) ? ['a turn failed'] : []),
     ]
     if (count === 0 && errors.length === 0) return <Box />
     return (

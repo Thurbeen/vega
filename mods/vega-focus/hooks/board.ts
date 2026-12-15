@@ -1,7 +1,7 @@
 import type { Item, Kind } from '../types'
 import { printable } from './printable'
 
-type Fact = { kind: string; id: string; text?: string }
+type Fact = { kind: string; id?: unknown; text?: unknown }
 type Condition = { type: string; status: string; reason?: string }
 export type Task = {
   metadata: { name: string; labels?: Record<string, string> }
@@ -17,6 +17,7 @@ const MISSION_CONTROL = 'vega'
 const URGENCY: Kind[] = ['PAGE', 'needs you', 'blocked', 'attention']
 
 const oneLine = (text: string) => printable(text.replace(/\s+/g, ' ')).trim()
+const wording = ({ kind, id, text }: Fact) => [text, id].find(value => typeof value === 'string') ?? kind
 
 function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[] {
   const { declared = [], answered = {}, conditions = [] } = status
@@ -24,11 +25,11 @@ function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[]
   const decision = labels['vega.fleet.dev/needs']
 
   return [
-    ...declared.filter(fact => fact.kind === 'Page').map(page => item('PAGE', page.text ?? page.id)),
+    ...declared.filter(fact => fact.kind === 'Page').map(page => item('PAGE', wording(page))),
     ...(decision ? [item('needs you', decision)] : []),
     ...declared
-      .filter(fact => fact.kind === 'Question' && !(fact.id in answered))
-      .map(question => item('needs you', question.text ?? question.id)),
+      .filter(fact => fact.kind === 'Question' && !(String(fact.id) in answered))
+      .map(question => item('needs you', wording(question))),
     ...conditions
       .filter(({ type, status }) => type === 'NeedsAttention' && status === 'True')
       .map(({ reason }) => item('attention', reason ?? 'needs attention')),
