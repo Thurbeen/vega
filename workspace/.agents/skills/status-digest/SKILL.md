@@ -23,8 +23,8 @@ fleet list task --json | jq -r 'def clean: tostring | gsub("\\s"; "_"); .[] | se
 | `ws:URL` | A workspace URL; Tasks on one repository may overlap (see task-intake). |
 | `ask:ID` | A worker Question not yet answered: `fleet send NAME --answers ID TEXT`. |
 | `page:ID` | The worker paged: an incident needs a person now. Fleet relays no Page, so tell the user as soon as the digest shows it. |
-| `art:ID@REV,TYPE,URL` | An Artifact the worker declared for review: its current revision, its type and its first view, `-` when it has none. Whitespace in a worker's value shows as `_`. task-status finds the Artifact a pasted link views. |
-| `thread:t-N,ID,AGE,WHO` | A feedback thread on Artifact `ID`, its age since the last message (`m`, `h` or `d`), and who it waits on: `worker` owes a reply, never resend it; `user` may answer the worker's reply. A resolved thread is not shown. |
+| `art:ID@REVISION,TYPE,URL` | An Artifact the worker declared: its current revision, its type and its first view, `-` when it has none. Whitespace in a worker's value shows as `_`. task-status finds the Artifact a pasted link views. |
+| `thread:t-<n>,ID,AGE,WHO` | A thread on Artifact `ID`, its age since the last message (`m`, `h` or `d`), and who it waits on: `worker` when it is `open`, so never resend it; `user` when it is `replied`. A `resolved` thread is not shown. |
 | `cr:URL` | A change the Task declared, so the Task that owns it. |
 | `result:` | The worker's claimed outcome; verify it with task-status. |
 | `amended` | An amendment waits for the worker's answer; its earlier result no longer counts. |

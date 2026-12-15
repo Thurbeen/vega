@@ -70,12 +70,12 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 - **Never waits.** Workers carry `gateway.fleet.dev/parent` labels, so Fleet
   relays their Questions, Comments, Drafts, Artifacts and results into VEGA's
   inbox.
-- **Artifacts are reviewed through VEGA.** A worker publishes a plan, design,
-  doc or report as an Artifact, in revisions; VEGA shows each one with its
-  link and never edits it. What you say about it, or next to its pasted link,
-  goes back with `fleet send --about` as a thread on the worker's Task, with
-  `--anchor` for a passage you quote. The digest lists each thread and who it
-  waits on until it is settled.
+- **Artifacts are reviewed through VEGA.** A worker declares a plan, design,
+  doc or report as an Artifact, in revisions; VEGA shows each revision with
+  the URL of its views and never edits it. What you say about it, or next to
+  its pasted link, goes back with `fleet send --about` as a thread on the
+  worker's Task, with `--anchor` for text you quote. The digest lists each
+  thread and who it waits on until the worker settles it.
 - **Fleet is the memory.** Order, limits and pending decisions are
   `vega.fleet.dev/*` labels on the Tasks; held work has `dispatch` false. A
   cleared or restarted VEGA rebuilds its state from the

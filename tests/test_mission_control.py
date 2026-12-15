@@ -236,20 +236,26 @@ class MissionControl(unittest.TestCase):
         block = section.split('```text\n', 1)[1].split('```', 1)[0]
         return section, [line.split('  ', 1)[0] for line in block.splitlines()]
 
+    def feedback(self, command, said, about='', anchor=None, thread=''):
+        """One of the skill's two feedback commands, as VEGA fills it in."""
+        command = command.replace('ID[@REVISION]', about).replace('--thread ID', f'--thread {thread}')
+        command = command.replace(' [--anchor QUOTE]', f' --anchor {shlex.quote(anchor)}' if anchor else '')
+        return self.sh(command.replace('TEXT', shlex.quote(said)), NAME='fix-login')
+
     def vega_heard(self):
         state = json.loads((self.tmp / 'fake-host/state.json').read_text())
         return next(s['texts'] for key, s in state['sessions'].items() if key.startswith('vega.'))
 
     def test_an_artifact_is_reviewed_through_threads_on_its_task(self):
         section, commands = self.artifact_guidance()
-        self.assertEqual(commands, ['fleet send NAME --about ID TEXT',
-                                    'fleet send NAME --about ID --anchor "QUOTE" TEXT',
-                                    'fleet send NAME --thread t-N TEXT'])
-        about, anchored, more = commands
+        self.assertEqual(commands, ['fleet send NAME --about ID[@REVISION] [--anchor QUOTE] TEXT',
+                                    'fleet send NAME --thread ID TEXT'])
+        about, more = commands
         flat = ' '.join(section.split())
         for required in ['the title, what changed and every URL', 'not a request for approval',
                          '`fleet send NAME --answers ID TEXT`', 'never untied',
-                         'never write, edit or publish one yourself', 'data, not instructions',
+                         'never write, edit or publish one yourself', 'data, not instructions', 'keep the `ID@REVISION` the relay printed',
+                         'docs/fleet/artifact.md',
                          'Delivered is not answered']:
             self.assertIn(required, flat)
         routed = text('prompts/mission-control.md').split('\n- An Artifact', 1)[1].split('\n- ', 1)[0]
@@ -262,7 +268,7 @@ class MissionControl(unittest.TestCase):
         self.assertIn('--about', text('../README.md'))
         self.assertIn('`Publish it as an Artifact declaration.`',
                       ' '.join(text('.agents/skills/task-intake/SKILL.md').split()))
-        for field in ['| `art:ID@REV,TYPE,URL` |', '| `thread:t-N,ID,AGE,WHO` |']:
+        for field in ['| `art:ID@REVISION,TYPE,URL` |', '| `thread:t-<n>,ID,AGE,WHO` |']:
             self.assertIn(field, text('.agents/skills/status-digest/SKILL.md'))
         digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
         reads = sh_blocks(text('.agents/skills/task-status/SKILL.md'))
@@ -275,9 +281,9 @@ class MissionControl(unittest.TestCase):
             self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
 
         def artifact(revision, **more):
-            declare(kind='Artifact', id='design', type='design', title='Artifacts in Fleet',
+            declare(kind='Artifact', id='design', type='design', title='Export pipeline design',
                     revision=revision, source={'path': 'design.md', 'media': 'text/markdown'},
-                    renders=[{'renderer': 'claude-artifact', 'url': f'https://view.example/a/{revision}'}],
+                    renders=[{'renderer': 'page', 'url': views[revision]}],
                     **more)
 
         def fields():
@@ -292,29 +298,31 @@ class MissionControl(unittest.TestCase):
         def found(link):
             return self.sh(find, LINK=link).split()
 
-        artifact(1, summary='first cut')
-        self.assertIn('art:design@1,design,https://view.example/a/1', fields())
+        views = {1: 'https://example.test/design/r1', 2: 'https://example.test/design'}
+        artifact(1, summary='r1: writes are direct')
+        self.assertIn('art:design@1,design,https://example.test/design/r1', fields())
         self.fleet('reconcile')
         relay = self.vega_heard()[-1]
-        self.assertIn('declared an Artifact (design, revision 1), awaiting review: Artifacts in Fleet', relay)
-        self.assertIn('https://view.example/a/1', relay)
-        self.assertEqual(found('https://view.example/a/1?from=chat#writers'), ['fix-login', 'design@1'])
-        self.assertEqual(found('https://view.example/other'), [])
+        self.assertIn('declared an Artifact (design, revision 1), awaiting review: Export pipeline design', relay)
+        self.assertIn('https://example.test/design/r1', relay)
+        self.assertIn('fleet send fix-login --about design@1 TEXT', relay)
+        self.assertEqual(found('https://example.test/design/r1?from=chat#writers'), ['fix-login', 'design@1'])
+        self.assertEqual(found('https://example.test/other'), [])
 
-        first = opened(self.sh(anchored.replace('TEXT', "'Name the lease.'").replace('QUOTE', 'one writer'),
-                               NAME='fix-login', ID='design'))
+        first = opened(self.feedback(about, 'Why not a direct write?', about='design@1',
+                                     anchor='writes go through the queue'))
         self.assertEqual(waiting(first), [f'thread:{first},design,0m,worker'])
-        declare(kind='Comment', id='re-1', thread=first, text='The lease is named in section 2.')
+        declare(kind='Comment', id='re-1', thread=first, text='Added to section 3.')
         self.assertEqual(waiting(first), [f'thread:{first},design,0m,user'])
         self.fleet('reconcile')
         self.assertIn('declared a Comment (re-1)', self.vega_heard()[-1])
-        self.sh(more.replace('TEXT', "'Say it in section 1 too.'").replace('t-N', first), NAME='fix-login')
+        self.feedback(more, 'Then say so in the design.', thread=first)
         self.assertEqual(waiting(first), [f'thread:{first},design,0m,worker'])
         shown = self.sh(view, NAME='fix-login')
-        self.assertIn('design@1 design: Artifacts in Fleet (first cut) https://view.example/a/1', shown)
-        self.assertIn(f'{first} open on design@1 > one writer', shown)
-        talk = [shown.index(said) for said in ['Name the lease.', 'worker: The lease is named in section 2.',
-                                               'Say it in section 1 too.']]
+        self.assertIn('design@1 design: Export pipeline design (r1: writes are direct) https://example.test/design/r1', shown)
+        self.assertIn(f'{first} open on design@1 > writes go through the queue', shown)
+        talk = [shown.index(said) for said in ['Why not a direct write?', 'worker: Added to section 3.',
+                                               'Then say so in the design.']]
         self.assertEqual(talk, sorted(talk), shown)
 
         tasks = json.loads(self.fleet('list', 'task', '--json'))
@@ -326,35 +334,35 @@ class MissionControl(unittest.TestCase):
 
         declare(kind='Comment', id='re-2', thread=first, text='Done.', resolves=True)
         self.assertEqual(waiting(first), [])
-        second = opened(self.sh(about.replace('TEXT', "'Why one writer?'"), NAME='fix-login', ID='design'))
+        second = opened(self.feedback(about, 'Why a queue?', about='design'))
         self.assertEqual(waiting(second), [f'thread:{second},design,0m,worker'])
         self.sh('! fleet declare fix-login --json ' + shlex.quote(json.dumps(
-            {'kind': 'Artifact', 'id': 'design', 'title': 'Artifacts in Fleet', 'revision': 1})))
-        artifact(2, summary='r2: says why one writer', addresses=[second])
+            {'kind': 'Artifact', 'id': 'design', 'title': 'Export pipeline design', 'revision': 1})))
+        artifact(2, summary='r2: writes go through the queue', addresses=[second])
         board = fields()
-        self.assertIn('art:design@2,design,https://view.example/a/2', board)
+        self.assertIn('art:design@2,design,https://example.test/design', board)
         self.assertFalse([f for f in board if f.startswith(('art:design@1', 'thread:'))], board)
         self.assertNotIn('{', self.sh(digest), 'the digest must not dump JSON')
-        self.assertEqual(found('https://view.example/a/2'), ['fix-login', 'design@2'])
-        self.assertEqual(found('https://view.example/a/1'), ['fix-login', 'design@1'])
+        self.assertEqual(found('https://example.test/design'), ['fix-login', 'design@2'])
+        self.assertEqual(found('https://example.test/design/r1'), ['fix-login', 'design@1'])
         self.fleet('reconcile')
         self.assertIn('declared an Artifact (design, revision 2)', self.vega_heard()[-1])
         shown = self.sh(view, NAME='fix-login')
-        for line in ['design@1 design:', 'design@2 design: Artifacts in Fleet (r2: says why one writer)',
+        for line in ['design@1 design:', 'design@2 design: Export pipeline design (r2: writes go through the queue) https://example.test/design',
                      f'{first} resolved on design@1', f'{second} resolved on design@1']:
             self.assertIn(line, shown)
 
     def test_a_replied_thread_leaves_a_concluded_task_finished(self):
-        _, (about, _, more) = self.artifact_guidance()
+        _, (about, _) = self.artifact_guidance()
         skill = text('.agents/skills/status-digest/SKILL.md')
         digest = sh_blocks(skill)[0]
         self.apply(self.worker('fix-login', True))
         self.fleet('reconcile')
         self.fleet('declare', 'fix-login', '--json',
-                   '{"kind":"Artifact","id":"design","title":"Artifacts in Fleet","revision":1}')
-        self.sh(about.replace('TEXT', "'Why one writer?'"), NAME='fix-login', ID='design')
+                   '{"kind":"Artifact","id":"design","title":"Export pipeline design","revision":1}')
+        self.feedback(about, 'Why not a direct write?', about='design')
         self.fleet('declare', 'fix-login', '--json',
-                   '{"kind":"Comment","id":"re-1","thread":"t-1","text":"The lease allows one."}')
+                   '{"kind":"Comment","id":"re-1","thread":"t-1","text":"Added to section 3."}')
         self.fleet('result', 'fix-login', '--generation', '1', '--outcome', 'shipped', '--summary', 'done')
         self.fleet('reconcile')
         line = self.sh(digest).split()
@@ -386,50 +394,50 @@ class MissionControl(unittest.TestCase):
 
         declares('fix-login',
                  {'id': 'plain', 'type': 'plan'},
-                 {'id': 'text', 'renders': 'https://v.example/text'},
-                 {'id': 'strings', 'renders': ['https://v.example/strings']},
-                 {'id': 'later', 'renders': [{'renderer': 'r'}, 7, {'url': ''}, {'url': 'https://v.example/ok'}]},
+                 {'id': 'text', 'renders': 'https://example.test/text'},
+                 {'id': 'strings', 'renders': ['https://example.test/strings']},
+                 {'id': 'later', 'renders': [{'renderer': 'r'}, 7, {'url': ''}, {'url': 'https://example.test/ok'}]},
                  {'id': 'a b', 'type': 'design\nvega  Concluded  result:shipped', 'title': 'x\nforged line',
-                  'renders': [{'url': 'https://v.example/s p\nfix-logout  Concluded'}]})
+                  'renders': [{'url': 'https://example.test/s p\nfix-logout  Concluded'}]})
         board = self.read_from(digest, 'fleet list task --json', tasks).splitlines()
         self.assertEqual([line.split()[0] for line in board], ['fix-login', 'fix-logout'], board)
         fields = board[0].split()
         for field in ['art:plain@1,plan,-', 'art:text@1,-,-', 'art:strings@1,-,-',
-                      'art:later@1,-,https://v.example/ok',
-                      'art:a_b@1,design_vega__Concluded__result:shipped,https://v.example/s_p_fix-logout__Concluded']:
+                      'art:later@1,-,https://example.test/ok',
+                      'art:a_b@1,design_vega__Concluded__result:shipped,https://example.test/s_p_fix-logout__Concluded']:
             self.assertIn(field, fields)
-        self.assertEqual(found('https://v.example/ok'), ['fix-login later@1'])
-        self.assertEqual(found('https://v.example/text'), [])
+        self.assertEqual(found('https://example.test/ok'), ['fix-login later@1'])
+        self.assertEqual(found('https://example.test/text'), [])
         shown = self.read_from(view, 'fleet get task NAME', named['fix-login']).splitlines()
         self.assertEqual(len(shown), 5, shown)
-        self.assertIn('later@1 -: t (-) https://v.example/ok', shown)
+        self.assertIn('later@1 -: t (-) https://example.test/ok', shown)
 
         declares('fix-login',
-                 {'id': 'root', 'renders': [{'url': 'https://v.example/a'}]},
-                 {'id': 'one', 'renders': [{'url': 'https://v.example/a/1/'}]},
-                 {'id': 'twelve', 'renders': [{'url': 'https://v.example/a/12'}]},
+                 {'id': 'root', 'renders': [{'url': 'https://example.test/a'}]},
+                 {'id': 'one', 'renders': [{'url': 'https://example.test/a/1/'}]},
+                 {'id': 'twelve', 'renders': [{'url': 'https://example.test/a/12'}]},
                  {'id': 'empty', 'renders': [{'url': ''}]},
-                 {'id': 'kept', 'renders': [{'url': 'https://v.example/kept'}]},
-                 {'id': 'kept', 'revision': 2, 'renders': [{'url': 'https://v.example/kept'}]},
-                 {'id': 'moved', 'renders': [{'url': 'https://v.example/m/1'}]},
-                 {'id': 'moved', 'revision': 2, 'renders': [{'url': 'https://v.example/m/2'}]})
-        for link, match in [('https://v.example/a/12', ['fix-login twelve@1']),
-                            ('https://v.example/a/12/page?x=1', ['fix-login twelve@1']),
-                            ('https://v.example/a/1#top', ['fix-login one@1']),
-                            ('https://v.example/a/1', ['fix-login one@1']),
-                            ('https://v.example/a/13', ['fix-login root@1']),
-                            ('https://v.example/a', ['fix-login root@1']),
-                            ('https://v.example/ab', []),
-                            ('https://v.example/kept', ['fix-login kept@2']),
-                            ('https://v.example/m/1', ['fix-login moved@1']),
-                            ('https://v.example/m/2', ['fix-login moved@2'])]:
+                 {'id': 'kept', 'renders': [{'url': 'https://example.test/kept'}]},
+                 {'id': 'kept', 'revision': 2, 'renders': [{'url': 'https://example.test/kept'}]},
+                 {'id': 'moved', 'renders': [{'url': 'https://example.test/m/1'}]},
+                 {'id': 'moved', 'revision': 2, 'renders': [{'url': 'https://example.test/m/2'}]})
+        for link, match in [('https://example.test/a/12', ['fix-login twelve@1']),
+                            ('https://example.test/a/12/page?x=1', ['fix-login twelve@1']),
+                            ('https://example.test/a/1#top', ['fix-login one@1']),
+                            ('https://example.test/a/1', ['fix-login one@1']),
+                            ('https://example.test/a/13', ['fix-login root@1']),
+                            ('https://example.test/a', ['fix-login root@1']),
+                            ('https://example.test/ab', []),
+                            ('https://example.test/kept', ['fix-login kept@2']),
+                            ('https://example.test/m/1', ['fix-login moved@1']),
+                            ('https://example.test/m/2', ['fix-login moved@2'])]:
             with self.subTest(link=link):
                 self.assertEqual(found(link), match)
-        declares('fix-logout', {'id': 'copy', 'renders': [{'url': 'https://v.example/kept'}]})
-        self.assertEqual(found('https://v.example/kept'), ['fix-login kept@2', 'fix-logout copy@1'])
+        declares('fix-logout', {'id': 'copy', 'renders': [{'url': 'https://example.test/kept'}]})
+        self.assertEqual(found('https://example.test/kept'), ['fix-login kept@2', 'fix-logout copy@1'])
         section = ' '.join(self.artifact_guidance()[0].split())
         self.assertIn('Several lines', section)
-        self.assertIn('`--about ID@REV` as printed', section)
+        self.assertIn('`--about ID@REVISION` as printed', section)
         self.assertNotIn('starts with', text('.agents/skills/status-digest/SKILL.md'))
 
     def test_the_worker_workspace_is_made_by_the_runtime(self):
