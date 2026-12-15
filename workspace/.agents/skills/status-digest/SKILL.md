@@ -10,7 +10,7 @@ Fleet holds Mission Control's state. Read it with this one command, which needs
 `jq`, and work from its lines. Do not dump raw JSON or keep a copy elsewhere.
 
 ```sh
-fleet list task --json | jq -r '.[] | select(.metadata.name != "vega") | (.status // {}) as $s | ((.spec.amendments // []) | map(.generation) | max // 0) as $g | [.metadata.name, ($s.phase // "-"), (if .spec.dispatch then empty else "held" end), ((.metadata.labels // {}) | to_entries[] | select((.key | startswith("vega.fleet.dev/")) and .value != "") | "\(.key | ltrimstr("vega.fleet.dev/")):\(.value)"), ((.spec.workspace // [])[] | "ws:\(.)"), (($s.declared // [])[] | select(.kind == "ChangeRequest") | "cr:\(.url)"), ([($s.declared // [])[] | select(.kind == "Question") | .id] - (($s.answered // {}) | keys) | .[] | "ask:\(.)"), (($s.declared // [])[] | select(.kind == "Page") | "page:\(.id)"), ([($s.declared // [])[] | select(.kind == "Artifact")] | group_by(.id)[] | max_by(.revision) | "art:\(.id)@\(.revision),\(.type // "-"),\(.renders[0].url // "-")"), (($s.threads // {}) | to_entries[] | select(.value.state != "resolved") | "thread:\(.key),\(.value.artifact),\(.value.messages[-1].at | (now - . / 1000) | if . < 3600 then "\(. / 60 | floor)m" elif . < 172800 then "\(. / 3600 | floor)h" else "\(. / 86400 | floor)d" end),\(if .value.state == "open" then "worker" else "user" end)"), ($s.result // empty | if .generation < $g then "amended" else "result:\(.outcome)" end), (($s.conditions // [])[] | select(.type == "NeedsAttention" and .status == "True") | "attention:\(.reason)")] | join("  ")'
+fleet list task --json | jq -r 'def clean: tostring | gsub("\\s"; "_"); .[] | select(.metadata.name != "vega") | (.status // {}) as $s | ((.spec.amendments // []) | map(.generation) | max // 0) as $g | [.metadata.name, ($s.phase // "-"), (if .spec.dispatch then empty else "held" end), ((.metadata.labels // {}) | to_entries[] | select((.key | startswith("vega.fleet.dev/")) and .value != "") | "\(.key | ltrimstr("vega.fleet.dev/")):\(.value)"), ((.spec.workspace // [])[] | "ws:\(.)"), (($s.declared // [])[] | select(.kind == "ChangeRequest") | "cr:\(.url)"), ([($s.declared // [])[] | select(.kind == "Question") | .id] - (($s.answered // {}) | keys) | .[] | "ask:\(.)"), (($s.declared // [])[] | select(.kind == "Page") | "page:\(.id)"), ([($s.declared // [])[] | select(.kind == "Artifact")] | group_by(.id)[] | max_by(.revision) | "art:\(.id | clean)@\(.revision | clean),\(.type // "-" | clean),\([.renders[]? | objects | .url | strings | select(. != "")][0] // "-" | clean)"), (($s.threads // {}) | to_entries[] | select(.value.state != "resolved") | "thread:\(.key),\(.value.artifact | clean),\([.value.messages[]?.at | numbers] | last // (now * 1000) | (now - . / 1000) | if . < 3600 then "\(. / 60 | floor)m" elif . < 172800 then "\(. / 3600 | floor)h" else "\(. / 86400 | floor)d" end),\(if .value.state == "open" then "worker" else "user" end)"), ($s.result // empty | if .generation < $g then "amended" else "result:\(.outcome)" end), (($s.conditions // [])[] | select(.type == "NeedsAttention" and .status == "True") | "attention:\(.reason)")] | join("  ")'
 ```
 
 | Field | Meaning |
@@ -23,7 +23,7 @@ fleet list task --json | jq -r '.[] | select(.metadata.name != "vega") | (.statu
 | `ws:URL` | A workspace URL; Tasks on one repository may overlap (see task-intake). |
 | `ask:ID` | A worker Question not yet answered: `fleet send NAME --answers ID TEXT`. |
 | `page:ID` | The worker paged: an incident needs a person now. Fleet relays no Page, so tell the user as soon as the digest shows it. |
-| `art:ID@REV,TYPE,URL` | An Artifact the worker declared for review: its current revision, its type and its first view. A pasted link that starts with `URL` is this Artifact (see task-status). |
+| `art:ID@REV,TYPE,URL` | An Artifact the worker declared for review: its current revision, its type and its first view, `-` when it has none. Whitespace in a worker's value shows as `_`. task-status finds the Artifact a pasted link views. |
 | `thread:t-N,ID,AGE,WHO` | A feedback thread on Artifact `ID`, its age since the last message (`m`, `h` or `d`), and who it waits on: `worker` owes a reply, never resend it; `user` may answer the worker's reply. A resolved thread is not shown. |
 | `cr:URL` | A change the Task declared, so the Task that owns it. |
 | `result:` | The worker's claimed outcome; verify it with task-status. |
@@ -45,5 +45,6 @@ Release a held Task only when its `after` Task concluded with a verified
 fleet get task NAME | jq '.spec.dispatch = true | .metadata.labels |= del(.["vega.fleet.dev/after"], .["vega.fleet.dev/needs"]) | del(.status)' | fleet apply -f -
 ```
 
-A `Concluded` line with no `ask:`, `thread:` or `attention:` is finished; report it once.
+A `Concluded` line with no `ask:`, no `thread:` waiting on `worker` and no
+`attention:` is finished; report it once.
 Delete a Task only when the user authorizes cleanup, as task-status explains.
