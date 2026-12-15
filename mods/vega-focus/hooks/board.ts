@@ -1,5 +1,5 @@
 import type { Board, Item, Kind } from '../types'
-import { printable } from './printable'
+import { oneLine } from './printable'
 
 type Fact = { kind: string; id?: unknown; text?: unknown }
 type Condition = { type: string; status: string; reason?: string }
@@ -23,7 +23,6 @@ const FROM_ATTENTION: Record<string, Kind> = {
   Blocked: 'blocked', Outcome: 'stuck', Checks: 'checks', Review: 'review', Merge: 'merge',
 }
 
-const oneLine = (text: string) => printable(text.replace(/\s+/g, ' ')).trim()
 const wording = ({ kind, id, text }: Fact) => [text, id].find(value => typeof value === 'string') ?? kind
 
 function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[] {

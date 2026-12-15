@@ -3,12 +3,13 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Board, Mode } from '../types'
 import { boardOf, rowsOf } from './board'
-import type { Row } from './board'
 import { layoutOf } from './layout'
+import type { Line } from './layout'
 import { PALETTES, paletteNamed } from './palettes'
-import { printable } from './printable'
+import { oneLine, printable } from './printable'
 
 const REFRESH_MS = 5000
+const SHORT_TEXT = 40
 const CHOICE_SHOWN_MS = 6000
 const HIDDEN = [
   'UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress',
@@ -26,6 +27,10 @@ const unreadable = atom({ plugin: 'vega-focus', key: 'unreadable' } as const, ''
 
 const cut = (name: string, width: number) => (name.length > width ? `${name.slice(0, width - 1)}…` : name)
 
+const FULL_KEY = 'ctrl+x n'
+const fitted = (lines: number) =>
+  lines === Infinity ? { wrap: 'wrap' } as const : lines === 1 ? { wrap: 'truncate-end' } as const : { wrap: 'wrap', maxLines: lines } as const
+
 const isFromUser = ({ kind }: { kind: string }) => kind === 'composer' || kind === 'bridge'
 
 async function refresh($: EngineInterface) {
@@ -39,7 +44,7 @@ async function refresh($: EngineInterface) {
     await update($, unreadable, () => '')
   } catch (error) {
     await update($, unreadable, () =>
-      printable(`Fleet cannot be read: ${error instanceof Error ? error.message : String(error)}`))
+      oneLine(`Fleet cannot be read: ${error instanceof Error ? error.message : String(error)}`))
   }
 }
 
@@ -161,7 +166,7 @@ export const register: Register = on => {
       apiError = ''
       if (hasFailed) {
         isUsersFailure ||= wasUsersTurn
-        await update($, failure, () => printable(why))
+        await update($, failure, () => oneLine(why))
       } else if (e.reason === 'answer') {
         if (wasUsersTurn) isUsersFailure = false
         if (!isUsersFailure) await update($, failure, () => '')
@@ -185,7 +190,9 @@ export const register: Register = on => {
     if ((await read($, mode)) !== 'on') return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const colours = paletteNamed(await read($, palette))
-    const count = rowsOf((await read($, board))?.items ?? []).length
+    const items = (await read($, board))?.items ?? []
+    const count = rowsOf(items).length
+    const mayBeCut = items.length > 1 || (items[0]?.text.length ?? 0) > SHORT_TEXT
     const errors = [
       ...((await read($, unreadable)) ? ['Fleet cannot be read'] : []),
       ...((await read($, failure)) ? ['a turn failed'] : []),
@@ -194,6 +201,7 @@ export const register: Register = on => {
     return (
       <Text wrap="truncate-end" backgroundColor={colours.background}>
         {count > 0 && <Text bold color={colours.needs}>{count === 1 ? ' 1 needs you ' : ` ${count} need you `}</Text>}
+        {mayBeCut && <Text color={colours.muted}>{`· ${FULL_KEY} `}</Text>}
         {errors.length > 0 && <Text color={colours.error}>{` ${errors.join(' · ')} `}</Text>}
       </Text>
     )
@@ -213,7 +221,7 @@ export const register: Register = on => {
     const items = now?.items ?? []
     const rows = full ? items.map(item => ({ ...item, others: 0 })) : rowsOf(items)
     const layout = layoutOf(rows, errors, { maxRows, columns: bodyColumns, hasReply: text !== '', isFull: full })
-    const { arePagesWhole, areOthersWhole, isFramed, kindWidth, taskWidth, unnamed } = layout
+    const { isCut, isFramed, kindWidth, taskWidth, unnamed } = layout
 
     const counts = now && {
       running: `  ${now.counts.running} running`,
@@ -224,9 +232,8 @@ export const register: Register = on => {
     const isNaming = await read($, isChoosing)
     const aside = unread !== '' ? ' · as last read' : rows.length === 0 && !isNaming ? ' · nothing needs you' : ''
     const taken = `VEGA${Object.values(counts ?? {}).join('')}${aside}`.length
-    const key = full ? 'ctrl+x n: short' : 'ctrl+x n: in full'
-    const hasMore = full || (rows.length > 0 && !(arePagesWhole && areOthersWhole))
-    const hint = hasMore && taken + 2 + key.length <= bodyColumns - 4 ? key : ''
+    const key = full ? `${FULL_KEY}: short` : `${FULL_KEY}: in full`
+    const hint = !full && !isCut ? '' : taken + 2 + key.length <= bodyColumns - 4 ? key : FULL_KEY
     const header = (
       <Box flexDirection="row" justifyContent="space-between">
         <Text wrap="truncate-end">
@@ -246,27 +253,31 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
-    const line = (row: Row, isWhole: boolean) => (
+    const line = (row: Line) => (
       <Box flexDirection="row">
         <Box flexShrink={0}>
           <Text bold color={row.kind === 'PAGE' ? colours.error : colours.needs}>{row.kind.padEnd(kindWidth)}</Text>
           <Text bold color={colours.text}>{`  ${cut(row.task, taskWidth).padEnd(taskWidth)}  `}</Text>
         </Box>
         <Box flexGrow={1} flexShrink={1}>
-          <Text color={colours.text} wrap={isWhole ? 'wrap' : 'truncate-end'}>{row.text}</Text>
+          <Text color={colours.text} {...fitted(row.lines)}>{row.text}</Text>
         </Box>
         {row.others > 0 && <Box flexShrink={0}><Text color={colours.muted}>{` +${row.others}`}</Text></Box>}
       </Box>
     )
+    const errorLines = layout.errors.map(({ text: error, lines }) => (
+      <Text color={colours.error} {...fitted(lines)}><Text bold>error  </Text>{error}</Text>
+    ))
     const frame = isFramed ? { borderStyle: 'round', borderColor: colours.border } as const : {}
 
     return (
       <Box flexDirection="column">
         <Box flexDirection="column" paddingX={1} backgroundColor={colours.background} {...frame}>
           {isFramed && header}
-          {layout.pages.map(row => line(row, arePagesWhole))}
-          {errors.map(error => <Text color={colours.error}><Text bold>error  </Text>{error}</Text>)}
-          {layout.others.map(row => line(row, areOthersWhole))}
+          {full && errorLines}
+          {layout.pages.map(line)}
+          {!full && errorLines}
+          {layout.others.map(line)}
           {unnamed.length > 0 && <Text wrap="truncate-end" color={colours.needs}>{`${unnamed.length} more: `}<Text color={colours.text}>{unnamed.join(', ')}</Text></Text>}
           {!isFramed && layout.hasHeader && header}
         </Box>

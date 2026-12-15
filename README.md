@@ -63,13 +63,13 @@ reply or error, and an overview: how many workers run, wait and finished, then
 one line per worker that needs you. Those are Pages, decisions, worker
 questions, and what `fleet attention` reports: blocked workers, repairs, stuck
 results, failed checks, and changes to review or merge. Fleet sends the results
-of VEGA's own workers to VEGA, so a stuck one is only counted here. Pages show
-in full when they fit, else on one line each; the last line names the other
-workers that do not fit, as far as it goes. In a short window the frame and the
-counts give way to what needs you. Claude Code still draws its own permission
-prompts and questions, and commands you type (`/rename`, `! ls`) stay visible
-with their output. The mod reads Fleet every 5 seconds and makes no model
-request.
+of VEGA's own workers to VEGA, so a stuck one is only counted here. Pages and
+errors take the rows there are, the other workers one line each, and the last
+line names those that do not fit, as far as it goes. `ctrl+x n` shows every item
+in full. In a short window the frame and the counts give way to what needs you.
+Claude Code still draws its own permission prompts and questions, and commands
+you type (`/rename`, `! ls`) stay visible with their output. The mod reads Fleet
+every 5 seconds and makes no model request.
 
 ```sh
 ./install.sh --focus-screen   # ./install.ps1 -FocusScreen

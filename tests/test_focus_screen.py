@@ -247,7 +247,7 @@ def content(screen):
     """What is on screen beside the input box and the permission mode."""
     lines = [line.replace('[-]', '').strip(' \xa0│') for line in screen.split('\n')]
     return [line for line in lines if line and line != '❯' and not set(line) <= set('─╭╮╰╯ ')
-            and not re.fullmatch(r'\S+ manual mode on( · +\d+ needs? you)?|.*· /effort', line)]
+            and not re.fullmatch(r'\S+ manual mode on( · +\d+ needs? you)?( · ctrl\+x n)?|.*· /effort', line)]
 
 
 def channels(colour):
@@ -423,7 +423,7 @@ class Screen(NeedsClaude):
         terminal.resize(44)
         terminal.see('attention')
         overview, *shown = rows(terminal.see('waiter'))[:-1]
-        self.assertEqual(overview, ['VEGA', '0 running · 6 waiting · 0 finished', 'ctrl+x n: in full'])
+        self.assertEqual(overview, ['VEGA', '0 running · 6 waiting · 0 finished'])
         self.assertEqual(shown, [
             ['PAGE', 'pager', 'Checkout is down'],
             ['needs you', 'chooser', 'pick a region'],
@@ -598,6 +598,44 @@ class Screen(NeedsClaude):
             screen = terminal.see('Checkout is down', timeout=5)
             for text in [*also, 'a turn failed', '3 need you']:
                 self.assertIn(text, screen, height)
+
+    def test_a_long_page_fills_the_rows_there_are_and_says_there_is_more(self):
+        text = ' '.join(f'part-{i}' for i in range(100))
+        self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': text}]),
+                   task('asker', {'needs': 'pick one'}, declared=[{'kind': 'Question', 'id': 'q', 'text': 'and two'}]),
+                   task('child', phase='Concluded', outcome='stuck'))
+        terminal = self.open()
+        terminal.see('part-0')
+        for height, width, lines in [(30, 80, 6), (40, 90, 11), (30, 40, 6)]:
+            terminal.resize(height, width)
+            screen = terminal.see('pick one', timeout=5)
+            self.assertGreaterEqual(len(re.findall(r'(?m)^.*part-', screen)), lines, screen)
+            self.assertTrue('…' in screen or 'part-99' in screen, screen)
+            self.assertRegex(screen, r'need you · ctrl')
+        self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': text}]))
+        terminal.resize(30)
+        terminal.say('SAYerror please')
+        terminal.see('API Error: 400')
+        terminal.resize(18)
+        screen = terminal.see('API Error: 400', timeout=5)
+        self.assertIn('part-0', screen)
+        terminal.key('C-x', 'n')
+        terminal.see('API Error: 400', timeout=5)
+
+    def test_long_errors_and_wide_letters_leave_the_needs_in_sight(self):
+        self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': '注文がすべて失敗しています。' * 14}]),
+                   *[task(f'asker-{i}', {'needs': 'pick one'}) for i in range(3)])
+        terminal = self.open()
+        screen = terminal.see('注文')
+        for i in range(3):
+            self.assertIn(f'asker-{i}', screen)
+        self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': 'Checkout is down'}]),
+                   *[task(f'asker-{i}', {'needs': 'pick one'}) for i in range(2)])
+        terminal.see('Checkout is down')
+        (self.machine.bin / 'fleet').write_text('#!/bin/sh\nprintf "bad config\\nline 2\\nline 3\\nline 4\\nline 5\\nline 6\\n" >&2; exit 1\n')
+        screen = terminal.see(r'bad config line 2 line 3 line 4 line 5 line 6')
+        for needed in ['Checkout is down', 'asker-0', 'asker-1']:
+            self.assertIn(needed, screen)
 
     def test_many_long_pages_are_all_named(self):
         text = ' '.join(f'part-{i}' for i in range(30))
