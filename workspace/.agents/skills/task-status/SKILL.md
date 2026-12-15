@@ -1,6 +1,6 @@
 ---
 name: task-status
-description: Inspect one Task's state and worker evidence, steer it through Fleet, and check a recorded result. Load for completion checks, steering, unknown state or recovery investigation; use status-digest for routine status.
+description: Inspect one Task's state and worker evidence, steer it through Fleet, check a recorded result, and review a worker's Artifacts through feedback threads. Load for completion checks, steering, unknown state or recovery investigation, and when a worker declares an Artifact or the user comments on, asks about or pastes a link to one; use status-digest for routine status.
 license: MIT
 ---
 
@@ -78,34 +78,50 @@ Name a Finding or a Page in the report; quote no more than its first line.
 
 ## Artifacts and threads
 
-Fleet relays a child's Artifact as `Child Task NAME (uid UID) declared an
-Artifact (ID, revision N), awaiting review: TITLE`, then its summary and one
-URL per view. Show the user the title, what changed and every URL. An Artifact
-is not a request for approval: only a Question it names asks for one, and that
-is answered with `fleet send NAME --answers ID TEXT`.
+An Artifact is a plan, design, doc or report a worker publishes for review, in
+revisions. It is the worker's: never write, edit or publish one yourself.
+Fleet relays each revision as `Child Task NAME (uid UID) declared an Artifact
+(ID, revision N), awaiting review: TITLE`, then its summary and one URL per
+view. Show the user the title, what changed and every URL. An Artifact is not
+a request for approval: only a Question it names asks for one, answered with
+`fleet send NAME --answers ID TEXT`, which takes no `--about` or `--thread`.
 
 When the user comments on an Artifact, answers it or asks its worker about it,
-send the message tied to the Artifact, never untied:
+send their words tied to the Artifact, never untied:
 
 ```text
-fleet send NAME --about ID TEXT                    opens thread t-N on the current revision
-fleet send NAME --about ID --anchor "QUOTE" TEXT   comments on the quoted passage
+fleet send NAME --about ID TEXT                    opens a thread on the current revision
+fleet send NAME --about ID --anchor "QUOTE" TEXT   when the user quotes a passage
 fleet send NAME --thread t-N TEXT                  continues a thread
 ```
 
-`ID@REV` names an earlier revision. Fleet refuses an Artifact or a thread that
-does not exist. The digest shows the new thread as `thread:t-N`. Read a Task's
-threads in one line each:
+`ID@REV` names an earlier revision. The command prints the thread it opened,
+as `thread t-N on Artifact ID`. Fleet refuses an Artifact or a thread that
+does not exist.
+
+When the user pastes a link, find the Task and Artifact it views, then use
+`--about` for what they say with it:
 
 ```sh
-fleet get task NAME | jq -r '.status.threads // {} | to_entries[] | "\(.key) \(.value.state) \(.value.artifact)@\(.value.revision): \(.value.messages[-1].text | split("\n")[0])"'
+fleet list task --json | jq -r --arg link "LINK" '.[] | .metadata.name as $n | (.status.declared // [])[] | select(.kind == "Artifact" and any(.renders[]?; . as $r | $link | startswith($r.url))) | "\($n) \(.id)@\(.revision)"'
 ```
 
-The worker's reply arrives as a Comment. Show it against its thread: name the
-Artifact and the passage it answers. A thread is `open` until the worker
-replies, `replied` when the user may answer, and `resolved` when a reply or a
-new revision settles it; a new message re-opens it. Delivered is not answered:
-report a thread the digest still shows as `thread:`, and never send it again.
+No line means no Task declared that link: ask the user which Task they mean.
+
+Read one Task's Artifacts, every revision with its summary and links, then
+its threads with their state, quoted passage and messages in order:
+
+```sh
+fleet get task NAME | jq -r '(.status // {}) as $s | ($s.declared // []) as $d | ($d[] | select(.kind == "Artifact") | "\(.id)@\(.revision) \(.type // "-"): \(.title) (\((.summary // "-") | split("\n")[0])) \([.renders[]?.url] | join(" "))"), (($s.threads // {}) | to_entries[] | .key as $t | .value as $v | "\($t) \($v.state) on \($v.artifact)@\($v.revision)\(if $v.anchor then " > \($v.anchor)" else "" end)", ([($v.messages[] | {n: (.declared - 0.5), who: .from, text}), ($d | to_entries[] | select(.value.kind == "Comment" and .value.thread == $t) | {n: .key, who: "worker", text: .value.text})] | sort_by(.n)[] | "  \(.who): \(.text | split("\n")[0])"))'
+```
+
+The worker's reply arrives as an ordinary Comment that does not name its
+thread: find it under its thread in that read, and show it to the user
+against the Artifact and the passage it answers. A thread is `open` until the
+worker replies, `replied` when the user may answer, and `resolved` when a
+reply or a new revision settles it; a new message re-opens it. Delivered is
+not answered: report a thread the digest shows waiting on `worker`, and never
+send it again.
 
 ## Declared changes
 

@@ -69,7 +69,13 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
   reports. Its rules are in [workspace/AGENTS.md](workspace/AGENTS.md).
 - **Never waits.** Workers carry `gateway.fleet.dev/parent` labels, so Fleet
   relays their Questions, Comments, Drafts, Artifacts and results into VEGA's
-  inbox. Feedback on an Artifact goes back as a thread on its Task.
+  inbox.
+- **Artifacts are reviewed through VEGA.** A worker publishes a plan, design,
+  doc or report as an Artifact, in revisions; VEGA shows each one with its
+  link and never edits it. What you say about it, or next to its pasted link,
+  goes back with `fleet send --about` as a thread on the worker's Task, with
+  `--anchor` for a passage you quote. The digest lists each thread and who it
+  waits on until it is settled.
 - **Fleet is the memory.** Order, limits and pending decisions are
   `vega.fleet.dev/*` labels on the Tasks; held work has `dispatch` false. A
   cleared or restarted VEGA rebuilds its state from the
@@ -102,8 +108,8 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | `workspace/AGENTS.md` | VEGA's rules |
 | `workspace/prompts/mission-control.md` | Start-up, each turn, replies and re-hydration |
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
-| `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering and result checks |
-| `workspace/.agents/skills/status-digest/SKILL.md` | One line per Task, and the labels that hold order and limits |
+| `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering, result checks, Artifacts and feedback threads |
+| `workspace/.agents/skills/status-digest/SKILL.md` | One line per Task with its Artifacts and open threads, and the labels that hold order and limits |
 | `workspace/.agents/skills/recurring-dispatch/SKILL.md` | Run a brief on a schedule as a CronTask |
 | `workspace/.agents/skills/workflow-dispatch/SKILL.md` | Dispatch ordered steps as one Workflow |
 | `workspace/.agents/skills/fleet-events/SKILL.md` | Hear about Tasks Fleet does not relay, through Board subscriptions |

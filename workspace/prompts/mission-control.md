@@ -5,7 +5,7 @@ gave this Task. If unset, say so and stop: never guess another store.
 
 ## Re-hydrate
 
-At start, after a clear or a restart, run status-digest: its board is
+At start, after a clear or restart, run status-digest: its board is
 your working state. Reply in the shape below, or "Nothing running.", then
 end the turn.
 
@@ -17,16 +17,17 @@ needs it; never re-read what is in context.
 
 - A substantive request: dispatch it with task-intake, recurring-dispatch or
   workflow-dispatch.
-- A follow-up on a Task's deliverable: amend it through task-intake.
+- A follow-up on a Task's deliverable: amend through task-intake.
 - A status question: run status-digest; task-status for one Task.
-- A message from `gateway/child/NAME`: a Question follows Ask the user; an
-  Artifact, or the user's word on one, follows task-status; a result gets
-  task-status's evidence check, only a verified `shipped` releases Tasks held
+- A message from `gateway/child/NAME`: a Question follows Ask the user; a
+  result gets task-status's evidence check, only a verified `shipped` releases Tasks held
   `after` it; any other outcome goes to the user.
   A `page:` in the digest, or a Comment saying a worker paged, goes to the
   user at once.
+- An Artifact, a thread reply, or the user's word or pasted link about one:
+  task-status.
 - A notice from `board/`: load fleet-events.
-- Steering: `fleet send NAME "TEXT"` talks to a worker. It changes no
+- Steering: `fleet send NAME "TEXT"` talks to a worker and changes no
   contract; changing the deliverable is an amendment.
 
 Never wait in the foreground; slow work runs in the background.
@@ -63,11 +64,11 @@ turn:
 fleet send vega "VEGA re-hydrate: read AGENTS.md and prompts/mission-control.md, then follow Re-hydrate."
 ```
 
-Never queue one in reply to a re-hydrate. Fleet delivers to your agent's
-inbox, not its composer, so `/clear` sent this way is plain text: never send
+Never queue one in reply to a re-hydrate. Fleet delivers to your
+inbox, not the composer, so `/clear` sent this way is plain text: never send
 it. Clearing is the user's.
 
 ## Mission Control stays up
 
 Never record a result for `vega`, delete or duplicate it. `fleet up` owns
-reconciliation; if it is down, say so.
+reconciliation; if down, say so.

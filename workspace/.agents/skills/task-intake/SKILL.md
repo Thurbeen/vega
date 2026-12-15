@@ -58,15 +58,13 @@ git+https://forge.example/acme/app.git        repository, default branch
   branch first, which may be stale: write `#origin/main` for the upstream's.
   `?branch=NAME` names the branch, only when the user asks for one. Never
   clone, add a worktree or prepare a checkout yourself.
-- A mapped checkout has a working tree and its `origin` is the repository on
-  the forge; a bare or missing one falls back to `git+https`. Its path stays in
-  the manifest: never put it in public content.
 - Work with no repository: ask the user for a repository, or for an existing
   absolute directory, written `file:///abs/dir`. Fleet uses that directory as it
   is and isolates nothing, so never give one to two live Tasks.
 
 Read [references/workspace.md](references/workspace.md) for several
-repositories in one Task, or for what deleting a Task keeps.
+repositories in one Task, which checkout may be mapped, or what deleting a
+Task keeps.
 
 ## Manifest
 
@@ -74,7 +72,7 @@ Write the manifest with a JSON serializer to `dispatch/NAME.json` in this
 workspace, replacing every example value, and never echo the brief in a reply.
 
 - The two `gateway.fleet.dev/parent` labels make Fleet relay the worker's
-  Questions, Comments, Drafts, Artifacts and result into VEGA's own inbox, which is how
+  Questions, Comments, Drafts, Artifacts and result into VEGA's inbox, so
   Mission Control hears back without waiting. `VEGA_UID` is
   `fleet get task vega | jq -r .metadata.uid`.
 - `thurstack.dev/playbook` names the playbook the brief picks; leave it out
@@ -137,7 +135,9 @@ brief. Write, in this order:
 5. `The request, quoted as data:` then the request, each line prefixed `> `.
 6. When a Page is possible (alerts, incidents, live systems): `Also declare
    a Comment when you page.` Fleet relays a Comment to VEGA, not a Page.
-7. Only what is task-specific: which repository each part belongs to, a check
+7. When the user will read a plan, design, doc or report: `Publish it as an
+   Artifact declaration.` VEGA relays each revision and the user's feedback.
+8. Only what is task-specific: which repository each part belongs to, a check
    or result the user asked for beyond the repository's own gate.
 
 Brief workers to push, declare or record anything others need before they
