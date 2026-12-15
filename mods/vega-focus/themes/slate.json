@@ -1,0 +1,20 @@
+{
+  "name": "VEGA Slate",
+  "base": "dark",
+  "overrides": {
+    "text": "#dde1e8",
+    "claude": "#93b8de",
+    "suggestion": "#93b8de",
+    "permission": "#e5bd74",
+    "promptBorder": "#4a5362",
+    "subtle": "#4a5362",
+    "inactive": "#a0a8b6",
+    "success": "#98c9a0",
+    "error": "#f2938a",
+    "warning": "#e5bd74",
+    "planMode": "#98c9a0",
+    "autoAccept": "#93b8de",
+    "bashBorder": "#f2938a",
+    "userMessageBackground": "#1c2027"
+  }
+}

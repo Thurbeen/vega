@@ -1,0 +1,20 @@
+{
+  "name": "VEGA Paper",
+  "base": "light",
+  "overrides": {
+    "text": "#2b2620",
+    "claude": "#28588a",
+    "suggestion": "#28588a",
+    "permission": "#844c00",
+    "promptBorder": "#b9ab8d",
+    "subtle": "#b9ab8d",
+    "inactive": "#645a4c",
+    "success": "#33652a",
+    "error": "#a5241b",
+    "warning": "#844c00",
+    "planMode": "#33652a",
+    "autoAccept": "#28588a",
+    "bashBorder": "#a5241b",
+    "userMessageBackground": "#f6f0e2"
+  }
+}

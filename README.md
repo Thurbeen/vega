@@ -59,10 +59,13 @@ agent or the checkout, uninstall, then install again.
 ## Focus screen
 
 An opt-in mod for VEGA on Claude Code. The screen shows the input, VEGA's last
-reply or error, and what needs you: Pages, decisions, worker questions, blocked
-workers and Tasks that need attention. Claude Code still draws its own
-permission prompts and questions, and commands you type (`/rename`, `! ls`) stay
-visible with their output. The mod reads Fleet every 5 seconds and makes
+reply or error, and an overview: how many workers run, wait and finished, then
+one line per worker that needs you. Those are Pages, decisions, worker
+questions, and what `fleet attention` reports: blocked workers, stuck results,
+failed checks, and changes to review or merge. Pages and errors show in full;
+workers that do not fit are named on the last line. Claude Code still draws its
+own permission prompts and questions, and commands you type (`/rename`, `! ls`)
+stay visible with their output. The mod reads Fleet every 5 seconds and makes
 no model request.
 
 ```sh
@@ -73,8 +76,25 @@ fleet restart vega
 | Key | What it does |
 | --- | --- |
 | `ctrl+x v`, or `/vega-focus` | Leave the focus screen, or come back |
+| `ctrl+x n` | Show every item in full, or one line per worker again |
+| `ctrl+x c`, or `/vega-palette NAME` | Change the colours at once; the choice stays after a restart |
 | `ctrl+o` | Open or close the full transcript; your next message brings the focus screen back |
 | `ctrl+x ctrl+a` | Fold or unfold the panel; the count of what needs you, and any error, stay under the input |
+
+The palettes are Slate (the default), Doom, Phosphor, Paper, Frost and Terminal,
+which uses your Claude Code theme's colours. A palette colours the overview and
+the count under the input. The input's lines, hints, questions and permission
+prompts follow your Claude Code theme, so each palette but Terminal has a
+matching one. To use it for VEGA only, run in `workspace/`, then restart VEGA:
+
+```sh
+jq '.theme = "custom:vega-focus:slate"' .claude/settings.local.json > settings.new
+mv settings.new .claude/settings.local.json
+```
+
+Reply text, the text you type and the window's background keep your terminal's
+colours; neither a mod nor a theme can change them. Remove `.theme` from that
+file before you remove the mod.
 
 Claude Code loads the mod for `workspace/` only, straight from this checkout,
 so `git pull` and `fleet restart vega` update it. Installing adds the

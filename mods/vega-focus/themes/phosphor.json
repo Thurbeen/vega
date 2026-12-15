@@ -1,0 +1,20 @@
+{
+  "name": "VEGA Phosphor",
+  "base": "dark",
+  "overrides": {
+    "text": "#b9f3c4",
+    "claude": "#4dff88",
+    "suggestion": "#4dff88",
+    "permission": "#ffe066",
+    "promptBorder": "#22643c",
+    "subtle": "#22643c",
+    "inactive": "#7db88a",
+    "success": "#62dfc0",
+    "error": "#ff8474",
+    "warning": "#ffe066",
+    "planMode": "#62dfc0",
+    "autoAccept": "#4dff88",
+    "bashBorder": "#ff8474",
+    "userMessageBackground": "#07150d"
+  }
+}

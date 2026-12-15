@@ -1,4 +1,4 @@
-import type { Item, Kind } from '../types'
+import type { Board, Item, Kind } from '../types'
 import { printable } from './printable'
 
 type Fact = { kind: string; id?: unknown; text?: unknown }
@@ -6,15 +6,21 @@ type Condition = { type: string; status: string; reason?: string }
 export type Task = {
   metadata: { name: string; labels?: Record<string, string> }
   status?: {
+    phase?: string
+    agentState?: string
     declared?: Fact[]
     answered?: Record<string, unknown>
     conditions?: Condition[]
   }
 }
 export type Attention = { kind: string; task: string; summary: string }
+export type Row = Item & { others: number }
 
 const MISSION_CONTROL = 'vega'
-const URGENCY: Kind[] = ['PAGE', 'needs you', 'blocked', 'attention']
+const URGENCY: Kind[] = ['PAGE', 'needs you', 'blocked', 'stuck', 'checks', 'attention', 'review', 'merge']
+const FROM_ATTENTION: Record<string, Kind> = {
+  Blocked: 'blocked', Outcome: 'stuck', Checks: 'checks', Review: 'review', Merge: 'merge',
+}
 
 const oneLine = (text: string) => printable(text.replace(/\s+/g, ' ')).trim()
 const wording = ({ kind, id, text }: Fact) => [text, id].find(value => typeof value === 'string') ?? kind
@@ -36,11 +42,28 @@ function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[]
   ]
 }
 
-export function boardOf(tasks: Task[], attention: Attention[]): Item[] {
-  const blocked = attention
-    .filter(({ kind, task }) => kind === 'Blocked' && task !== MISSION_CONTROL)
-    .map(({ task, summary }): Item => ({ kind: 'blocked', task, text: oneLine(summary) }))
-  const items = tasks.filter(task => task.metadata.name !== MISSION_CONTROL).flatMap(itemsOf)
+export function boardOf(tasks: Task[], attention: Attention[]): Board {
+  const workers = tasks.filter(({ metadata }) => metadata.name !== MISSION_CONTROL)
+  const finished = workers.filter(({ status }) => status?.phase === 'Concluded').length
+  const running = workers.filter(({ status }) => status?.phase !== 'Concluded' && status?.agentState === 'working').length
+  const reported = attention.flatMap(({ kind, task, summary }): Item[] => {
+    const shown = FROM_ATTENTION[kind]
+    return shown && task !== MISSION_CONTROL ? [{ kind: shown, task, text: oneLine(summary) }] : []
+  })
 
-  return [...items, ...blocked].sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind))
+  return {
+    counts: { running, waiting: workers.length - running - finished, finished },
+    items: [...workers.flatMap(itemsOf), ...reported]
+      .sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind)),
+  }
+}
+
+export function rowsOf(items: Item[]): Row[] {
+  const rows: Row[] = []
+  for (const item of items) {
+    const row = rows.find(({ kind, task }) => item.kind !== 'PAGE' && kind !== 'PAGE' && task === item.task)
+    if (row) row.others += 1
+    else rows.push({ ...item, others: 0 })
+  }
+  return rows
 }

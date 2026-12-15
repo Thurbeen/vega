@@ -1,0 +1,20 @@
+{
+  "name": "VEGA Doom",
+  "base": "dark",
+  "overrides": {
+    "text": "#ecd9b9",
+    "claude": "#ff8c24",
+    "suggestion": "#ff8c24",
+    "permission": "#ffd43b",
+    "promptBorder": "#84301d",
+    "subtle": "#84301d",
+    "inactive": "#b99f82",
+    "success": "#86d152",
+    "error": "#ff6b57",
+    "warning": "#ffd43b",
+    "planMode": "#86d152",
+    "autoAccept": "#ff8c24",
+    "bashBorder": "#ff6b57",
+    "userMessageBackground": "#1c0f0b"
+  }
+}

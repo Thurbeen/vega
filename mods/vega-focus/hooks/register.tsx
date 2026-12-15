@@ -1,19 +1,26 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Item, Mode } from '../types'
-import { boardOf } from './board'
+import type { Board, Mode } from '../types'
+import { boardOf, rowsOf } from './board'
+import { PALETTES, paletteNamed } from './palettes'
 import { printable } from './printable'
 
 const REFRESH_MS = 5000
-const ROWS_BESIDE_PAGES = 5
+const MOST_ROWS = 5
+const CARD_ROWS = 4
+const REPLY_ROWS = 3
+const CHOICE_SHOWN_MS = 6000
 const HIDDEN = [
   'UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress',
   'Spinner', 'TurnDuration', 'InfoNotice', 'Welcome', 'StatusLine', 'SessionMode',
 ] as const
 
 const mode = atom({ plugin: 'vega-focus', key: 'mode' } as const, 'on' as Mode)
-const items = atom({ plugin: 'vega-focus', key: 'items' } as const, [] as Item[])
+const board = atom({ plugin: 'vega-focus', key: 'board' } as const, null as Board | null)
+const isFull = atom({ plugin: 'vega-focus', key: 'isFull' } as const, false)
+const isChoosing = atom({ plugin: 'vega-focus', key: 'isChoosing' } as const, false)
+const palette = atom({ plugin: 'vega-focus', key: 'palette' } as const, PALETTES[0].name)
 const reply = atom({ plugin: 'vega-focus', key: 'reply' } as const, '')
 const failure = atom({ plugin: 'vega-focus', key: 'failure' } as const, '')
 const unreadable = atom({ plugin: 'vega-focus', key: 'unreadable' } as const, '')
@@ -26,8 +33,8 @@ async function refresh($: EngineInterface) {
     const attention = await $.process.run(['fleet', 'attention', '--json'])
     const failed = [tasks, attention].find(({ exitCode }) => exitCode !== 0)
     if (failed) throw new Error(failed.stderr.trim() || `fleet exited ${failed.exitCode}`)
-    const board = boardOf(JSON.parse(tasks.stdout), JSON.parse(attention.stdout))
-    await update($, items, () => board)
+    const now = boardOf(JSON.parse(tasks.stdout), JSON.parse(attention.stdout))
+    await update($, board, () => now)
     await update($, unreadable, () => '')
   } catch (error) {
     await update($, unreadable, () =>
@@ -40,6 +47,18 @@ async function showLastReply($: EngineInterface) {
   await update($, reply, () => printable(last?.text ?? ''))
 }
 
+let choices = 0
+
+async function choose($: EngineInterface, name: string) {
+  const choice = ++choices
+  await $.store.set('palette', name)
+  await update($, palette, () => name)
+  await update($, isChoosing, () => true)
+  $.clock.after(CHOICE_SHOWN_MS, () => {
+    if (choice === choices) void update($, isChoosing, () => false)
+  })
+}
+
 export const register: Register = on => {
   let isRefreshing = false
   let apiError = ''
@@ -48,6 +67,9 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'vega-focus', description: 'Leave or enter the focus screen' })
+    await $.command.register({ name: 'vega-palette', description: 'Choose the colours of the focus screen', argumentHint: '[name]' })
+    const kept = await $.store.get('palette')
+    if (typeof kept === 'string') await update($, palette, () => kept)
     await showLastReply($)
     const tick = async () => {
       if (isRefreshing) return
@@ -72,6 +94,26 @@ export const register: Register = on => {
 
   on('command.run', { command: 'vega-focus' }, async $ => {
     await update($, mode, now => (now === 'on' ? 'off' : 'on'))
+    return {}
+  })
+
+  on('command.run', { command: 'vega-palette' }, async ($, e) => {
+    const names = PALETTES.map(({ name }) => name)
+    const wanted = e.args.trim().toLowerCase()
+    const name = names.find(each => each.toLowerCase() === wanted)
+    if (!name) return { text: `Palettes: ${names.join(', ')}. Choose one with /vega-palette NAME, or press ctrl+x c for the next one.` }
+    await choose($, name)
+    return {}
+  })
+
+  on('ui.key', { component: 'Prompt', key: ['ctrl+x c'] }, async $ => {
+    const now = PALETTES.indexOf(paletteNamed(await read($, palette)))
+    await choose($, (PALETTES[now + 1] ?? PALETTES[0]).name)
+    return {}
+  })
+
+  on('ui.key', { component: 'Prompt', key: ['ctrl+x n'] }, async $ => {
+    await update($, isFull, now => !now)
     return {}
   })
 
@@ -130,53 +172,81 @@ export const register: Register = on => {
     return <Box />
   })
 
+  on('ui.render', { surface: 'terminal', component: 'AgentRow' }, async ($, e, next) =>
+    (await read($, mode)) === 'on' ? next({ ...e, props: { ...e.props, isHidden: true } }) : next(e))
+
   on('ui.render', { surface: 'terminal', component: 'PromptHint' }, async ($, e, next) => {
     if ((await read($, mode)) !== 'on') return next(e)
     const { Box, Text } = $.ui.resolve(e)
-    const count = (await read($, items)).length
+    const colours = paletteNamed(await read($, palette))
+    const count = rowsOf((await read($, board))?.items ?? []).length
     const errors = [
       ...((await read($, unreadable)) ? ['Fleet cannot be read'] : []),
       ...((await read($, failure)) ? ['a turn failed'] : []),
     ]
     if (count === 0 && errors.length === 0) return <Box />
     return (
-      <Text wrap="truncate-end">
-        {count > 0 && <Text bold color="warning">{count === 1 ? '1 needs you' : `${count} need you`}</Text>}
-        {count > 0 && errors.length > 0 && ' · '}
-        <Text color="error">{errors.join(' · ')}</Text>
+      <Text wrap="truncate-end" backgroundColor={colours.background}>
+        {count > 0 && <Text bold color={colours.needs}>{count === 1 ? ' 1 needs you ' : ` ${count} need you `}</Text>}
+        {errors.length > 0 && <Text color={colours.error}>{` ${errors.join(' · ')} `}</Text>}
       </Text>
     )
   })
 
   on('ui.render', { surface: 'terminal', component: 'AbovePrompt' }, async ($, e, next) => {
-    const { hasSurvey, isWorking } = e.props
+    const { hasSurvey, isWorking, maxRows } = e.props
     if ((await read($, mode)) !== 'on' || hasSurvey) return next(e)
 
     const { Box, Markdown, Text } = $.ui.resolve(e)
-    const board = await read($, items)
-    const pages = board.filter(({ kind }) => kind === 'PAGE').length
-    const shown = board.slice(0, pages + ROWS_BESIDE_PAGES)
-    const more = board.length - shown.length
+    const colours = paletteNamed(await read($, palette))
+    const now = await read($, board)
     const errors = [await read($, unreadable), await read($, failure)].filter(text => text !== '')
     const text = await read($, reply)
+    const items = now?.items ?? []
+    const full = await read($, isFull)
+    const rows = full ? items.map(item => ({ ...item, others: 0 })) : rowsOf(items)
+    const pages = rows.filter(({ kind }) => kind === 'PAGE').length
+    const room = maxRows - CARD_ROWS - pages - errors.length - (text === '' ? 0 : REPLY_ROWS)
+    const shown = full ? rows : rows.slice(0, pages + Math.min(MOST_ROWS, Math.max(1, room)))
+    const rest = [...new Set(rows.slice(shown.length).map(({ task }) => task))]
+    const isWhole = full || items.length === 1
+    const hint = full ? 'ctrl+x n: short' : items.length > pages && !isWhole ? 'ctrl+x n: in full' : ''
+    const kindWidth = Math.max(0, ...shown.map(({ kind }) => kind.length))
     const taskWidth = Math.max(0, ...shown.map(({ task }) => task.length))
 
     return (
       <Box flexDirection="column">
-        {errors.map(error => <Text color="error">{error}</Text>)}
-        {shown.map(item => (
-          <Box flexDirection="row">
-            <Box flexShrink={0}>
-              <Text bold color={item.kind === 'PAGE' ? 'error' : 'warning'}>{item.kind.padEnd(9)}</Text>
-              <Text>{`  ${item.task.padEnd(taskWidth)}  `}</Text>
-            </Box>
-            <Text>{item.text}</Text>
+        <Box flexDirection="column" paddingX={1} borderStyle="round" borderColor={colours.border} backgroundColor={colours.background}>
+          <Box flexDirection="row" justifyContent="space-between">
+            <Text>
+              <Text bold color={colours.accent}>VEGA</Text>
+              {now && <Text color={colours.text}>{`  ${now.counts.running} running`}</Text>}
+              {now && <Text color={colours.muted}>{` · ${now.counts.waiting} waiting · `}</Text>}
+              {now && <Text color={colours.done}>{`${now.counts.finished} finished`}</Text>}
+              {now && rows.length === 0 && <Text color={colours.muted}>{' · nothing needs you'}</Text>}
+            </Text>
+            {(await read($, isChoosing))
+              ? <Text color={colours.accent}>{`${colours.name} · ctrl+x c: next`}</Text>
+              : isWorking
+                ? <Text color={colours.accent}>working</Text>
+                : <Text color={colours.muted}>{hint}</Text>}
           </Box>
-        ))}
-        {more > 0 && <Text dimColor>{`${more} more: ask VEGA for the status`}</Text>}
-        {shown.length > 0 && text !== '' && <Text> </Text>}
+          {errors.map(error => <Text color={colours.error}><Text bold>error  </Text>{error}</Text>)}
+          {shown.map(item => (
+            <Box flexDirection="row">
+              <Box flexShrink={0}>
+                <Text bold color={item.kind === 'PAGE' ? colours.error : colours.needs}>{item.kind.padEnd(kindWidth)}</Text>
+                <Text bold color={colours.text}>{`  ${item.task.padEnd(taskWidth)}  `}</Text>
+              </Box>
+              <Box flexGrow={1} flexShrink={1}>
+                <Text color={colours.text} wrap={isWhole || item.kind === 'PAGE' ? 'wrap' : 'truncate-end'}>{item.text}</Text>
+              </Box>
+              {item.others > 0 && <Box flexShrink={0}><Text color={colours.muted}>{` +${item.others}`}</Text></Box>}
+            </Box>
+          ))}
+          {rest.length > 0 && <Text wrap="truncate-end" color={colours.needs}>{`${rest.length} more: `}<Text color={colours.text}>{rest.join(', ')}</Text></Text>}
+        </Box>
         {text !== '' && <Markdown text={text} />}
-        {isWorking && <Text dimColor>working</Text>}
       </Box>
     )
   })
