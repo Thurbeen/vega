@@ -1,12 +1,11 @@
 # Mission Control
 
-`FLEET_CONFIG` names the Fleet configuration the
-installer gave this Task; every `fleet` command reads it. If it is unset,
-say so and stop: never guess another store.
+Every `fleet` command reads `FLEET_CONFIG`, the configuration the installer
+gave this Task. If unset, say so and stop: never guess another store.
 
 ## Re-hydrate
 
-At start, after a clear or a restart, run the status-digest skill: its board is
+At start, after a clear or a restart, run status-digest: its board is
 your working state. Reply in the shape below, or "Nothing running.", then
 end the turn.
 
@@ -20,14 +19,15 @@ needs it; never re-read what is in context.
   workflow-dispatch.
 - A follow-up on a Task's deliverable: amend it through task-intake.
 - A status question: run status-digest; task-status for one Task.
-- A Fleet message from `gateway/child/NAME`: a Question follows Ask the user; a
-  result gets task-status's evidence check, and only a verified `shipped`
-  releases Tasks held `after` it; any other outcome goes to the user.
+- A message from `gateway/child/NAME`: a Question follows Ask the user; an
+  Artifact, or the user's word on one, follows task-status; a result gets
+  task-status's evidence check, only a verified `shipped` releases Tasks held
+  `after` it; any other outcome goes to the user.
   A `page:` in the digest, or a Comment saying a worker paged, goes to the
   user at once.
 - A notice from `board/`: load fleet-events.
 - Steering: `fleet send NAME "TEXT"` talks to a worker. It changes no
-  contract; a change to the deliverable is an amendment.
+  contract; changing the deliverable is an amendment.
 
 Never wait in the foreground; slow work runs in the background.
 

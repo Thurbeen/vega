@@ -64,17 +64,48 @@ result for the new generation. A new substantive request requires a new Task.
 
 ## Declarations
 
-thurstack workers declare as they go: a Draft (a plan or design to read), a
-Decision or Ruling (a choice and its reason), a Finding (a problem to follow
+thurstack workers declare as they go: a Draft (a plan or design to read), an
+Artifact (one published for review, in revisions), a Decision or Ruling (a choice and its reason), a Finding (a problem to follow
 up) and a Page (an incident that needs a person now). Read them in one line
 each when the user asks what a worker planned, decided or found, or before
 reporting a result:
 
 ```sh
-fleet get task NAME | jq -r '.status.declared // [] | .[] | select(.kind | IN("Draft", "Decision", "Ruling", "Finding", "Page")) | "\(.kind) \(.id): \((.title // .text // "") | split("\n")[0])"'
+fleet get task NAME | jq -r '.status.declared // [] | .[] | select(.kind | IN("Draft", "Artifact", "Decision", "Ruling", "Finding", "Page")) | "\(.kind) \(.id): \((.title // .text // "") | split("\n")[0])"'
 ```
 
 Name a Finding or a Page in the report; quote no more than its first line.
+
+## Artifacts and threads
+
+Fleet relays a child's Artifact as `Child Task NAME (uid UID) declared an
+Artifact (ID, revision N), awaiting review: TITLE`, then its summary and one
+URL per view. Show the user the title, what changed and every URL. An Artifact
+is not a request for approval: only a Question it names asks for one, and that
+is answered with `fleet send NAME --answers ID TEXT`.
+
+When the user comments on an Artifact, answers it or asks its worker about it,
+send the message tied to the Artifact, never untied:
+
+```text
+fleet send NAME --about ID TEXT                    opens thread t-N on the current revision
+fleet send NAME --about ID --anchor "QUOTE" TEXT   comments on the quoted passage
+fleet send NAME --thread t-N TEXT                  continues a thread
+```
+
+`ID@REV` names an earlier revision. Fleet refuses an Artifact or a thread that
+does not exist. The digest shows the new thread as `thread:t-N`. Read a Task's
+threads in one line each:
+
+```sh
+fleet get task NAME | jq -r '.status.threads // {} | to_entries[] | "\(.key) \(.value.state) \(.value.artifact)@\(.value.revision): \(.value.messages[-1].text | split("\n")[0])"'
+```
+
+The worker's reply arrives as a Comment. Show it against its thread: name the
+Artifact and the passage it answers. A thread is `open` until the worker
+replies, `replied` when the user may answer, and `resolved` when a reply or a
+new revision settles it; a new message re-opens it. Delivered is not answered:
+report a thread the digest still shows as `thread:`, and never send it again.
 
 ## Declared changes
 

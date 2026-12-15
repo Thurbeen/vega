@@ -223,6 +223,134 @@ class MissionControl(unittest.TestCase):
             self.assertIn(kind, out)
         self.assertNotIn('Comment', out)
 
+    def read_from(self, command, source, resource):
+        """A shipped read, run on a resource as Fleet will serve it."""
+        self.assertIn(source, command)
+        path = self.tmp / 'served.json'
+        path.write_text(json.dumps(resource))
+        return self.sh(command.replace(source, f'cat {shlex.quote(str(path))}'))
+
+    def test_artifacts_and_unsettled_threads_reach_the_digest(self):
+        digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+        tasks = json.loads(self.fleet('list', 'task', '--json'))
+        status = next(t for t in tasks if t['metadata']['name'] == 'fix-login')['status']
+        declared = status.setdefault('declared', [])
+
+        def board():
+            return self.read_from(digest, 'fleet list task --json', tasks)
+
+        def artifact(ident, revision):
+            return {'kind': 'Artifact', 'id': ident, 'type': 'design', 'title': 'Artifacts in Fleet',
+                    'revision': revision, 'summary': 'what changed',
+                    'renders': [{'renderer': 'claude-artifact', 'url': 'https://view.example/a'}]}
+
+        def thread(state):
+            return {'artifact': 'design', 'revision': 1, 'anchor': 'one writer', 'state': state,
+                    'messages': [{'key': 'k', 'from': 'cli/user', 'at': '2026-01-01T00:00:00Z',
+                                  'text': 'Why one writer?\nSecond line'}]}
+
+        self.assertNotIn('art:', board())
+        declared.append(artifact('design', 1))
+        self.assertIn('art:design@1', board().split())
+        declared.extend([artifact('design', 2), artifact('rollout', 1)])
+        fields = board().split()
+        self.assertIn('art:design@2', fields)
+        self.assertIn('art:rollout@1', fields)
+        self.assertNotIn('art:design@1', fields)
+        status['threads'] = {'t-1': thread('open'), 't-2': thread('replied'), 't-3': thread('resolved')}
+        fields = board().split()
+        self.assertIn('thread:t-1', fields)
+        self.assertIn('reply:t-2', fields)
+        self.assertFalse([f for f in fields if f.endswith(':t-3')], fields)
+        self.assertNotIn('{', board(), 'the digest must not dump JSON')
+        status['threads']['t-1']['state'] = 'resolved'
+        self.assertFalse([f for f in board().split() if f.endswith(':t-1')])
+        skill = text('.agents/skills/status-digest/SKILL.md')
+        for field in ['| `art:ID@REV` |', '| `thread:t-N` |', '| `reply:t-N` |']:
+            self.assertIn(field, skill)
+        threads = [b for b in sh_blocks(text('.agents/skills/task-status/SKILL.md')) if '.status.threads' in b]
+        self.assertEqual(len(threads), 1, 'task-status must ship one threads read')
+        task = next(t for t in tasks if t['metadata']['name'] == 'fix-login')
+        lines = self.read_from(threads[0], 'fleet get task NAME', task).splitlines()
+        self.assertEqual(len(lines), 3, lines)
+        self.assertIn('t-2 replied design@1', lines[1])
+        self.assertIn('Why one writer?', lines[1])
+        self.assertNotIn('Second line', lines[1])
+
+    def artifact_commands(self):
+        status = text('.agents/skills/task-status/SKILL.md')
+        section = status.split('\n## Artifacts and threads\n', 1)[1].split('\n## ', 1)[0]
+        block = section.split('```text\n', 1)[1].split('```', 1)[0]
+        return section, [line.split('  ', 1)[0] for line in block.splitlines()]
+
+    def test_an_artifact_is_shown_and_feedback_is_tied_to_it(self):
+        section, commands = self.artifact_commands()
+        self.assertEqual(commands, ['fleet send NAME --about ID TEXT',
+                                    'fleet send NAME --about ID --anchor "QUOTE" TEXT',
+                                    'fleet send NAME --thread t-N TEXT'])
+        flat = ' '.join(section.split())
+        for required in ['declared an Artifact (ID, revision N), awaiting review: TITLE',
+                         'the title, what changed and every URL', 'not a request for approval',
+                         '`fleet send NAME --answers ID TEXT`', 'never untied',
+                         'arrives as a Comment', 'Delivered is not answered']:
+            self.assertIn(required, flat)
+        prompt = text('prompts/mission-control.md')
+        child = ' '.join(prompt.split('`gateway/child/NAME`', 1)[1].split('\n- ', 1)[0].split())
+        self.assertIn('Artifact', child)
+        self.assertIn('task-status', child)
+        for asset in ['../README.md', '.agents/skills/task-intake/SKILL.md',
+                      '.agents/skills/fleet-events/SKILL.md']:
+            relayed = [s for s in ' '.join(text(asset).split()).split('. ') if 'relay' in s and 'Questions' in s]
+            self.assertTrue(relayed, asset)
+            self.assertIn('Artifacts', relayed[0], asset)
+        self.assertIn('Artifacts', text('../README.md').split('```text\n', 1)[1].split('```', 1)[0])
+
+    def test_feedback_on_an_artifact_is_a_thread_the_worker_settles(self):
+        if '--about' not in self.fleet('send', '--help'):
+            self.skipTest('FLEET_BIN has no Artifact threads yet: fleet send lacks --about')
+        _, (about, anchored, more) = self.artifact_commands()
+        digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+
+        def declare(**fact):
+            self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
+
+        def fields():
+            return self.sh(digest).split()
+
+        def threads():
+            return self.get('fix-login')['status'].get('threads', {})
+
+        declare(kind='Artifact', id='design', type='design', title='Artifacts in Fleet', revision=1,
+                summary='first cut', renders=[{'renderer': 'claude-artifact', 'url': 'https://view.example/a'}])
+        self.assertIn('art:design@1', fields())
+        self.fleet('reconcile')
+        relayed = [r for r in self.get('vega')['status']['deliveries']['receipts']
+                   if r['from'] == 'gateway/child/fix-login']
+        self.assertEqual(len(relayed), 1, relayed)
+        self.sh(about.replace('TEXT', "'Why one writer?'"), NAME='fix-login', ID='design')
+        first = next(iter(threads()))
+        self.assertIn(f'thread:{first}', fields())
+        declare(kind='Comment', id='re-1', thread=first, text='The lease allows one.')
+        self.assertIn(f'reply:{first}', fields())
+        self.sh(more.replace('TEXT', "'Then say so in the design.'").replace('t-N', first), NAME='fix-login')
+        self.assertIn(f'thread:{first}', fields())
+        self.sh(anchored.replace('TEXT', "'Name the lease.'").replace('QUOTE', 'one writer'),
+                NAME='fix-login', ID='design')
+        second = next(t for t in threads() if t != first)
+        self.assertEqual(threads()[second]['anchor'], 'one writer')
+        declare(kind='Comment', id='re-2', thread=second, text='Named.', resolves=True)
+        self.assertFalse([f for f in fields() if f.endswith(f':{second}')])
+        declare(kind='Artifact', id='design', type='design', title='Artifacts in Fleet', revision=2,
+                summary='r2: says why one writer', addresses=[first])
+        board = fields()
+        self.assertIn('art:design@2', board)
+        self.assertNotIn('art:design@1', board)
+        self.assertFalse([f for f in board if f.endswith(f':{first}')])
+
     def test_the_worker_workspace_is_made_by_the_runtime(self):
         self.apply(self.worker('fix-login', True))
         self.fleet('reconcile')

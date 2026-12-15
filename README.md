@@ -61,14 +61,15 @@ agent or the checkout, uninstall, then install again.
 ```text
 you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet ──▶ worker Task
  ▲                ▲                                       │       (own worktree)
- └──reply─────────┴──── Questions, Drafts, results ◀──────┘
+ └──reply─────────┴─ Questions, Artifacts, results ◀──────┘
 ```
 
 - **Dispatch-only.** Every deliverable, however small, runs in a worker Task
   with its own workspace. VEGA routes, steers, checks recorded evidence and
   reports. Its rules are in [workspace/AGENTS.md](workspace/AGENTS.md).
 - **Never waits.** Workers carry `gateway.fleet.dev/parent` labels, so Fleet
-  relays their Questions, Comments, Drafts and results into VEGA's inbox.
+  relays their Questions, Comments, Drafts, Artifacts and results into VEGA's
+  inbox. Feedback on an Artifact goes back as a thread on its Task.
 - **Fleet is the memory.** Order, limits and pending decisions are
   `vega.fleet.dev/*` labels on the Tasks; held work has `dispatch` false. A
   cleared or restarted VEGA rebuilds its state from the
