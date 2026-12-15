@@ -4,3 +4,6 @@ vega-test-*/
 workspace/private/
 workspace/CUSTOM.md
 workspace/dispatch/
+workspace/.claude/
+mods/*/.claude-plugin/types/
+mods/*/tsconfig.json

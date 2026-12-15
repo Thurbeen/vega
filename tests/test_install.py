@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['sh', 'bash', 'env', 'cat', 'grep', 'sed', 'mkdir', 'mv', 'cp', 'rm', 'dirname',
          'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'uname', 'chmod', 'cmp', 'ls']
-PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall'}
+PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall',
+            '--focus-screen': '-FocusScreen'}
 THURSTACK = ('thurstack', 'fleet-worker')
 
 
@@ -273,6 +274,21 @@ class Install(unittest.TestCase):
         box.add_thurstack('.claude/skills')
         box.run('--config', str(box.config), '--harness', 'claude')
         self.assertEqual(box.task()['spec']['harness'], 'claude')
+
+    def test_the_focus_screen_needs_claude_code(self):
+        box = Sandbox(self)
+        result = box.run('--config', str(box.config), '--harness', 'codex', '--focus-screen', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('VEGA runs codex here', result.stderr)
+        self.assertIsNone(box.task())
+
+    def test_a_focus_screen_claude_code_refuses_is_reported(self):
+        box = Sandbox(self, agents=(), skills='.claude/skills')
+        box.add_thurstack('.agents/skills')
+        box.script('claude', 'echo "no plugins here"; exit 1')
+        result = box.run('--config', str(box.config), '--focus-screen', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('installing the focus screen failed: no plugins here', result.stderr)
 
     def test_uninstall_without_vega_does_nothing(self):
         box = Sandbox(self)

@@ -3,6 +3,7 @@
 param(
     [string]$Config,
     [string]$Harness,
+    [switch]$FocusScreen,
     [switch]$Uninstall,
     [switch]$Help
 )
@@ -10,14 +11,17 @@ $ErrorActionPreference = 'Stop'
 
 if ($Help) {
     @'
-Usage: ./install.ps1 [-Config PATH] [-Harness NAME]
+Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-FocusScreen]
        ./install.ps1 -Uninstall [-Config PATH]
 
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
                  Fleet's per-user config, which `fleet init` writes if absent)
   -Harness NAME  The coding agent VEGA runs (default: the first one
                  `fleet doctor` finds on PATH)
-  -Uninstall     Delete the Task `vega`; this checkout and its files stay
+  -FocusScreen   Also install the focus screen, a Claude Code mod, for VEGA's
+                 workspace folder only
+  -Uninstall     Delete the Task `vega` and remove the focus screen; this
+                 checkout and its files stay
 '@
     exit 0
 }
@@ -80,7 +84,27 @@ function Get-Vega {
     Die $r.Err.Trim()
 }
 
+function Invoke-ClaudePlugin([string]$What, [string[]]$Arguments) {
+    Push-Location -LiteralPath (Join-Path $here 'workspace')
+    try { $out = & claude plugin @Arguments 2>&1 | Out-String } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Die "$What failed: $($out.Trim())" }
+}
+
+function Remove-FocusScreen {
+    $settings = Join-Path $here 'workspace/.claude/settings.local.json'
+    if (-not (Test-Path -LiteralPath $settings) -or
+        -not (Select-String -LiteralPath $settings -SimpleMatch '"vega-focus@vega"' -Quiet)) { return }
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        Write-Output 'The focus screen stays: claude is not on PATH. README.md has the commands that remove it.'
+        return
+    }
+    Invoke-ClaudePlugin 'removing the focus screen' @('uninstall', 'vega-focus@vega', '--scope', 'local')
+    Invoke-ClaudePlugin 'removing the focus screen' @('marketplace', 'remove', 'vega')
+    Write-Output 'Removed the focus screen.'
+}
+
 if ($Uninstall) {
+    Remove-FocusScreen
     if (-not (Test-Path -LiteralPath $Config -PathType Leaf) -or -not (Get-Vega)) {
         Write-Output "VEGA is not installed in $Config."
         exit 0
@@ -125,6 +149,9 @@ if ($missing) {
     Die "harness ${Harness}: $($missing.detail)$hint"
 }
 if ($Harness -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
+if ($FocusScreen -and $Harness -cne 'claude') {
+    Die "-FocusScreen is a Claude Code mod: VEGA runs $Harness here"
+}
 
 $added = @()
 if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts\s*=|forge\.hosts)' -Quiet)) {
@@ -201,6 +228,12 @@ if ($vega) {
     Write-Output "Installed VEGA in ${Config}: the Task vega runs $Harness in $workspaceDir."
 }
 if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
+if ($FocusScreen) {
+    Invoke-ClaudePlugin 'installing the focus screen' @('marketplace', 'add', $here)
+    Invoke-ClaudePlugin 'installing the focus screen' @('install', 'vega-focus@vega', '--scope', 'local')
+    Write-Output "Installed the focus screen for $workspaceDir."
+    Write-Output 'A running VEGA shows it after: fleet restart vega'
+}
 
 Write-Output ''
 Write-Output 'Talk to VEGA:'

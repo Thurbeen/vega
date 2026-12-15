@@ -1,0 +1,11 @@
+{
+  "name": "vega",
+  "owner": {"name": "Thurbeen"},
+  "plugins": [
+    {
+      "name": "vega-focus",
+      "source": "./mods/vega-focus",
+      "description": "Empties VEGA's screen down to the input, its last reply and what needs you"
+    }
+  ]
+}

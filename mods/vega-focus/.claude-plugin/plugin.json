@@ -1,0 +1,8 @@
+{
+  "name": "vega-focus",
+  "version": "0.1.0",
+  "description": "Empties VEGA's screen down to the input, its last reply and what needs you",
+  "author": {"name": "Thurbeen"},
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

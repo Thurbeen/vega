@@ -3,7 +3,7 @@
 VEGA is a Mission Control for [Fleet](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet):
 one Fleet Task whose agent only dispatches work to worker Tasks, follows them
 and reports back. It is instructions, prompts and six agent skills; Fleet
-runs it like any other Task.
+runs it like any other Task. An optional Claude Code mod empties its screen.
 
 ## Install
 
@@ -56,6 +56,36 @@ the Task once its session is at rest, so finish or exit VEGA's agent in
 thurbox; until then the installer says what Fleet waits for. To change the
 agent or the checkout, uninstall, then install again.
 
+## Focus screen
+
+An opt-in mod for VEGA on Claude Code. The screen shows the input, VEGA's last
+reply or error, and what needs you: Pages, decisions, worker questions, blocked
+workers and Tasks that need attention. Claude Code still draws its own
+permission prompts and questions. The mod reads Fleet every 5 seconds and makes
+no model request.
+
+```sh
+./install.sh --focus-screen   # ./install.ps1 -FocusScreen
+fleet restart vega
+```
+
+| Key | What it does |
+| --- | --- |
+| `ctrl+x v`, or `/vega-focus` | Leave the focus screen, or come back |
+| `ctrl+o` | Open or close the full transcript; your next message brings the focus screen back |
+| `ctrl+x ctrl+a` | Fold or unfold the panel; a count of what needs you stays under the input |
+
+Claude Code loads the mod for `workspace/` only, straight from this checkout,
+so `git pull` and `fleet restart vega` update it. Installing adds the
+marketplace `vega` to your Claude Code user settings. Removing VEGA removes the
+mod too; to remove the mod alone, run in `workspace/`:
+
+```sh
+claude plugin uninstall vega-focus@vega --scope local
+claude plugin marketplace remove vega
+fleet restart vega
+```
+
 ## How it works
 
 ```text
@@ -98,6 +128,7 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | --- | --- |
 | `install.sh`, `install.ps1` | Install or uninstall VEGA |
 | `tasks/vega.json` | The Task the installer applies, once it sets the agent, workspace and config |
+| `mods/vega-focus/` | The focus screen, listed in `.claude-plugin/marketplace.json` |
 | `workspace/AGENTS.md` | VEGA's rules |
 | `workspace/prompts/mission-control.md` | Start-up, each turn, replies and re-hydration |
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
@@ -125,7 +156,9 @@ prek run --all-files
 
 The tests install VEGA with both installers into a sandboxed HOME and a store
 on Fleet's fake runtime, so no agent starts. The PowerShell tests run when
-`pwsh` is on PATH. Then they run the commands the guidance ships: workers
+`pwsh` is on PATH, and the focus screen tests when `claude` and `tmux` are: they
+drive a real Claude Code and a real Fleet in a sandbox, with a local stand-in
+for the model. Then they run the commands the guidance ships: workers
 report into VEGA's inbox, the digest rebuilds state, follow-ups amend, and
 every example resource applies. They cannot prove a model obeys the prose.
 

@@ -4,6 +4,9 @@ This repository is VEGA, a Mission Control Task for Fleet v3: its installers,
 its Task template and the workspace its agent reads. It is not the Fleet
 engine. Keep the content plain text, JSON and the two install scripts; never
 copy local operator configuration, Fleet stores, credentials or machine paths.
+The one exception is `mods/vega-focus`, the opt-in Claude Code mod that draws
+VEGA's focus screen: TypeScript with no dependency and no build step. Its board
+rules mirror the status-digest skill; change both together.
 
 Check every Fleet claim against Fleet v3's code and docs (`docs/fleet/` in
 Thurbeen/thurbox). A place is `<runtime>/<place>`. `install.sh` and

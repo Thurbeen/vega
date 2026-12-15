@@ -5,14 +5,17 @@ set -eu
 
 usage() {
 	cat <<'EOF'
-Usage: ./install.sh [--config PATH] [--harness NAME]
+Usage: ./install.sh [--config PATH] [--harness NAME] [--focus-screen]
        ./install.sh --uninstall [--config PATH]
 
   --config PATH   Fleet config to install into (else FLEET_CONFIG, then
                   Fleet's per-user config, which `fleet init` writes if absent)
   --harness NAME  The coding agent VEGA runs (default: the first one
                   `fleet doctor` finds on PATH)
-  --uninstall     Delete the Task `vega`; this checkout and its files stay
+  --focus-screen  Also install the focus screen, a Claude Code mod, for VEGA's
+                  workspace folder only
+  --uninstall     Delete the Task `vega` and remove the focus screen; this
+                  checkout and its files stay
 EOF
 }
 
@@ -25,6 +28,7 @@ here=$(cd "$(dirname "$0")" && pwd -P)
 config=
 harness=
 uninstall=
+focus_screen=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--config)
@@ -43,6 +47,10 @@ while [ $# -gt 0 ]; do
 		;;
 	--harness=*)
 		harness=${1#*=}
+		shift
+		;;
+	--focus-screen)
+		focus_screen=1
 		shift
 		;;
 	--uninstall)
@@ -91,7 +99,26 @@ get_vega() {
 	die "$vega"
 }
 
+focus_screen_settings=$here/workspace/.claude/settings.local.json
+
+in_workspace() {
+	(cd "$here/workspace" && "$@" 2>&1)
+}
+
+remove_focus_screen() {
+	grep -qs '"vega-focus@vega"' "$focus_screen_settings" || return 0
+	if ! command -v claude >/dev/null 2>&1; then
+		echo "The focus screen stays: claude is not on PATH. README.md has the commands that remove it."
+		return 0
+	fi
+	removed=$(in_workspace claude plugin uninstall vega-focus@vega --scope local &&
+		in_workspace claude plugin marketplace remove vega) ||
+		die "removing the focus screen failed: $removed"
+	echo "Removed the focus screen."
+}
+
 if [ -n "$uninstall" ]; then
+	remove_focus_screen
 	if [ ! -f "$config" ] || ! get_vega; then
 		echo "VEGA is not installed in $config."
 		exit 0
@@ -133,6 +160,8 @@ missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
 	| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
 [ -z "$missing" ] || die "harness $harness: $missing"
 [ "$harness" != claude ] || need_thurstack "$HOME/.claude/skills"
+[ -z "$focus_screen" ] || [ "$harness" = claude ] ||
+	die "--focus-screen is a Claude Code mod: VEGA runs $harness here"
 
 added=
 if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$config"; then
@@ -208,6 +237,13 @@ else
 	echo "Installed VEGA in $config: the Task vega runs $harness in $here/workspace."
 fi
 [ -z "$added" ] || echo "Added forge hosts to the config:$added."
+if [ -n "$focus_screen" ]; then
+	installed=$(in_workspace claude plugin marketplace add "$here" &&
+		in_workspace claude plugin install vega-focus@vega --scope local) ||
+		die "installing the focus screen failed: $installed"
+	echo "Installed the focus screen for $here/workspace."
+	echo "A running VEGA shows it after: fleet restart vega"
+fi
 
 echo
 echo "Talk to VEGA:"
