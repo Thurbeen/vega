@@ -3,13 +3,12 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Board, Mode } from '../types'
 import { boardOf, rowsOf } from './board'
+import type { Row } from './board'
+import { layoutOf } from './layout'
 import { PALETTES, paletteNamed } from './palettes'
 import { printable } from './printable'
 
 const REFRESH_MS = 5000
-const MOST_ROWS = 5
-const CARD_ROWS = 4
-const REPLY_ROWS = 3
 const CHOICE_SHOWN_MS = 6000
 const HIDDEN = [
   'UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress',
@@ -207,52 +206,69 @@ export const register: Register = on => {
     const { Box, Markdown, Text } = $.ui.resolve(e)
     const colours = paletteNamed(await read($, palette))
     const now = await read($, board)
-    const errors = [await read($, unreadable), await read($, failure)].filter(text => text !== '')
+    const unread = await read($, unreadable)
+    const errors = [unread, await read($, failure)].filter(error => error !== '')
     const text = await read($, reply)
-    const items = now?.items ?? []
     const full = await read($, isFull)
+    const items = now?.items ?? []
     const rows = full ? items.map(item => ({ ...item, others: 0 })) : rowsOf(items)
-    const pages = rows.filter(({ kind }) => kind === 'PAGE').length
-    const room = maxRows - CARD_ROWS - pages - errors.length - (text === '' ? 0 : REPLY_ROWS)
-    const shown = full ? rows : rows.slice(0, pages + Math.min(MOST_ROWS, Math.max(1, room)))
-    const rest = [...new Set(rows.slice(shown.length).map(({ task }) => task))]
-    const isWhole = full || items.length === 1
-    const hint = full ? 'ctrl+x n: short' : items.length > pages && !isWhole ? 'ctrl+x n: in full' : ''
-    const kindWidth = Math.max(0, ...shown.map(({ kind }) => kind.length))
-    const taskWidth = Math.min(Math.floor(bodyColumns / 3), Math.max(0, ...shown.map(({ task }) => task.length)))
+    const layout = layoutOf(rows, errors, { maxRows, columns: bodyColumns, hasReply: text !== '', isFull: full })
+    const { arePagesWhole, areOthersWhole, isFramed, kindWidth, taskWidth, unnamed } = layout
+
+    const counts = now && {
+      running: `  ${now.counts.running} running`,
+      waiting: ` · ${now.counts.waiting} waiting · `,
+      finished: `${now.counts.finished} finished`,
+      unshipped: now.counts.unshipped > 0 ? ` · ${now.counts.unshipped} stuck or failed` : '',
+    }
+    const isNaming = await read($, isChoosing)
+    const aside = unread !== '' ? ' · as last read' : rows.length === 0 && !isNaming ? ' · nothing needs you' : ''
+    const taken = `VEGA${Object.values(counts ?? {}).join('')}${aside}`.length
+    const key = full ? 'ctrl+x n: short' : 'ctrl+x n: in full'
+    const hasMore = full || (rows.length > 0 && !(arePagesWhole && areOthersWhole))
+    const hint = hasMore && taken + 2 + key.length <= bodyColumns - 4 ? key : ''
+    const header = (
+      <Box flexDirection="row" justifyContent="space-between">
+        <Text wrap="truncate-end">
+          <Text bold color={colours.accent}>VEGA</Text>
+          {counts && <Text color={colours.text}>{counts.running}</Text>}
+          {counts && <Text color={colours.muted}>{counts.waiting}</Text>}
+          {counts && <Text color={colours.done}>{counts.finished}</Text>}
+          {counts && <Text color={colours.needs}>{counts.unshipped}</Text>}
+          {counts && <Text color={colours.muted}>{aside}</Text>}
+        </Text>
+        <Box flexShrink={0} marginLeft={1}>
+          {isNaming
+            ? <Text color={colours.accent}>{`${colours.name} · ctrl+x c: next`}</Text>
+            : isWorking
+              ? <Text color={colours.accent}>working</Text>
+              : <Text color={colours.muted}>{hint}</Text>}
+        </Box>
+      </Box>
+    )
+    const line = (row: Row, isWhole: boolean) => (
+      <Box flexDirection="row">
+        <Box flexShrink={0}>
+          <Text bold color={row.kind === 'PAGE' ? colours.error : colours.needs}>{row.kind.padEnd(kindWidth)}</Text>
+          <Text bold color={colours.text}>{`  ${cut(row.task, taskWidth).padEnd(taskWidth)}  `}</Text>
+        </Box>
+        <Box flexGrow={1} flexShrink={1}>
+          <Text color={colours.text} wrap={isWhole ? 'wrap' : 'truncate-end'}>{row.text}</Text>
+        </Box>
+        {row.others > 0 && <Box flexShrink={0}><Text color={colours.muted}>{` +${row.others}`}</Text></Box>}
+      </Box>
+    )
+    const frame = isFramed ? { borderStyle: 'round', borderColor: colours.border } as const : {}
 
     return (
       <Box flexDirection="column">
-        <Box flexDirection="column" paddingX={1} borderStyle="round" borderColor={colours.border} backgroundColor={colours.background}>
-          <Box flexDirection="row" justifyContent="space-between">
-            <Text>
-              <Text bold color={colours.accent}>VEGA</Text>
-              {now && <Text color={colours.text}>{`  ${now.counts.running} running`}</Text>}
-              {now && <Text color={colours.muted}>{` · ${now.counts.waiting} waiting · `}</Text>}
-              {now && <Text color={colours.done}>{`${now.counts.finished} finished`}</Text>}
-              {now && now.counts.unshipped > 0 && <Text color={colours.needs}>{` · ${now.counts.unshipped} stuck or failed`}</Text>}
-              {now && rows.length === 0 && <Text color={colours.muted}>{' · nothing needs you'}</Text>}
-            </Text>
-            {(await read($, isChoosing))
-              ? <Text color={colours.accent}>{`${colours.name} · ctrl+x c: next`}</Text>
-              : isWorking
-                ? <Text color={colours.accent}>working</Text>
-                : <Text color={colours.muted}>{hint}</Text>}
-          </Box>
+        <Box flexDirection="column" paddingX={1} backgroundColor={colours.background} {...frame}>
+          {isFramed && header}
+          {layout.pages.map(row => line(row, arePagesWhole))}
           {errors.map(error => <Text color={colours.error}><Text bold>error  </Text>{error}</Text>)}
-          {shown.map(item => (
-            <Box flexDirection="row">
-              <Box flexShrink={0}>
-                <Text bold color={item.kind === 'PAGE' ? colours.error : colours.needs}>{item.kind.padEnd(kindWidth)}</Text>
-                <Text bold color={colours.text}>{`  ${cut(item.task, taskWidth).padEnd(taskWidth)}  `}</Text>
-              </Box>
-              <Box flexGrow={1} flexShrink={1}>
-                <Text color={colours.text} wrap={isWhole || item.kind === 'PAGE' ? 'wrap' : 'truncate-end'}>{item.text}</Text>
-              </Box>
-              {item.others > 0 && <Box flexShrink={0}><Text color={colours.muted}>{` +${item.others}`}</Text></Box>}
-            </Box>
-          ))}
-          {rest.length > 0 && <Text wrap="truncate-end" color={colours.needs}>{`${rest.length} more: `}<Text color={colours.text}>{rest.join(', ')}</Text></Text>}
+          {layout.others.map(row => line(row, areOthersWhole))}
+          {unnamed.length > 0 && <Text wrap="truncate-end" color={colours.needs}>{`${unnamed.length} more: `}<Text color={colours.text}>{unnamed.join(', ')}</Text></Text>}
+          {!isFramed && layout.hasHeader && header}
         </Box>
         {text !== '' && <Markdown text={text} />}
       </Box>

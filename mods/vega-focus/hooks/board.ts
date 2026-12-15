@@ -29,6 +29,10 @@ const wording = ({ kind, id, text }: Fact) => [text, id].find(value => typeof va
 function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[] {
   const { declared = [], answered = {}, conditions = [] } = status
   const item = (kind: Kind, text: string): Item => ({ kind, task: name, text: oneLine(text) })
+  const repairs = conditions
+    .filter(({ type, status }) => type === 'NeedsAttention' && status === 'True')
+    .map(({ reason }) => item('attention', reason ?? 'needs attention'))
+  if (name === MISSION_CONTROL) return repairs
   const decision = labels['vega.fleet.dev/needs']
 
   return [
@@ -37,9 +41,7 @@ function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[]
     ...declared
       .filter(fact => fact.kind === 'Question' && !(String(fact.id) in answered))
       .map(question => item('needs you', wording(question))),
-    ...conditions
-      .filter(({ type, status }) => type === 'NeedsAttention' && status === 'True')
-      .map(({ reason }) => item('attention', reason ?? 'needs attention')),
+    ...repairs,
   ]
 }
 
@@ -50,13 +52,14 @@ export function boardOf(tasks: Task[], attention: Attention[]): Board {
   const unshipped = concluded.filter(({ status }) => ['stuck', 'failed'].includes(status?.result?.outcome ?? '')).length
   const running = workers.filter(({ status }) => status?.phase !== 'Concluded' && status?.agentState === 'working').length
   const reported = attention.flatMap(({ id, kind, task, summary }): Item[] => {
-    const shown = id?.includes('/Repair/Forge/') ? 'attention' : FROM_ATTENTION[kind]
-    return shown && task !== MISSION_CONTROL ? [{ kind: shown, task, text: oneLine(summary) }] : []
+    const isForgeRepair = id?.includes('/Repair/Forge/')
+    const shown = isForgeRepair ? 'attention' : FROM_ATTENTION[kind]
+    return shown && (isForgeRepair || task !== MISSION_CONTROL) ? [{ kind: shown, task, text: oneLine(summary) }] : []
   })
 
   return {
     counts: { running, waiting: workers.length - running - finished, finished, unshipped },
-    items: [...workers.flatMap(itemsOf), ...reported]
+    items: [...tasks.flatMap(itemsOf), ...reported]
       .sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind)),
   }
 }

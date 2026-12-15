@@ -60,7 +60,7 @@ class Model(ThreadingHTTPServer):
         words = said(messages[asked])
         order = words[words.rindex('SAY'):].split()[0]
         if order.startswith('SAYslow'):
-            time.sleep(6)
+            time.sleep(20 if order == 'SAYslower' else 6)
         if order in ['SAYerror', 'SAYslowerror']:
             return None
         if any(has_result(m) for m in messages[asked + 1:]):
@@ -73,7 +73,7 @@ class Model(ThreadingHTTPServer):
             return [{'type': 'text', 'text': 'Reading the board.'},
                     self.tool('Bash', {'command': 'echo noisy-output', 'description': 'Look'})]
         if order == 'SAYagent':
-            return [self.tool('Agent', {'description': 'count the files', 'prompt': 'SAYslow please',
+            return [self.tool('Agent', {'description': 'count the files', 'prompt': 'SAYslower please',
                                         'subagent_type': 'general-purpose', 'run_in_background': True})]
         if order == 'SAYcolour':
             return [{'type': 'text', 'text': 'A \x1b[31mred\x1b[0m\x07 answer'}]
@@ -229,8 +229,8 @@ class Terminal:
         for key in keys:
             self.tmux('send-keys', '-t', self.target, key)
 
-    def resize(self, rows):
-        self.tmux('resize-window', '-t', self.target, '-x', '90', '-y', str(rows))
+    def resize(self, rows, columns=90):
+        self.tmux('resize-window', '-t', self.target, '-x', str(columns), '-y', str(rows))
         self.settle()
 
     def settle(self):
@@ -541,18 +541,31 @@ class Screen(NeedsClaude):
         terminal.say('SAYagent please')
         terminal.see('count the files.*')
         terminal.see('(?m)^ *\\S* *general-purpose +count the files', timeout=5)
+        terminal.settle()
         terminal.key('C-x', 'v')
         terminal.see('VEGA', absent=['count the files'], timeout=4)
+        terminal.key('C-x', 'v')
+        terminal.see('(?m)^ *\\S* *general-purpose +count the files', timeout=4)
 
     def test_nothing_needs_you_is_said_only_when_it_is_true(self):
         self.board(task('child', phase='Concluded', outcome='stuck'), task('fine', phase='Concluded', outcome='shipped'))
         terminal = self.open()
         terminal.see('2 finished · 1 stuck or failed')
         stalled = {'type': 'NeedsAttention', 'status': 'True', 'reason': 'Stalled'}
+        repairs = [{'id': 'task/opener/Repair/Forge/MarkReadyFailed', 'kind': 'Repair', 'task': 'opener',
+                    'summary': 'MarkReadyFailed: the forge refused'},
+                   {'id': 'task/sleeper/Repair/Task/Stalled', 'kind': 'Repair', 'task': 'sleeper', 'summary': 'Stalled: twice'}]
+        (self.machine.dir / 'list.json').write_text('not json')
+        terminal.see('Fleet cannot be read', absent=['nothing needs you'])
+        self.board()
+        terminal.see('nothing needs you', absent=['Fleet cannot be read'])
+        (self.machine.dir / 'list.json').write_text('not json')
+        terminal.see('as last read', absent=['nothing needs you'])
+        self.board(task('vega', conditions=[{**stalled, 'reason': 'DeliveryFailed'}]),
+                   attention=[{'id': 'task/vega/Repair/Task/DeliveryFailed', 'kind': 'Repair', 'task': 'vega', 'summary': 'x'}])
+        terminal.see(r'attention +vega +DeliveryFailed', absent=['nothing needs you'])
         self.board(task('opener'), task('sleeper', conditions=[stalled]),
-                   attention=[{'id': 'task/opener/Repair/Forge/MarkReadyFailed', 'kind': 'Repair', 'task': 'opener',
-                               'summary': 'MarkReadyFailed: the forge refused'},
-                              {'id': 'task/sleeper/Repair/Task/Stalled', 'kind': 'Repair', 'task': 'sleeper', 'summary': 'Stalled: twice'}])
+                   attention=repairs)
         screen = terminal.see(r'attention +opener +MarkReadyFailed: the forge refused', absent=['nothing needs you'])
         self.assertIn('2 need you', screen)
         self.assertRegex(screen, r'attention +sleeper +Stalled *│')
@@ -564,6 +577,47 @@ class Screen(NeedsClaude):
         terminal = self.open()
         terminal.see(r'PAGE +a-worker-whose\S*… +Checkout is down for every order')
         terminal.see(r'needs you +asker +pick one')
+
+    def test_a_short_window_shows_what_is_urgent_before_its_own_frame(self):
+        self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': 'Checkout is down'}]),
+                   task('first-asker', {'needs': 'pick one'}), task('second-asker', {'needs': 'pick two'}))
+        terminal = self.open()
+        terminal.see('Checkout is down')
+        for height in [22, 20, 18, 17, 16]:
+            terminal.resize(height)
+            screen = terminal.see('Checkout is down', timeout=5)
+            for asker in ['first-asker', 'second-asker']:
+                self.assertIn(asker, screen, height)
+        terminal.resize(14)
+        terminal.see('Checkout is down', timeout=5)
+        terminal.resize(22)
+        terminal.say('SAYerror please')
+        terminal.see('API Error')
+        for height, also in [(22, ['first-asker', 'second-asker']), (18, ['first-asker']), (16, [])]:
+            terminal.resize(height)
+            screen = terminal.see('Checkout is down', timeout=5)
+            for text in [*also, 'a turn failed', '3 need you']:
+                self.assertIn(text, screen, height)
+
+    def test_many_long_pages_are_all_named(self):
+        text = ' '.join(f'part-{i}' for i in range(30))
+        self.board(*[task(f'pager-{i}', declared=[{'kind': 'Page', 'id': 'p', 'text': text}]) for i in range(7)])
+        terminal = self.open()
+        screen = terminal.see('pager-6')
+        for i in range(7):
+            self.assertIn(f'pager-{i}', screen)
+        self.assertIn('ctrl+x n', screen)
+
+    def test_the_overview_stays_on_one_line_when_it_is_narrow(self):
+        self.board(task('child', phase='Concluded', outcome='stuck'), task('asker', {'needs': 'pick one'}),
+                   task('asker', {'needs': 'pick two'}))
+        terminal = self.open()
+        terminal.see('pick one')
+        for width in [80, 60, 40]:
+            terminal.resize(30, width)
+            lines = content(terminal.screen())
+            self.assertRegex(lines[0], r'^VEGA  0 running', width)
+            self.assertRegex(lines[1], r'^needs you', width)
 
     def test_a_small_window_keeps_the_needs_the_count_and_the_reply(self):
         self.board(task('pager', declared=[{'kind': 'Page', 'id': 'p', 'text': 'Checkout is down'}]),
