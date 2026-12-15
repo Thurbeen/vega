@@ -61,7 +61,8 @@ agent or the checkout, uninstall, then install again.
 An opt-in mod for VEGA on Claude Code. The screen shows the input, VEGA's last
 reply or error, and what needs you: Pages, decisions, worker questions, blocked
 workers and Tasks that need attention. Claude Code still draws its own
-permission prompts and questions. The mod reads Fleet every 5 seconds and makes
+permission prompts and questions, and commands you type (`/rename`, `! ls`) stay
+visible with their output. The mod reads Fleet every 5 seconds and makes
 no model request.
 
 ```sh
@@ -73,7 +74,7 @@ fleet restart vega
 | --- | --- |
 | `ctrl+x v`, or `/vega-focus` | Leave the focus screen, or come back |
 | `ctrl+o` | Open or close the full transcript; your next message brings the focus screen back |
-| `ctrl+x ctrl+a` | Fold or unfold the panel; a count of what needs you stays under the input |
+| `ctrl+x ctrl+a` | Fold or unfold the panel; the count of what needs you, and any error, stay under the input |
 
 Claude Code loads the mod for `workspace/` only, straight from this checkout,
 so `git pull` and `fleet restart vega` update it. Installing adds the
@@ -156,9 +157,9 @@ prek run --all-files
 
 The tests install VEGA with both installers into a sandboxed HOME and a store
 on Fleet's fake runtime, so no agent starts. The PowerShell tests run when
-`pwsh` is on PATH, and the focus screen tests when `claude` and `tmux` are: they
-drive a real Claude Code and a real Fleet in a sandbox, with a local stand-in
-for the model. Then they run the commands the guidance ships: workers
+`pwsh` is on PATH. The focus screen tests need `claude` and `tmux`: they drive a
+real Claude Code and a real Fleet in a sandbox, with a local stand-in for the
+model. Then they run the commands the guidance ships: workers
 report into VEGA's inbox, the digest rebuilds state, follow-ups amend, and
 every example resource applies. They cannot prove a model obeys the prose.
 

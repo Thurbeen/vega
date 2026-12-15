@@ -2,7 +2,7 @@
 
 Each run has its own HOME, Claude Code config, tmux socket and Fleet store, and
 a local stand-in for the model, so it needs no login, spends nothing and never
-reads the user's settings. They run when `claude` and `tmux` are on PATH.
+reads the user's settings.
 """
 import json
 import os
@@ -66,6 +66,8 @@ class Model(ThreadingHTTPServer):
         if order == 'SAYnoise':
             return [{'type': 'text', 'text': 'Reading the board.'},
                     self.tool('Bash', {'command': 'echo noisy-output', 'description': 'Look'})]
+        if order == 'SAYcolour':
+            return [{'type': 'text', 'text': 'A \x1b[31mred\x1b[0m\x07 answer'}]
         if order == 'SAYlong':
             return [{'type': 'text', 'text': '\n\n'.join(f'Row {i}.' for i in range(1, 41))}]
         return [{'type': 'text', 'text': 'Dispatched: fix-login, repair it (starting)'}]
@@ -224,7 +226,7 @@ def content(screen):
     """What is on screen beside the input box and the permission mode."""
     lines = [line.replace('[-]', '').strip() for line in screen.split('\n')]
     return [line for line in lines if line and line != '❯' and not set(line) <= {'─'}
-            and not re.fullmatch(r'\S+ manual mode on|.*· /effort', line)]
+            and not re.fullmatch(r'\S+ manual mode on( · \d+ needs? you)?|.*· /effort', line)]
 
 
 def task(name, labels=None, declared=(), answered=None, conditions=(), dispatch=True):
@@ -236,10 +238,8 @@ def task(name, labels=None, declared=(), answered=None, conditions=(), dispatch=
 
 class NeedsClaude(unittest.TestCase):
     def setUp(self):
-        for program in ['claude', 'tmux']:
-            if not shutil.which(program):
-                self.skipTest(f'{program} is not on PATH')
-        self.assertTrue(shutil.which('jq'), 'the status digest needs jq')
+        for program in ['claude', 'tmux', 'jq']:
+            self.assertTrue(shutil.which(program), f'Put {program} on PATH; the focus screen tests need it')
 
 
 class Screen(NeedsClaude):
@@ -271,8 +271,35 @@ class Screen(NeedsClaude):
         self.assertEqual(content(screen), ['Done: fix-login, shipped'])
         terminal.say('SAYlong please')
         self.assertIn('❯', terminal.see(r'Row 1\.', absent=['Done:']))
-        terminal.say('/cost')
-        terminal.see('(?i)total cost|usage')
+        terminal.say('/rename my-board')
+        terminal.see('Session renamed to: my-board')
+        terminal.say('/model no-such-model')
+        terminal.see('(?i)(unable|invalid|not found|not exist).*')
+
+    def test_a_resumed_session_shows_its_last_reply(self):
+        terminal = self.open()
+        terminal.say('SAYreply please')
+        terminal.see('Dispatched: fix-login', absent=['working'])
+        terminal.key('C-d', 'C-d')
+        again = self.open(name='again', args='--permission-mode default --continue')
+        self.assertIn('Dispatched: fix-login, repair it (starting)',
+                      content(again.see('Dispatched', absent=['SAYreply'])))
+
+    def test_control_characters_hide_nothing(self):
+        self.board(task('plain', {'needs': 'pick one'}),
+                   task('coloured', declared=[{'kind': 'Question', 'id': 'q', 'text': 'is \x1b[31mred\x1b[0m\x07\x00 \x9bfine?'}]))
+        terminal = self.open()
+        terminal.say('SAYcolour please')
+        screen = terminal.see('A red answer')
+        self.assertIn('pick one', screen)
+        self.assertRegex(screen, r'coloured +is red')
+        (self.machine.bin / 'fleet').write_text('#!/bin/sh\nprintf "\\033[31mno store\\033[0m" >&2; exit 1\n')
+        terminal.see('Fleet cannot be read: no store')
+
+    def test_a_long_question_is_shown_to_its_end(self):
+        options = ' '.join(f'option-{i}' for i in range(20))
+        self.board(task('asker', declared=[{'kind': 'Question', 'id': 'q', 'text': f'{options} or the last one?'}]))
+        self.open().see(r'the\s+last\s+one\?')
 
     def test_what_needs_the_user_is_never_hidden(self):
         terminal = self.open()
@@ -290,6 +317,9 @@ class Screen(NeedsClaude):
         terminal.see('API Error: 400 broken on purpose', absent=['Done:'])
         (self.machine.dir / 'list.json').write_text('not json')
         terminal.see('Fleet cannot be read')
+        terminal.key('C-x', 'C-a')
+        terminal.see('plugin panel hidden', timeout=3)
+        terminal.see('Fleet cannot be read · the last turn failed', timeout=3)
 
     def test_the_board_matches_the_status_digest_without_a_model_request(self):
         terminal = self.open()
@@ -324,7 +354,8 @@ class Screen(NeedsClaude):
         self.assertEqual({tuple(re.split(r'\s{2,}', row)[:2]) for row in rows} - {('blocked', 'waiter')}, told)
         self.assertEqual(len(self.machine.model.prompts), before, 'the board is read without a model request')
         terminal.key('C-x', 'C-a')
-        terminal.see('5 need you')
+        terminal.see('plugin panel hidden', timeout=3)
+        terminal.see('5 need you', timeout=3)
         self.board(*[task(f'asker-{i}', {'needs': 'choose'}) for i in range(9)])
         terminal.key('C-x', 'C-a')
         self.assertIn('Nothing running', terminal.see('4 more'))
@@ -423,6 +454,8 @@ class Delivery(NeedsFleet):
         self.sh(f'fleet apply -f {self.machine.dir / "worker.json"}')
         self.briefed('fix-login')
         before = len(self.machine.model.prompts)
+        vega.say('SAYerror please')
+        vega.see('API Error: 400')
         for fact in [{'kind': 'Question', 'id': 'q1', 'text': 'Which base branch, main or release?'},
                      {'kind': 'Comment', 'id': 'c1', 'text': 'SAYreply: half of the login page works'}]:
             self.sh(f'fleet declare fix-login --json {shlex.quote(json.dumps(fact))}')
@@ -431,6 +464,7 @@ class Delivery(NeedsFleet):
         screen = vega.see(r'needs you +fix-login +Which base branch, main or release\?[^❯]+Dispatched: fix-login',
                           absent=['working'])
         self.assertNotIn('half of the login page works', screen, 'a relayed message is hidden')
+        self.assertIn('API Error: 400', screen, "a worker's turn keeps the error of the user's own")
         page = {'kind': 'Page', 'id': 'p1', 'severity': 'high', 'text': 'Checkout is down'}
         self.sh(f'fleet declare fix-login --json {shlex.quote(json.dumps(page))}')
         vega.see(r'PAGE +fix-login +Checkout is down')
@@ -450,6 +484,24 @@ class Installer(NeedsFleet):
         self.install('--uninstall')
         self.assertNotIn('"vega', settings.read_text())
         self.machine.open('after', **self.own).see('Claude Code v')
+
+    def test_uninstall_survives_a_half_removed_focus_screen(self):
+        settings = self.machine.home / '.claude/settings.json'
+        self.install('--harness', 'claude', '--focus-screen')
+        self.sh('claude plugin uninstall vega-focus@vega --scope local')
+        self.install('--uninstall')
+        self.assertNotIn('"vega', settings.read_text(), 'the marketplace goes even when the mod went first')
+
+    def test_uninstall_leaves_another_checkouts_focus_screen(self):
+        settings = self.machine.home / '.claude/settings.json'
+        self.install('--harness', 'claude', '--focus-screen')
+        other = self.machine.dir / 'other'
+        shutil.copytree(self.machine.repo / '.claude-plugin', other / '.claude-plugin')
+        shutil.copytree(self.machine.repo / 'mods', other / 'mods')
+        self.sh(f'claude plugin marketplace remove vega; claude plugin marketplace add {other}', cwd=other)
+        out = self.install('--uninstall')
+        self.assertIn('Removing the Task vega', out)
+        self.assertIn(str(other), settings.read_text(), "another checkout's marketplace stays")
 
 
 class InstallerPowerShell(Installer):

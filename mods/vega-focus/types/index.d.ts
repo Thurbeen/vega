@@ -10,7 +10,6 @@ declare module 'claude-code' {
       reply: string
       failure: string
       unreadable: string
-      isCollapsed: boolean
     }
   }
 }

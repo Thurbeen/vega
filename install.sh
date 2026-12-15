@@ -106,15 +106,23 @@ in_workspace() {
 }
 
 remove_focus_screen() {
-	grep -qs '"vega-focus@vega"' "$focus_screen_settings" || return 0
 	if ! command -v claude >/dev/null 2>&1; then
-		echo "The focus screen stays: claude is not on PATH. README.md has the commands that remove it."
+		! grep -qs '"vega-focus@vega"' "$focus_screen_settings" ||
+			echo "The focus screen stays: claude is not on PATH. README.md has the commands that remove it."
 		return 0
 	fi
-	removed=$(in_workspace claude plugin uninstall vega-focus@vega --scope local &&
-		in_workspace claude plugin marketplace remove vega) ||
-		die "removing the focus screen failed: $removed"
-	echo "Removed the focus screen."
+	if grep -qs '"vega-focus@vega"' "$focus_screen_settings"; then
+		if removed=$(in_workspace claude plugin uninstall vega-focus@vega --scope local); then
+			echo "Removed the focus screen."
+		else
+			echo "warning: $focus_screen_settings still names the focus screen: $removed" >&2
+		fi
+	fi
+	listed=$(claude plugin marketplace list --json 2>/dev/null |
+		jq -r '.[] | select(.name == "vega") | .path // empty' 2>/dev/null) || true
+	[ "$listed" = "$here" ] || return 0
+	removed=$(in_workspace claude plugin marketplace remove vega) ||
+		echo "warning: the marketplace vega stays in Claude Code: $removed" >&2
 }
 
 if [ -n "$uninstall" ]; then
@@ -241,6 +249,7 @@ if [ -n "$focus_screen" ]; then
 	installed=$(in_workspace claude plugin marketplace add "$here" &&
 		in_workspace claude plugin install vega-focus@vega --scope local) ||
 		die "installing the focus screen failed: $installed"
+	echo "$installed"
 	echo "Installed the focus screen for $here/workspace."
 	echo "A running VEGA shows it after: fleet restart vega"
 fi

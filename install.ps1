@@ -84,23 +84,35 @@ function Get-Vega {
     Die $r.Err.Trim()
 }
 
-function Invoke-ClaudePlugin([string]$What, [string[]]$Arguments) {
+function Invoke-ClaudePlugin([string[]]$Arguments) {
     Push-Location -LiteralPath (Join-Path $here 'workspace')
     try { $out = & claude plugin @Arguments 2>&1 | Out-String } finally { Pop-Location }
-    if ($LASTEXITCODE -ne 0) { Die "$What failed: $($out.Trim())" }
+    [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out.Trim() }
 }
 
 function Remove-FocusScreen {
     $settings = Join-Path $here 'workspace/.claude/settings.local.json'
-    if (-not (Test-Path -LiteralPath $settings) -or
-        -not (Select-String -LiteralPath $settings -SimpleMatch '"vega-focus@vega"' -Quiet)) { return }
+    $named = (Test-Path -LiteralPath $settings) -and
+        (Select-String -LiteralPath $settings -SimpleMatch '"vega-focus@vega"' -Quiet)
     if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
-        Write-Output 'The focus screen stays: claude is not on PATH. README.md has the commands that remove it.'
+        if ($named) {
+            Write-Output 'The focus screen stays: claude is not on PATH. README.md has the commands that remove it.'
+        }
         return
     }
-    Invoke-ClaudePlugin 'removing the focus screen' @('uninstall', 'vega-focus@vega', '--scope', 'local')
-    Invoke-ClaudePlugin 'removing the focus screen' @('marketplace', 'remove', 'vega')
-    Write-Output 'Removed the focus screen.'
+    if ($named) {
+        $r = Invoke-ClaudePlugin @('uninstall', 'vega-focus@vega', '--scope', 'local')
+        if ($r.Code -eq 0) { Write-Output 'Removed the focus screen.' }
+        else { [Console]::Error.WriteLine("warning: $settings still names the focus screen: $($r.Out)") }
+    }
+    $listed = $null
+    try {
+        $listed = (& claude plugin marketplace list --json 2>$null | Out-String | ConvertFrom-Json |
+            Where-Object { $_.name -eq 'vega' }).path
+    } catch {}
+    if ($listed -ne $here) { return }
+    $r = Invoke-ClaudePlugin @('marketplace', 'remove', 'vega')
+    if ($r.Code -ne 0) { [Console]::Error.WriteLine("warning: the marketplace vega stays in Claude Code: $($r.Out)") }
 }
 
 if ($Uninstall) {
@@ -229,8 +241,11 @@ if ($vega) {
 }
 if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
 if ($FocusScreen) {
-    Invoke-ClaudePlugin 'installing the focus screen' @('marketplace', 'add', $here)
-    Invoke-ClaudePlugin 'installing the focus screen' @('install', 'vega-focus@vega', '--scope', 'local')
+    foreach ($step in @('marketplace', 'add', $here), @('install', 'vega-focus@vega', '--scope', 'local')) {
+        $r = Invoke-ClaudePlugin $step
+        if ($r.Code -ne 0) { Die "installing the focus screen failed: $($r.Out)" }
+        Write-Output $r.Out
+    }
     Write-Output "Installed the focus screen for $workspaceDir."
     Write-Output 'A running VEGA shows it after: fleet restart vega'
 }

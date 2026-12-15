@@ -3,11 +3,12 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Item, Mode } from '../types'
 import { boardOf } from './board'
+import { printable } from './printable'
 
 const REFRESH_MS = 5000
 const ROWS_BESIDE_PAGES = 5
 const HIDDEN = [
-  'UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress', 'CommandOutput',
+  'UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress',
   'Spinner', 'TurnDuration', 'InfoNotice', 'Welcome', 'StatusLine', 'SessionMode',
 ] as const
 
@@ -16,7 +17,6 @@ const items = atom({ plugin: 'vega-focus', key: 'items' } as const, [] as Item[]
 const reply = atom({ plugin: 'vega-focus', key: 'reply' } as const, '')
 const failure = atom({ plugin: 'vega-focus', key: 'failure' } as const, '')
 const unreadable = atom({ plugin: 'vega-focus', key: 'unreadable' } as const, '')
-const isCollapsed = atom({ plugin: 'vega-focus', key: 'isCollapsed' } as const, false)
 
 async function refresh($: EngineInterface) {
   try {
@@ -28,7 +28,8 @@ async function refresh($: EngineInterface) {
     await update($, items, () => board)
     await update($, unreadable, () => '')
   } catch (error) {
-    await update($, unreadable, () => `Fleet cannot be read: ${error instanceof Error ? error.message : String(error)}`)
+    await update($, unreadable, () =>
+      printable(`Fleet cannot be read: ${error instanceof Error ? error.message : String(error)}`))
   }
 }
 
@@ -38,6 +39,8 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'vega-focus', description: 'Leave or enter the focus screen' })
+    const last = (await $.session.messages()).filter(({ role, text }) => role === 'assistant' && text !== '').at(-1)
+    if (last) await update($, reply, () => printable(last.text))
     const tick = async () => {
       if (isRefreshing) return
       isRefreshing = true
@@ -52,13 +55,6 @@ export const register: Register = on => {
   on('command.run', { command: 'vega-focus' }, async $ => {
     await update($, mode, now => (now === 'on' ? 'off' : 'on'))
     return {}
-  })
-
-  on('command.run', async ($, e, next) => {
-    const ran = await next(e)
-    const { text } = ran
-    if (e.command !== 'vega-focus' && text) await update($, reply, () => text)
-    return ran
   })
 
   on('ui.key', { component: 'Prompt', key: ['ctrl+x v'] }, async $ => {
@@ -82,7 +78,7 @@ export const register: Register = on => {
 
   on('session.append', ($, e, next) => {
     const { content } = e.message
-    if (e.origin.kind === 'model' && e.origin.model === '<synthetic>' && Array.isArray(content)) {
+    if (e.agentId === undefined && e.origin.kind === 'model' && e.origin.model === '<synthetic>' && Array.isArray(content)) {
       apiError = content.map(block => (block.type === 'text' ? block.text : '')).join(' ').trim()
     }
     return next(e)
@@ -93,8 +89,8 @@ export const register: Register = on => {
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       const why = hasFailed ? apiError || `The turn ended: ${e.reason}` : ''
       apiError = ''
-      await update($, failure, () => why)
-      if (e.answer !== '' && !hasFailed) await update($, reply, () => e.answer)
+      if (hasFailed) await update($, failure, () => printable(why))
+      else if (e.answer !== '') await update($, reply, () => printable(e.answer))
     }
     return next(e)
   })
@@ -110,15 +106,22 @@ export const register: Register = on => {
     if ((await read($, mode)) !== 'on') return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const count = (await read($, items)).length
-    if (!(await read($, isCollapsed)) || count === 0) return <Box />
-    return <Text bold color="warning">{`${count} need you`}</Text>
+    const errors = [
+      ...((await read($, unreadable)) ? ['Fleet cannot be read'] : []),
+      ...((await read($, failure)) ? ['the last turn failed'] : []),
+    ]
+    if (count === 0 && errors.length === 0) return <Box />
+    return (
+      <Text wrap="truncate-end">
+        {count > 0 && <Text bold color="warning">{count === 1 ? '1 needs you' : `${count} need you`}</Text>}
+        {count > 0 && errors.length > 0 && ' · '}
+        <Text color="error">{errors.join(' · ')}</Text>
+      </Text>
+    )
   })
 
   on('ui.render', { surface: 'terminal', component: 'AbovePrompt' }, async ($, e, next) => {
-    const { isCollapsed: isFolded, hasSurvey, isWorking } = e.props
-    if ((await read($, isCollapsed)) !== isFolded) {
-      $.clock.after(0, () => void update($, isCollapsed, () => isFolded))
-    }
+    const { hasSurvey, isWorking } = e.props
     if ((await read($, mode)) !== 'on' || hasSurvey) return next(e)
 
     const { Box, Markdown, Text } = $.ui.resolve(e)
@@ -134,10 +137,13 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {errors.map(error => <Text color="error">{error}</Text>)}
         {shown.map(item => (
-          <Text wrap="truncate-end">
-            <Text bold color={item.kind === 'PAGE' ? 'error' : 'warning'}>{item.kind.padEnd(9)}</Text>
-            {`  ${item.task.padEnd(taskWidth)}  ${item.text}`}
-          </Text>
+          <Box flexDirection="row">
+            <Box flexShrink={0}>
+              <Text bold color={item.kind === 'PAGE' ? 'error' : 'warning'}>{item.kind.padEnd(9)}</Text>
+              <Text>{`  ${item.task.padEnd(taskWidth)}  `}</Text>
+            </Box>
+            <Text>{item.text}</Text>
+          </Box>
         ))}
         {more > 0 && <Text dimColor>{`${more} more: ask VEGA for the status`}</Text>}
         {shown.length > 0 && text !== '' && <Text> </Text>}

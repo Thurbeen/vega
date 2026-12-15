@@ -1,4 +1,5 @@
 import type { Item, Kind } from '../types'
+import { printable } from './printable'
 
 type Fact = { kind: string; id: string; text?: string }
 type Condition = { type: string; status: string; reason?: string }
@@ -15,7 +16,7 @@ export type Attention = { kind: string; task: string; summary: string }
 const MISSION_CONTROL = 'vega'
 const URGENCY: Kind[] = ['PAGE', 'needs you', 'blocked', 'attention']
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+const oneLine = (text: string) => printable(text.replace(/\s+/g, ' ')).trim()
 
 function itemsOf({ metadata: { name, labels = {} }, status = {} }: Task): Item[] {
   const { declared = [], answered = {}, conditions = [] } = status
