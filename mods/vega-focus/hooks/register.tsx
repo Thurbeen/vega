@@ -18,6 +18,8 @@ const reply = atom({ plugin: 'vega-focus', key: 'reply' } as const, '')
 const failure = atom({ plugin: 'vega-focus', key: 'failure' } as const, '')
 const unreadable = atom({ plugin: 'vega-focus', key: 'unreadable' } as const, '')
 
+const isFromUser = ({ kind }: { kind: string }) => kind === 'composer' || kind === 'bridge'
+
 async function refresh($: EngineInterface) {
   try {
     const tasks = await $.process.run(['fleet', 'list', 'task', '--json'])
@@ -84,17 +86,17 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    if (e.origin.kind === 'composer') {
+    if (isFromUser(e.origin)) {
       await update($, mode, now => (now === 'transcript' ? 'on' : now))
       await update($, reply, () => '')
       await update($, failure, () => '')
-      isUsersTurn = true
       isUsersFailure = false
     }
     return next(e)
   })
 
   on('session.append', ($, e, next) => {
+    if (e.agentId === undefined && isFromUser(e.origin)) isUsersTurn = true
     const { content } = e.message
     if (e.agentId === undefined && e.origin.kind === 'model' && e.origin.model === '<synthetic>' && Array.isArray(content)) {
       apiError = content.map(block => (block.type === 'text' ? block.text : '')).join(' ').trim()
@@ -104,18 +106,19 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
+      const wasUsersTurn = isUsersTurn
+      isUsersTurn = false
       const hasFailed = e.reason === 'error' || e.reason === 'refusal'
       const why = hasFailed ? apiError || `The turn ended: ${e.reason}` : ''
       apiError = ''
       if (hasFailed) {
-        isUsersFailure ||= isUsersTurn
+        isUsersFailure ||= wasUsersTurn
         await update($, failure, () => printable(why))
       } else if (e.reason === 'answer') {
-        if (isUsersTurn) isUsersFailure = false
+        if (wasUsersTurn) isUsersFailure = false
         if (!isUsersFailure) await update($, failure, () => '')
         if (e.answer !== '') await update($, reply, () => printable(e.answer))
       }
-      isUsersTurn = false
     }
     return next(e)
   })

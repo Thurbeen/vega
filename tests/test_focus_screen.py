@@ -55,7 +55,9 @@ class Model(ThreadingHTTPServer):
             return [{'type': 'text', 'text': 'Nothing running.'}]
         words = said(messages[asked])
         order = words[words.rindex('SAY'):].split()[0]
-        if order == 'SAYerror':
+        if order.startswith('SAYslow'):
+            time.sleep(6)
+        if order in ['SAYerror', 'SAYslowerror']:
             return None
         if any(has_result(m) for m in messages[asked + 1:]):
             return [{'type': 'text', 'text': 'Done: fix-login, shipped'}]
@@ -306,6 +308,13 @@ class Screen(NeedsClaude):
         terminal.say(f'/resume {first.stem}')
         terminal.see('API Error: 400', absent=[r'Row \d+\.', 'a turn failed'])
 
+    def test_a_message_typed_over_a_failing_turn_clears_its_error(self):
+        terminal = self.open()
+        terminal.say('SAYslowerror please')
+        terminal.see('working')
+        terminal.say('SAYreply please')
+        terminal.see('Dispatched: fix-login', absent=['working', 'API Error', 'a turn failed'])
+
     def test_a_malformed_fact_does_not_stop_the_board(self):
         self.board(task('pager', declared=[{'kind': 'Page', 'severity': 'high'}, {'kind': 'Question', 'id': 'q7', 'text': 5}]),
                    task('plain', {'needs': 'pick one'}))
@@ -501,11 +510,25 @@ class Delivery(NeedsFleet):
             fact = {'kind': 'Comment', 'id': f'c-{comment}', 'text': f'{comment} from the worker'}
             self.sh(f'fleet declare fix-login --json {shlex.quote(json.dumps(fact))}')
             vega.see(shown, absent=[gone, 'working'])
+        def comment(name, text):
+            fact = json.dumps({'kind': 'Comment', 'id': name, 'text': text})
+            self.sh(f'fleet declare fix-login --json {shlex.quote(fact)}')
+
+        comment('c-slow', 'SAYslow from the worker')
+        vega.see('working')
+        vega.say('SAYerror please')
+        vega.see('API Error: 400', absent=['working'])
+        before = len(self.machine.model.prompts)
+        comment('c-last', 'SAYreply after the error')
+        self.until('VEGA never heard its worker', lambda: len(self.machine.model.prompts) > before)
+        time.sleep(3)
+        self.assertIn('API Error: 400', vega.see('Dispatched: fix-login', absent=['working']),
+                      'the error of a message typed over a worker turn stays')
         page = {'kind': 'Page', 'id': 'p1', 'severity': 'high', 'text': 'Checkout is down'}
         self.sh(f'fleet declare fix-login --json {shlex.quote(json.dumps(page))}')
         vega.see(r'PAGE +fix-login +Checkout is down')
         vega.key('C-o')
-        vega.see('SAYreply from the worker')
+        vega.see('SAYreply after the error')
 
 
 class Installer(NeedsFleet):
