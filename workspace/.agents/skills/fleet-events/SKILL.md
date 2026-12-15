@@ -6,7 +6,8 @@ license: MIT
 
 # Fleet events
 
-Fleet relays a child's Questions, Comments and result into your inbox. A Task
+Fleet relays a child's Questions, Comments, Artifacts and result into your
+inbox. A Task
 without the parent labels, such as each run of a CronTask, relays nothing. The
 Board `fleet` records every Task's phase changes, declarations and results;
 a subscription on Task `vega` turns the matching events into one inbox notice
@@ -54,6 +55,8 @@ it to you.
   carries no outputs and no change URL.
 - A declared Question: answer the Task the event is about, as Ask the user
   says, with `fleet send SUBJECT --answers ID TEXT`.
+- A declared Artifact: show it to the user as task-status's Artifacts and
+  threads says.
 - A declared Page: tell the user at once. Other declarations need nothing.
 - A declaration over 4096 bytes arrives as its `kind` only: read it on the
   Task with task-status.

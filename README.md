@@ -61,14 +61,21 @@ agent or the checkout, uninstall, then install again.
 ```text
 you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet ──▶ worker Task
  ▲                ▲                                       │       (own worktree)
- └──reply─────────┴──── Questions, Drafts, results ◀──────┘
+ └──reply─────────┴─ Questions, Artifacts, results ◀──────┘
 ```
 
 - **Dispatch-only.** Every deliverable, however small, runs in a worker Task
   with its own workspace. VEGA routes, steers, checks recorded evidence and
   reports. Its rules are in [workspace/AGENTS.md](workspace/AGENTS.md).
 - **Never waits.** Workers carry `gateway.fleet.dev/parent` labels, so Fleet
-  relays their Questions, Comments, Drafts and results into VEGA's inbox.
+  relays their Questions, Comments, Drafts, Artifacts and results into VEGA's
+  inbox.
+- **Artifacts are reviewed through VEGA.** A worker declares a plan, design,
+  doc or report as an Artifact, in revisions; VEGA shows each revision with
+  the URL of its views and never edits it. What you say about it, or next to
+  its pasted link, goes back with `fleet send --about` as a thread on the
+  worker's Task, with `--anchor` for text you quote. The digest lists each
+  thread and who it waits on until the worker settles it.
 - **Fleet is the memory.** Order, limits and pending decisions are
   `vega.fleet.dev/*` labels on the Tasks; held work has `dispatch` false. A
   cleared or restarted VEGA rebuilds its state from the
@@ -101,8 +108,8 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | `workspace/AGENTS.md` | VEGA's rules |
 | `workspace/prompts/mission-control.md` | Start-up, each turn, replies and re-hydration |
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
-| `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering and result checks |
-| `workspace/.agents/skills/status-digest/SKILL.md` | One line per Task, and the labels that hold order and limits |
+| `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering, result checks, Artifacts and feedback threads |
+| `workspace/.agents/skills/status-digest/SKILL.md` | One line per Task with its Artifacts and open threads, and the labels that hold order and limits |
 | `workspace/.agents/skills/recurring-dispatch/SKILL.md` | Run a brief on a schedule as a CronTask |
 | `workspace/.agents/skills/workflow-dispatch/SKILL.md` | Dispatch ordered steps as one Workflow |
 | `workspace/.agents/skills/fleet-events/SKILL.md` | Hear about Tasks Fleet does not relay, through Board subscriptions |
