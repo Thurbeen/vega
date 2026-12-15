@@ -192,7 +192,8 @@ export const register: Register = on => {
     const colours = paletteNamed(await read($, palette))
     const items = (await read($, board))?.items ?? []
     const count = rowsOf(items).length
-    const mayBeCut = items.length > 1 || (items[0]?.text.length ?? 0) > SHORT_TEXT
+    const texts = [...items.map(({ text }) => text), await read($, unreadable), await read($, failure)]
+    const mayBeCut = items.length > 1 || texts.some(({ length }) => length > SHORT_TEXT)
     const errors = [
       ...((await read($, unreadable)) ? ['Fleet cannot be read'] : []),
       ...((await read($, failure)) ? ['a turn failed'] : []),
@@ -201,8 +202,8 @@ export const register: Register = on => {
     return (
       <Text wrap="truncate-end" backgroundColor={colours.background}>
         {count > 0 && <Text bold color={colours.needs}>{count === 1 ? ' 1 needs you ' : ` ${count} need you `}</Text>}
+        {errors.length > 0 && <Text color={colours.error}>{`${count > 0 ? '· ' : ' '}${errors.join(' · ')} `}</Text>}
         {mayBeCut && <Text color={colours.muted}>{`· ${FULL_KEY} `}</Text>}
-        {errors.length > 0 && <Text color={colours.error}>{` ${errors.join(' · ')} `}</Text>}
       </Text>
     )
   })

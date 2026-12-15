@@ -637,6 +637,25 @@ class Screen(NeedsClaude):
         for needed in ['Checkout is down', 'asker-0', 'asker-1']:
             self.assertIn(needed, screen)
 
+    def test_the_line_under_the_input_keeps_the_error_before_the_key(self):
+        self.board(task('asker', {'needs': 'pick one'}), task('other', {'needs': 'pick two'}))
+        terminal = self.open()
+        terminal.see('pick two')
+        terminal.say('SAYerror please')
+        terminal.see('API Error: 400')
+        terminal.resize(30, 44)
+        terminal.key('C-x', 'C-a')
+        terminal.see('plugin panel hidden', timeout=5)
+        terminal.see('2 need you · a turn', timeout=5)
+
+    def test_a_cut_error_says_how_to_read_the_rest(self):
+        words = ' '.join(f'word-{i}' for i in range(120))
+        (self.machine.bin / 'fleet').write_text(f'#!/bin/sh\necho "{words}" >&2; exit 1\n')
+        terminal = self.open()
+        terminal.see('word-0')
+        terminal.resize(20)
+        terminal.see('Fleet cannot be read · ctrl\\+x n', timeout=5)
+
     def test_many_long_pages_are_all_named(self):
         text = ' '.join(f'part-{i}' for i in range(30))
         self.board(*[task(f'pager-{i}', declared=[{'kind': 'Page', 'id': 'p', 'text': text}]) for i in range(7)])
