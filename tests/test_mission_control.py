@@ -315,7 +315,9 @@ class MissionControl(unittest.TestCase):
         declare(kind='Comment', id='re-1', thread=first, text='Added to section 3.')
         self.assertEqual(waiting(first), [f'thread:{first},design,0m,user'])
         self.fleet('reconcile')
-        self.assertIn('declared a Comment (re-1)', self.vega_heard()[-1])
+        heard = self.vega_heard()[-1]
+        self.assertIn(f'replied in thread {first} on Artifact design (re-1)', heard)
+        self.assertIn(f'fleet send fix-login --thread {first} TEXT', heard)
         self.feedback(more, 'Then say so in the design.', thread=first)
         self.assertEqual(waiting(first), [f'thread:{first},design,0m,worker'])
         shown = self.sh(view, NAME='fix-login')

@@ -125,9 +125,9 @@ its threads with their state, anchor and messages in order:
 fleet get task NAME | jq -r 'def line: (. // "-") | tostring | split("\n")[0] // "-"; (.status // {}) as $s | ($s.declared // []) as $d | ($d[] | select(.kind == "Artifact") | "\(.id | line)@\(.revision | line) \(.type | line): \(.title | line) (\(.summary | line)) \([.renders[]? | objects | .url | strings | select(. != "") | line] | join(" "))"), (($s.threads // {}) | to_entries[] | .key as $t | .value as $v | "\($t) \($v.state) on \($v.artifact | line)@\($v.revision)\(if $v.anchor then " > \($v.anchor | line)" else "" end)", ([($v.messages[]? | {n: ((.declared // 0) - 0.5), who: .from, text}), ($d | to_entries[] | select(.value.kind == "Comment" and .value.thread == $t) | {n: .key, who: "worker", text: .value.text})] | sort_by(.n)[] | "  \(.who): \(.text | line)"))'
 ```
 
-The worker's reply arrives as an ordinary Comment that does not name its
-thread: find it under its thread in that read, and show it to the user
-against the Artifact and the anchor it answers. A thread is `open` until the
+The worker's reply arrives naming its thread and Artifact, and saying when it
+settled the thread: show it to the user against the Artifact and the anchor
+it answers, which that read gives. A thread is `open` until the
 worker replies, `replied` when the user may answer with `--thread`, and
 `resolved` when a reply or a new revision settles it. Only the worker settles
 a thread; a new message makes it `open` again. Delivered is not answered: report a thread the digest shows waiting on `worker`, and never
