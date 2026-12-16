@@ -29,12 +29,24 @@ passes() {
 }
 vega_pane() { scratch tmux -L "$socket" list-panes -a -F '#{pane_id} #{pane_current_command} #{pane_pid}' | awk '$2 == "vega"' | head -1; }
 screen() { scratch tmux -L "$socket" capture-pane -p -t "$(vega_pane | cut -d' ' -f1)"; }
+conversation() { scratch fleet get task vega | jq -r '.status.conversation // empty'; }
 check() {
-	if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1" >&2; exit 1; fi
+	if eval "$2"; then
+		echo "ok    $1"
+	else
+		echo "FAIL  $1" >&2
+		screen 2>/dev/null | sed 's/^/  screen: /' >&2 || true
+		scratch fleet get task vega 2>/dev/null | jq -c '{phase: .status.phase, session: .status.sessionState, conversation: .status.conversation}' >&2 || true
+		exit 1
+	fi
 }
 
 printf 'version = 1\n\n[data]\ndir = "%s/data"\n\n[runtimes.mux]\nprogram = "runtime-mux"\ncallTimeoutMs = 10000\nkeyPrefix = "vegaproof%017d"\n' "$root" "$$" >"$root/fleet.toml"
-sed 's/args = \["--quiet", "run"\]/args = ["--quiet", "--agent", "stand-in", "run"]/' "$here/harness/vega.toml" >"$root/harnesses/vega.toml"
+agent="${VEGA_PROOF_AGENT:-stand-in}"
+launch='"--quiet", "--agent", "stand-in", "run"'
+[ "$agent" = claude ] && launch='"--quiet", "--agent", "claude", "--model", "haiku", "run"'
+sed "s/args = \\[\"--quiet\", \"run\"\\]/args = [$launch]/" "$here/harness/vega.toml" >"$root/harnesses/vega.toml"
+grep -q -- "--agent" "$root/harnesses/vega.toml"
 cat >"$root/probe.sh" <<'PROBE'
 #!/usr/bin/env bash
 fleet signal idle '{"session_id":"probe-1"}'
@@ -47,15 +59,15 @@ sleep 3600
 PROBE
 chmod +x "$root/probe.sh"
 printf 'name = "probe"\nprogram = "%s/probe.sh"\nauthority = "full"\n[launch]\nargs = []\n[payload]\nprompt = ["prompt"]\nconversation = ["session_id"]\n' "$root" >"$root/harnesses/probe.toml"
-echo '{"name":"Tester","voice":"plain","agent":"stand-in","limits":"draft"}' >"$root/home/profile.json"
+echo '{"name":"Tester","voice":"plain","agent":"'"$agent"'","limits":"draft"}' >"$root/home/profile.json"
 echo '{"setupDone":true,"firstTask":true,"opened":1}' >"$root/home/state.json"
 
 jq -n --arg cfg "$root/fleet.toml" --arg home "$root/home" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"vega"},
-	spec:{harness:"vega",brief:"You are VEGA on a scratch runtime.",workspace:[],dispatch:true,env:{FLEET_CONFIG:$cfg,VEGA_HOME:$home}}}' |
+	spec:{harness:"vega",brief:"You are VEGA on a scratch runtime. Whenever a fleet-message block arrives, answer with one line: the letters A, C and K in capitals, a dash, then the digit seven.",workspace:[],dispatch:true,env:{FLEET_CONFIG:$cfg,VEGA_HOME:$home}}}' |
 	scratch fleet apply -f - --create-only >/dev/null
 passes
 check "vega runs as the Fleet Task and reported its conversation" \
-	'[ "$(scratch fleet get task vega | jq -r ".status.phase + \" \" + .status.conversation")" = "Briefed stand-in-0001" ]'
+	'[ "$(scratch fleet get task vega | jq -r .status.phase)" = "Briefed" ] && [ -n "$(conversation)" ]'
 
 uid=$(scratch fleet get task vega | jq -r .metadata.uid)
 jq -n --arg uid "$uid" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"probe-worker",labels:{"gateway.fleet.dev/parent":"vega","gateway.fleet.dev/parent-uid":$uid}},
@@ -66,6 +78,10 @@ passes
 check "Fleet delivered the worker's message through VEGA's own inbox" \
 	'[ "$(scratch fleet get task vega | jq -r "[.status.deliveries.receipts[] | select(.from == \"gateway/child/probe-worker\") | .deliveredVia] | first")" = "inbox" ]'
 check "the message is on VEGA's screen" 'screen | grep -q "the export plan is ready for you"'
+if [ "$agent" = claude ]; then
+	sleep 25
+	check "the model read the worker's message and answered it" 'screen | grep -q "ACK-7"'
+fi
 
 windows="vega-proof-windows-$$"
 for n in one two; do
@@ -85,11 +101,12 @@ sleep 3
 check "leaving both windows leaves VEGA running" 'window one | grep -q "VEGA keeps running" && window two | grep -q "VEGA keeps running" && [ -n "$(vega_pane)" ]'
 scratch tmux -L "$windows" kill-server 2>/dev/null || true
 
+talk=$(conversation)
 before=$(vega_pane | cut -d' ' -f3)
 kill -9 "$before"
 passes
 after=$(vega_pane | cut -d' ' -f3)
 check "Fleet brought VEGA back after a kill" '[ -n "$after" ] && [ "$after" != "$before" ]'
-check "it resumed the same conversation" 'tr "\0" " " </proc/"$after"/cmdline | grep -q -- "--resume stand-in-0001"'
+check "it resumed the same conversation" 'tr "\0" " " </proc/"$after"/cmdline | grep -q -- "--resume $talk"'
 check "the earlier conversation is on the screen again" 'screen | grep -q "You are VEGA on a scratch runtime"'
 echo "All checks passed on a scratch store, runtime and home under $root (removed now)."

@@ -227,7 +227,9 @@ func (m *Model) startAgent() tea.Cmd {
 		return nil
 	}
 	m.agent, m.heard = agent, false
-	return tea.Batch(m.waitAgent(), m.openInbox())
+	inbox := m.openInbox()
+	m.signal("idle", "")
+	return tea.Batch(m.waitAgent(), inbox)
 }
 
 func (m *Model) waitAgent() tea.Cmd {
