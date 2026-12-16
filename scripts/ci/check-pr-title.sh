@@ -14,7 +14,6 @@ if [ -z "$title" ]; then
     exit 1
 fi
 
-# GitHub's squash merge appends " (#N)" itself, so only a trailing reference is rejected.
 if printf '%s' "$title" | grep -qE '[[:space:]]\(#[0-9]+\)[[:space:]]*$'; then
     printf 'The pull request title already ends in a (#N) reference:\n\n' >&2
     printf '  %s\n\n' "$title" >&2
@@ -23,7 +22,6 @@ if printf '%s' "$title" | grep -qE '[[:space:]]\(#[0-9]+\)[[:space:]]*$'; then
     exit 1
 fi
 
-# `cog verify` panics without a git identity; libgit2 reads one from $HOME/.gitconfig.
 if ! git config --get user.name >/dev/null 2>&1 ||
     ! git config --get user.email >/dev/null 2>&1; then
     borrowed_home=$(mktemp -d)
@@ -35,7 +33,6 @@ fi
 
 subject="$title (#$number)"
 
-# `cog verify` names only the token it rejected, never the allowed set.
 print_allowlists() {
     [ -f cog.toml ] || return 0
     local types scopes

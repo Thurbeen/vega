@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,7 +270,35 @@ func TestSeedRefusesAStoreThatRunsRealSessions(t *testing.T) {
 	}
 }
 
-func TestVegaNeverGuessesAStore(t *testing.T) {
+func TestOnlyARuntimeTableSayingFakeMakesAStoreScratch(t *testing.T) {
+	for config, want := range map[string]bool{
+		"version = 1\n[runtime]\nkind = \"fake\"\n":                                          true,
+		"runtime.kind = \"fake\"\n":                                                          true,
+		"# kind = \"fake\"\n[runtimes.mux]\nprogram = \"runtime-mux\"\n":                     false,
+		"[runtime]\nkind = \"fake\"\n[runtimes.mux]\nprogram = \"runtime-mux\"\n":            false,
+		"[forge.hosts]\n\"example.test\" = { kind = \"fake\" }\n[runtime]\nkind = \"mux\"\n": false,
+		"[gateway]\nkind = \"fake\"\n":                                                       false,
+		"":                                                                                   false,
+	} {
+		if got := fleet.FakeOnly(config); got != want {
+			t.Errorf("%q: scratch %v, want %v", config, got, want)
+		}
+	}
+}
+
+func TestVegaDoesNotWriteFleetsOwnConfigAndAReadingWindowSendsNothing(t *testing.T) {
+	m, _ := scratch(t)
+	m.cfg.Guessed = true
+	if msg := m.fix(check{id: "store"})().(fixedMsg); msg.err == nil || !strings.Contains(msg.err.Error(), "fleet init") {
+		t.Fatalf("a guessed store was written: %v", msg.err)
+	}
+	m.role = "reader"
+	if msg := m.sendAll()().(sentMsg); msg.err == nil || !strings.Contains(msg.err.Error(), "only reads") {
+		t.Fatalf("a reading window sent: %v", msg.err)
+	}
+}
+
+func TestAnUnnamedStoreOrHomeIsRefused(t *testing.T) {
 	if _, err := fleet.New(""); err == nil {
 		t.Fatal("an unset FLEET_CONFIG must stop VEGA")
 	}
@@ -425,8 +452,10 @@ func TestOnlyTheFleetTaskIsVegaAndNoSecondAgentStarts(t *testing.T) {
 	if role, note := fleet.Where(client, "vega", ""); role != "scratch" || !strings.Contains(note, "stands in") {
 		t.Fatalf("on a scratch store: %q %q", role, note)
 	}
-	lock := filepath.Join(m.cfg.Home.Dir, "open.lock")
-	os.WriteFile(lock, []byte(strconv.Itoa(os.Getppid())), 0o600)
+	other, _ := home.Open(m.cfg.Home.Dir)
+	if !other.Lock() {
+		t.Fatal("the first window could not take the home")
+	}
 	m.startAgent()
 	if m.agent != nil || m.role != "reader" {
 		t.Fatalf("a second window started an agent (role %q)", m.role)
@@ -445,10 +474,11 @@ func TestOnlyTheFleetTaskIsVegaAndNoSecondAgentStarts(t *testing.T) {
 	if last := m.log[len(m.log)-1].text; !strings.Contains(last, "could not be opened") || m.opening {
 		t.Fatalf("on the fake runtime the reading window must repeat Fleet's refusal: %s", last)
 	}
-	os.WriteFile(lock, []byte("999999999"), 0o600)
+	other.Unlock()
 	if !m.cfg.Home.Lock() {
-		t.Fatal("a lock left by a dead window blocked VEGA")
+		t.Fatal("a lock file left by a closed window blocked VEGA")
 	}
+	m.cfg.Home.Unlock()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "fleet.toml")
 	os.WriteFile(config, []byte("version = 1\n[data]\ndir = \"data\"\n"), 0o600)
@@ -570,5 +600,22 @@ func TestAMessageFromFleetIsHandedToTheModelAsDataOneTurnAtATime(t *testing.T) {
 	m.onAgent(core.Event{Kind: core.Done})
 	if m.busy || len(m.fromFleet) != 0 {
 		t.Fatal("the queue must drain")
+	}
+}
+
+func TestAsTheFleetTaskTheAgentRunsInTheTasksFolderUnderTheUsersOwnSettings(t *testing.T) {
+	m, _ := scratch(t)
+	scratchOpts, _ := m.agentOptions("")
+	if scratchOpts.Mode != "default" || scratchOpts.Dir != m.cfg.Home.Workspace() || len(scratchOpts.Extra) == 0 {
+		t.Fatalf("outside the Task the agent stays in its scratch folder with two tools: %+v", scratchOpts)
+	}
+	m.role = "task"
+	opts, err := m.agentOptions("abc")
+	here, _ := os.Getwd()
+	if err != nil || opts.Dir != here || opts.Mode != "" || len(opts.Extra) != 0 || opts.Resume != "abc" {
+		t.Fatalf("as the Task: %+v %v", opts, err)
+	}
+	if !strings.Contains(opts.System, "fleet-message") || strings.Contains(opts.System, "cannot dispatch") {
+		t.Fatalf("the Task's instructions: %s", opts.System)
 	}
 }

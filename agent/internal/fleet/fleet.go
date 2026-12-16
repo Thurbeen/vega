@@ -26,7 +26,7 @@ type Client struct {
 
 func New(config string) (*Client, error) {
 	if config == "" {
-		return nil, errors.New("FLEET_CONFIG is not set: VEGA never guesses a Fleet store")
+		return nil, errors.New("no Fleet config was named")
 	}
 	bin := os.Getenv("FLEET_BIN")
 	if bin == "" {
@@ -293,7 +293,33 @@ func Where(c *Client, parent, inTask string) (string, string) {
 
 func (c *Client) Fake() bool {
 	raw, err := os.ReadFile(c.Config)
-	return err == nil && strings.Contains(string(raw), `kind = "fake"`)
+	return err == nil && FakeOnly(string(raw))
+}
+
+func FakeOnly(config string) bool {
+	table, fake := "", false
+	for _, line := range strings.Split(config, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			table = strings.Trim(strings.SplitN(line, "#", 2)[0], "[] \t")
+			if table == "runtimes" || strings.HasPrefix(table, "runtimes.") {
+				return false
+			}
+			continue
+		}
+		key, value, found := strings.Cut(strings.SplitN(line, "#", 2)[0], "=")
+		if !found {
+			continue
+		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if strings.HasPrefix(key, "runtimes") {
+			return false
+		}
+		if (table == "runtime" && key == "kind") || (table == "" && key == "runtime.kind") {
+			fake = value == `"fake"`
+		}
+	}
+	return fake
 }
 
 func (c *Client) WorkspaceFile(task, path string) string {

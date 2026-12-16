@@ -236,6 +236,11 @@ func (m *Model) browser() tea.Cmd {
 
 func (m *Model) sendAll() tea.Cmd {
 	state, client := m.rs, m.cfg.Fleet
+	if m.role == "reader" {
+		return func() tea.Msg {
+			return sentMsg{err: fmt.Errorf("this window only reads: answer in the real VEGA (ctrl+o)")}
+		}
+	}
 	return func() tea.Msg {
 		sends := state.Sends()
 		if len(sends) == 0 {
