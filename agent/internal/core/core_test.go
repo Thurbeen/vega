@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,9 @@ func run(t *testing.T, allow bool) (string, []Event) {
 }
 
 func TestClaudeTurnStreamsTextToolsAndAPermissionRequest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in agent is a shell script, which Windows cannot run")
+	}
 	answer, seen := run(t, true)
 	kinds := ""
 	for _, e := range seen {
@@ -80,6 +84,9 @@ func TestClaudeTurnStreamsTextToolsAndAPermissionRequest(t *testing.T) {
 }
 
 func TestADenialReachesTheAgentAsADenial(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in agent is a shell script, which Windows cannot run")
+	}
 	answer, _ := run(t, false)
 	if !strings.Contains(answer, `"behavior":"deny"`) || strings.Contains(answer, "allow") {
 		t.Fatalf("deny answer was %s", answer)

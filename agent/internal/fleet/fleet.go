@@ -53,7 +53,7 @@ func (c *Client) Attach(task string) ([]string, error) {
 		} `json:"stream"`
 	}
 	if json.Unmarshal(out, &answer) != nil || len(answer.Stream.Argv) == 0 {
-		return nil, errors.New("Fleet named no way to open the session")
+		return nil, errors.New("fleet named no way to open the session")
 	}
 	return answer.Stream.Argv, nil
 }

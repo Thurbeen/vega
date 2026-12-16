@@ -153,7 +153,7 @@ func (c *Command) SetStderr(io.Writer) {}
 
 func (c *Command) Run() error {
 	if len(c.Argv) == 0 {
-		return errors.New("Fleet named no way to open the session")
+		return errors.New("fleet named no way to open the session")
 	}
 	fd := int(os.Stdin.Fd())
 	cols, rows, err := term.GetSize(fd)
