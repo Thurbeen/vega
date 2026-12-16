@@ -30,7 +30,14 @@ if [ -z "$want" ] || [ "$want" != "$have" ]; then
 fi
 mkdir -p "$dest"
 case "$asset" in
-*.zip) unzip -q -o "$work/$asset" -d "$work/out" ;;
+*.zip)
+	mkdir -p "$work/out"
+	if command -v unzip >/dev/null; then
+		unzip -q -o "$work/$asset" -d "$work/out"
+	else
+		7z x -y -o"$work/out" "$work/$asset" >/dev/null
+	fi
+	;;
 *) mkdir -p "$work/out" && tar -xzf "$work/$asset" -C "$work/out" ;;
 esac
 find "$work/out" -type f \( -name 'fleet' -o -name 'fleet.exe' -o -name 'runtime-mux' -o -name 'runtime-mux.exe' \) -exec cp {} "$dest/" \;

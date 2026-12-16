@@ -73,6 +73,7 @@ type claude struct {
 	stdin io.WriteCloser
 	mu    sync.Mutex
 	asked map[string]json.RawMessage
+	done  chan struct{}
 }
 
 func (c *claude) Name() string { return "claude" }
@@ -110,6 +111,7 @@ func (c *claude) Start() (<-chan Event, error) {
 		return nil, err
 	}
 	events := make(chan Event, 64)
+	c.done = make(chan struct{})
 	go func() {
 		defer close(events)
 		reader := bufio.NewReaderSize(stdout, 1<<20)
@@ -125,6 +127,7 @@ func (c *claude) Start() (<-chan Event, error) {
 			}
 		}
 		_ = c.cmd.Wait()
+		close(c.done)
 		events <- Event{Kind: Closed}
 	}()
 	return events, nil
@@ -262,10 +265,8 @@ func (c *claude) Close() {
 		c.stdin.Close()
 	}
 	if c.cmd != nil && c.cmd.Process != nil {
-		done := make(chan struct{})
-		go func() { c.cmd.Wait(); close(done) }()
 		select {
-		case <-done:
+		case <-c.done:
 		case <-time.After(2 * time.Second):
 			c.cmd.Process.Kill()
 		}

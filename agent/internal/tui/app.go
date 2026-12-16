@@ -82,7 +82,6 @@ type Model struct {
 	fleetErr string
 
 	away     []string
-	restored string
 	splashAt int
 
 	setup setupModel

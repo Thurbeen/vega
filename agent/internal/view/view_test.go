@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"io"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestAViewSizesFirstPaintsTheScreenTypesAndLeavesWithoutStoppingTheSession(t *testing.T) {
@@ -15,12 +17,15 @@ func TestAViewSizesFirstPaintsTheScreenTypesAndLeavesWithoutStoppingTheSession(t
 	WriteFrame(&down, 0x05, []byte(`{"elsewhere":false}`))
 	keysR, keysW := io.Pipe()
 	upR, upW := io.Pipe()
-	var screen bytes.Buffer
+	screen := &locked{}
 	result := make(chan error, 1)
-	go func() { result <- Pump(upW, io.MultiReader(&down, blocked{}), keysR, &screen, 24, 80, nil) }()
+	go func() { result <- Pump(upW, io.MultiReader(&down, blocked{}), keysR, screen, 24, 80, nil) }()
 	kind, payload, _ := ReadFrame(upR)
 	if kind != resize || string(payload) != `{"cols":80,"rows":24}` {
 		t.Fatalf("the first frame must be the size: %x %s", kind, payload)
+	}
+	for i := 0; i < 200 && !strings.HasSuffix(screen.String(), "typed"); i++ {
+		time.Sleep(5 * time.Millisecond)
 	}
 	go keysW.Write([]byte("hi\x1dnever"))
 	if kind, payload, _ = ReadFrame(upR); kind != input || string(payload) != "hi" {
@@ -36,6 +41,23 @@ func TestAViewSizesFirstPaintsTheScreenTypesAndLeavesWithoutStoppingTheSession(t
 		!strings.Contains(got, "\x1b[2;4H") || !strings.HasSuffix(got, "typed") {
 		t.Fatalf("screen = %q", got)
 	}
+}
+
+type locked struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *locked) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *locked) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }
 
 type blocked struct{}

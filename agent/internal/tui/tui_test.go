@@ -84,6 +84,12 @@ func TestTheFirstRunFindsWhatIsMissingAndFixesOnlyAfterAYes(t *testing.T) {
 		t.Fatal("Set FLEET_BIN to a Fleet v3 binary; integration is required")
 	}
 	dir := t.TempDir()
+	tools := filepath.Join(dir, "tools")
+	os.MkdirAll(tools, 0o700)
+	for _, name := range []string{"claude", "codex", "gh"} {
+		os.WriteFile(filepath.Join(tools, name), []byte("#!/bin/sh\nexit 0\n"), 0o700)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	client, _ := fleet.New(filepath.Join(dir, "fleet", "fleet.toml"))
 	h, _ := home.Open(filepath.Join(dir, "home"))
 	m := New(Config{Home: h, Fleet: client, Agent: "stand-in", Still: true})
@@ -368,7 +374,7 @@ func TestEveryLookFitsTheWindowAndKeepsWhatNeedsYou(t *testing.T) {
 			m.w, m.h = size[0], size[1]
 			view := m.mainView()
 			fits(look+" main", view, size[0], size[1])
-			if !strings.Contains(view, "need you") && !(strings.Contains(view, "export-pipeline") && strings.Contains(view, "docs-refresh")) {
+			if !strings.Contains(view, "need you") && (!strings.Contains(view, "export-pipeline") || !strings.Contains(view, "docs-refresh")) {
 				t.Fatalf("%s at %v hides what needs you:\n%s", look, size, view)
 			}
 		}
