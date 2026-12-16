@@ -34,7 +34,7 @@ jobs:
           filters: |
             go:
               - 'agent/**'
-              - 'scripts/ci/install-fleet.sh'
+              - 'scripts/ci/**'
               - '.github/workflows/ci.yml'
             gate:
               - 'agent/**'
@@ -122,6 +122,27 @@ jobs:
         working-directory: agent
         run: FLEET_BIN="$(command -v fleet)" go test -race -count=1 ./...
 
+  package:
+    name: Release archives build
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: Pack for every released platform
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            GOOS=${target%/*} GOARCH=${target#*/} scripts/ci/pack.sh v0.0.0-ci dist
+          done
+          tar -xzf dist/vega-v0.0.0-ci-linux-amd64.tar.gz
+          test "$(./vega-v0.0.0-ci-linux-amd64/vega version)" = "vega 0.0.0-ci"
+
   gate:
     name: Repository gate
     needs: changes
@@ -157,7 +178,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependencies, test, gate, docs]
+    needs: [changes, lint, dependencies, test, package, gate, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
