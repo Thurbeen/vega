@@ -18,7 +18,7 @@ import (
 	"github.com/Thurbeen/vega/agent/internal/view"
 )
 
-const version = "0.0.0-prototype"
+var version = "dev"
 
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "vega: "+err.Error())
