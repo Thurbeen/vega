@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+for tool in fleet runtime-mux tmux jq go; do
+	command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 2; }
+done
+root=$(mktemp -d /tmp/vega-proof.XXXXXX)
+socket="vega-proof-$$"
+mkdir -p "$root/bin" "$root/harnesses" "$root/home" "$root/mux" "$root/tmux"
+
+scratch() {
+	env -u TMUX -u TMUX_PANE -u FLEET_TASK -u FLEET_TASK_UID -u FLEET_SIGNAL_FILE -u FLEET_HARNESS \
+		-u FLEET_HARNESS_DIR -u FLEET_EVENT_FILE PATH="$root/bin:$PATH" RUNTIME_MUX_SOCKET="$socket" \
+		RUNTIME_MUX_DATA_DIR="$root/mux" TMUX_TMPDIR="$root/tmux" FLEET_CONFIG="$root/fleet.toml" "$@"
+}
+cleanup() {
+	scratch tmux -L "$socket" kill-server 2>/dev/null || true
+	scratch tmux -L "vega-proof-windows-$$" kill-server 2>/dev/null || true
+	rm -rf "$root"
+}
+trap cleanup EXIT
+(cd "$here" && go build -o "$root/bin/vega" ./cmd/vega)
+passes() {
+	for _ in 1 2 3 4; do
+		scratch fleet reconcile --max-passes 8 >/dev/null 2>&1 || true
+		sleep 2
+	done
+}
+vega_pane() { scratch tmux -L "$socket" list-panes -a -F '#{pane_id} #{pane_current_command} #{pane_pid}' | awk '$2 == "vega"' | head -1; }
+screen() { scratch tmux -L "$socket" capture-pane -p -t "$(vega_pane | cut -d' ' -f1)"; }
+check() {
+	if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1" >&2; exit 1; fi
+}
+
+printf 'version = 1\n\n[data]\ndir = "%s/data"\n\n[runtimes.mux]\nprogram = "runtime-mux"\ncallTimeoutMs = 10000\nkeyPrefix = "vegaproof%017d"\n' "$root" "$$" >"$root/fleet.toml"
+sed 's/args = \["--quiet", "run"\]/args = ["--quiet", "--agent", "stand-in", "run"]/' "$here/harness/vega.toml" >"$root/harnesses/vega.toml"
+cat >"$root/probe.sh" <<'PROBE'
+#!/usr/bin/env bash
+fleet signal idle '{"session_id":"probe-1"}'
+IFS= read -r line
+line=${line#$'\e[200~'}
+line=${line%$'\e[201~'}
+fleet signal prompt "$(jq -cn --arg p "$line" '{prompt:$p,session_id:"probe-1"}')"
+fleet signal idle '{"session_id":"probe-1"}'
+sleep 3600
+PROBE
+chmod +x "$root/probe.sh"
+printf 'name = "probe"\nprogram = "%s/probe.sh"\nauthority = "full"\n[launch]\nargs = []\n[payload]\nprompt = ["prompt"]\nconversation = ["session_id"]\n' "$root" >"$root/harnesses/probe.toml"
+echo '{"name":"Tester","voice":"plain","agent":"stand-in","limits":"draft"}' >"$root/home/profile.json"
+echo '{"setupDone":true,"firstTask":true,"opened":1}' >"$root/home/state.json"
+
+jq -n --arg cfg "$root/fleet.toml" --arg home "$root/home" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"vega"},
+	spec:{harness:"vega",brief:"You are VEGA on a scratch runtime.",workspace:[],dispatch:true,env:{FLEET_CONFIG:$cfg,VEGA_HOME:$home}}}' |
+	scratch fleet apply -f - --create-only >/dev/null
+passes
+check "vega runs as the Fleet Task and reported its conversation" \
+	'[ "$(scratch fleet get task vega | jq -r ".status.phase + \" \" + .status.conversation")" = "Briefed stand-in-0001" ]'
+
+uid=$(scratch fleet get task vega | jq -r .metadata.uid)
+jq -n --arg uid "$uid" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"probe-worker",labels:{"gateway.fleet.dev/parent":"vega","gateway.fleet.dev/parent-uid":$uid}},
+	spec:{harness:"probe",brief:"probe",workspace:[],dispatch:true}}' | scratch fleet apply -f - >/dev/null
+passes
+scratch env FLEET_TASK=probe-worker fleet declare probe-worker --json '{"kind":"Comment","id":"hello","text":"the export plan is ready for you"}' >/dev/null
+passes
+check "Fleet delivered the worker's message through VEGA's own inbox" \
+	'[ "$(scratch fleet get task vega | jq -r "[.status.deliveries.receipts[] | select(.from == \"gateway/child/probe-worker\") | .deliveredVia] | first")" = "inbox" ]'
+check "the message is on VEGA's screen" 'screen | grep -q "the export plan is ready for you"'
+
+windows="vega-proof-windows-$$"
+for n in one two; do
+	scratch env VEGA_HOME="$root/home" tmux -L "$windows" new-session -d -s "$n" -x 110 -y 30 "vega open; sleep 600"
+done
+sleep 6
+window() { scratch tmux -L "$windows" capture-pane -p -t "$1"; }
+check "two plain terminals show the one VEGA" 'window one | grep -q "the export plan is ready for you" && window two | grep -q "the export plan is ready for you"'
+scratch tmux -L "$windows" send-keys -t one "typed in window one" Enter
+sleep 4
+check "what is typed in one window reaches VEGA and shows in the other" 'screen | grep -q "typed in window one" && window two | grep -q "typed in window one"'
+check "both are viewers of the one session, not a second VEGA" '[ "$(scratch tmux -L "$socket" list-panes -a -F "#{pane_current_command}" | grep -c "^vega$")" -eq 1 ]'
+for n in one two; do
+	scratch tmux -L "$windows" send-keys -t "$n" C-]
+done
+sleep 3
+check "leaving both windows leaves VEGA running" 'window one | grep -q "VEGA keeps running" && window two | grep -q "VEGA keeps running" && [ -n "$(vega_pane)" ]'
+scratch tmux -L "$windows" kill-server 2>/dev/null || true
+
+before=$(vega_pane | cut -d' ' -f3)
+kill -9 "$before"
+passes
+after=$(vega_pane | cut -d' ' -f3)
+check "Fleet brought VEGA back after a kill" '[ -n "$after" ] && [ "$after" != "$before" ]'
+check "it resumed the same conversation" 'tr "\0" " " </proc/"$after"/cmdline | grep -q -- "--resume stand-in-0001"'
+check "the earlier conversation is on the screen again" 'screen | grep -q "You are VEGA on a scratch runtime"'
+echo "All checks passed on a scratch store, runtime and home under $root (removed now)."

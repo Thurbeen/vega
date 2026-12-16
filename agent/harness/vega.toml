@@ -1,0 +1,17 @@
+name = "vega"
+program = "vega"
+authority = "full"
+
+[launch]
+args = ["--quiet", "run"]
+
+[resume]
+args = ["{program}", "{launch_args}", "--resume", "{conversation}"]
+
+[payload]
+prompt = ["prompt"]
+conversation = ["session_id"]
+
+[inbox]
+address = "VEGA_SOCKET"
+args = ["vega", "post", "{address}", "{text}"]
