@@ -48,8 +48,9 @@ brings it back with the same conversation. It needs `fleet`, `runtime-mux`,
 
 ## Try it safely
 
-It refuses to start without `VEGA_HOME` and `FLEET_CONFIG`, so it can never
-fall back to your real Fleet store. Use a scratch directory for both. You
+Set `VEGA_HOME` and `FLEET_CONFIG` to scratch paths to try it without
+touching anything of yours. Without them it uses `~/.config/vega` and Fleet's
+per-user config, and there, outside the Fleet Task, it only reads. You
 need Go 1.27 or newer and a Fleet v3 binary on PATH.
 
 ```sh

@@ -572,3 +572,20 @@ func TestAMessageFromFleetIsHandedToTheModelAsDataOneTurnAtATime(t *testing.T) {
 		t.Fatal("the queue must drain")
 	}
 }
+
+func TestAsTheFleetTaskTheAgentRunsInTheTasksFolderUnderTheUsersOwnSettings(t *testing.T) {
+	m, _ := scratch(t)
+	scratchOpts, _ := m.agentOptions("")
+	if scratchOpts.Mode != "default" || scratchOpts.Dir != m.cfg.Home.Workspace() || len(scratchOpts.Extra) == 0 {
+		t.Fatalf("outside the Task the agent stays in its scratch folder with two tools: %+v", scratchOpts)
+	}
+	m.role = "task"
+	opts, err := m.agentOptions("abc")
+	here, _ := os.Getwd()
+	if err != nil || opts.Dir != here || opts.Mode != "" || len(opts.Extra) != 0 || opts.Resume != "abc" {
+		t.Fatalf("as the Task: %+v %v", opts, err)
+	}
+	if !strings.Contains(opts.System, "fleet-message") || strings.Contains(opts.System, "cannot dispatch") {
+		t.Fatalf("the Task's instructions: %s", opts.System)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,8 +23,32 @@ var version = "dev"
 
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "vega: "+err.Error())
-	fmt.Fprintln(os.Stderr, "This prototype needs VEGA_HOME (a scratch directory) and FLEET_CONFIG (a scratch Fleet config). See agent/README.md.")
 	os.Exit(2)
+}
+
+func configDir() string {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config")
+}
+
+func fleetConfig() string {
+	if named := os.Getenv("FLEET_CONFIG"); named != "" || configDir() == "" {
+		return named
+	}
+	return filepath.Join(configDir(), "fleet", "config.toml")
+}
+
+func vegaHome() string {
+	if named := os.Getenv("VEGA_HOME"); named != "" || configDir() == "" {
+		return named
+	}
+	return filepath.Join(configDir(), "vega")
 }
 
 func main() {
@@ -58,7 +83,7 @@ func main() {
 		showLogo(flag.Args()[1:], depth, terminal && !*still)
 		return
 	}
-	client, err := fleet.New(os.Getenv("FLEET_CONFIG"))
+	client, err := fleet.New(fleetConfig())
 	if err != nil {
 		fail(err)
 	}
@@ -90,9 +115,16 @@ func main() {
 		fmt.Println("Seeded invented Tasks into " + client.Config)
 		return
 	}
-	h, err := home.Open(os.Getenv("VEGA_HOME"))
+	h, err := home.Open(vegaHome())
 	if err != nil {
 		fail(err)
+	}
+	if os.Getenv("FLEET_TASK") != "" && !h.State.SetupDone {
+		h.State.SetupDone, h.State.FirstTask = true, true
+		if h.Profile.Agent == "" {
+			h.Profile.Agent = "claude"
+		}
+		h.Save()
 	}
 	if flag.Arg(0) == "setup" {
 		h.State.SetupDone, h.State.SetupStep = false, 0
