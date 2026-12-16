@@ -106,6 +106,7 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | `install.sh`, `install.ps1` | Install or uninstall VEGA |
 | `tasks/vega.json` | The Task the installer applies, once it sets the agent, workspace and config |
 | `workspace/AGENTS.md` | VEGA's rules |
+| `agent/` | A prototype of VEGA as its own program; not installed, see `agent/README.md` |
 | `workspace/prompts/mission-control.md` | Start-up, each turn, replies and re-hydration |
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
 | `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering, result checks, Artifacts and feedback threads |
@@ -123,7 +124,7 @@ credentials, Fleet stores or personal config here.
 
 ## Tests
 
-Contributors need Python 3.11 or newer, `uv`, `jq` and a Fleet v3 binary:
+Contributors need Python 3.11 or newer, `uv`, `jq`, Go and a Fleet v3 binary:
 
 ```sh
 FLEET_BIN=/path/to/fleet uv run --no-project python -m unittest discover -s tests -v
