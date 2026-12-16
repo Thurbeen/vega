@@ -111,6 +111,6 @@ The repository gate runs the same through `tests/test_agent_prototype.py`.
 
 The model cannot dispatch, amend or answer workers; only the plan viewer
 writes to Fleet. The first Task's worker is a stand-in that uses the real
-Fleet commands. As a Fleet Task it shows a worker's message but does not yet
-hand it to the model, and the proof runs with the scripted stand-in.
+Fleet commands. As a Fleet Task it hands each message Fleet delivers to the model as a
+quoted block, one turn at a time; the proof runs with the scripted stand-in.
 Codex approvals need `codex app-server`, which this prototype does not speak.
