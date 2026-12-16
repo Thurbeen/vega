@@ -87,7 +87,8 @@ func (m *Model) signal(state, prompt string) {
 func (m *Model) onInbox(text string) tea.Cmd {
 	m.say("note", "From Fleet:\n"+text)
 	m.signal("prompt", text)
-	if !m.busy {
+	m.fromFleet = append(m.fromFleet, text)
+	if m.pump(); !m.busy {
 		m.signal("idle", "")
 	}
 	return m.waitInbox()
