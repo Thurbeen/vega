@@ -73,7 +73,10 @@ func (m *Model) signal(state, prompt string) {
 	if m.signals == nil {
 		return
 	}
-	payload := map[string]string{"session_id": m.cfg.Home.State.Sessions[m.agentName()]}
+	payload := map[string]string{}
+	if session := m.cfg.Home.State.Sessions[m.agentName()]; session != "" {
+		payload["session_id"] = session
+	}
 	if prompt != "" {
 		payload["prompt"] = prompt
 	}
