@@ -40,7 +40,7 @@ case "$asset" in
 	;;
 *) mkdir -p "$work/out" && tar -xzf "$work/$asset" -C "$work/out" ;;
 esac
-find "$work/out" -type f \( -name 'fleet' -o -name 'fleet.exe' -o -name 'runtime-mux' -o -name 'runtime-mux.exe' \) -exec cp {} "$dest/" \;
+find "$work/out" -type f \( -name 'fleet' -o -name 'fleet.exe' -o -name 'runtime-mux' -o -name 'runtime-mux.exe' -o -name 'workspace-git' -o -name 'workspace-git.exe' \) -exec cp {} "$dest/" \;
 chmod +x "$dest"/* 2>/dev/null || true
 "$dest/fleet" version --json >/dev/null
 echo "Fleet $version in $dest"

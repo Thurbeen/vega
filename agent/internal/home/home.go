@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 type Profile struct {
@@ -110,11 +109,6 @@ func (h *Home) Unlock() {
 	if raw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(raw)) == strconv.Itoa(os.Getpid()) {
 		_ = os.Remove(path)
 	}
-}
-
-func alive(pid int) bool {
-	process, err := os.FindProcess(pid)
-	return err == nil && process.Signal(syscall.Signal(0)) == nil
 }
 
 func (h *Home) Workspace() string {

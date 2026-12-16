@@ -2,6 +2,8 @@ module github.com/Thurbeen/vega/agent
 
 go 1.27.2
 
+toolchain go1.27.5
+
 require (
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.11

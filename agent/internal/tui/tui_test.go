@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -79,6 +80,9 @@ func pasted(s string) tea.KeyMsg {
 }
 
 func TestTheFirstRunFindsWhatIsMissingAndFixesOnlyAfterAYes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in agent is a shell script, which Windows cannot run")
+	}
 	bin := os.Getenv("FLEET_BIN")
 	if bin == "" {
 		t.Fatal("Set FLEET_BIN to a Fleet v3 binary; integration is required")
