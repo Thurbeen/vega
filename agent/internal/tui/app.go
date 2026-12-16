@@ -23,19 +23,20 @@ import (
 )
 
 type Config struct {
-	Home   *home.Home
-	Fleet  *fleet.Client
-	Agent  string
-	Model  string
-	Parent string
-	Quiet  bool
-	Still  bool
-	Guard  time.Duration
-	Logo   string
-	Look   string
-	InTask string
-	Resume string
-	Depth  int
+	Home    *home.Home
+	Fleet   *fleet.Client
+	Agent   string
+	Model   string
+	Parent  string
+	Guessed bool
+	Quiet   bool
+	Still   bool
+	Guard   time.Duration
+	Logo    string
+	Look    string
+	InTask  string
+	Resume  string
+	Depth   int
 }
 
 type screen int

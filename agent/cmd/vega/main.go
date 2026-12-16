@@ -130,7 +130,7 @@ func main() {
 		h.State.SetupDone, h.State.SetupStep = false, 0
 	}
 	m := tui.New(tui.Config{Home: h, Fleet: client, Agent: *agent, Model: *model, Quiet: *quiet, Still: *still || !terminal,
-		Guard: 400 * time.Millisecond, InTask: os.Getenv("FLEET_TASK"), Resume: resume, Logo: *mark, Look: *look, Depth: depth})
+		Guard: 400 * time.Millisecond, Guessed: os.Getenv("FLEET_CONFIG") == "", InTask: os.Getenv("FLEET_TASK"), Resume: resume, Logo: *mark, Look: *look, Depth: depth})
 	if _, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithReportFocus()).Run(); err != nil {
 		fail(err)
 	}

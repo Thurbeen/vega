@@ -211,7 +211,9 @@ func (m *Model) runChecks() tea.Cmd {
 		shown := "…/" + filepath.Join(filepath.Base(filepath.Dir(client.Config)), filepath.Base(client.Config))
 		store := check{id: "store", title: "Fleet store", ok: err == nil, command: "write " + shown + " (scratch, fake runtime: no agent starts)",
 			detail: "The store is where Fleet keeps every Task. " + shown + " does not exist yet."}
-		if _, statErr := os.Stat(client.Config); statErr != nil {
+		if _, statErr := os.Stat(client.Config); statErr != nil && m.cfg.Guessed {
+			store.command = "fleet init (run it yourself: this is Fleet's own config, VEGA does not write it)"
+		} else if statErr != nil {
 			store.canFix = true
 		} else if err != nil {
 			store.detail = "Fleet could not read the store: " + err.Error()
@@ -261,10 +263,13 @@ func (m *Model) runChecks() tea.Cmd {
 }
 
 func (m *Model) fix(c check) tea.Cmd {
-	client, parent, agent := m.cfg.Fleet, m.cfg.Parent, m.agentName()
+	client, parent, agent, guessed := m.cfg.Fleet, m.cfg.Parent, m.agentName(), m.cfg.Guessed
 	return func() tea.Msg {
 		if c.id == "vega" && !client.Fake() {
 			return fixedMsg{fmt.Errorf("this prototype changes only a store on the fake runtime")}
+		}
+		if c.id == "store" && guessed {
+			return fixedMsg{fmt.Errorf("VEGA does not write Fleet's own config: run fleet init")}
 		}
 		switch c.id {
 		case "store":

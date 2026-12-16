@@ -21,6 +21,7 @@ concurrency:
 jobs:
   check-release:
     name: Decide the release
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       should_release: ${{ steps.parse.outputs.should_release }}
@@ -48,6 +49,10 @@ jobs:
               echo "not a version: $FORCED_VERSION" >&2
               exit 1
             fi
+            if [ -n "$(git tag --list "v${FORCED_VERSION#v}")" ]; then
+              echo "v${FORCED_VERSION#v} is already released." >&2
+              exit 1
+            fi
             release true "v${FORCED_VERSION#v}"
             exit 0
           fi
@@ -56,7 +61,7 @@ jobs:
             release false ""
             exit 0
           fi
-          RAW="$(cog bump --auto --disable-bump-commit --dry-run 2>/dev/null || true)"
+          RAW="$(cog bump --auto --disable-bump-commit --dry-run || true)"
           echo "cog output: $RAW"
           VERSION="$(printf '%s\n' "$RAW" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
           if [ -n "$VERSION" ]; then

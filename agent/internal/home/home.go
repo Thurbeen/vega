@@ -5,11 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 )
 
 type Profile struct {
@@ -35,11 +32,12 @@ type Home struct {
 	Dir     string
 	Profile Profile
 	State   State
+	lock    *os.File
 }
 
 func Open(dir string) (*Home, error) {
 	if dir == "" {
-		return nil, errors.New("VEGA_HOME is not set: this prototype writes only inside a directory you name")
+		return nil, errors.New("no home directory for VEGA: set VEGA_HOME")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -84,30 +82,25 @@ func (h *Home) Draft(task, question string) string {
 }
 
 func (h *Home) Lock() bool {
-	path := filepath.Join(h.Dir, "open.lock")
-	mine := fmt.Sprintf("%s.%d", path, os.Getpid())
-	if os.WriteFile(mine, []byte(strconv.Itoa(os.Getpid())), 0o600) != nil {
+	if h.lock != nil {
+		return true
+	}
+	file, err := os.OpenFile(filepath.Join(h.Dir, "open.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
 		return false
 	}
-	defer os.Remove(mine)
-	for attempt := 0; attempt < 2; attempt++ {
-		if os.Link(mine, path) == nil {
-			return true
-		}
-		raw, _ := os.ReadFile(path)
-		pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if pid > 0 && pid != os.Getpid() && alive(pid) {
-			return false
-		}
-		_ = os.Remove(path)
+	if !hold(file) {
+		_ = file.Close()
+		return false
 	}
-	return false
+	h.lock = file
+	return true
 }
 
 func (h *Home) Unlock() {
-	path := filepath.Join(h.Dir, "open.lock")
-	if raw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(raw)) == strconv.Itoa(os.Getpid()) {
-		_ = os.Remove(path)
+	if h.lock != nil {
+		_ = h.lock.Close()
+		h.lock = nil
 	}
 }
 
