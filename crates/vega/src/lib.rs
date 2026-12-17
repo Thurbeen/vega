@@ -1,6 +1,7 @@
 pub mod cli;
 pub mod core;
 pub mod demo;
+pub mod first_light;
 pub mod fleet;
 pub mod home;
 pub mod logo;

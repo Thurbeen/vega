@@ -2,15 +2,16 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::input::Input;
 use super::{Model, Screen, Signal, Who};
 use crate::fleet::Role;
 use crate::text::clean;
 
-fn chord(key: &KeyEvent, letter: char) -> bool {
+pub(super) fn chord(key: &KeyEvent, letter: char) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char(letter)
 }
 
-fn typed(key: &KeyEvent) -> Option<char> {
+pub(super) fn typed(key: &KeyEvent) -> Option<char> {
     let held = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER;
     match key.code {
         KeyCode::Char(c) if !key.modifiers.intersects(held) => Some(c),
@@ -38,14 +39,19 @@ impl Model {
         }
         match self.screen {
             Screen::Splash => self.leave_splash(),
+            Screen::Setup => self.setup_key(key),
+            Screen::Plan => self.plan_key(key),
             Screen::Main if self.perms.is_empty() => self.main_key(key),
             Screen::Main => self.approval_key(key, now),
         }
     }
 
     pub(super) fn on_paste(&mut self, text: &str, now: Instant) {
-        if self.screen != Screen::Main {
-            return;
+        match self.screen {
+            Screen::Splash => return,
+            Screen::Setup => return self.setup_paste(text),
+            Screen::Plan => return self.plan_paste(text),
+            Screen::Main => {}
         }
         if !self.perms.is_empty() {
             self.quiet_since = now;
@@ -142,21 +148,25 @@ impl Model {
     }
 
     fn edit(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Backspace => self.input.backspace(),
-            KeyCode::Delete => self.input.delete(),
-            KeyCode::Left => self.input.left(),
-            KeyCode::Right => self.input.right(),
-            KeyCode::Home => self.input.home(),
-            KeyCode::End => self.input.end(),
-            _ if chord(&key, 'a') => self.input.home(),
-            _ if chord(&key, 'e') => self.input.end(),
-            _ if chord(&key, 'u') => self.input.cut_before(),
-            _ if chord(&key, 'w') => self.input.cut_word(),
-            _ => {
-                if let Some(c) = written(&key) {
-                    self.input.insert(c.encode_utf8(&mut [0; 4]));
-                }
+        edit(&mut self.input, &key);
+    }
+}
+
+pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
+    match key.code {
+        KeyCode::Backspace => input.backspace(),
+        KeyCode::Delete => input.delete(),
+        KeyCode::Left => input.left(),
+        KeyCode::Right => input.right(),
+        KeyCode::Home => input.home(),
+        KeyCode::End => input.end(),
+        _ if chord(key, 'a') => input.home(),
+        _ if chord(key, 'e') => input.end(),
+        _ if chord(key, 'u') => input.cut_before(),
+        _ if chord(key, 'w') => input.cut_word(),
+        _ => {
+            if let Some(c) = written(key) {
+                input.insert(c.encode_utf8(&mut [0; 4]));
             }
         }
     }

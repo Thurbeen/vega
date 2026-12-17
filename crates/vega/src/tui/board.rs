@@ -86,7 +86,7 @@ impl Model {
             self.side_focus = false;
         }
         let changed = !changes.is_empty();
-        if first {
+        if first && !self.fresh {
             self.away = changes;
             if self.screen == Screen::Main {
                 self.announce_away();

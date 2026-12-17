@@ -117,6 +117,7 @@ pub struct Status {
     pub conversation: Option<String>,
     pub declared: Vec<Decl>,
     pub answered: BTreeMap<String, Value>,
+    pub threads: BTreeMap<String, Value>,
     pub result: Option<Outcome>,
     pub workspace: Option<Workspace>,
 }

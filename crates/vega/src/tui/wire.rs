@@ -15,22 +15,26 @@ impl<W: Write> Wire<W> {
 }
 
 fn attributes(cell: &Cell) -> String {
-    let mut codes = vec!["0"];
+    let mut codes = vec!["0".to_owned()];
     for (modifier, code) in [
         (Modifier::BOLD, "1"),
         (Modifier::DIM, "2"),
         (Modifier::REVERSED, "7"),
     ] {
         if cell.modifier.contains(modifier) {
-            codes.push(code);
+            codes.push(code.to_owned());
         }
     }
     match cell.fg {
-        Color::Red => codes.push("31"),
-        Color::Green => codes.push("32"),
-        Color::Yellow => codes.push("33"),
-        Color::Cyan => codes.push("36"),
+        Color::Red => codes.push("31".to_owned()),
+        Color::Green => codes.push("32".to_owned()),
+        Color::Yellow => codes.push("33".to_owned()),
+        Color::Cyan => codes.push("36".to_owned()),
+        Color::Rgb(r, g, b) => codes.push(format!("38;2;{r};{g};{b}")),
         _ => {}
+    }
+    if let Color::Rgb(r, g, b) = cell.bg {
+        codes.push(format!("48;2;{r};{g};{b}"));
     }
     format!("\x1b[{}m", codes.join(";"))
 }
@@ -49,9 +53,9 @@ impl<W: Write> Backend for Wire<W> {
             if next != Some((x, y)) {
                 out.push_str(&format!("\x1b[{};{}H", y + 1, x + 1));
             }
-            if look != Some((cell.fg, cell.modifier)) {
+            if look != Some((cell.fg, cell.bg, cell.modifier)) {
                 out.push_str(&attributes(cell));
-                look = Some((cell.fg, cell.modifier));
+                look = Some((cell.fg, cell.bg, cell.modifier));
             }
             out.push_str(cell.symbol());
             next = Some((x + 1, y));

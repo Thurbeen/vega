@@ -91,6 +91,11 @@ impl Desk {
             resume: String::new(),
             cwd: self.dir.path().to_owned(),
             programs: BTreeMap::new(),
+            on_path: false,
+            guessed: false,
+            pace: Duration::from_millis(20),
+            pictures: false,
+            browser: false,
         };
         change(&mut config);
         let mut model = Model::new(config);
@@ -888,13 +893,21 @@ fn the_start_screen_moves_only_when_motion_is_allowed_and_any_key_skips_it() {
                 seen.windows(2).all(|pair| pair[0] == pair[1]),
                 "{name}: the start screen moved"
             );
-            assert!(seen[0].join(" ").contains("later part"), "{seen:?}");
+            assert!(
+                seen[0].join(" ").contains("Press any key to begin."),
+                "{seen:?}"
+            );
             let effects = calm.update(key(KeyCode::Esc));
             assert!(
-                matches!(effects[..], [Effect::LoadBoard, Effect::FindRole]),
+                matches!(effects[..], [Effect::RunChecks { .. }]),
                 "{effects:?}"
             );
-            assert!(calm.log()[0].text.contains("first run"), "{:?}", calm.log());
+            let view = show(&mut calm, 120, 34);
+            assert!(
+                view.contains("first run") && view.contains("What VEGA needs"),
+                "{name}: not on the first run:\n{view}"
+            );
+            continue;
         }
         let view = show(&mut calm, 120, 34);
         assert!(

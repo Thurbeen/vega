@@ -151,6 +151,10 @@ impl Review {
         }
     }
 
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+
     pub fn snapshot(&self) -> State {
         self.shared.lock().state.clone()
     }

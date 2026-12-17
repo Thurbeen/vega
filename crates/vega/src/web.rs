@@ -265,7 +265,7 @@ fn open(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn image_at(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn image_at(path: &Path) -> Option<Vec<u8>> {
     let file = open(path).ok()?;
     let info = file.metadata().ok()?;
     if !info.is_file() || info.len() > IMAGE_LIMIT {
