@@ -1,16 +1,24 @@
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const ADDRESS: &str = "VEGA_SOCKET";
 pub const FILE: &str = "vega.sock";
+pub const LIMIT: usize = 1 << 20;
 
-const LIMIT: u64 = 1 << 20;
-const READ_WAIT: Duration = Duration::from_secs(5);
+const WHOLE_WAIT: Duration = Duration::from_secs(5);
+const TOKEN_WAIT: Duration = Duration::from_secs(1);
 const DIAL_WAIT: Duration = Duration::from_secs(1);
+const TAKEN_WAIT: Duration = Duration::from_secs(8);
+const AT_ONCE: usize = 8;
+const TOKEN: usize = 32;
 const LOOPBACK: &str = "tcp:";
+const TAKEN: &[u8] = b"ok\n";
+const NOT_TAKEN: &str = "VEGA did not take the message";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -20,40 +28,79 @@ pub enum Error {
     Closed(#[from] io::Error),
 }
 
+type Got = Arc<Mutex<Box<dyn Fn(String) + Send>>>;
+
+trait Peer: Read + Write + Send + 'static {
+    fn wait(&self, longest: Duration) -> io::Result<()>;
+    fn written(&self) -> io::Result<()>;
+}
+
+impl Peer for TcpStream {
+    fn wait(&self, longest: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(longest))
+    }
+
+    fn written(&self) -> io::Result<()> {
+        self.shutdown(Shutdown::Write)
+    }
+}
+
+#[cfg(unix)]
+impl Peer for std::os::unix::net::UnixStream {
+    fn wait(&self, longest: Duration) -> io::Result<()> {
+        self.set_read_timeout(Some(longest))
+    }
+
+    fn written(&self) -> io::Result<()> {
+        self.shutdown(Shutdown::Write)
+    }
+}
+
+#[derive(Debug)]
+enum Door {
+    Loopback(SocketAddr),
+    #[cfg(unix)]
+    File(PathBuf),
+}
+
 #[derive(Debug)]
 pub struct Inbox {
     address: String,
-    file: Option<PathBuf>,
+    door: Door,
+    closed: Arc<AtomicBool>,
 }
 
 impl Inbox {
     pub fn open(home: &Path, got: impl Fn(String) + Send + 'static) -> Result<Self, Error> {
-        open(home, got)
+        open(home, shared(got))
     }
 
     pub fn open_loopback(got: impl Fn(String) + Send + 'static) -> Result<Self, Error> {
+        let got = shared(got);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let port = listener.local_addr()?.port();
-        let mut raw = [0u8; 16];
+        let at = listener.local_addr()?;
+        let mut raw = [0u8; TOKEN / 2];
         getrandom::fill(&mut raw).map_err(|why| io::Error::other(why.to_string()))?;
         let token: String = raw.iter().map(|byte| format!("{byte:02x}")).collect();
-        let address = format!("{LOOPBACK}127.0.0.1:{port}:{token}");
-        thread::spawn(move || {
+        let address = format!("{LOOPBACK}{at}:{token}");
+        let closed = Arc::new(AtomicBool::new(false));
+        let (stop, busy) = (Arc::clone(&closed), Arc::new(AtomicUsize::new(0)));
+        let token = Arc::new(token);
+        listen(move || {
             for stream in listener.incoming() {
-                let Ok(stream) = stream else { return };
-                let _ = stream.set_read_timeout(Some(READ_WAIT));
-                let raw = read(stream);
-                let named = raw
-                    .split_once('\n')
-                    .filter(|(given, _)| same(given.as_bytes(), token.as_bytes()));
-                if let Some((_, text)) = named.filter(|(_, text)| !text.is_empty()) {
-                    got(text.to_owned());
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                match stream {
+                    Ok(stream) => serve(stream, Some(Arc::clone(&token)), &got, &busy),
+                    Err(_) => thread::sleep(Duration::from_millis(50)),
                 }
             }
-        });
+        })?;
         Ok(Self {
             address,
-            file: None,
+            door: Door::Loopback(at),
+            closed,
         })
     }
 
@@ -64,24 +111,107 @@ impl Inbox {
 
 impl Drop for Inbox {
     fn drop(&mut self) {
-        if let Some(file) = &self.file {
-            let _ = std::fs::remove_file(file);
+        self.closed.store(true, Ordering::Relaxed);
+        match &self.door {
+            Door::Loopback(at) => drop(TcpStream::connect_timeout(at, DIAL_WAIT)),
+            #[cfg(unix)]
+            Door::File(path) => {
+                drop(std::os::unix::net::UnixStream::connect(path));
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
+}
+
+fn shared(got: impl Fn(String) + Send + 'static) -> Got {
+    Arc::new(Mutex::new(Box::new(got)))
+}
+
+fn listen(accept: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    thread::Builder::new()
+        .name("inbox".to_owned())
+        .spawn(accept)
+        .map(drop)
 }
 
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |all, (x, y)| all | (x ^ y)) == 0
 }
 
-fn read(stream: impl Read) -> String {
-    let mut raw = Vec::new();
-    let _ = stream.take(LIMIT).read_to_end(&mut raw);
-    String::from_utf8_lossy(&raw).into_owned()
+fn read_some(peer: &mut impl Peer, room: &mut [u8], deadline: Instant) -> Option<usize> {
+    let left = deadline.checked_duration_since(Instant::now())?;
+    if left.is_zero() {
+        return None;
+    }
+    peer.wait(left).ok()?;
+    peer.read(room).ok()
+}
+
+fn named(peer: &mut impl Peer, token: &str) -> bool {
+    let deadline = Instant::now() + TOKEN_WAIT;
+    let mut given = [0u8; TOKEN + 1];
+    let mut filled = 0;
+    while filled < given.len() {
+        match read_some(peer, &mut given[filled..], deadline) {
+            Some(read) if read > 0 => filled += read,
+            _ => return false,
+        }
+    }
+    given[TOKEN] == b'\n' && same(&given[..TOKEN], token.as_bytes())
+}
+
+fn whole(peer: &mut impl Peer) -> Option<String> {
+    let deadline = Instant::now() + WHOLE_WAIT;
+    let mut all = Vec::new();
+    let mut room = [0u8; 8192];
+    loop {
+        match read_some(peer, &mut room, deadline)? {
+            0 => break,
+            read => all.extend_from_slice(&room[..read]),
+        }
+        if all.len() > LIMIT + TOKEN {
+            return None;
+        }
+    }
+    let all = String::from_utf8(all).ok()?;
+    let (length, text) = all.split_once('\n')?;
+    let complete = length.parse() == Ok(text.len()) && !text.is_empty();
+    complete.then(|| text.to_owned())
+}
+
+fn take(mut peer: impl Peer, token: Option<&str>, got: &Got) {
+    if token.is_some_and(|token| !named(&mut peer, token)) {
+        return;
+    }
+    let Some(text) = whole(&mut peer) else {
+        return;
+    };
+    {
+        let got = got.lock().unwrap_or_else(|held| held.into_inner());
+        got(text);
+    }
+    let _ = peer.write_all(TAKEN);
+}
+
+fn serve(peer: impl Peer, token: Option<Arc<String>>, got: &Got, busy: &Arc<AtomicUsize>) {
+    if busy.fetch_add(1, Ordering::SeqCst) >= AT_ONCE {
+        busy.fetch_sub(1, Ordering::SeqCst);
+        return;
+    }
+    let (got, counted) = (Arc::clone(got), Arc::clone(busy));
+    let started = thread::Builder::new()
+        .name("inbox-message".to_owned())
+        .spawn(move || {
+            take(peer, token.as_ref().map(|token| token.as_str()), &got);
+            counted.fetch_sub(1, Ordering::SeqCst);
+        });
+    if started.is_err() {
+        busy.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[cfg(unix)]
-fn open(home: &Path, got: impl Fn(String) + Send + 'static) -> Result<Inbox, Error> {
+fn open(home: &Path, got: Got) -> Result<Inbox, Error> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
 
@@ -89,28 +219,57 @@ fn open(home: &Path, got: impl Fn(String) + Send + 'static) -> Result<Inbox, Err
     if UnixStream::connect(&path).is_ok() {
         return Err(Error::Taken);
     }
+    std::fs::set_permissions(home, std::fs::Permissions::from_mode(0o700))?;
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
-    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    thread::spawn(move || {
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    let closed = Arc::new(AtomicBool::new(false));
+    let (stop, busy) = (Arc::clone(&closed), Arc::new(AtomicUsize::new(0)));
+    listen(move || {
         for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let _ = stream.set_read_timeout(Some(READ_WAIT));
-            let text = read(stream);
-            if !text.is_empty() {
-                got(text);
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            match stream {
+                Ok(stream) => serve(stream, None, &got, &busy),
+                Err(_) => thread::sleep(Duration::from_millis(50)),
             }
         }
-    });
+    })?;
     Ok(Inbox {
         address: path.to_string_lossy().into_owned(),
-        file: Some(path),
+        door: Door::File(path),
+        closed,
     })
 }
 
 #[cfg(not(unix))]
-fn open(_home: &Path, got: impl Fn(String) + Send + 'static) -> Result<Inbox, Error> {
-    Inbox::open_loopback(got)
+fn open(_home: &Path, got: Got) -> Result<Inbox, Error> {
+    let got = Arc::clone(&got);
+    Inbox::open_loopback(move |text| {
+        let got = got.lock().unwrap_or_else(|held| held.into_inner());
+        got(text);
+    })
+}
+
+fn hand_over(mut peer: impl Peer, head: &str, text: &str) -> io::Result<()> {
+    peer.write_all(format!("{head}{}\n", text.len()).as_bytes())?;
+    peer.write_all(text.as_bytes())?;
+    peer.written()?;
+    let deadline = Instant::now() + TAKEN_WAIT;
+    let mut answer = [0u8; TAKEN.len()];
+    let mut filled = 0;
+    while filled < answer.len() {
+        match read_some(&mut peer, &mut answer[filled..], deadline) {
+            Some(read) if read > 0 => filled += read,
+            _ => return Err(io::Error::other(NOT_TAKEN)),
+        }
+    }
+    if answer == TAKEN {
+        Ok(())
+    } else {
+        Err(io::Error::other(NOT_TAKEN))
+    }
 }
 
 fn post_loopback(rest: &str, text: &str) -> io::Result<()> {
@@ -120,14 +279,13 @@ fn post_loopback(rest: &str, text: &str) -> io::Result<()> {
     if !at.ip().is_loopback() {
         return Err(refused());
     }
-    let mut stream = TcpStream::connect_timeout(&at, DIAL_WAIT)?;
-    stream.write_all(format!("{token}\n{text}").as_bytes())
+    let stream = TcpStream::connect_timeout(&at, DIAL_WAIT)?;
+    hand_over(stream, &format!("{token}\n"), text)
 }
 
 #[cfg(unix)]
 fn post_file(address: &str, text: &str) -> io::Result<()> {
-    let mut stream = std::os::unix::net::UnixStream::connect(address)?;
-    stream.write_all(text.as_bytes())
+    hand_over(std::os::unix::net::UnixStream::connect(address)?, "", text)
 }
 
 #[cfg(not(unix))]
@@ -139,6 +297,12 @@ fn post_file(_address: &str, _text: &str) -> io::Result<()> {
 }
 
 pub fn post(address: &str, text: &str) -> io::Result<()> {
+    if text.is_empty() || text.len() > LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a message is between one byte and one mebibyte",
+        ));
+    }
     match address.strip_prefix(LOOPBACK) {
         Some(rest) => post_loopback(rest, text),
         None => post_file(address, text),

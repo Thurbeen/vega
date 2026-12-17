@@ -171,7 +171,7 @@ fn a_view_sizes_first_paints_the_screen_types_and_leaves_without_stopping_the_se
     let shown = terminal.screen().contents();
     assert_eq!(shown, "line one\nlintyped", "{shown:?}");
     assert_eq!(terminal.screen().cursor_position(), (1, 8));
-    assert_eq!(LEAVE_NAME, "ctrl+]");
+    assert_eq!(LEAVE_NAME, "ctrl+] or F12");
 }
 
 #[test]
@@ -289,10 +289,10 @@ fn a_view_sends_a_paste_and_a_new_size_and_keeps_what_is_not_for_it() {
 }
 
 #[test]
-fn a_stream_that_closes_ends_the_view_without_an_error() {
+fn a_stream_that_closes_on_its_own_is_not_reported_as_a_way_out() {
     let view = view(&[Down::Output(b"gone".to_vec())], false);
     let pumped = view.pumped.join().expect("the view ends");
-    assert_eq!(pumped.ended, Ok(()));
+    assert_eq!(pumped.ended, Err("the stream to VEGA closed".to_owned()));
 }
 
 #[test]
@@ -326,4 +326,27 @@ fn keys_are_sent_as_a_terminal_would_send_them() {
         );
     }
     assert_eq!(encode(&key(KeyCode::CapsLock, none), false), None);
+}
+
+#[test]
+fn f12_leaves_too_for_keyboards_where_the_bracket_needs_altgr() {
+    let view = view(
+        &[
+            Down::Snapshot(snapshot()),
+            Down::Resized(Size { rows: 10, cols: 40 }),
+        ],
+        true,
+    );
+    view.keys
+        .send(typed(
+            KeyCode::Char(']'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        ))
+        .expect("the view listens");
+    view.keys
+        .send(typed(KeyCode::F(12), KeyModifiers::NONE))
+        .expect("the view listens");
+    let pumped = view.pumped.join().expect("the view ends");
+    assert_eq!(pumped.ended, Ok(()));
+    assert_eq!(sent(&view.up).last(), Some(&Up::Detach));
 }

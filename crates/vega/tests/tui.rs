@@ -18,7 +18,7 @@ use vega::core::{self, Agent, Event};
 use vega::demo;
 use vega::fleet::{Board, Client, Role, Task};
 use vega::home::Home;
-use vega::tui::{Config, Effect, Loaded, Model, Msg, Runner, Who, Wire};
+use vega::tui::{Config, Effect, Loaded, Model, Msg, Runner, Signal, Who, Wire};
 
 const SCRATCH: &str =
     "version = 1\n[data]\ndir = \"data\"\n[runtime]\nkind = \"fake\"\ndir = \"fake-host\"\n";
@@ -963,6 +963,42 @@ fn a_message_from_fleet_is_handed_to_the_model_as_data_one_turn_at_a_time() {
 }
 
 #[test]
+fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let proofs = |effects: &[Effect]| -> Vec<String> {
+        effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Signal {
+                    state: Signal::Prompt,
+                    prompt,
+                    ..
+                } => Some(prompt.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let early = model.update(Msg::FleetMessage("before the agent".to_owned()));
+    assert!(
+        proofs(&early).is_empty(),
+        "proven with no agent to read it: {early:?}"
+    );
+    let started = model.update(Msg::AgentStarted(Box::new(Recorder::default())));
+    assert_eq!(proofs(&started), ["before the agent"]);
+    let busy = model.update(Msg::FleetMessage("during a turn".to_owned()));
+    assert!(
+        proofs(&busy).is_empty(),
+        "proven while it only waits in VEGA: {busy:?}"
+    );
+    let done = model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    assert_eq!(proofs(&done), ["during a turn"]);
+}
+
+#[test]
 fn as_the_fleet_task_the_agent_runs_in_the_tasks_folder_under_the_users_own_settings() {
     let desk = bare_desk();
     let mut outside = desk.model(|_| {});
@@ -1063,7 +1099,7 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     let last = model.log().last().expect("a note");
     assert!(
         last.text
-            .contains("Opening the real VEGA. ctrl+] comes back here"),
+            .contains("Opening the real VEGA. ctrl+] or F12 comes back here"),
         "{last:?}"
     );
     assert!(

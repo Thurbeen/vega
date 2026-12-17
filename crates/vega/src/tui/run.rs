@@ -33,7 +33,7 @@ const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
 
 #[derive(Debug)]
 struct Line {
-    _inbox: Inbox,
+    _inbox: Option<Inbox>,
     signals: SyncSender<(Signal, String)>,
 }
 
@@ -91,22 +91,30 @@ impl Runner {
         let opened = Inbox::open(&link.home, move |text| {
             let _ = msgs.send(Msg::FleetMessage(text));
         });
-        let inbox = match opened {
-            Ok(inbox) => inbox,
-            Err(why) => {
-                let _ = self.msgs.send(Msg::Trouble(why.to_string()));
-                return None;
-            }
-        };
+        let taken = matches!(opened, Err(inbox::Error::Taken));
+        let inbox = opened
+            .map_err(|why| self.msgs.send(Msg::Trouble(why.to_string())))
+            .ok();
+        if taken {
+            return None;
+        }
         let (signals, queued) = mpsc::sync_channel::<(Signal, String)>(SIGNALS_KEPT);
         let fleet = Arc::clone(&self.fleet);
         let mut env = link.env.clone();
-        env.push((inbox::ADDRESS.to_owned(), inbox.address().into()));
-        thread::spawn(move || {
+        if let Some(inbox) = &inbox {
+            env.push((inbox::ADDRESS.to_owned(), inbox.address().into()));
+        }
+        let started = thread::Builder::new().spawn(move || {
             for (state, payload) in queued {
                 let _ = fleet.signal(state.name(), &payload, &env);
             }
         });
+        if let Err(why) = started {
+            let _ = self.msgs.send(Msg::Trouble(format!(
+                "Fleet cannot be told VEGA's state: {why}"
+            )));
+            return None;
+        }
         Some(Line {
             _inbox: inbox,
             signals,

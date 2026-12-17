@@ -254,37 +254,43 @@ impl Model {
         self.say(Who::Error, &text);
     }
 
-    pub(super) fn turn(&mut self, text: &str) {
+    pub(super) fn turn(&mut self, text: &str, proof: &str) -> bool {
         let Some(agent) = &mut self.agent else {
-            return;
+            return false;
         };
         let digest = format!(
             "{DIGEST_OPEN}{}\n</fleet-digest>\n\n{text}",
             self.board.digest()
         );
-        self.busy = true;
-        let sent = agent.send(&digest);
-        self.signal(Signal::Working, "");
-        if let Err(why) = sent {
-            self.busy = false;
-            self.say(Who::Error, &why.to_string());
+        match agent.send(&digest) {
+            Ok(()) => {
+                self.busy = true;
+                self.signal(Signal::Prompt, proof);
+                self.signal(Signal::Working, "");
+                true
+            }
+            Err(why) => {
+                self.say(Who::Error, &why.to_string());
+                false
+            }
         }
     }
 
-    fn pump(&mut self) {
+    pub(super) fn pump(&mut self) {
         if self.busy || self.agent.is_none() {
             return;
         }
-        let Some(text) = self.from_fleet.pop_front() else {
+        let Some(text) = self.from_fleet.front().cloned() else {
             return;
         };
         let wrapped = format!("{MESSAGE_OPEN}{}\n</fleet-message>", quote(&text));
-        self.turn(&wrapped);
+        if self.turn(&wrapped, &text) {
+            self.from_fleet.pop_front();
+        }
     }
 
     pub(super) fn on_fleet_message(&mut self, text: &str) {
         self.say(Who::Note, &format!("From Fleet:\n{text}"));
-        self.signal(Signal::Prompt, text);
         self.from_fleet.push_back(text.to_owned());
         self.pump();
         if !self.busy {

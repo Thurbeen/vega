@@ -348,10 +348,16 @@ impl Client {
     }
 
     fn run_for(&self, wait: Duration, args: &[&str]) -> Result<Vec<u8>> {
-        self.run_in(wait, args, &[])
+        self.run_in(wait, args, &[], None)
     }
 
-    fn run_in(&self, wait: Duration, args: &[&str], env: &[(String, OsString)]) -> Result<Vec<u8>> {
+    fn run_in(
+        &self,
+        wait: Duration,
+        args: &[&str],
+        env: &[(String, OsString)],
+        input: Option<&str>,
+    ) -> Result<Vec<u8>> {
         let _turn = self
             .one_at_a_time
             .lock()
@@ -362,11 +368,26 @@ impl Client {
             .arg(&self.config)
             .args(args)
             .envs(env.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(Error::Start)?;
+        if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
+            let input = input.to_owned();
+            let fed = thread::Builder::new().spawn(move || {
+                let _ = pipe.write_all(input.as_bytes());
+            });
+            if let Err(why) = fed {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Io(why));
+            }
+        }
         let drain = |pipe: Option<Box<dyn Read + Send>>| {
             let (done, read) = mpsc::channel();
             thread::spawn(move || {
@@ -474,7 +495,7 @@ impl Client {
     }
 
     pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {
-        self.run_in(SIGNAL_WAIT, &["signal", state, payload], env)
+        self.run_in(SIGNAL_WAIT, &["signal", state], env, Some(payload))
             .map(drop)
     }
 

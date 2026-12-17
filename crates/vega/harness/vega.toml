@@ -14,4 +14,4 @@ conversation = ["session_id"]
 
 [inbox]
 address = "VEGA_SOCKET"
-args = ["vega", "post", "{address}", "{text}"]
+args = ["{program}", "post", "{address}", "{text}"]

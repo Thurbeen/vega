@@ -365,7 +365,10 @@ impl Model {
                 self.on_board(loaded);
             }
             Msg::Role(role, note) => self.on_role(role, note),
-            Msg::AgentStarted(agent) => self.agent = Some(agent),
+            Msg::AgentStarted(agent) => {
+                self.agent = Some(agent);
+                self.pump();
+            }
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
                 self.agent_down();

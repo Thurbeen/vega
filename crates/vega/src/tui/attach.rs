@@ -10,14 +10,17 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use term_stream::{Down, Size, Snapshot, Up};
 
 use super::Msg;
-use crate::text::unsafe_to_show;
+use crate::text::{clean, unsafe_to_show};
 
-pub const LEAVE_NAME: &str = "ctrl+]";
+pub const LEAVE_NAME: &str = "ctrl+] or F12";
 
 const CLEAR: &str = "\x1b[0m\x1b[2J\x1b[H\x1b[?25h";
 const ENDED: &str = "the session ended";
+const CLOSED: &str = "the stream to VEGA closed";
+const SAID: u64 = 2048;
 const NO_TERMINAL: &str = "this needs a terminal";
 const EXIT_GRACE: Duration = Duration::from_secs(2);
+const SAID_WAIT: Duration = Duration::from_millis(300);
 
 static VIEWS: AtomicU64 = AtomicU64::new(1);
 
@@ -34,9 +37,10 @@ pub struct Pumped {
 }
 
 fn leaves(key: &KeyEvent) -> bool {
-    key.modifiers.contains(KeyModifiers::CONTROL)
+    let chord = key.modifiers.contains(KeyModifiers::CONTROL)
         && !key.modifiers.contains(KeyModifiers::ALT)
-        && matches!(key.code, KeyCode::Char(']' | '5'))
+        && matches!(key.code, KeyCode::Char(']' | '5'));
+    chord || key.code == KeyCode::F(12)
 }
 
 fn held(modifiers: KeyModifiers) -> u8 {
@@ -248,8 +252,9 @@ pub fn pump(
                     }
                     Remote::Frame(Down::Output(raw) | Down::State(raw)) => glass.feed(&raw)?,
                     Remote::Frame(Down::Exit(_)) => return Ok(Err(ENDED.to_owned())),
+                    Remote::Frame(Down::Resized(size)) => glass.resize(size.rows, size.cols)?,
                     Remote::Frame(_) => {}
-                    Remote::End => return Ok(Ok(())),
+                    Remote::End => return Ok(Err(CLOSED.to_owned())),
                 },
                 Msg::Tick | Msg::Remote(..) => {}
                 Msg::Stop(why) => {
@@ -264,7 +269,7 @@ pub fn pump(
         }
     })();
     Pumped {
-        ended: ended.unwrap_or(Ok(())),
+        ended: ended.unwrap_or_else(|why| Err(format!("{CLOSED}: {why}"))),
         kept,
     }
 }
@@ -297,7 +302,7 @@ pub(super) fn view(argv: &[String], msgs: &Sender<Msg>, inbox: &Receiver<Msg>) -
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn();
     let mut child = match started {
         Ok(child) => child,
@@ -308,10 +313,31 @@ pub(super) fn view(argv: &[String], msgs: &Sender<Msg>, inbox: &Receiver<Msg>) -
         let _ = child.wait();
         return refused("the session's stream could not be opened".to_owned());
     };
+    let said = said(child.stderr.take());
     let mut screen = io::stdout();
-    let pumped = pump(up, down, msgs, inbox, &mut screen, rows, cols);
+    let mut pumped = pump(up, down, msgs, inbox, &mut screen, rows, cols);
     let _ = screen.write_all(b"\x1b[0m");
     let _ = screen.flush();
     settle(child);
+    if let Err(why) = &mut pumped.ended {
+        let said = said.recv_timeout(SAID_WAIT).unwrap_or_default();
+        let said = clean(said.trim());
+        if !said.is_empty() {
+            why.push_str(": ");
+            why.push_str(&said);
+        }
+    }
     pumped
+}
+
+fn said(pipe: Option<impl Read + Send + 'static>) -> Receiver<String> {
+    let (tell, told) = std::sync::mpsc::channel();
+    let _ = thread::Builder::new().spawn(move || {
+        let mut all = Vec::new();
+        if let Some(pipe) = pipe {
+            let _ = pipe.take(SAID).read_to_end(&mut all);
+        }
+        let _ = tell.send(String::from_utf8_lossy(&all).into_owned());
+    });
+    told
 }
