@@ -1,0 +1,261 @@
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::time::{Duration, Instant};
+
+const HEAD_LIMIT: usize = 16 << 10;
+const HEADER_LIMIT: usize = 64;
+const DRAIN_LIMIT: usize = 64 << 10;
+const LINGER: Duration = Duration::from_secs(1);
+const END: &[u8] = b"\r\n\r\n";
+
+#[derive(Debug)]
+pub(super) struct Refusal {
+    pub(super) status: u16,
+    pub(super) why: &'static str,
+}
+
+fn refusal(status: u16, why: &'static str) -> Option<Refusal> {
+    Some(Refusal { status, why })
+}
+
+#[derive(Debug)]
+pub(super) struct Request {
+    pub(super) method: String,
+    pub(super) target: String,
+    pub(super) modern: bool,
+    pub(super) length: usize,
+    headers: Vec<(String, String)>,
+}
+
+impl Request {
+    pub(super) fn only(&self, name: &str) -> Option<&str> {
+        let mut found = self
+            .headers
+            .iter()
+            .filter(|(field, _)| field.eq_ignore_ascii_case(name));
+        let (_, first) = found.next()?;
+        found.next().is_none().then_some(first.as_str())
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.headers
+            .iter()
+            .any(|(field, _)| field.eq_ignore_ascii_case(name))
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Exchange {
+    stream: TcpStream,
+    patience: Duration,
+    deadline: Instant,
+    spare: Vec<u8>,
+}
+
+fn token(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn parse(head: &[u8], body_limit: usize) -> Result<Request, Option<Refusal>> {
+    let bad = || refusal(400, "bad request");
+    if !head
+        .iter()
+        .all(|b| matches!(b, b' '..=b'~' | b'\t' | b'\r' | b'\n'))
+    {
+        return Err(bad());
+    }
+    let head = std::str::from_utf8(head).map_err(|_| bad())?;
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next().unwrap_or_default().split(' ');
+    let (Some(method), Some(target), Some(version), None) =
+        (first.next(), first.next(), first.next(), first.next())
+    else {
+        return Err(bad());
+    };
+    let modern = match version {
+        "HTTP/1.1" => true,
+        "HTTP/1.0" => false,
+        _ => return Err(bad()),
+    };
+    if !token(method) || target.is_empty() || target.contains(['\r', '\n', '\t']) {
+        return Err(bad());
+    }
+    let mut headers = Vec::new();
+    for line in lines {
+        if headers.len() >= HEADER_LIMIT {
+            return Err(refusal(431, "too many headers"));
+        }
+        let Some((name, value)) = line.split_once(':') else {
+            return Err(bad());
+        };
+        if !token(name) || value.contains(['\r', '\n']) {
+            return Err(bad());
+        }
+        headers.push((name.to_owned(), value.trim_matches([' ', '\t']).to_owned()));
+    }
+    let mut request = Request {
+        method: method.to_owned(),
+        target: target.to_owned(),
+        modern,
+        length: 0,
+        headers,
+    };
+    if request.has("Transfer-Encoding") {
+        return Err(refusal(411, "a body needs a length"));
+    }
+    if request.has("Content-Length") {
+        let digits = request
+            .only("Content-Length")
+            .filter(|size| !size.is_empty() && size.bytes().all(|b| b.is_ascii_digit()))
+            .ok_or_else(bad)?;
+        request.length = digits
+            .parse()
+            .ok()
+            .filter(|size| *size <= body_limit)
+            .ok_or_else(|| refusal(413, "body too large"))?;
+    }
+    Ok(request)
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        411 => "Length Required",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
+        431 => "Request Header Fields Too Large",
+        500 => "Internal Server Error",
+        _ => "Refused",
+    }
+}
+
+impl Exchange {
+    pub(super) fn new(stream: TcpStream, patience: Duration) -> Self {
+        let _ = stream.set_nodelay(true);
+        let now = Instant::now();
+        Self {
+            stream,
+            patience,
+            deadline: now.checked_add(patience).unwrap_or(now),
+            spare: Vec::new(),
+        }
+    }
+
+    fn left(&self) -> io::Result<Duration> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(left)
+    }
+
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        loop {
+            self.stream.set_read_timeout(Some(self.left()?))?;
+            match self.stream.read(into) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                done => return done,
+            }
+        }
+    }
+
+    fn send(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        while !bytes.is_empty() {
+            self.stream.set_write_timeout(Some(self.left()?))?;
+            match self.stream.write(bytes) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(sent) => bytes = bytes.get(sent..).unwrap_or_default(),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn head(&mut self, body_limit: usize) -> Result<Request, Option<Refusal>> {
+        let mut raw = Vec::new();
+        let mut chunk = [0u8; 1024];
+        let mut seen = 0usize;
+        let end = loop {
+            let from = seen.saturating_sub(END.len() - 1);
+            let found = raw
+                .get(from..)
+                .and_then(|tail: &[u8]| tail.windows(END.len()).position(|w| w == END));
+            if let Some(at) = found {
+                break from + at;
+            }
+            seen = raw.len();
+            let room = HEAD_LIMIT.saturating_sub(raw.len()).min(chunk.len());
+            if room == 0 {
+                return Err(refusal(431, "head too large"));
+            }
+            let part = chunk.get_mut(..room).ok_or(None)?;
+            match self.read(part) {
+                Ok(0) if raw.is_empty() => return Err(None),
+                Ok(0) => return Err(refusal(400, "bad request")),
+                Ok(size) => raw.extend_from_slice(part.get(..size).ok_or(None)?),
+                Err(_) => return Err(None),
+            }
+        };
+        self.spare = raw.split_off(end + END.len());
+        parse(raw.get(..end).ok_or(None)?, body_limit)
+    }
+
+    pub(super) fn body(&mut self, length: usize) -> Result<Vec<u8>, Option<Refusal>> {
+        let mut body = std::mem::take(&mut self.spare);
+        body.truncate(length);
+        let mut chunk = [0u8; 4096];
+        while body.len() < length {
+            let room = (length - body.len()).min(chunk.len());
+            let part = chunk.get_mut(..room).ok_or(None)?;
+            match self.read(part) {
+                Ok(0) => return Err(refusal(400, "body cut short")),
+                Ok(size) => body.extend_from_slice(part.get(..size).ok_or(None)?),
+                Err(_) => return Err(None),
+            }
+        }
+        Ok(body)
+    }
+
+    pub(super) fn reply(mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) {
+        let mut out = format!("HTTP/1.1 {status} {}\r\n", reason(status));
+        for (name, value) in headers {
+            out.push_str(&format!("{name}: {value}\r\n"));
+        }
+        if status != 204 {
+            out.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        out.push_str("Connection: close\r\n\r\n");
+        let mut out = out.into_bytes();
+        out.extend_from_slice(body);
+        if self.send(&out).is_ok() {
+            self.linger();
+        }
+    }
+
+    fn linger(mut self) {
+        let _ = self.stream.shutdown(Shutdown::Write);
+        let now = Instant::now();
+        self.deadline = self.deadline.min(now.checked_add(LINGER).unwrap_or(now));
+        let mut chunk = [0u8; 1024];
+        let mut drained = 0;
+        while drained < DRAIN_LIMIT {
+            match self.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(size) => drained += size,
+            }
+        }
+    }
+
+    pub(super) fn stream(self) -> io::Result<TcpStream> {
+        self.stream.set_write_timeout(Some(self.patience))?;
+        Ok(self.stream)
+    }
+}

@@ -345,6 +345,8 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "vega"
 version = "0.0.0-dev"
 dependencies = [
+ "getrandom",
+ "libc",
  "serde",
  "serde_json",
  "sha2",
