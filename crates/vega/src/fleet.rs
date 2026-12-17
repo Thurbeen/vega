@@ -1,0 +1,652 @@
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::text::{clean, clean_lines, quote};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("no Fleet config was named")]
+    NoConfig,
+    #[error("the fleet program could not be started: {0}")]
+    Start(#[source] io::Error),
+    #[error("fleet {verb}: {why}")]
+    Refused { verb: String, why: String },
+    #[error("fleet {verb} gave no answer in {seconds}s")]
+    Slow { verb: String, seconds: u64 },
+    #[error("fleet {verb} answered something VEGA cannot read: {why}")]
+    Unreadable { verb: String, why: String },
+    #[error("the file is outside the Task's workspace")]
+    Outside,
+    #[error("not a regular file of a readable size")]
+    NotAFile,
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug)]
+pub struct Client {
+    bin: OsString,
+    config: PathBuf,
+    one_at_a_time: Mutex<()>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Choice {
+    pub key: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub changes: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct QItem {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub anchor: String,
+    pub options: Vec<Choice>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub recommend: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    pub block: usize,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Source {
+    pub path: String,
+    pub media: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Render {
+    pub renderer: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Decl {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    pub text: String,
+    pub summary: String,
+    #[serde(rename = "type")]
+    pub label: String,
+    pub severity: String,
+    pub revision: u64,
+    pub url: String,
+    pub questions: Vec<String>,
+    pub items: Vec<QItem>,
+    pub source: Option<Source>,
+    pub renders: Vec<Render>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Outcome {
+    pub generation: u64,
+    pub outcome: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Metadata {
+    pub name: String,
+    pub uid: String,
+    pub labels: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Spec {
+    pub brief: String,
+    pub harness: String,
+    pub dispatch: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Workspace {
+    pub host: String,
+    pub dirs: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Status {
+    pub phase: String,
+    pub session_state: String,
+    pub agent_state: String,
+    pub conversation: Option<String>,
+    pub declared: Vec<Decl>,
+    pub answered: BTreeMap<String, Value>,
+    pub result: Option<Outcome>,
+    pub workspace: Option<Workspace>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Task {
+    pub metadata: Metadata,
+    pub spec: Spec,
+    pub status: Status,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    pub task: String,
+    pub kind: String,
+    pub id: String,
+    pub text: String,
+    pub artifact: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Board {
+    pub workers: Vec<Task>,
+    pub needs: Vec<Need>,
+    pub running: usize,
+    pub waiting: usize,
+    pub done: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Task,
+    Scratch,
+    Reader,
+}
+
+pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
+const USUAL_WAIT: Duration = Duration::from_secs(20);
+const ATTACH_WAIT: Duration = Duration::from_secs(75);
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+impl Task {
+    pub fn name(&self) -> &str {
+        &self.metadata.name
+    }
+
+    pub fn open_questions(&self) -> Vec<&Decl> {
+        self.status
+            .declared
+            .iter()
+            .filter(|d| d.kind == "Question" && !self.status.answered.contains_key(&d.id))
+            .collect()
+    }
+
+    pub fn artifact(&self, question: &str) -> Option<&Decl> {
+        self.status
+            .declared
+            .iter()
+            .filter(|d| d.kind == "Artifact" && d.questions.iter().any(|q| q == question))
+            .max_by_key(|d| d.revision)
+    }
+
+    pub fn state(&self) -> String {
+        if let Some(result) = &self.status.result {
+            return result.outcome.clone();
+        }
+        if !self.open_questions().is_empty() {
+            return "asks".to_owned();
+        }
+        if !self.spec.dispatch {
+            return "held".to_owned();
+        }
+        if self.status.session_state.is_empty() {
+            return "starting".to_owned();
+        }
+        self.status.session_state.to_lowercase()
+    }
+
+    fn sanitise(&mut self) {
+        self.metadata.name = clean(&self.metadata.name);
+        self.status.session_state = clean(&self.status.session_state);
+        for d in &mut self.status.declared {
+            for field in [
+                &mut d.kind,
+                &mut d.id,
+                &mut d.title,
+                &mut d.summary,
+                &mut d.label,
+                &mut d.severity,
+            ] {
+                *field = clean(field);
+            }
+            d.text = clean_lines(&d.text);
+            for q in &mut d.questions {
+                *q = clean(q);
+            }
+            for item in &mut d.items {
+                for field in [
+                    &mut item.id,
+                    &mut item.title,
+                    &mut item.anchor,
+                    &mut item.recommend,
+                    &mut item.reason,
+                ] {
+                    *field = clean(field);
+                }
+                for option in &mut item.options {
+                    for field in [&mut option.key, &mut option.label, &mut option.changes] {
+                        *field = clean(field);
+                    }
+                }
+            }
+        }
+        self.status.answered = std::mem::take(&mut self.status.answered)
+            .into_iter()
+            .map(|(id, v)| (clean(&id), v))
+            .collect();
+        if let Some(result) = &mut self.status.result {
+            result.outcome = clean(&result.outcome);
+            result.summary = clean(&result.summary);
+        }
+    }
+}
+
+impl Board {
+    pub fn build(tasks: &[Task], parent: &str) -> Self {
+        let mut board = Self::default();
+        for task in tasks {
+            let child = task
+                .metadata
+                .labels
+                .get(PARENT_LABEL)
+                .is_some_and(|p| p == parent);
+            if task.name() == parent || !child {
+                continue;
+            }
+            let need = |kind: &str, id: &str, text: &str, artifact: &str| Need {
+                task: task.name().to_owned(),
+                kind: kind.to_owned(),
+                id: id.to_owned(),
+                text: text.to_owned(),
+                artifact: artifact.to_owned(),
+            };
+            for d in task.status.declared.iter().filter(|d| d.kind == "Page") {
+                board.needs.push(need("page", &d.id, &d.text, ""));
+            }
+            for q in task.open_questions() {
+                let artifact = task.artifact(&q.id).map_or("", |a| a.id.as_str());
+                board.needs.push(need("question", &q.id, &q.text, artifact));
+            }
+            let state = task.state();
+            match &task.status.result {
+                _ if state == "asks" => board.waiting += 1,
+                Some(result) => {
+                    board.done += 1;
+                    if state != "shipped" {
+                        board.needs.push(need(&state, "", &result.summary, ""));
+                    }
+                }
+                None => board.running += 1,
+            }
+            board.workers.push(task.clone());
+        }
+        board.needs.sort_by_key(|n| match n.kind.as_str() {
+            "page" => 0,
+            "question" => 1,
+            _ => 2,
+        });
+        board
+    }
+
+    pub fn digest(&self) -> String {
+        if self.workers.is_empty() {
+            return "No worker Tasks.".to_owned();
+        }
+        let lines: Vec<String> = self
+            .workers
+            .iter()
+            .map(|task| {
+                let mut line = format!("{}: {}", quote(task.name()), quote(&task.state()));
+                if let Some(result) = task
+                    .status
+                    .result
+                    .as_ref()
+                    .filter(|r| !r.summary.is_empty())
+                {
+                    line.push_str(&format!(" ({})", quote(&result.summary)));
+                }
+                for q in task.open_questions() {
+                    line.push_str(&format!("; open Question {}", quote(&q.id)));
+                }
+                line
+            })
+            .collect();
+        lines.join("\n")
+    }
+}
+
+pub fn fake_only(config: &str) -> bool {
+    let Ok(table) = config.parse::<toml::Table>() else {
+        return false;
+    };
+    let fake = table
+        .get("runtime")
+        .and_then(|runtime| runtime.get("kind"))
+        .and_then(toml::Value::as_str)
+        == Some("fake");
+    fake && !table.contains_key("runtimes")
+}
+
+impl Client {
+    pub fn new(config: &Path, bin: Option<OsString>) -> Result<Self> {
+        if config.as_os_str().is_empty() {
+            return Err(Error::NoConfig);
+        }
+        Ok(Self {
+            bin: bin
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| "fleet".into()),
+            config: config.to_owned(),
+            one_at_a_time: Mutex::new(()),
+        })
+    }
+
+    pub fn config(&self) -> &Path {
+        &self.config
+    }
+
+    pub fn fake(&self) -> bool {
+        fs::read_to_string(&self.config).is_ok_and(|raw| fake_only(&raw))
+    }
+
+    fn run(&self, args: &[&str]) -> Result<Vec<u8>> {
+        self.run_for(USUAL_WAIT, args)
+    }
+
+    fn run_for(&self, wait: Duration, args: &[&str]) -> Result<Vec<u8>> {
+        let _turn = self
+            .one_at_a_time
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        let verb = args.first().copied().unwrap_or_default().to_owned();
+        let mut child = Command::new(&self.bin)
+            .arg("--config")
+            .arg(&self.config)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(Error::Start)?;
+        let drain = |pipe: Option<Box<dyn Read + Send>>| {
+            let (done, read) = mpsc::channel();
+            thread::spawn(move || {
+                let mut all = Vec::new();
+                if let Some(mut pipe) = pipe {
+                    let _ = pipe.read_to_end(&mut all);
+                }
+                let _ = done.send(all);
+            });
+            read
+        };
+        let out = drain(
+            child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let err = drain(
+            child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        );
+        let deadline = Instant::now() + wait;
+        let slow = || Error::Slow {
+            verb: verb.clone(),
+            seconds: wait.as_secs(),
+        };
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
+                ended => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(ended.err().map_or_else(slow, Error::Io));
+                }
+            }
+        };
+        let out = out.recv_timeout(PIPE_GRACE).map_err(|_| slow())?;
+        let err = err.recv_timeout(PIPE_GRACE).map_err(|_| slow())?;
+        if !status.success() {
+            let why = clean(String::from_utf8_lossy(&err).trim());
+            return Err(Error::Refused { verb, why });
+        }
+        Ok(out)
+    }
+
+    fn parse<T: serde::de::DeserializeOwned>(verb: &str, raw: &[u8]) -> Result<T> {
+        serde_json::from_slice(raw).map_err(|e| Error::Unreadable {
+            verb: verb.to_owned(),
+            why: e.to_string(),
+        })
+    }
+
+    pub fn tasks(&self) -> Result<Vec<Task>> {
+        let raw = self.run(&["list", "task", "--json"])?;
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Listing {
+            Plain(Vec<Task>),
+            Wrapped { items: Vec<Task> },
+        }
+        let mut tasks = match Self::parse("list", &raw)? {
+            Listing::Plain(tasks) | Listing::Wrapped { items: tasks } => tasks,
+        };
+        tasks.iter_mut().for_each(Task::sanitise);
+        tasks.sort_by(|a, b| a.name().cmp(b.name()));
+        Ok(tasks)
+    }
+
+    pub fn version(&self) -> Option<String> {
+        let raw = self.run(&["--version"]).ok()?;
+        Some(String::from_utf8_lossy(&raw).trim().to_owned())
+    }
+
+    pub fn manager_held(&self) -> bool {
+        self.run(&["version", "--json"])
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .and_then(|v| v.pointer("/manager/held").and_then(Value::as_bool))
+            .unwrap_or(false)
+    }
+
+    pub fn attach(&self, task: &str) -> Result<Vec<String>> {
+        let raw = self.run_for(ATTACH_WAIT, &["attach", task, "--wake", "--json"])?;
+        let answer: Value = Self::parse("attach", &raw)?;
+        let argv: Vec<String> = answer
+            .pointer("/stream/argv")
+            .and_then(Value::as_array)
+            .map(|argv| {
+                argv.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if argv.is_empty() {
+            return Err(Error::Unreadable {
+                verb: "attach".to_owned(),
+                why: "no way to open the session was named".to_owned(),
+            });
+        }
+        Ok(argv)
+    }
+
+    pub fn send(&self, task: &str, flags: &[&str], text: &str) -> Result<()> {
+        let mut args = vec!["send", task];
+        args.extend_from_slice(flags);
+        args.extend_from_slice(&["--", text]);
+        self.run(&args).map(drop)
+    }
+
+    pub fn apply(&self, resource: &Value) -> Result<()> {
+        let mut file = tempfile::Builder::new()
+            .prefix("vega-apply-")
+            .suffix(".json")
+            .tempfile()?;
+        file.write_all(resource.to_string().as_bytes())?;
+        file.flush()?;
+        let path = file.path().to_string_lossy().into_owned();
+        self.run(&["apply", "-f", &path, "--json"]).map(drop)
+    }
+
+    pub fn declare(&self, task: &str, fact: &Value) -> Result<()> {
+        self.run(&["declare", task, "--json", &fact.to_string()])
+            .map(drop)
+    }
+
+    pub fn result(&self, task: &str, outcome: &str, summary: &str) -> Result<()> {
+        self.run(&[
+            "result",
+            task,
+            "--generation",
+            "1",
+            "--outcome",
+            outcome,
+            "--summary",
+            summary,
+        ])
+        .map(drop)
+    }
+
+    pub fn reconcile(&self) -> Result<()> {
+        self.run(&["reconcile", "--max-passes", "8"]).map(drop)
+    }
+
+    pub fn scratch_workspace(&self, task: &str) -> PathBuf {
+        self.config
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join("workspaces")
+            .join(task)
+    }
+
+    pub fn workspace_roots(&self, task: &Task) -> Vec<PathBuf> {
+        let mut roots = vec![self.scratch_workspace(task.name())];
+        if let Some(workspace) = task
+            .status
+            .workspace
+            .as_ref()
+            .filter(|w| w.host.is_empty() || w.host == "local")
+        {
+            roots.extend(workspace.dirs.iter().cloned());
+        }
+        roots
+    }
+
+    pub fn where_am_i(&self, parent: &str, in_task: Option<&str>) -> (Role, String) {
+        if in_task == Some(parent) {
+            return (
+                Role::Task,
+                format!("This is the Fleet Task {parent}: worker messages arrive here."),
+            );
+        }
+        let tasks = match self.tasks() {
+            Ok(tasks) => tasks,
+            Err(why) => {
+                return (
+                    Role::Reader,
+                    format!("Fleet did not answer, so VEGA cannot be opened: {why}"),
+                );
+            }
+        };
+        let Some(task) = tasks.iter().find(|t| t.name() == parent) else {
+            return (
+                Role::Reader,
+                format!("This store has no Task {parent} yet: the first run creates it."),
+            );
+        };
+        if self.fake() {
+            return (
+                Role::Scratch,
+                format!(
+                    "Scratch store: no session can host VEGA on the fake runtime, so this window stands in for the Task {parent}."
+                ),
+            );
+        }
+        if !self.manager_held() {
+            return (Role::Reader, "Fleet's service is stopped, so nothing is delivered to VEGA or its workers. Start it with: fleet service start".to_owned());
+        }
+        if task.status.session_state.eq_ignore_ascii_case("paused") {
+            return (
+                Role::Reader,
+                "VEGA is paused in Fleet. Opening it wakes it, with the same conversation."
+                    .to_owned(),
+            );
+        }
+        (
+            Role::Reader,
+            format!(
+                "VEGA runs as the Fleet Task {parent} in another session. This window is not it."
+            ),
+        )
+    }
+}
+
+pub fn read_workspace_file(
+    roots: &[PathBuf],
+    path: &str,
+    limit: u64,
+) -> Result<(Vec<u8>, PathBuf)> {
+    let inside: PathBuf = Path::new(path)
+        .components()
+        .filter_map(|part| match part {
+            std::path::Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    let mut last = Error::NotAFile;
+    for root in roots {
+        let Ok(root) = fs::canonicalize(root) else {
+            continue;
+        };
+        let Ok(real) = fs::canonicalize(root.join(&inside)) else {
+            continue;
+        };
+        if !real.starts_with(&root) || real == root {
+            last = Error::Outside;
+            continue;
+        }
+        let Ok(info) = fs::symlink_metadata(&real) else {
+            continue;
+        };
+        if !info.is_file() || info.len() > limit {
+            last = Error::NotAFile;
+            continue;
+        }
+        let mut raw = Vec::new();
+        let Ok(file) = fs::File::open(&real) else {
+            continue;
+        };
+        if file.take(limit).read_to_end(&mut raw).is_err() {
+            continue;
+        }
+        return Ok((raw, real));
+    }
+    Err(last)
+}
