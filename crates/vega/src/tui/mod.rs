@@ -100,6 +100,7 @@ pub enum Msg {
     Role(Role, String),
     AgentStarted(Box<dyn Agent>),
     Told(String),
+    Untold(String, String),
     AgentFailed(String),
     Agent(core::Event),
     FleetMessage(String),
@@ -246,6 +247,8 @@ pub struct Model {
     fault: String,
     from_fleet: VecDeque<String>,
     unproven: VecDeque<String>,
+    handed: Vec<String>,
+    owed: Vec<String>,
     pasted: String,
     opening: bool,
     hidden: bool,
@@ -321,6 +324,8 @@ impl Model {
             fault: String::new(),
             from_fleet: VecDeque::new(),
             unproven: VecDeque::new(),
+            handed: Vec::new(),
+            owed: Vec::new(),
             pasted: String::new(),
             opening: false,
             hidden: false,
@@ -373,6 +378,7 @@ impl Model {
                 self.pump();
             }
             Msg::Told(text) => self.on_told(&text),
+            Msg::Untold(text, why) => self.on_untold(text, &why),
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
                 self.agent_down();

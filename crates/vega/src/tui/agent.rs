@@ -87,6 +87,9 @@ impl Model {
         }
         if role == Role::Task {
             self.from_fleet = self.cfg.home.waiting().into();
+            self.unproven.clear();
+            self.handed.clear();
+            self.owed.clear();
         }
         let name = self.agent_name();
         let kept = self.cfg.home.state.sessions.get(&name);
@@ -173,12 +176,14 @@ impl Model {
         match event {
             Event::Ready { session, mode, .. } => {
                 self.heard = true;
+                self.handed.clear();
                 self.mode = clean(&mode);
                 self.keep_session(session);
                 self.signal(Signal::Idle, "");
             }
             Event::Text(text) => {
                 self.heard = true;
+                self.handed.clear();
                 let text = clean_lines(&text);
                 match self.log.last_mut().filter(|e| e.who == Who::Arriving) {
                     Some(arriving) => arriving.text.push_str(&text),
@@ -224,6 +229,7 @@ impl Model {
         }
         self.keep_transcript();
         self.keep_session(session);
+        self.retell();
         self.pump();
         if !self.busy {
             self.signal(Signal::Idle, "");
@@ -241,6 +247,12 @@ impl Model {
             self.cfg.home.state.sessions.remove(&name);
             self.cfg.resume.clear();
             self.say(Who::Note, "The earlier conversation could not be resumed, so a new one starts. Your Tasks are untouched: Fleet holds them.");
+            for text in std::mem::take(&mut self.handed).into_iter().rev() {
+                if !self.unproven.contains(&text) {
+                    self.from_fleet.push_front(text);
+                }
+            }
+            self.keep_waiting();
             self.start_agent();
             return;
         }
@@ -289,14 +301,38 @@ impl Model {
         let wrapped = format!("{MESSAGE_OPEN}{}\n</fleet-message>", quote(&text));
         if self.turn(&wrapped, &text) {
             self.from_fleet.pop_front();
+            self.handed.push(text.clone());
             self.unproven.push_back(text);
         }
     }
 
     pub(super) fn on_told(&mut self, text: &str) {
-        if self.unproven.front().is_some_and(|waits| waits == text) {
-            self.unproven.pop_front();
+        if let Some(at) = self.unproven.iter().position(|waits| waits == text) {
+            self.unproven.remove(at);
             self.keep_waiting();
+        }
+    }
+
+    pub(super) fn on_untold(&mut self, text: String, why: &str) {
+        let kept = self.unproven.contains(&text);
+        let said = if kept {
+            format!(
+                "Fleet was not told that VEGA read a message: {why}. VEGA tells it again after the next turn; until then Fleet holds back later messages."
+            )
+        } else {
+            format!("Fleet was not told what you sent: {why}.")
+        };
+        self.say(Who::Error, &said);
+        if kept && !self.owed.contains(&text) {
+            self.owed.push(text);
+        }
+    }
+
+    fn retell(&mut self) {
+        for text in std::mem::take(&mut self.owed) {
+            if self.unproven.contains(&text) {
+                self.signal(Signal::Prompt, &text);
+            }
         }
     }
 

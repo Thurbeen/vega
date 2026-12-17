@@ -79,7 +79,7 @@ workspace, replacing every example value, and never echo the brief in a reply.
   when the router picks.
 - `harness` is Task `vega`'s `spec.harness`, or its
   `spec.env.VEGA_WORKER_HARNESS` when that harness is `vega` itself, unless
-  the user or the repository asks for another.
+  the user or the repository asks for another. Never `vega`.
 - `env.FLEET_CONFIG` is the value of your own `FLEET_CONFIG`, so the worker's
   `fleet` commands reach this store.
 - Omit `host` to run on this machine; read

@@ -1047,6 +1047,22 @@ fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
         session: String::new(),
     }));
     assert_eq!(proofs(&done), ["and one more"]);
+    let failed = again.update(Msg::Untold(
+        "and one more".to_owned(),
+        "fleet is away".to_owned(),
+    ));
+    assert!(proofs(&failed).is_empty(), "{failed:?}");
+    let later = again.update(Msg::FleetMessage("a later one".to_owned()));
+    assert!(proofs(&later).is_empty(), "{later:?}");
+    let done = again.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    assert_eq!(
+        proofs(&done),
+        ["and one more", "a later one"],
+        "a proof Fleet did not take is not offered again after the turn"
+    );
+    again.update(Msg::Told("a later one".to_owned()));
     again.update(Msg::Told("and one more".to_owned()));
     drop(again);
 
