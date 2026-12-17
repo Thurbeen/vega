@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['sh', 'bash', 'env', 'cat', 'grep', 'sed', 'mkdir', 'mv', 'cp', 'rm', 'dirname',
-         'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'uname', 'chmod', 'cmp', 'ls']
+         'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'chmod', 'cmp', 'ls']
 PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall'}
 THURSTACK = ('thurstack', 'fleet-worker')
 
@@ -36,6 +36,7 @@ class Sandbox:
             found = shutil.which(tool)
             if found:
                 (self.bin / tool).symlink_to(found)
+        self.script('uname', 'echo Linux')
         if case.installer == 'install.ps1':
             (self.bin / 'pwsh').symlink_to(shutil.which('pwsh'))
         if jq:
@@ -186,7 +187,6 @@ class Install(unittest.TestCase):
         if self.installer != 'install.sh':
             self.skipTest('PowerShell reads the system from $IsMacOS')
         box = Sandbox(self, agents=('codex', 'vega'))
-        (box.bin / 'uname').unlink(missing_ok=True)
         box.script('uname', 'echo Darwin')
         result = box.run('--config', str(box.config), '--harness', 'vega', check=False)
         self.assertNotEqual(result.returncode, 0)
