@@ -1,24 +1,31 @@
 use std::fmt;
-use std::fs;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use tiny_http::{Header, Method, Request, Response};
 
 use crate::plan::Review;
+
+mod http;
+
+use http::{Exchange, Request};
 
 const PAGE: &str = include_str!("web/page.html");
 const BODY_LIMIT: usize = 64 << 10;
 const IMAGE_LIMIT: u64 = 8 << 20;
+const CONNECTIONS: usize = 32;
+const PATIENCE: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(100);
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
+#[cfg(windows)]
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const GUARDS: [(&str, &str); 3] = [
     ("Cache-Control", "no-store"),
     ("Referrer-Policy", "no-referrer"),
@@ -36,6 +43,21 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub patience: Duration,
+    pub connections: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            patience: PATIENCE,
+            connections: CONNECTIONS,
+        }
+    }
+}
+
 struct Site {
     review: Review,
     token: String,
@@ -44,6 +66,16 @@ struct Site {
     images: Option<PathBuf>,
     want_send: SyncSender<()>,
     closed: AtomicBool,
+    limits: Limits,
+    live: AtomicUsize,
+}
+
+struct Slot(Arc<Site>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.live.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub struct Server {
@@ -76,11 +108,18 @@ struct Action {
 }
 
 pub fn start(review: Review, mark: &str, image_dir: Option<&Path>) -> Result<Server> {
-    let http = tiny_http::Server::http("127.0.0.1:0").map_err(|e| Error::Listen(e.to_string()))?;
-    let addr = http
-        .server_addr()
-        .to_ip()
-        .ok_or_else(|| Error::Listen("no address was given".to_owned()))?;
+    start_with(review, mark, image_dir, Limits::default())
+}
+
+pub fn start_with(
+    review: Review,
+    mark: &str,
+    image_dir: Option<&Path>,
+    limits: Limits,
+) -> Result<Server> {
+    let listen = |e: io::Error| Error::Listen(e.to_string());
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(listen)?;
+    let addr = listener.local_addr().map_err(listen)?;
     let (asked, want_send) = mpsc::sync_channel(1);
     let site = Arc::new(Site {
         review,
@@ -90,26 +129,43 @@ pub fn start(review: Review, mark: &str, image_dir: Option<&Path>) -> Result<Ser
         images: image_dir.map(Path::to_owned),
         want_send: asked,
         closed: AtomicBool::new(false),
+        limits,
+        live: AtomicUsize::new(0),
     });
     let serving = Arc::clone(&site);
-    let accept = thread::spawn(move || {
-        while !serving.closed.load(Ordering::SeqCst) {
-            match http.recv_timeout(TICK) {
-                Ok(Some(request)) => {
-                    let site = Arc::clone(&serving);
-                    thread::spawn(move || site.serve(request));
-                }
-                Ok(None) => {}
-                Err(_) => break,
-            }
-        }
-    });
+    let accept = thread::Builder::new()
+        .name("vega-web".to_owned())
+        .spawn(move || accept(&serving, &listener))
+        .map_err(listen)?;
     Ok(Server {
         site,
         addr,
         want_send,
         accept: Some(accept),
     })
+}
+
+fn accept(site: &Arc<Site>, listener: &TcpListener) {
+    while !site.closed.load(Ordering::SeqCst) {
+        let Ok((stream, _)) = listener.accept() else {
+            thread::sleep(TICK);
+            continue;
+        };
+        if site.closed.load(Ordering::SeqCst) {
+            break;
+        }
+        if site.live.load(Ordering::SeqCst) >= site.limits.connections {
+            continue;
+        }
+        site.live.fetch_add(1, Ordering::SeqCst);
+        let slot = Slot(Arc::clone(site));
+        let _ = thread::Builder::new()
+            .name("vega-web-page".to_owned())
+            .spawn(move || {
+                let exchange = Exchange::new(stream, slot.0.limits.patience);
+                slot.0.serve(exchange);
+            });
+    }
 }
 
 impl Server {
@@ -124,6 +180,10 @@ impl Server {
     pub fn close(&mut self) {
         self.site.closed.store(true, Ordering::SeqCst);
         if let Some(accept) = self.accept.take() {
+            while !accept.is_finished() {
+                drop(TcpStream::connect_timeout(&self.addr, TICK));
+                thread::sleep(Duration::from_millis(1));
+            }
             let _ = accept.join();
         }
     }
@@ -143,12 +203,6 @@ fn random_hex(bytes: usize) -> std::result::Result<String, String> {
 
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
-}
-
-fn only<'a>(request: &'a Request, name: &'static str) -> Option<&'a str> {
-    let mut found = request.headers().iter().filter(|h| h.field.equiv(name));
-    let first = found.next()?;
-    found.next().is_none().then(|| first.value.as_str())
 }
 
 fn path_of(url: &str) -> Option<String> {
@@ -171,38 +225,55 @@ fn path_of(url: &str) -> Option<String> {
     String::from_utf8(path).ok()
 }
 
-fn guarded<R: Read>(mut response: Response<R>, more: &[(&str, &str)]) -> Response<R> {
-    for (name, value) in GUARDS.iter().chain(more) {
-        if let Ok(header) = Header::from_bytes(name.as_bytes(), value.as_bytes()) {
-            response.add_header(header);
-        }
-    }
-    response
+fn reply(exchange: Exchange, status: u16, kind: &str, body: &[u8], more: &[(&str, &str)]) {
+    let mut headers = vec![("Content-Type", kind)];
+    headers.extend(GUARDS);
+    headers.extend(more);
+    exchange.reply(status, &headers, body);
 }
 
-fn reply(request: Request, status: u16, kind: &str, body: Vec<u8>, more: &[(&str, &str)]) {
-    let response = Response::from_data(body)
-        .with_status_code(status)
-        .with_chunked_threshold(usize::MAX);
-    let response = guarded(guarded(response, more), &[("Content-Type", kind)]);
-    let _ = request.respond(response);
+fn refuse(exchange: Exchange, status: u16, why: &str) {
+    reply(exchange, status, TEXT, format!("{why}\n").as_bytes(), &[]);
 }
 
-fn refuse(request: Request, status: u16, why: &str) {
-    reply(request, status, TEXT, format!("{why}\n").into_bytes(), &[]);
-}
-
-fn not_found(request: Request) {
-    refuse(request, 404, "404 page not found");
+fn not_found(exchange: Exchange) {
+    refuse(exchange, 404, "404 page not found");
 }
 
 fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
     if chunked {
-        write!(out, "{:x}\r\n{payload}\r\n", payload.len())?;
+        out.write_all(format!("{:x}\r\n{payload}\r\n", payload.len()).as_bytes())?;
     } else {
         out.write_all(payload.as_bytes())?;
     }
     out.flush()
+}
+
+fn open(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(OPEN_REPARSE_POINT);
+    }
+    options.open(path)
+}
+
+fn image_at(path: &Path) -> Option<Vec<u8>> {
+    let file = open(path).ok()?;
+    let info = file.metadata().ok()?;
+    if !info.is_file() || info.len() > IMAGE_LIMIT {
+        return None;
+    }
+    let mut raw = Vec::new();
+    let size = file.take(IMAGE_LIMIT + 1).read_to_end(&mut raw).ok()?;
+    (size as u64 <= IMAGE_LIMIT).then_some(raw)
 }
 
 impl Site {
@@ -213,44 +284,46 @@ impl Site {
         ]
     }
 
-    fn serve(&self, request: Request) {
-        if request.body_length().is_some_and(|size| size > BODY_LIMIT) {
-            return std::mem::forget(request);
-        }
+    fn serve(&self, mut exchange: Exchange) {
+        let request = match exchange.head(BODY_LIMIT) {
+            Ok(request) => request,
+            Err(Some(refusal)) => return refuse(exchange, refusal.status, refusal.why),
+            Err(None) => return,
+        };
         let hosts = self.hosts();
-        if !only(&request, "Host").is_some_and(|host| hosts.iter().any(|ours| ours == host)) {
-            return refuse(request, 403, "not this machine");
+        let host = request.only("Host");
+        if !host.is_some_and(|host| hosts.iter().any(|ours| ours == host)) {
+            return refuse(exchange, 403, "not this machine");
         }
-        let Some(path) = path_of(request.url()) else {
-            return refuse(request, 400, "bad path");
+        let Some(path) = path_of(&request.target) else {
+            return refuse(exchange, 400, "bad path");
         };
         let mut parts = path.strip_prefix('/').unwrap_or(&path).splitn(3, '/');
         let (Some("s"), Some(token), Some(route)) = (parts.next(), parts.next(), parts.next())
         else {
-            return not_found(request);
+            return not_found(exchange);
         };
         if !same(token, &self.token) {
-            return not_found(request);
+            return not_found(exchange);
         }
-        match (route, request.method()) {
-            ("", Method::Get) => self.page(request),
-            ("state", Method::Get) => match serde_json::to_vec(&self.review.snapshot()) {
-                Ok(state) => reply(request, 200, "application/json", state, &[]),
-                Err(_) => refuse(request, 500, "no state"),
+        match (route, request.method.as_str()) {
+            ("", "GET") => self.page(exchange),
+            ("state", "GET") => match serde_json::to_vec(&self.review.snapshot()) {
+                Ok(state) => reply(exchange, 200, "application/json", &state, &[]),
+                Err(_) => refuse(exchange, 500, "no state"),
             },
-            ("events", Method::Get) => self.events(request),
-            ("act", Method::Post) => self.act(request, &hosts),
-            (route, Method::Get) if route.starts_with("img/") => {
-                let name = route.strip_prefix("img/").unwrap_or_default().to_owned();
-                self.image(request, &name);
+            ("events", "GET") => self.events(exchange, request.modern),
+            ("act", "POST") => self.act(exchange, &request, &hosts),
+            (route, "GET") if route.starts_with("img/") => {
+                self.image(exchange, route.strip_prefix("img/").unwrap_or_default());
             }
-            _ => not_found(request),
+            _ => not_found(exchange),
         }
     }
 
-    fn page(&self, request: Request) {
+    fn page(&self, exchange: Exchange) {
         let Ok(nonce) = random_hex(12) else {
-            return refuse(request, 500, "no nonce");
+            return refuse(exchange, 500, "no nonce");
         };
         let policy = format!(
             "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -259,19 +332,20 @@ impl Site {
             .replace("{{nonce}}", &nonce)
             .replace("{{logo}}", &self.mark);
         reply(
-            request,
+            exchange,
             200,
             "text/html; charset=utf-8",
-            page.into_bytes(),
+            page.as_bytes(),
             &[("Content-Security-Policy", &policy)],
         );
     }
 
-    fn events(&self, request: Request) {
-        let chunked = *request.http_version() > (1, 0);
+    fn events(&self, exchange: Exchange, chunked: bool) {
         let changes = self.review.subscribe();
         let first = self.review.snapshot();
-        let mut out = request.into_writer();
+        let Ok(mut out) = exchange.stream() else {
+            return;
+        };
         let mut head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n".to_owned();
         for (name, value) in GUARDS {
             head.push_str(&format!("{name}: {value}\r\n"));
@@ -313,34 +387,29 @@ impl Site {
         }
     }
 
-    fn act(&self, mut request: Request, hosts: &[String]) {
+    fn act(&self, mut exchange: Exchange, request: &Request, hosts: &[String]) {
         let ours = |origin: &str| {
             origin
                 .strip_prefix("http://")
                 .is_some_and(|host| hosts.iter().any(|ours| ours == host))
         };
-        if !only(&request, "Origin").is_some_and(ours) {
-            return refuse(request, 403, "wrong origin");
+        if !request.only("Origin").is_some_and(ours) {
+            return refuse(exchange, 403, "wrong origin");
         }
-        if !only(&request, "Content-Type").is_some_and(|kind| kind.starts_with("application/json"))
-        {
-            return refuse(request, 415, "JSON only");
+        let kind = request.only("Content-Type");
+        if !kind.is_some_and(|kind| kind.starts_with("application/json")) {
+            return refuse(exchange, 415, "JSON only");
         }
-        let mut raw = Vec::new();
-        let read = request
-            .as_reader()
-            .take(BODY_LIMIT as u64 + 1)
-            .read_to_end(&mut raw);
-        let action = match read {
-            Ok(size) if size <= BODY_LIMIT => {
-                serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&raw)
-                    .ok()
-                    .and_then(|fields| serde_json::from_value::<Action>(fields.into()).ok())
-            }
-            _ => None,
+        let raw = match exchange.body(request.length) {
+            Ok(raw) => raw,
+            Err(Some(refusal)) => return refuse(exchange, refusal.status, refusal.why),
+            Err(None) => return,
         };
+        let action = serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&raw)
+            .ok()
+            .and_then(|fields| serde_json::from_value::<Action>(fields.into()).ok());
         let Some(a) = action else {
-            return refuse(request, 400, "bad JSON");
+            return refuse(exchange, 400, "bad JSON");
         };
         let at = |n: i64| usize::try_from(n).unwrap_or(0);
         match a.op.as_str() {
@@ -351,28 +420,25 @@ impl Site {
             "comment" => self.review.comment(at(a.from), at(a.to), &a.quote, &a.text),
             "ask" => self.review.ask_back(&a.item, &a.text),
             "send" => drop(self.want_send.try_send(())),
-            _ => return refuse(request, 400, "unknown op"),
+            _ => return refuse(exchange, 400, "unknown op"),
         }
-        let _ = request.respond(guarded(Response::empty(204), &[]));
+        exchange.reply(204, &GUARDS, &[]);
     }
 
-    fn image(&self, request: Request, name: &str) {
+    fn image(&self, exchange: Exchange, name: &str) {
         let kind = match name.rsplit_once('.').map(|(_, ext)| ext.to_lowercase()) {
             Some(ext) if ext == "png" => "image/png",
             Some(ext) if ext == "jpg" || ext == "jpeg" => "image/jpeg",
             Some(ext) if ext == "gif" => "image/gif",
-            _ => return not_found(request),
+            _ => return not_found(exchange),
         };
         let plain = !name.contains(['/', '\\', ':', '\0']);
         let Some(dir) = self.images.as_ref().filter(|_| plain) else {
-            return not_found(request);
+            return not_found(exchange);
         };
-        let path = dir.join(name);
-        let regular = fs::symlink_metadata(&path)
-            .is_ok_and(|info| info.is_file() && info.len() <= IMAGE_LIMIT);
-        match regular.then(|| fs::read(&path)) {
-            Some(Ok(raw)) => reply(request, 200, kind, raw, &[]),
-            _ => not_found(request),
+        match image_at(&dir.join(name)) {
+            Some(raw) => reply(exchange, 200, kind, &raw, &[]),
+            None => not_found(exchange),
         }
     }
 }
