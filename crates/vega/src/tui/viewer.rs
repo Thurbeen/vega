@@ -21,6 +21,7 @@ const NO_PLAN: &str =
     "This question has no plan to comment on: pick an option, or answer in the conversation.";
 const READS: &str = "this window only reads: answer in the real VEGA (ctrl+o)";
 const NO_ROLE: &str = "this window does not know its place in Fleet yet: try again in a moment";
+const NO_NOTE: &str = "Nothing to remove here: x removes the comments on the highlighted part, or what you asked back on this question.";
 const BURST: &str = "Not opened: press s on its own, after a pause.";
 const ASKED: &str =
     "A tool waits for your answer: allow or deny it first, then open the plan again.";
@@ -113,8 +114,13 @@ fn unsendable(s: &State, sends: &[Outgoing]) -> Option<&'static str> {
         Some("the question's id")
     } else if odd(&s.artifact) {
         Some("the plan's id")
-    } else if anchors.any(odd) {
+    } else if anchors.any(|anchor| clean(anchor) != anchor) {
         Some("a quoted part of the plan")
+    } else if sends
+        .iter()
+        .any(|send| clean_lines(&send.text) != send.text)
+    {
+        Some("the text of a message")
     } else {
         None
     }
@@ -195,7 +201,8 @@ impl Model {
 
     pub(super) fn on_plan(&mut self, opened: Opened) {
         let free = matches!(self.screen, Screen::Main | Screen::Plan);
-        if !free || self.sending() {
+        let busy = |viewer: &Viewer| matches!(viewer.mode, Mode::Confirm | Mode::Sending);
+        if !free || self.viewer.as_ref().is_some_and(busy) {
             return;
         }
         if !self.perms.is_empty() {
@@ -311,7 +318,10 @@ impl Model {
         match viewer.mode {
             Mode::Comment | Mode::Ask => {
                 match key.code {
-                    KeyCode::Esc => viewer.mode = Mode::Browse,
+                    KeyCode::Esc => {
+                        viewer.input.clear();
+                        viewer.mode = Mode::Browse;
+                    }
                     KeyCode::Enter => {
                         let text = viewer.input.value();
                         let s = &viewer.rs;
@@ -379,6 +389,12 @@ impl Model {
                 } else if !s.items.is_empty() {
                     viewer.mode = Mode::Ask;
                     viewer.input.ask("Ask the worker before deciding");
+                }
+            }
+            (_, Some('x')) => {
+                let item = s.items.get(s.current).map_or("", |item| item.id.as_str());
+                if !viewer.review.forget(s.cursor, item) {
+                    viewer.note = NO_NOTE.to_owned();
                 }
             }
             (_, Some('s')) if paused => self.confirm(viewer),

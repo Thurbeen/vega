@@ -59,30 +59,39 @@ pub fn run(client: &Client, parent: &str, pace: Duration, waits: usize) -> Resul
         return Err(Error::RealStore);
     }
     let tasks = client.tasks()?;
-    if tasks.iter().any(|task| task.name() == NAME) {
+    let known = tasks.iter().find(|task| task.name() == NAME);
+    if known.is_some_and(|task| task.status.result.is_some()) {
         return Ok(());
     }
-    let uid = tasks
-        .iter()
-        .find(|task| task.name() == parent)
-        .map(|task| task.metadata.uid.clone())
-        .unwrap_or_default();
-    client.apply(&json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
-        "metadata": {"name": NAME, "labels": {(PARENT_LABEL): parent, "gateway.fleet.dev/parent-uid": uid}},
-        "spec": {"harness": "claude", "workspace": [], "dispatch": true,
-            "brief": "Use the thurstack skill.\n\nWrite one greeting file in your scratch folder. Ask which tone first."}}))?;
-    let _ = client.reconcile();
-    thread::sleep(3 * pace);
+    if known.is_none() {
+        let uid = tasks
+            .iter()
+            .find(|task| task.name() == parent)
+            .map(|task| task.metadata.uid.clone())
+            .unwrap_or_default();
+        client.apply(&json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+            "metadata": {"name": NAME, "labels": {(PARENT_LABEL): parent, "gateway.fleet.dev/parent-uid": uid}},
+            "spec": {"harness": "claude", "workspace": [], "dispatch": true,
+                "brief": "Use the thurstack skill.\n\nWrite one greeting file in your scratch folder. Ask which tone first."}}))?;
+        let _ = client.reconcile();
+        thread::sleep(3 * pace);
+    }
+    let declared =
+        |id: &str| known.is_some_and(|task| task.status.declared.iter().any(|d| d.id == id));
     let folder = client.scratch_workspace(NAME);
     make_private(&folder)?;
     write_private(&folder.join("plan.md"), PLAN.as_bytes())?;
-    client.declare(
-        NAME,
-        &json!({"kind": "Artifact", "id": "plan", "type": "plan", "title": "First light",
-            "revision": 1, "summary": "one greeting file",
-            "source": {"path": "plan.md", "media": "text/markdown"}, "questions": [QUESTION]}),
-    )?;
-    client.declare(NAME, &question())?;
+    if !declared("plan") {
+        client.declare(
+            NAME,
+            &json!({"kind": "Artifact", "id": "plan", "type": "plan", "title": "First light",
+                "revision": 1, "summary": "one greeting file",
+                "source": {"path": "plan.md", "media": "text/markdown"}, "questions": [QUESTION]}),
+        )?;
+    }
+    if !declared(QUESTION) {
+        client.declare(NAME, &question())?;
+    }
     for _ in 0..waits {
         thread::sleep(pace);
         let Ok(tasks) = client.tasks() else {

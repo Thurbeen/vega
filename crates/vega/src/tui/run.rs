@@ -65,8 +65,10 @@ impl Runner {
                 let done = checks::fix(&this.fleet, &this.parent, gap, guessed, &harness);
                 Some(Msg::Fixed(done))
             }),
-            Effect::FirstTask { pace } => self.off(move |this| {
+            Effect::FirstTask { again, pace } => self.off(move |this| {
                 let done = first_light::run(&this.fleet, &this.parent, pace, first_light::WAITS);
+                let quiet = again && matches!(done, Err(first_light::Error::RealStore));
+                let done = if quiet { Ok(()) } else { done };
                 Some(Msg::FirstTask(done.map_err(|why| why.to_string())))
             }),
             Effect::OpenPlan(ask) => self

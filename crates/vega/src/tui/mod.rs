@@ -152,6 +152,7 @@ pub enum Effect {
         harness: String,
     },
     FirstTask {
+        again: bool,
         pace: Duration,
     },
     OpenPlan(Box<PlanAsk>),
@@ -205,6 +206,7 @@ pub struct Model {
     away: Vec<String>,
     splash_at: u32,
     fresh: bool,
+    first_playing: bool,
     setup: first_run::Setup,
     viewer: Option<viewer::Viewer>,
     agent: Option<Box<dyn Agent>>,
@@ -277,6 +279,7 @@ impl Model {
             away: Vec::new(),
             splash_at: 0,
             fresh: false,
+            first_playing: false,
             setup,
             viewer: None,
             agent: None,
@@ -351,6 +354,7 @@ impl Model {
             Msg::Checks(found) => self.on_checks(found),
             Msg::Fixed(done) => self.on_fixed(done),
             Msg::FirstTask(done) => {
+                self.first_playing = false;
                 if let Err(why) = done {
                     self.say(Who::Error, &format!("The first Task stopped: {why}"));
                 }

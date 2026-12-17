@@ -447,7 +447,9 @@ impl Model {
                 first_light::NAME
             );
             self.say(Who::Note, &text);
+            self.first_playing = true;
             self.out.push(Effect::FirstTask {
+                again: false,
                 pace: self.cfg.pace,
             });
         }

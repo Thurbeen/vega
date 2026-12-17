@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::json;
-use vega::plan::{self, Block, Choice, Kind, QItem, Review, State};
+use vega::plan::{self, AskBack, Block, Choice, Comment, Kind, QItem, Review, State};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -579,4 +579,39 @@ fn the_state_both_screens_share_is_plain_json_with_the_page_s_names() {
     let back: State = serde_json::from_value(shown).expect("the state reads back");
     assert_eq!(back, r.snapshot());
     assert_eq!(Kind::default(), Kind::Para);
+}
+
+#[test]
+fn a_draft_cannot_bring_hidden_characters_or_a_pick_that_was_not_offered() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let draft = dir.path().join("w.json");
+    let saved = json!({"question": "gate-approval-g1", "revision": 2,
+        "picks": {"queue": "Z", "ttl": "A", "nothing": "A"},
+        "comments": [
+            {"from": 900, "to": 901, "quote": "a\n\tquote\u{202e}", "text": "kept\u{1b}[2J  here"},
+            {"from": 0, "to": 0, "quote": "q", "text": "\u{200b}"}],
+        "askBacks": [{"item": "queue", "text": "why\u{202e}  so"}, {"item": "nothing", "text": "x"}]});
+    fs::write(&draft, saved.to_string()).expect("the draft is written");
+    let s = review(Some(&draft)).snapshot();
+    assert_eq!(
+        s.picks.iter().collect::<Vec<_>>(),
+        [(&"ttl".to_owned(), &"A".to_owned())]
+    );
+    let end = s.blocks.len() - 1;
+    assert_eq!(
+        s.comments,
+        [Comment {
+            from: end,
+            to: end,
+            quote: "a quote".to_owned(),
+            text: "kept[2J here".to_owned()
+        }]
+    );
+    assert_eq!(
+        s.ask_backs,
+        [AskBack {
+            item: "queue".to_owned(),
+            text: "why so".to_owned()
+        }]
+    );
 }

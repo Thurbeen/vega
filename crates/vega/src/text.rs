@@ -6,6 +6,22 @@ pub fn clean_lines(s: &str) -> String {
     strip(s, true)
 }
 
+pub fn tidy(s: &str) -> String {
+    let lines: Vec<String> = clean_lines(s).lines().map(tidy_line).collect();
+    let first = lines.iter().position(|line| !line.is_empty());
+    let last = lines.iter().rposition(|line| !line.is_empty());
+    match (first, last) {
+        (Some(first), Some(last)) => lines[first..=last].join("\n"),
+        _ => String::new(),
+    }
+}
+
+pub fn tidy_line(s: &str) -> String {
+    let cleaned = clean(s);
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    words.join(" ")
+}
+
 fn strip(s: &str, keep_lines: bool) -> String {
     s.chars()
         .filter_map(|c| match c {

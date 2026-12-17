@@ -1060,3 +1060,160 @@ fn a_plan_full_of_pictures_is_read_a_few_at_a_time_and_only_so_many() {
         );
     }
 }
+
+fn page_of(model: &mut Model) -> vega::plan::Review {
+    let effects = model.update(letter('b'));
+    let [Effect::StartPage { review, .. }] = &effects[..] else {
+        panic!("b starts the page: {effects:?}");
+    };
+    review.clone()
+}
+
+#[test]
+fn hidden_characters_written_on_the_page_are_never_sent() {
+    let desk = bare_desk();
+    let mut model = one_question(&desk, |_| {});
+    in_scratch(&mut model);
+    let page = page_of(&mut model);
+    page.comment(
+        0,
+        0,
+        "",
+        "fine\u{202e}  so\tfar\u{1b}[2J\u{200b}\n\n  second   line ",
+    );
+    page.ask_back("1", " why\u{202e}  not\u{7}");
+    model.update(Msg::Tick);
+    model.update(letter('s'));
+    let shown = show(&mut model, 120, 34);
+    let effects = deliberate(&mut model, enter());
+    let [Effect::Send { sends, .. }] = &effects[..] else {
+        panic!("Enter sends: {effects:?}\n{shown}");
+    };
+    let texts: Vec<&str> = sends.iter().map(|send| send.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "fine so far[2J\n\nsecond line",
+            "Before deciding on \"Cache\": why not"
+        ]
+    );
+    for line in texts.iter().flat_map(|text| text.lines()) {
+        assert!(
+            shown.contains(line),
+            "{line:?} was sent but not shown:\n{shown}"
+        );
+    }
+}
+
+#[test]
+fn a_part_that_starts_with_a_dash_can_be_commented_and_a_comment_can_be_removed() {
+    let desk = bare_desk();
+    write_file(
+        &plan_folder(&desk, "builder").join("plan.md"),
+        b"# Plan\n\n## Cache\n\n--force is required here.\n\nSecond part.\n",
+    );
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    let mut model = desk.model(|_| {});
+    model.update(board_of(vec![asking("builder", Some("plan.md"), question)]));
+    desk.open_plan(&mut model);
+    in_scratch(&mut model);
+    let page = page_of(&mut model);
+    let dashed = state(&model)
+        .blocks
+        .iter()
+        .position(|block| block.text.starts_with("--force"))
+        .expect("the dashed part");
+    while state(&model).cursor < dashed {
+        model.update(letter('j'));
+    }
+    model.update(letter('c'));
+    write(&mut model, "needed?");
+    model.update(enter());
+    page.comment(
+        dashed + 1,
+        dashed + 1,
+        "Second\n\tpart\u{202e}.",
+        "from the page",
+    );
+    model.update(letter('j'));
+    model.update(letter('c'));
+    write(&mut model, "a mistake");
+    model.update(key(KeyCode::Esc));
+    model.update(letter('c'));
+    model.update(enter());
+    model.update(letter('c'));
+    write(&mut model, "to remove");
+    model.update(enter());
+    assert_eq!(
+        state(&model).comments.len(),
+        3,
+        "{:?}",
+        state(&model).comments
+    );
+    model.update(letter('k'));
+    model.update(letter('x'));
+    assert_eq!(
+        state(&model)
+            .comments
+            .iter()
+            .map(|c| c.text.as_str())
+            .collect::<Vec<_>>(),
+        ["from the page", "to remove"],
+        "x removes the comments on the highlighted part only"
+    );
+    model.update(letter('j'));
+    model.update(letter('x'));
+    assert!(state(&model).comments.is_empty());
+    model.update(letter('x'));
+    assert!(show(&mut model, 120, 34).contains("Nothing to remove here"));
+
+    model.update(letter('k'));
+    model.update(letter('c'));
+    write(&mut model, "needed?");
+    model.update(enter());
+    page.comment(
+        dashed + 1,
+        dashed + 1,
+        "Second\n\tpart\u{202e}.",
+        "from the page",
+    );
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let shown = show(&mut model, 120, 34);
+    assert!(!shown.contains("Nothing was sent"), "{shown}");
+    let effects = deliberate(&mut model, enter());
+    let [Effect::Send { sends, .. }] = &effects[..] else {
+        panic!("Enter sends: {effects:?}\n{shown}");
+    };
+    let anchors: Vec<&str> = sends
+        .iter()
+        .filter_map(|send| send.args.get(1).map(String::as_str))
+        .collect();
+    assert_eq!(
+        anchors,
+        [
+            "--anchor=--force is required here.",
+            "--anchor=Second part."
+        ]
+    );
+}
+
+#[test]
+fn a_plan_that_arrives_late_does_not_replace_a_confirmation() {
+    let desk = bare_desk();
+    let mut model = one_question(&desk, |_| {});
+    in_scratch(&mut model);
+    model.update(letter('2'));
+    model.update(letter('s'));
+    assert!(show(&mut model, 120, 34).contains("answer: 1. Cache: B disk"));
+    let late = vega::tui::Opened {
+        review: vega::plan::Review::new(vega::plan::State::default(), None),
+        image_dir: None,
+        odd: None,
+    };
+    model.update(Msg::Plan(Box::new(late)));
+    assert!(
+        show(&mut model, 120, 34).contains("answer: 1. Cache: B disk"),
+        "the confirmation was replaced"
+    );
+}

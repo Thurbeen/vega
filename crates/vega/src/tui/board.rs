@@ -1,6 +1,7 @@
 use super::paint::cut;
 use super::{Effect, Loaded, Model, Screen, Who};
-use crate::fleet::Task;
+use crate::first_light;
+use crate::fleet::{Role, Task};
 use crate::text::clean;
 
 fn signature(task: &Task) -> String {
@@ -60,6 +61,18 @@ impl Model {
             .collect();
     }
 
+    fn resume_first_task(&mut self) {
+        let waits = |task: &Task| task.name() == first_light::NAME && task.status.result.is_none();
+        let ours = self.role == Some(Role::Scratch) && self.cfg.home.state.setup_done;
+        if ours && !self.first_playing && self.board.workers.iter().any(waits) {
+            self.first_playing = true;
+            self.out.push(Effect::FirstTask {
+                again: true,
+                pace: self.cfg.pace,
+            });
+        }
+    }
+
     pub(super) fn on_board(&mut self, loaded: Result<Loaded, String>) {
         let loaded = match loaded {
             Ok(loaded) => loaded,
@@ -81,6 +94,7 @@ impl Model {
             }
         }
         (self.board, self.tasks, self.loaded) = (loaded.board, loaded.tasks, true);
+        self.resume_first_task();
         self.side_idx = self.side_idx.min(self.board.needs.len().saturating_sub(1));
         if self.board.needs.is_empty() {
             self.side_focus = false;

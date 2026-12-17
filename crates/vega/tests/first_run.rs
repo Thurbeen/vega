@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 use support::{
-    Desk, PACE, PATIENCE, REAL_STORE, allowed, ctrl, deliberate, desk_on, draw, draw_at,
-    empty_desk, enter, flat, fleet_bin, harmless, key, letter, on_the_wire, own_colours_only, show,
-    show_at, test_agent, write,
+    Desk, PACE, PATIENCE, REAL_STORE, allowed, ctrl, deliberate, desk, desk_on, draw, draw_at,
+    empty_desk, enter, flat, fleet_bin, harmless, in_scratch, key, letter, on_the_wire,
+    own_colours_only, show, show_at, test_agent, write,
 };
 use vega::first_light;
 use vega::fleet::Role;
@@ -745,4 +745,50 @@ fn pasted_lines_never_fix_skip_or_accept_a_step() {
         "a pasted j and newline chose a voice:\n{view}"
     );
     assert_eq!(model.home().profile.voice, "plain");
+}
+
+#[test]
+fn a_first_task_left_half_way_is_picked_up_again() {
+    let desk = desk();
+    first_light::run(&desk.client, "vega", PACE, 0).expect("the first Task starts");
+    let first = |desk: &Desk| {
+        let tasks = desk.client.tasks().expect("the Tasks");
+        tasks
+            .into_iter()
+            .find(|task| task.name() == first_light::NAME)
+            .expect("the first Task")
+    };
+    assert_eq!(first(&desk).state(), "asks");
+
+    let mut model = desk.model(|_| {});
+    let before = desk.refresh(&mut model);
+    assert!(
+        !before.iter().any(|e| matches!(e, Effect::FirstTask { .. })),
+        "a window that does not know its place played the worker: {before:?}"
+    );
+    in_scratch(&mut model);
+    let effects = desk.refresh(&mut model);
+    assert!(
+        matches!(effects[..], [Effect::FirstTask { again: true, .. }]),
+        "{effects:?}"
+    );
+    let twice = desk.refresh(&mut model);
+    assert!(twice.is_empty(), "the worker is played twice: {twice:?}");
+
+    desk.client
+        .send(
+            first_light::NAME,
+            &[&format!("--answers={}", first_light::QUESTION)],
+            "1. Tone of the greeting: A Plain",
+        )
+        .expect("the answer is sent");
+    desk.perform(effects);
+    let done = desk
+        .inbox
+        .recv_timeout(PATIENCE)
+        .expect("the stand-in ends");
+    assert!(matches!(done, Msg::FirstTask(Ok(()))), "{done:?}");
+    assert_eq!(first(&desk).state(), "shipped");
+    assert_eq!(first(&desk).status.declared.len(), 2);
+    first_light::run(&desk.client, "vega", PACE, 0).expect("a delivered first Task is left alone");
 }

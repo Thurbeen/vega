@@ -9,7 +9,7 @@ use crate::logo;
 use crate::plan::Kind;
 use crate::text::{clean, clean_lines};
 
-const KEYS: &str = "↑↓ move · v select · tab next · 1-9 pick · c comment · a ask back · s send · b browser · esc back";
+const KEYS: &str = "↑↓ move · v select · tab next · 1-9 pick · c comment · a ask back · x remove · s send · b browser · esc back";
 const WIDEST_CARD: usize = 100;
 
 struct Card {

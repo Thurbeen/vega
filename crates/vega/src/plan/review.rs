@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::{Block, QItem, resolve};
+use crate::text::{tidy, tidy_line};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -254,40 +255,45 @@ impl Review {
     }
 
     pub fn comment(&self, from: usize, to: usize, quoted: &str, text: &str) {
-        let text = text.trim();
-        if text.is_empty() {
-            return;
-        }
-        let (quoted, text) = (quoted.to_owned(), text.to_owned());
+        let said = Comment {
+            from,
+            to,
+            quote: quoted.to_owned(),
+            text: text.to_owned(),
+        };
         self.change(move |s| {
-            let end = last(s.blocks.len());
-            let (from, to) = (from.min(to).min(end), from.max(to).min(end));
-            let quote = if quoted.trim().is_empty() {
-                quote(&s.blocks, from, to)
-            } else {
-                quoted
-            };
-            s.comments.push(Comment {
-                from,
-                to,
-                quote,
-                text,
-            });
-            s.sel_from = None;
+            if let Some(comment) = sound(&s.blocks, said) {
+                s.comments.push(comment);
+                s.sel_from = None;
+            }
         });
     }
 
     pub fn ask_back(&self, item: &str, text: &str) {
-        let text = text.trim();
+        let text = tidy(text);
         if text.is_empty() {
             return;
         }
-        let (item, text) = (item.to_owned(), text.to_owned());
+        let item = item.to_owned();
         self.change(move |s| {
             if s.items.iter().any(|it| it.id == item) {
                 s.ask_backs.push(AskBack { item, text });
             }
         });
+    }
+
+    pub fn forget(&self, block: usize, item: &str) -> bool {
+        let item = item.to_owned();
+        self.change(move |s| {
+            let before = s.comments.len();
+            s.comments.retain(|c| !(c.from..=c.to).contains(&block));
+            if s.comments.len() < before {
+                return true;
+            }
+            let before = s.ask_backs.len();
+            s.ask_backs.retain(|a| a.item != item);
+            s.ask_backs.len() < before
+        })
     }
 
     pub fn hold(&self, on: bool) {
@@ -349,11 +355,27 @@ fn restore(state: &mut State, saved: Draft) {
     if saved.question != state.question || saved.revision != state.revision {
         return;
     }
-    if let Some(picks) = saved.picks {
+    let items = &state.items;
+    if let Some(mut picks) = saved.picks {
+        picks.retain(|item, key| {
+            items
+                .iter()
+                .any(|it| it.id == *item && it.options.iter().any(|o| o.key == *key))
+        });
         state.picks = picks;
     }
-    state.comments = saved.comments.unwrap_or_default();
-    state.ask_backs = saved.ask_backs.unwrap_or_default();
+    let comments = saved.comments.unwrap_or_default().into_iter();
+    state.comments = comments
+        .filter_map(|comment| sound(&state.blocks, comment))
+        .collect();
+    let asked = saved.ask_backs.unwrap_or_default().into_iter();
+    state.ask_backs = asked
+        .map(|a| AskBack {
+            text: tidy(&a.text),
+            item: a.item,
+        })
+        .filter(|a| !a.text.is_empty() && items.iter().any(|it| it.id == a.item))
+        .collect();
     state.current = within(saved.current, state.items.len());
     state.cursor = within(saved.cursor, state.blocks.len());
 }
@@ -375,6 +397,39 @@ fn save(draft: &Path, state: &State) -> io::Result<()> {
     Ok(())
 }
 
+fn sound(blocks: &[Block], said: Comment) -> Option<Comment> {
+    let text = tidy(&said.text);
+    if text.is_empty() {
+        return None;
+    }
+    let end = last(blocks.len());
+    let (from, to) = (
+        said.from.min(said.to).min(end),
+        said.from.max(said.to).min(end),
+    );
+    let quoted = tidy_line(&said.quote);
+    let quote = if quoted.is_empty() {
+        quote(blocks, from, to)
+    } else {
+        short(quoted)
+    };
+    Some(Comment {
+        from,
+        to,
+        quote,
+        text,
+    })
+}
+
+fn short(text: String) -> String {
+    if text.chars().count() <= QUOTED {
+        return text;
+    }
+    let mut short: String = text.chars().take(QUOTED).collect();
+    short.push('…');
+    short
+}
+
 pub fn quote(blocks: &[Block], from: usize, to: usize) -> String {
     let Some(first) = blocks.get(from) else {
         return String::new();
@@ -384,14 +439,7 @@ pub fn quote(blocks: &[Block], from: usize, to: usize) -> String {
         text.push_str(" … ");
         text.push_str(&end.text);
     }
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let text = words.join(" ");
-    if text.chars().count() <= QUOTED {
-        return text;
-    }
-    let mut short: String = text.chars().take(QUOTED).collect();
-    short.push('…');
-    short
+    short(tidy_line(&text))
 }
 
 impl State {
