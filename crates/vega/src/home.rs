@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -126,6 +127,9 @@ impl Home {
 }
 
 fn make_private(dir: &Path) -> io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
@@ -135,8 +139,24 @@ fn make_private(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
+fn read<T: DeserializeOwned + Default + Serialize>(path: &Path) -> Option<T> {
+    let found: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let mut kept = serde_json::to_value(T::default()).ok()?;
+    match (&mut kept, found) {
+        (Value::Object(kept), Value::Object(found)) => {
+            for (field, value) in found {
+                let Some(slot) = kept.get_mut(&field) else {
+                    continue;
+                };
+                let before = std::mem::replace(slot, value);
+                if serde_json::from_value::<T>(Value::Object(kept.clone())).is_err() {
+                    kept[&field] = before;
+                }
+            }
+        }
+        (kept, found) => *kept = found,
+    }
+    serde_json::from_value(kept).ok()
 }
 
 fn write<T: Serialize + ?Sized>(path: &Path, from: &T) -> io::Result<()> {

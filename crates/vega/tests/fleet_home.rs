@@ -202,6 +202,17 @@ fn the_home_keeps_the_profile_the_state_and_the_last_lines() {
             .contains("\"setupDone\": true")
     );
     assert_ne!(home.draft("a", "b"), home.draft("ab", ""));
+    fs::write(
+        dir.path().join("state.json"),
+        r#"{"setupDone": true, "sessions": null, "opened": -4, "later": 1}"#,
+    )
+    .expect("a damaged state");
+    let damaged = Home::open(dir.path()).expect("the home opens with a damaged state");
+    assert!(
+        damaged.state.setup_done,
+        "one bad field reset the whole state"
+    );
+    assert_eq!((damaged.state.opened, damaged.state.sessions.len()), (0, 0));
     assert!(Home::open(Path::new("")).is_err());
 }
 
@@ -243,7 +254,13 @@ fn a_plan_file_cannot_leave_its_workspace() {
 
 #[test]
 fn text_from_a_worker_cannot_draw_on_the_screen() {
-    let hostile = "ok\u{1b}[2J\u{202e}evil\u{200b}\u{feff}\u{9b}31m\ttab\nline";
+    let hostile =
+        "ok\u{1b}[2J\u{202e}evil\u{200b}\u{feff}\u{e0041}\u{2066}\u{ad}\u{9b}31m\ttab\nline";
+    assert_eq!(
+        text::clean("a\u{200d}b\u{200c}c"),
+        "a\u{200d}b\u{200c}c",
+        "joiners that scripts and emoji need were stripped"
+    );
     assert_eq!(text::clean(hostile), "ok[2Jevil31m tab line");
     assert_eq!(text::clean_lines(hostile), "ok[2Jevil31m tab\nline");
     assert_eq!(text::quote("</fleet-message>"), "‹/fleet-message›");
@@ -390,4 +407,27 @@ fn a_store_that_is_not_scratch_is_only_read() {
     let missing = Client::new(Path::new("fleet.toml"), Some("no-such-fleet-binary".into()))
         .expect("a client");
     assert!(matches!(missing.tasks(), Err(fleet::Error::Start(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fleet_that_never_answers_or_keeps_its_pipe_open_is_given_up_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let holds_pipe = dir.path().join("fleet");
+    fs::write(&holds_pipe, "#!/bin/sh\nsleep 20 &\nexit 0\n")
+        .expect("a program that leaves a child on its pipe");
+    fs::set_permissions(&holds_pipe, fs::Permissions::from_mode(0o755)).expect("it is executable");
+    let client =
+        Client::new(&dir.path().join("fleet.toml"), Some(holds_pipe.into())).expect("a client");
+    let started = std::time::Instant::now();
+    assert!(
+        matches!(client.tasks(), Err(fleet::Error::Slow { .. })),
+        "a held pipe was waited on"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+    assert!(
+        matches!(client.tasks(), Err(fleet::Error::Slow { .. })),
+        "the next call was blocked"
+    );
 }
