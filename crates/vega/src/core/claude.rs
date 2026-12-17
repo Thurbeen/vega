@@ -14,6 +14,7 @@ type Asked = Arc<Mutex<HashMap<String, Value>>>;
 
 const KEPT_STDERR: usize = 2000;
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
+const LAST_WORDS_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
 struct Claude {
@@ -57,22 +58,26 @@ pub(super) fn start(options: Options) -> Result<(Box<dyn Agent>, Receiver<Event>
         .spawn()?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let mut stderr = child.stderr.take();
     let child = Arc::new(Mutex::new(child));
     let asked: Asked = Arc::default();
     let (events, receiver) = mpsc::channel();
 
-    let said = thread::spawn(move || {
-        let mut all = Vec::new();
-        if let Some(mut stderr) = stderr {
-            let _ = stderr.read_to_end(&mut all);
+    let (last_words, said) = mpsc::channel();
+    thread::spawn(move || {
+        let mut tail = Vec::new();
+        let mut chunk = [0u8; 4096];
+        while let Some(mut read) = stderr
+            .as_mut()
+            .and_then(|e| e.read(&mut chunk).ok())
+            .filter(|n| *n > 0)
+        {
+            read = read.min(chunk.len());
+            tail.extend_from_slice(&chunk[..read]);
+            let over = tail.len().saturating_sub(KEPT_STDERR);
+            tail.drain(..over);
         }
-        let text = String::from_utf8_lossy(&all).trim().to_owned();
-        let from = text.len().saturating_sub(KEPT_STDERR);
-        let from = (from..=text.len())
-            .find(|at| text.is_char_boundary(*at))
-            .unwrap_or(text.len());
-        text[from..].to_owned()
+        let _ = last_words.send(String::from_utf8_lossy(&tail).trim().to_owned());
     });
     let reader_asked = Arc::clone(&asked);
     let reader_child = Arc::clone(&child);
@@ -82,7 +87,7 @@ pub(super) fn start(options: Options) -> Result<(Box<dyn Agent>, Receiver<Event>
         }
         let failed = wait(&reader_child).is_some_and(|ok| !ok);
         let why = if failed {
-            said.join().unwrap_or_default()
+            said.recv_timeout(LAST_WORDS_WAIT).unwrap_or_default()
         } else {
             String::new()
         };

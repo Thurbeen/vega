@@ -1,10 +1,10 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
-use std::time::Duration;
+use std::net::{Shutdown, TcpStream};
+use std::time::{Duration, Instant};
 
 use vega::plan::{self, Choice, QItem, Review, State};
-use vega::web::{self, Server};
+use vega::web::{self, Limits, Server};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const JSON: (&str, &str) = ("Content-Type", "application/json");
@@ -33,7 +33,7 @@ impl Reply {
     }
 }
 
-fn site_marked(mark: &str) -> Site {
+fn site_with(mark: &str, limits: Limits) -> Site {
     let review = Review::new(
         State {
             task: "w".to_owned(),
@@ -64,7 +64,12 @@ fn site_marked(mark: &str) -> Site {
     #[cfg(unix)]
     std::os::unix::fs::symlink(dir.path().join("secret.png"), images.join("link.png"))
         .expect("a link out of the plan's folder");
-    let server = web::start(review.clone(), mark, Some(&images)).expect("the page is served");
+    let server = if limits == Limits::default() {
+        web::start(review.clone(), mark, Some(&images))
+    } else {
+        web::start_with(review.clone(), mark, Some(&images), limits)
+    }
+    .expect("the page is served");
     Site {
         server,
         review,
@@ -72,8 +77,22 @@ fn site_marked(mark: &str) -> Site {
     }
 }
 
+fn site_marked(mark: &str) -> Site {
+    site_with(mark, Limits::default())
+}
+
 fn site() -> Site {
     site_marked("")
+}
+
+fn hurried(connections: usize) -> Site {
+    site_with(
+        "",
+        Limits {
+            patience: Duration::from_millis(300),
+            connections,
+        },
+    )
 }
 
 impl Site {
@@ -99,25 +118,62 @@ impl Site {
         stream
     }
 
-    fn raw(&self, request: &str) -> Reply {
-        let mut stream = self.connect();
-        stream
-            .write_all(request.as_bytes())
-            .expect("the request is sent");
+    fn answer(mut stream: TcpStream) -> Option<Reply> {
         let mut all = Vec::new();
-        stream.read_to_end(&mut all).expect("the whole reply");
+        stream.read_to_end(&mut all).ok()?;
         let all = String::from_utf8_lossy(&all).into_owned();
-        let (head, body) = all.split_once("\r\n\r\n").expect("a reply with a head");
-        let status = head
-            .split(' ')
-            .nth(1)
-            .and_then(|code| code.parse().ok())
-            .expect("a status");
-        Reply {
-            status,
+        let (head, body) = all.split_once("\r\n\r\n")?;
+        Some(Reply {
+            status: head.split(' ').nth(1)?.parse().ok()?,
             head: head.to_owned(),
             body: body.to_owned(),
+        })
+    }
+
+    fn try_raw(&self, request: &str) -> Option<Reply> {
+        let mut stream = TcpStream::connect(self.host()).ok()?;
+        stream.set_read_timeout(Some(PATIENCE)).ok()?;
+        stream.write_all(request.as_bytes()).ok()?;
+        Self::answer(stream)
+    }
+
+    fn raw(&self, request: &str) -> Reply {
+        self.try_raw(request).expect("a reply with a status")
+    }
+
+    fn target(&self, route: &str) -> String {
+        format!("{}{route}", self.url().replace(&self.origin(), ""))
+    }
+
+    fn page_request(&self) -> String {
+        format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\n\r\n",
+            self.target(""),
+            self.host()
+        )
+    }
+
+    fn act_head(&self, more: &str) -> String {
+        format!(
+            "POST {} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nContent-Type: application/json\r\n{more}\r\n",
+            self.target("act"),
+            self.host(),
+            self.origin()
+        )
+    }
+
+    fn answers_again(&self) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < PATIENCE {
+            if self
+                .try_raw(&self.page_request())
+                .is_some_and(|reply| reply.status == 200)
+            {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
+        false
     }
 
     fn ask(&self, method: &str, url: &str, headers: &[(&str, &str)], body: &str) -> Reply {
@@ -467,26 +523,26 @@ fn an_action_larger_than_the_page_ever_sends_is_never_read() {
     let fits = format!(r#"{{"op":"comment","text":"{}"}}"#, "a".repeat(60 << 10));
     assert_eq!(s.act(&fits).status, 204);
     assert_eq!(s.review.snapshot().comments.len(), 1);
-    let target = format!("{}act", s.url().replace(&s.origin(), ""));
+    let target = s.target("act");
     for (host, size) in [
-        (s.host(), (64 << 10) + 1),
-        (s.host(), usize::MAX / 4),
-        ("evil.test".to_owned(), usize::MAX / 4),
+        (s.host(), ((64 << 10) + 1).to_string()),
+        (s.host(), (usize::MAX / 4).to_string()),
+        ("evil.test".to_owned(), (usize::MAX / 4).to_string()),
+        (s.host(), "9".repeat(40)),
     ] {
-        let mut stream = s.connect();
-        stream
-            .set_read_timeout(Some(Duration::from_millis(500)))
-            .expect("a read timeout");
         let head = format!(
             "POST {target} HTTP/1.1\r\nHost: {host}\r\nOrigin: {}\r\nContent-Type: application/json\r\nContent-Length: {size}\r\n\r\n{PICK}",
             s.origin()
         );
-        stream.write_all(head.as_bytes()).expect("the head is sent");
-        let mut reply = [0u8; 1];
-        assert!(
-            !stream.read(&mut reply).is_ok_and(|n| n > 0),
-            "a body of {size} bytes was answered"
-        );
+        let reply = s.raw(&head);
+        assert_eq!(reply.status, 413, "a body of {size} bytes");
+        assert_eq!(reply.header("Connection"), Some("close"));
+    }
+    let unsent = s.raw(&s.act_head(&format!("Content-Length: {}\r\n", (64 << 10) + 1)));
+    assert_eq!(unsent.status, 413, "the body was waited for");
+    for length in ["-1", "1 1", "0x10", "", "1\r\nContent-Length: 1"] {
+        let odd = s.raw(&s.act_head(&format!("Content-Length: {length}\r\n")));
+        assert_eq!(odd.status, 400, "a length of {length:?}");
     }
     assert_eq!(s.review.snapshot().comments.len(), 1);
     assert!(s.review.snapshot().picks.is_empty());
@@ -708,4 +764,195 @@ fn a_closed_page_no_longer_changes_the_review() {
         asked.is_ok() && stream.read(&mut reply).is_ok_and(|n| n > 0)
     });
     assert!(!answered, "a closed page still answers");
+}
+
+#[test]
+fn a_request_head_larger_than_a_browser_sends_is_refused() {
+    let s = site();
+    let (target, host) = (s.target(""), s.host());
+    let fits = format!(
+        "GET {target} HTTP/1.1\r\nHost: {host}\r\nX-Pad: {}\r\n\r\n",
+        "a".repeat(15 << 10)
+    );
+    assert_eq!(s.raw(&fits).status, 200);
+    let long = format!(
+        "GET {target} HTTP/1.1\r\nHost: {host}\r\nX-Pad: {}\r\n\r\n",
+        "a".repeat(17 << 10)
+    );
+    assert_eq!(s.raw(&long).status, 431, "one long header");
+    let endless = format!("GET {target} HTTP/1.1\r\nHost: {}", "a".repeat(17 << 10));
+    assert_eq!(s.raw(&endless).status, 431, "a header with no end");
+    let many = format!(
+        "GET {target} HTTP/1.1\r\nHost: {host}\r\n{}\r\n",
+        "X-Pad: a\r\n".repeat(100)
+    );
+    assert_eq!(s.raw(&many).status, 431, "a hundred headers");
+    for (name, broken) in [
+        ("no request line", "\r\n\r\n".to_owned()),
+        ("one word", "GET\r\n\r\n".to_owned()),
+        (
+            "no version",
+            format!("GET {target}\r\nHost: {host}\r\n\r\n"),
+        ),
+        (
+            "another protocol",
+            format!("GET {target} HTTP/2.0\r\nHost: {host}\r\n\r\n"),
+        ),
+        (
+            "a header with no colon",
+            format!("GET {target} HTTP/1.1\r\nHost {host}\r\n\r\n"),
+        ),
+        (
+            "a folded header",
+            format!("GET {target} HTTP/1.1\r\nHost: {host}\r\n evil.test\r\n\r\n"),
+        ),
+        (
+            "a bare line feed",
+            format!("GET {target} HTTP/1.1\r\nHost: {host}\nX: y\r\n\r\n"),
+        ),
+        (
+            "bytes that are no text",
+            format!("GET {target} HTTP/1.1\r\nHost: {host}\r\nX: \u{0}\u{e9}\r\n\r\n"),
+        ),
+        (
+            "half a head",
+            format!("GET {target} HTTP/1.1\r\nHost: {host}"),
+        ),
+    ] {
+        let mut stream = s.connect();
+        stream
+            .write_all(broken.as_bytes())
+            .expect("the request is sent");
+        stream.shutdown(Shutdown::Write).expect("the request ends");
+        let reply = Site::answer(stream).expect("a reply with a status");
+        assert_eq!(reply.status, 400, "{name}");
+        assert_eq!(reply.header("Connection"), Some("close"), "{name}");
+    }
+    assert!(s.answers_again());
+}
+
+#[test]
+fn a_body_sent_in_chunks_is_refused() {
+    let s = site();
+    let chunked = format!(
+        "{}{:x}\r\n{PICK}\r\n0\r\n\r\n",
+        s.act_head("Transfer-Encoding: chunked\r\n"),
+        PICK.len()
+    );
+    assert_eq!(s.raw(&chunked).status, 411);
+    let both = format!(
+        "{}{PICK}",
+        s.act_head(&format!(
+            "Content-Length: {}\r\nTransfer-Encoding: chunked\r\n",
+            PICK.len()
+        ))
+    );
+    assert_eq!(s.raw(&both).status, 411);
+    assert!(s.review.snapshot().picks.is_empty());
+    assert_eq!(s.act(PICK).status, 204);
+}
+
+#[test]
+fn a_body_cut_short_changes_nothing() {
+    let s = hurried(4);
+    let head = s.act_head(&format!("Content-Length: {}\r\n", PICK.len()));
+    let half = &PICK[..PICK.len() / 2];
+    let mut ended = s.connect();
+    ended
+        .write_all(format!("{head}{half}").as_bytes())
+        .expect("half an action is sent");
+    ended.shutdown(Shutdown::Write).expect("the request ends");
+    assert_eq!(
+        Site::answer(ended).map(|reply| reply.status),
+        Some(400),
+        "a body that ended early"
+    );
+    let mut stalled = s.connect();
+    stalled
+        .write_all(format!("{head}{half}").as_bytes())
+        .expect("half an action is sent");
+    let waited = Instant::now();
+    let mut rest = Vec::new();
+    let end = stalled.read_to_end(&mut rest);
+    assert!(
+        !matches!(end, Ok(n) if n > 0) && waited.elapsed() < PATIENCE,
+        "a body that stalled was answered or waited for: {end:?}"
+    );
+    assert!(s.review.snapshot().picks.is_empty());
+    assert_eq!(s.act(PICK).status, 204);
+}
+
+#[test]
+fn a_silent_visitor_is_shown_out() {
+    let roomy = hurried(8);
+    let _silent = roomy.connect();
+    let mut slow = roomy.connect();
+    slow.write_all(b"GET /").expect("the start of a request");
+    assert_eq!(roomy.raw(&roomy.page_request()).status, 200);
+
+    let s = hurried(1);
+    let mut silent = s.connect();
+    let waited = Instant::now();
+    let mut reply = [0u8; 1];
+    for stream in [&mut silent, &mut slow] {
+        assert!(
+            !stream.read(&mut reply).is_ok_and(|n| n > 0),
+            "a visitor who asked nothing was answered"
+        );
+    }
+    assert!(waited.elapsed() < PATIENCE, "the visitors were waited for");
+    assert!(s.answers_again(), "the visitor kept the only place");
+}
+
+#[test]
+fn more_visitors_than_places_are_turned_away() {
+    let s = site_with(
+        "",
+        Limits {
+            connections: 4,
+            patience: Duration::from_secs(60),
+        },
+    );
+    let seated: Vec<TcpStream> = (0..4).map(|_| s.connect()).collect();
+    for _ in 0..8 {
+        assert!(
+            s.try_raw(&s.page_request()).is_none(),
+            "a visitor was let in past the last place"
+        );
+    }
+    drop(seated);
+    assert!(s.answers_again(), "the places were never given back");
+
+    let patient = site();
+    let seated: Vec<TcpStream> = (0..31).map(|_| patient.connect()).collect();
+    assert_eq!(patient.raw(&patient.page_request()).status, 200);
+    drop(seated);
+}
+
+#[test]
+fn two_hundred_refused_actions_leave_the_page_answering() {
+    let s = site();
+    let head = s.act_head(&format!("Content-Length: {}\r\n", u64::MAX));
+    for round in 0..200 {
+        assert_eq!(s.raw(&head).status, 413, "round {round}");
+    }
+    assert!(s.answers_again());
+    assert_eq!(s.act(PICK).status, 204);
+}
+
+#[test]
+fn a_closed_page_lets_its_visitors_go() {
+    let mut s = hurried(8);
+    let mut silent = s.connect();
+    let host = s.host();
+    let closing = Instant::now();
+    s.server.close();
+    assert!(closing.elapsed() < PATIENCE, "closing waited for a visitor");
+    assert!(
+        TcpStream::connect(&host).is_err(),
+        "a closed page still listens"
+    );
+    let mut reply = [0u8; 1];
+    assert!(!silent.read(&mut reply).is_ok_and(|n| n > 0));
+    assert!(closing.elapsed() < PATIENCE, "a visitor outlived the page");
 }
