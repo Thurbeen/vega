@@ -12,6 +12,11 @@ publish.workspace = true
 name = "vega"
 path = "src/main.rs"
 
+[[bin]]
+name = "vega-test-agent"
+path = "src/bin/vega-test-agent.rs"
+test = false
+
 [lints]
 workspace = true
 

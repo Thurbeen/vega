@@ -1,3 +1,4 @@
+pub mod core;
 pub mod fleet;
 pub mod home;
 pub mod paths;
