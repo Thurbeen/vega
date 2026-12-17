@@ -3,6 +3,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -16,7 +17,7 @@ struct Codex {
     options: Options,
     events: Sender<Event>,
     thread_id: Arc<Mutex<String>>,
-    child: Arc<Mutex<Option<Child>>>,
+    turn: Option<Arc<Mutex<Child>>>,
 }
 
 pub(super) fn start(options: Options) -> (Box<dyn Agent>, Receiver<Event>) {
@@ -32,7 +33,7 @@ pub(super) fn start(options: Options) -> (Box<dyn Agent>, Receiver<Event>) {
             options,
             events,
             thread_id,
-            child: Arc::default(),
+            turn: None,
         }),
         receiver,
     )
@@ -82,6 +83,11 @@ impl Agent for Codex {
     }
 
     fn send(&mut self, text: &str) -> Result<()> {
+        if self.turn.as_ref().is_some_and(running) {
+            return Err(Error::Unsupported(
+                "codex is still on the previous turn: wait for it to end",
+            ));
+        }
         let mut command = Command::new(self.options.program("codex"));
         command.args(["exec", "--json", "-s", "read-only", "--skip-git-repo-check"]);
         if !self.options.model.is_empty() {
@@ -106,14 +112,9 @@ impl Agent for Codex {
             .stderr(Stdio::null())
             .spawn()?;
         let stdout = child.stdout.take();
-        if let Ok(mut slot) = self.child.lock() {
-            *slot = Some(child);
-        }
-        let (events, known, slot) = (
-            self.events.clone(),
-            Arc::clone(&self.thread_id),
-            Arc::clone(&self.child),
-        );
+        let child = Arc::new(Mutex::new(child));
+        self.turn = Some(Arc::clone(&child));
+        let (events, known) = (self.events.clone(), Arc::clone(&self.thread_id));
         thread::spawn(move || {
             let mut ended = false;
             for line in stdout
@@ -126,8 +127,8 @@ impl Agent for Codex {
                     let _ = events.send(event);
                 }
             }
-            if let Some(mut child) = slot.lock().ok().and_then(|mut slot| slot.take()) {
-                let _ = child.wait();
+            while running(&child) {
+                thread::sleep(Duration::from_millis(20));
             }
             if !ended {
                 let session = known.lock().map(|id| id.clone()).unwrap_or_default();
@@ -147,11 +148,19 @@ impl Agent for Codex {
     }
 
     fn close(&mut self) {
-        if let Some(mut child) = self.child.lock().ok().and_then(|mut slot| slot.take()) {
+        if let Some(child) = self.turn.take()
+            && let Ok(mut child) = child.lock()
+        {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
+}
+
+fn running(child: &Arc<Mutex<Child>>) -> bool {
+    child
+        .lock()
+        .is_ok_and(|mut child| matches!(child.try_wait(), Ok(None)))
 }
 
 impl Drop for Codex {

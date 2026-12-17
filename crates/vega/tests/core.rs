@@ -219,6 +219,34 @@ fn codex_events_map_to_the_same_interface() {
 }
 
 #[test]
+fn codex_takes_one_turn_at_a_time_and_closing_ends_it() {
+    let mut options = Options::default();
+    options.programs.insert(
+        "codex".to_owned(),
+        PathBuf::from(env!("CARGO_BIN_EXE_vega-test-agent")),
+    );
+    let (mut agent, events) = core::start("codex", options).expect("codex starts");
+    assert!(matches!(
+        events.recv_timeout(PATIENCE),
+        Ok(Event::Ready { .. })
+    ));
+    agent.send("first").expect("the first turn starts");
+    assert!(
+        agent.send("second").is_err(),
+        "a second turn started over a running one"
+    );
+    agent.close();
+    match events.recv_timeout(PATIENCE) {
+        Ok(Event::Failed { text, .. }) => assert!(text.contains("without finishing"), "{text}"),
+        other => panic!("{other:?}"),
+    }
+    agent
+        .send("third")
+        .expect("a turn starts again after the first ended");
+    agent.close();
+}
+
+#[test]
 fn the_stand_in_holds_a_conversation_and_asks_before_it_acts() {
     let (mut agent, events) = core::start(
         "stand-in",
