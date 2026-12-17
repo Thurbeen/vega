@@ -21,7 +21,8 @@ The program in `crates/vega` has its own checks, in [agent.md](agent.md).
 `scripts/demo/record.sh` records the demo from the real program on a scratch
 store: the default first run, the first Task, its question in the plan
 viewer, a conversation, then VEGA closed and opened again. It needs `tmux`,
-`vhs`, `ffmpeg`, `fleet` and a signed-in `claude`. The conversation is a real
+`vhs` with `ttyd`, `ffmpeg`, `fleet`, `claude` and `gh` signed in, and `vega`
+(`VEGA_BIN`, or `cargo` to build it). The conversation is a real
 one, so look at every frame it writes before you publish. The files go on a
 GitHub release, never into git:
 

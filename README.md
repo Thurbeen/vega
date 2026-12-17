@@ -16,14 +16,20 @@ This is what the recording shows. It needs
 signed-in `claude`, and it touches nothing of yours: the store and the home
 are scratch folders.
 
-Download `vega` for Linux or Windows from the
-[releases](https://github.com/Thurbeen/vega/releases), unpack it, then:
+On Linux or WSL (x86_64):
 
 ```sh
+curl -fsSLO https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-v0.1.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf vega-v0.1.0-x86_64-unknown-linux-musl.tar.gz
+cd vega-v0.1.0-x86_64-unknown-linux-musl
 export VEGA_HOME=/tmp/vega-try/home
 export FLEET_CONFIG=/tmp/vega-try/fleet/fleet.toml
 ./vega
 ```
+
+The [releases](https://github.com/Thurbeen/vega/releases) also hold Linux
+arm64 and a Windows zip with `vega.exe`; set the same two variables to
+folders of your choice.
 
 Press Enter at every step. VEGA checks what it needs, keeps the default
 choices and runs one harmless first Task: press `ctrl+p` when it asks, `1` to
@@ -69,7 +75,7 @@ VEGA:
 
 ```sh
 thurbox                       # VEGA is the session vega
-vega open                     # VEGA's own program, from any terminal
+vega open                     # VEGA's own program; ctrl+] or F12 leaves it running
 fleet send vega "MESSAGE"     # or queue a message for it
 ```
 
