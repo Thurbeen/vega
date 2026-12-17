@@ -106,8 +106,7 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | `install.sh`, `install.ps1` | Install or uninstall VEGA |
 | `tasks/vega.json` | The Task the installer applies, once it sets the agent, workspace and config |
 | `workspace/AGENTS.md` | VEGA's rules |
-| `agent/` | A prototype of VEGA as its own program; not installed, see `agent/README.md` |
-| `crates/vega` | The same program in Rust, coherent with Fleet and thurbox; in progress |
+| `crates/vega` | VEGA's own program, in Rust like Fleet and thurbox; `./install.sh --harness vega` runs it as the Task, see [docs/agent.md](docs/agent.md) |
 | `workspace/prompts/mission-control.md` | Start-up, each turn, replies and re-hydration |
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
 | `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering, result checks, Artifacts and feedback threads |
@@ -125,7 +124,7 @@ credentials, Fleet stores or personal config here.
 
 ## Tests
 
-Contributors need Python 3.11 or newer, `uv`, `jq`, Go and a Fleet v3 binary:
+Contributors need Python 3.11 or newer, `uv`, `jq` and a Fleet v3 binary; the program in `crates/vega` also needs the Rust toolchain that `rust-toolchain.toml` pins:
 
 ```sh
 FLEET_BIN=/path/to/fleet uv run --no-project python -m unittest discover -s tests -v

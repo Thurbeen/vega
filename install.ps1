@@ -16,8 +16,13 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME]
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
                  Fleet's per-user config, which `fleet init` writes if absent)
   -Harness NAME  The coding agent VEGA runs (default: the first one
-                 `fleet doctor` finds on PATH)
+                 `fleet doctor` finds on PATH). `vega` runs VEGA's own
+                 program, which must be on PATH; this adds its harness
+                 profile beside the config
   -Uninstall     Delete the Task `vega`; this checkout and its files stay
+
+To change the agent, or to go back from VEGA's own program to a coding
+agent: -Uninstall, then install again with the -Harness you want.
 '@
     exit 0
 }
@@ -108,6 +113,29 @@ Assert-Thurstack (Join-Path $HOME '.agents/skills')
 
 $r = if ($named) { Fleet @('--config', $Config, 'init') } else { Fleet @('init') }
 if ($r.Code -ne 0) { Die ($r.Out + $r.Err).Trim() }
+
+$profiled = ''
+if ($Harness -ceq 'vega') {
+    if (-not (Get-Command vega -CommandType Application -ErrorAction SilentlyContinue)) {
+        Die @"
+vega is not on PATH: download it for your system from
+  https://github.com/Thurbeen/vega/releases
+or build it here with cargo build --release -p vega, put it on PATH and run this again
+"@
+    }
+    $ours = Join-Path $here 'crates/vega/harness/vega.toml'
+    $profile = Join-Path (Join-Path (Split-Path -Parent $Config) 'harnesses') 'vega.toml'
+    if (-not (Test-Path -LiteralPath $profile -PathType Leaf)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $profile) | Out-Null
+        Copy-Item -LiteralPath $ours -Destination $profile
+        $profiled = $profile
+    } elseif ((Get-FileHash -LiteralPath $ours).Hash -ne (Get-FileHash -LiteralPath $profile).Hash) {
+        Die "$profile is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
+    }
+    $r = Fleet @('--config', $Config, 'version', '--json')
+    if ($r.Code -ne 0) { Die 'fleet version --json failed' }
+    $version = $r.Out | ConvertFrom-Json
+}
 
 $doctor = $null
 try { $doctor = (Fleet @('--config', $Config, 'doctor', '--json')).Out | ConvertFrom-Json } catch {}
@@ -201,10 +229,12 @@ if ($vega) {
     Write-Output "Installed VEGA in ${Config}: the Task vega runs $Harness in $workspaceDir."
 }
 if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
+if ($profiled) { Write-Output "Added the harness profile $profiled." }
 
 Write-Output ''
 Write-Output 'Talk to VEGA:'
 if ($named) { Write-Output "  `$env:FLEET_CONFIG = '$Config'" }
+if ($Harness -ceq 'vega') { Write-Output '  vega open                     # from any terminal; ctrl+] or F12 leaves it running' }
 Write-Output '  thurbox                       # VEGA is the session vega'
 Write-Output '  fleet send vega "MESSAGE"     # or queue a message for it'
 if (Test-FleetUp) {

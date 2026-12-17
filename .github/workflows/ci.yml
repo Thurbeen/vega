@@ -23,8 +23,8 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      go: ${{ steps.filter.outputs.go }}
       rust: ${{ steps.filter.outputs.rust }}
+      package: ${{ steps.filter.outputs.package }}
       gate: ${{ steps.filter.outputs.gate }}
       docs: ${{ steps.filter.outputs.docs }}
     steps:
@@ -33,10 +33,6 @@ jobs:
         id: filter
         with:
           filters: |
-            go:
-              - 'agent/**'
-              - 'scripts/ci/**'
-              - '.github/workflows/ci.yml'
             rust:
               - 'crates/**'
               - 'Cargo.toml'
@@ -47,112 +43,28 @@ jobs:
               - '.config/nextest.toml'
               - 'scripts/ci/install-fleet.sh'
               - '.github/workflows/ci.yml'
+            package:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'scripts/ci/pack.sh'
+              - 'LICENSE'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/cd.yml'
             gate:
-              - 'agent/**'
               - 'install.sh'
               - 'install.ps1'
               - 'tasks/**'
               - 'tests/**'
               - 'workspace/**'
+              - 'crates/vega/harness/**'
               - 'scripts/ci/install-fleet.sh'
               - '.pre-commit-config.yaml'
               - '.github/workflows/ci.yml'
             docs:
               - '**/*.md'
               - '.github/workflows/ci.yml'
-
-  lint:
-    name: Format, vet and lint
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
-      - name: Format
-        working-directory: agent
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - name: Vet, for each platform
-        working-directory: agent
-        run: |
-          go vet ./...
-          GOOS=darwin go vet ./...
-          GOOS=windows go vet ./...
-      - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          working-directory: agent
-
-  dependencies:
-    name: Dependencies and vulnerabilities
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
-      - name: Modules are verified and tidy
-        working-directory: agent
-        run: |
-          go mod verify
-          go mod tidy
-          git diff --exit-code -- go.mod go.sum
-      - name: Known vulnerabilities
-        working-directory: agent
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-
-  test:
-    name: Tests (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
-      - name: Install Fleet
-        run: |
-          scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
-          echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
-      - name: Tests with the race detector, against the real Fleet
-        working-directory: agent
-        run: FLEET_BIN="$(command -v fleet)" go test -race -count=1 ./...
-
-  package:
-    name: Release archives build
-    needs: changes
-    if: needs.changes.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
-      - name: Pack for every released platform
-        env:
-          CGO_ENABLED: "0"
-        run: |
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
-            GOOS=${target%/*} GOARCH=${target#*/} scripts/ci/pack.sh v0.0.0-ci dist
-          done
-          tar -xzf dist/vega-v0.0.0-ci-linux-amd64.tar.gz
-          test "$(./vega-v0.0.0-ci-linux-amd64/vega version)" = "vega 0.0.0-ci"
 
   rust-fmt:
     name: Rustfmt
@@ -205,6 +117,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
+  package:
+    name: Release archive builds
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-musl
+      - name: Build as the release does, pack and run it
+        run: |
+          VEGA_RELEASE_VERSION=0.0.0-ci cargo build --release --locked --target x86_64-unknown-linux-musl -p vega --bin vega
+          scripts/ci/pack.sh v0.0.0-ci x86_64-unknown-linux-musl target/x86_64-unknown-linux-musl/release dist
+          tar -xzf dist/vega-v0.0.0-ci-x86_64-unknown-linux-musl.tar.gz
+          test "$(./vega-v0.0.0-ci-x86_64-unknown-linux-musl/vega version)" = "vega 0.0.0-ci"
+          test "$(ls vega-v0.0.0-ci-x86_64-unknown-linux-musl | sort | tr '\n' ' ')" = "LICENSE vega vega.toml "
+
   gate:
     name: Repository gate
     needs: changes
@@ -212,16 +146,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install Fleet
         run: |
           scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
           echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
-      - name: Installers, guidance and the agent, end to end
+      - name: Installers and guidance, end to end
         run: FLEET_BIN="$(command -v fleet)" uv run --no-project python -m unittest discover -s tests -v
 
   docs:
@@ -240,7 +170,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependencies, test, package, rust-fmt, rust-test, rust-deny, gate, docs]
+    needs: [changes, rust-fmt, rust-test, rust-deny, package, gate, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

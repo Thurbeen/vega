@@ -11,8 +11,13 @@ Usage: ./install.sh [--config PATH] [--harness NAME]
   --config PATH   Fleet config to install into (else FLEET_CONFIG, then
                   Fleet's per-user config, which `fleet init` writes if absent)
   --harness NAME  The coding agent VEGA runs (default: the first one
-                  `fleet doctor` finds on PATH)
+                  `fleet doctor` finds on PATH). `vega` runs VEGA's own
+                  program, which must be on PATH; this adds its harness
+                  profile beside the config
   --uninstall     Delete the Task `vega`; this checkout and its files stay
+
+To change the agent, or to go back from VEGA's own program to a coding
+agent: --uninstall, then install again with the --harness you want.
 EOF
 }
 
@@ -119,6 +124,22 @@ else
 	init=$(fleet init 2>&1) || die "$init"
 fi
 
+if [ "$harness" = vega ]; then
+	command -v vega >/dev/null 2>&1 ||
+		die "vega is not on PATH: download it for your system from
+  https://github.com/Thurbeen/vega/releases
+or build it here with cargo build --release -p vega, put it on PATH and run this again"
+	profile=$(dirname "$config")/harnesses/vega.toml
+	if [ ! -f "$profile" ]; then
+		mkdir -p "$(dirname "$profile")"
+		cp "$here/crates/vega/harness/vega.toml" "$profile"
+		profiled=$profile
+	elif ! cmp -s "$here/crates/vega/harness/vega.toml" "$profile"; then
+		die "$profile is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
+	fi
+	version=$(fleet --config "$config" version --json 2>/dev/null) || die "fleet version --json failed"
+fi
+
 doctor=$(fleet --config "$config" doctor --json 2>/dev/null) || true
 if [ -z "$harness" ]; then
 	harness=$(printf '%s' "$doctor" | jq -r 'first(.checks[]
@@ -208,10 +229,12 @@ else
 	echo "Installed VEGA in $config: the Task vega runs $harness in $here/workspace."
 fi
 [ -z "$added" ] || echo "Added forge hosts to the config:$added."
+[ -z "${profiled:-}" ] || echo "Added the harness profile $profiled."
 
 echo
 echo "Talk to VEGA:"
 [ -z "$named" ] || echo "  export FLEET_CONFIG='$config'"
+[ "$harness" != vega ] || echo "  vega open                     # from any terminal; ctrl+] or F12 leaves it running"
 echo "  thurbox                       # VEGA is the session vega"
 echo "  fleet send vega \"MESSAGE\"     # or queue a message for it"
 if fleet_up_runs; then

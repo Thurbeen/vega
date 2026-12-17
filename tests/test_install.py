@@ -128,6 +128,49 @@ class Install(unittest.TestCase):
         self.assertIn('fleet send vega', out)
         self.assertIn('thurbox', out)
 
+    def test_vegas_own_program_is_installed_with_its_harness_profile(self):
+        box = Sandbox(self, agents=('codex', 'vega'))
+        profile = box.config.parent / 'harnesses' / 'vega.toml'
+        ours = (ROOT / 'crates' / 'vega' / 'harness' / 'vega.toml').read_text()
+        out = box.run('--config', str(box.config), '--harness', 'vega').stdout
+        self.assertEqual(box.task()['spec']['harness'], 'vega', out)
+        self.assertEqual(profile.read_text(), ours)
+        self.assertIn(f'Added the harness profile {profile}.', out)
+        self.assertIn('vega open', out)
+        again = box.run('--config', str(box.config), '--harness', 'vega').stdout
+        self.assertIn('already installed', again)
+        self.assertNotIn('Added the harness profile', again)
+
+        refused = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('another setup', refused.stderr)
+        box.run('--config', str(box.config), '--uninstall')
+        box.fleet('reconcile', '--max-passes', '8')
+        back = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertEqual(box.task()['spec']['harness'], 'codex', back)
+        self.assertNotIn('vega open', back)
+
+    def test_vegas_own_program_missing_from_path_is_refused_before_anything_is_written(self):
+        box = Sandbox(self)
+        result = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('vega is not on PATH', result.stderr)
+        self.assertIn('https://github.com/Thurbeen/vega/releases', result.stderr)
+        self.assertFalse((box.config.parent / 'harnesses').exists())
+        self.assertIsNone(box.task())
+
+    def test_a_harness_profile_that_is_not_ours_is_left_alone(self):
+        box = Sandbox(self, agents=('codex', 'vega'))
+        profile = box.config.parent / 'harnesses' / 'vega.toml'
+        profile.parent.mkdir()
+        theirs = 'name = "vega"\nprogram = "vega"\nauthority = "full"\n\n[launch]\nargs = ["run"]\n'
+        profile.write_text(theirs)
+        result = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not this checkout's crates/vega/harness/vega.toml", result.stderr)
+        self.assertEqual(profile.read_text(), theirs)
+        self.assertIsNone(box.task())
+
     def test_a_second_run_changes_nothing(self):
         box = Sandbox(self)
         box.run('--config', str(box.config), '--harness', 'codex')
