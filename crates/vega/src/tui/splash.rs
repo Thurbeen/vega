@@ -14,11 +14,11 @@ impl Model {
                 blank(),
                 Line::from(span(
                     tones.muted(),
-                    "First time here. The first run comes in a later part of this build.",
+                    "First time here. A few checks, a few choices, one harmless first Task.",
                 )),
                 Line::from(vec![
-                    span(tones.needs(), "Press any key to go on without it."),
-                    span(tones.muted(), "  ctrl+c stops."),
+                    span(tones.needs(), "Press any key to begin."),
+                    span(tones.muted(), "  ctrl+c stops; your place is kept."),
                 ]),
             ];
         }

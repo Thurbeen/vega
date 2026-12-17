@@ -1,4 +1,6 @@
 use std::io::{self, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
@@ -14,9 +16,12 @@ use crossterm::terminal::{
 use crossterm::{cursor, execute};
 use ratatui::Terminal;
 
-use super::{Config, Effect, Loaded, Model, Msg, PARENT, TICK, Wire};
-use crate::core;
+use super::{
+    Config, Effect, Loaded, Model, Msg, PARENT, Programs, TICK, Wire, checks, picture, viewer,
+};
 use crate::fleet::{Board, Client};
+use crate::plan::Outgoing;
+use crate::{core, first_light, web};
 
 #[derive(Debug, Clone)]
 pub struct Runner {
@@ -24,6 +29,7 @@ pub struct Runner {
     parent: String,
     in_task: Option<String>,
     msgs: Sender<Msg>,
+    pictures: Arc<picture::Decoder>,
 }
 
 impl Runner {
@@ -32,6 +38,7 @@ impl Runner {
             fleet,
             parent: parent.to_owned(),
             in_task: in_task.map(str::to_owned),
+            pictures: Arc::new(picture::Decoder::new(msgs.clone())),
             msgs,
         }
     }
@@ -46,8 +53,62 @@ impl Runner {
                 let _ = err.write_all(b"\x07");
                 let _ = err.flush();
             }
+            Effect::RunChecks { guessed, programs } => self.off(move |this| {
+                let found = checks::look(&this.fleet, &this.parent, guessed, &programs);
+                Some(Msg::Checks(found))
+            }),
+            Effect::Fix {
+                gap,
+                guessed,
+                harness,
+            } => self.off(move |this| {
+                let done = checks::fix(&this.fleet, &this.parent, gap, guessed, &harness);
+                Some(Msg::Fixed(done))
+            }),
+            Effect::FirstTask { again, pace } => self.off(move |this| {
+                let done = first_light::run(&this.fleet, &this.parent, pace, first_light::WAITS);
+                let quiet = again && matches!(done, Err(first_light::Error::RealStore));
+                let done = if quiet { Ok(()) } else { done };
+                Some(Msg::FirstTask(done.map_err(|why| why.to_string())))
+            }),
+            Effect::OpenPlan(ask) => self
+                .off(move |this| Some(Msg::Plan(Box::new(viewer::read_plan(&this.fleet, &ask))))),
+            Effect::Send { task, sends } => {
+                self.off(move |this| Some(send_all(&this.fleet, &task, &sends)));
+            }
+            Effect::StartPage {
+                review,
+                mark,
+                image_dir,
+                url_file,
+            } => self.off(move |_| {
+                let mut page = web::start(review.clone(), &mark, image_dir.as_deref())
+                    .map_err(|why| why.to_string());
+                if let Ok(page) = &mut page {
+                    page.publish(&url_file);
+                }
+                Some(Msg::Page { review, page })
+            }),
+            Effect::OpenBrowser(url) => self.off(move |_| Some(Msg::Browser(open_browser(&url)))),
+            Effect::ClosePage(mut page) => {
+                page.withdraw();
+                self.off(move |_| {
+                    drop(page);
+                    None
+                });
+            }
+            Effect::ReadPicture { path, cols } => self.pictures.read(path, cols),
             Effect::Signal { .. } | Effect::Quit => {}
         }
+    }
+
+    fn off(&self, work: impl FnOnce(&Self) -> Option<Msg> + Send + 'static) {
+        let this = self.clone();
+        thread::spawn(move || {
+            if let Some(msg) = work(&this) {
+                let _ = this.msgs.send(msg);
+            }
+        });
     }
 
     fn load_board(&self) {
@@ -98,6 +159,66 @@ impl Runner {
                 }
             }
         });
+    }
+}
+
+fn send_all(fleet: &Client, task: &str, sends: &[Outgoing]) -> Msg {
+    if sends.is_empty() {
+        return Msg::Sent {
+            count: 0,
+            error: Some("nothing to send".to_owned()),
+        };
+    }
+    for (count, send) in sends.iter().enumerate() {
+        let flags: Vec<&str> = send.args.iter().map(String::as_str).collect();
+        if let Err(why) = fleet.send(task, &flags, &send.text) {
+            return Msg::Sent {
+                count,
+                error: Some(why.to_string()),
+            };
+        }
+    }
+    Msg::Sent {
+        count: sends.len(),
+        error: None,
+    }
+}
+
+fn start(program: &Path, args: &[&str]) -> bool {
+    let started = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    match started {
+        Ok(mut child) => {
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn open_browser(url: &str) -> bool {
+    let on_path = Programs {
+        on_path: true,
+        ..Programs::default()
+    };
+    let hosted = std::fs::read_to_string("/proc/version")
+        .is_ok_and(|version| version.to_lowercase().contains("microsoft"));
+    if hosted && let Some(explorer) = on_path.find("explorer.exe") {
+        start(&explorer, &[url]);
+        return true;
+    }
+    if cfg!(target_os = "macos") {
+        start(Path::new("open"), &[url])
+    } else if cfg!(windows) {
+        start(Path::new("rundll32"), &["url.dll,FileProtocolHandler", url])
+    } else {
+        start(Path::new("xdg-open"), &[url])
     }
 }
 

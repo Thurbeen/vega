@@ -157,7 +157,7 @@ pub fn trouble(client: &Client) -> Result<(), Error> {
     Ok(())
 }
 
-fn make_private(dir: &Path) -> io::Result<()> {
+pub(crate) fn make_private(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
@@ -167,7 +167,7 @@ fn make_private(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn write_private(path: &Path, raw: &[u8]) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, raw: &[u8]) -> io::Result<()> {
     fs::write(path, raw)?;
     #[cfg(unix)]
     {

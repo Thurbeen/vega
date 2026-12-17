@@ -8,6 +8,12 @@ fn main() -> io::Result<()> {
         writeln!(out, "{line}")?;
         out.flush()
     };
+    if std::env::args().nth(2).as_deref() == Some("status") {
+        let out = std::env::current_exe()?
+            .file_stem()
+            .is_some_and(|name| name.to_string_lossy().starts_with("signed-out"));
+        std::process::exit(i32::from(out));
+    }
     if std::env::args().nth(1).as_deref() == Some("exec") {
         std::thread::sleep(std::time::Duration::from_secs(30));
         return Ok(());

@@ -5,10 +5,10 @@ use std::sync::Arc;
 use crate::fleet::Client;
 use crate::home::Home;
 use crate::logo::{self, Depth};
-use crate::tui::{self, Config, GUARD, PARENT};
+use crate::tui::{self, Config, GUARD, PACE, PARENT};
 use crate::{demo, paths, version};
 
-const LATER: [&str; 4] = ["open", "setup", "post", "logo"];
+const LATER: [&str; 3] = ["open", "post", "logo"];
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -80,7 +80,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let command = asked.words.first().map(String::as_str);
     match command {
         Some("version") => Ok(format!("vega {}", version())),
-        None | Some("run") => screen(asked),
+        None | Some("run" | "setup") => screen(asked),
         Some("where") => Ok(client()?.where_am_i(PARENT, in_task().as_deref()).1),
         Some("seed") => seed(asked.words.get(1).map(String::as_str)),
         Some(later) if LATER.contains(&later) => Err(format!(
@@ -107,9 +107,13 @@ fn screen(asked: Asked) -> Result<String, String> {
         Some("run") => asked.resume,
         _ => String::new(),
     };
-    let fleet = Arc::new(client()?);
+    let named = paths::fleet_config(&env, cfg!(windows))
+        .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
+    let bin = std::env::var_os("FLEET_BIN");
+    let fleet = Arc::new(Client::new(&named.path, bin).map_err(|why| why.to_string())?);
     let dir = paths::vega_home(&env, cfg!(windows)).unwrap_or_default();
     let mut home = Home::open(&dir).map_err(|why| why.to_string())?;
+    let again = asked.words.first().map(String::as_str) == Some("setup");
     let in_task = in_task();
     if in_task.as_deref() == Some(PARENT) && !home.state.setup_done {
         home.state.setup_done = true;
@@ -118,6 +122,10 @@ fn screen(asked: Asked) -> Result<String, String> {
             home.profile.agent = "claude".to_owned();
         }
         home.save().map_err(|why| why.to_string())?;
+    }
+    if again {
+        home.state.setup_done = false;
+        home.state.setup_step = 0;
     }
     let terminal = std::io::stdout().is_terminal();
     let depth = logo::depth(|name| env(name).unwrap_or_default(), terminal);
@@ -137,6 +145,11 @@ fn screen(asked: Asked) -> Result<String, String> {
         resume,
         cwd,
         programs: BTreeMap::new(),
+        on_path: true,
+        guessed: named.guessed,
+        pace: PACE,
+        pictures: depth != Depth::Plain && !set("VEGA_NO_IMAGES"),
+        browser: !set("VEGA_NO_BROWSER"),
     };
     tui::run(config).map_err(|why| format!("the screen could not be drawn: {why}"))
 }

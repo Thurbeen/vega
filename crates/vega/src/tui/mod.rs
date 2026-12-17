@@ -1,11 +1,18 @@
 mod agent;
+mod blocks;
 mod board;
+mod checks;
+mod first_run;
+mod first_view;
 mod input;
 mod keys;
 mod paint;
+mod picture;
 mod run;
 mod splash;
 mod view;
+mod viewer;
+mod viewer_view;
 mod wire;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -18,14 +25,20 @@ use crossterm::event::KeyEvent;
 use crate::core::{self, Agent};
 use crate::fleet::{Board, Client, Role, Task};
 use crate::home::Home;
+use crate::plan::{Outgoing, Review};
 use crate::text::clean_lines;
+use crate::web;
 
+pub use checks::{Check, Found, Gap, Programs, SCRATCH_STORE};
+pub use picture::Rows;
 pub use run::{Runner, run};
+pub use viewer::{Opened, PlanAsk};
 pub use wire::Wire;
 
 pub const PARENT: &str = "vega";
 pub const GUARD: Duration = Duration::from_millis(400);
 pub const TICK: Duration = Duration::from_millis(80);
+pub const PACE: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub struct Config {
@@ -42,6 +55,11 @@ pub struct Config {
     pub resume: String,
     pub cwd: PathBuf,
     pub programs: BTreeMap<String, PathBuf>,
+    pub on_path: bool,
+    pub guessed: bool,
+    pub pace: Duration,
+    pub pictures: bool,
+    pub browser: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +100,24 @@ pub enum Msg {
     AgentFailed(String),
     Agent(core::Event),
     FleetMessage(String),
+    Checks(Found),
+    Fixed(Result<(), String>),
+    FirstTask(Result<(), String>),
+    Plan(Box<Opened>),
+    Sent {
+        count: usize,
+        error: Option<String>,
+    },
+    Page {
+        review: Review,
+        page: Result<web::Server, String>,
+    },
+    Browser(bool),
+    Picture {
+        path: PathBuf,
+        cols: usize,
+        rows: Option<Rows>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +142,36 @@ pub enum Effect {
         prompt: String,
     },
     Bell,
+    RunChecks {
+        guessed: bool,
+        programs: Programs,
+    },
+    Fix {
+        gap: Gap,
+        guessed: bool,
+        harness: String,
+    },
+    FirstTask {
+        again: bool,
+        pace: Duration,
+    },
+    OpenPlan(Box<PlanAsk>),
+    Send {
+        task: String,
+        sends: Vec<Outgoing>,
+    },
+    StartPage {
+        review: Review,
+        mark: String,
+        image_dir: Option<PathBuf>,
+        url_file: PathBuf,
+    },
+    OpenBrowser(String),
+    ClosePage(web::Server),
+    ReadPicture {
+        path: PathBuf,
+        cols: usize,
+    },
     Quit,
 }
 
@@ -119,7 +185,9 @@ pub struct Asked {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Splash,
+    Setup,
     Main,
+    Plan,
 }
 
 #[derive(Debug)]
@@ -137,7 +205,10 @@ pub struct Model {
     fleet_err: String,
     away: Vec<String>,
     splash_at: u32,
-    first_run_put_off: bool,
+    fresh: bool,
+    first_playing: bool,
+    setup: first_run::Setup,
+    viewer: Option<viewer::Viewer>,
     agent: Option<Box<dyn Agent>>,
     resumed: bool,
     heard: bool,
@@ -192,6 +263,7 @@ impl Model {
         } else {
             Screen::Splash
         };
+        let setup = first_run::Setup::new(cfg.home.state.setup_step);
         Self {
             tones: paint::Tones { colour: cfg.colour },
             cfg,
@@ -206,14 +278,17 @@ impl Model {
             fleet_err: String::new(),
             away: Vec::new(),
             splash_at: 0,
-            first_run_put_off: false,
+            fresh: false,
+            first_playing: false,
+            setup,
+            viewer: None,
             agent: None,
             resumed: false,
             heard: false,
             busy: false,
             mode: String::new(),
             log,
-            input: input::Input::default(),
+            input: input::Input::new("❯ ", "Tell VEGA what you need", 16_000),
             perms: VecDeque::new(),
             quiet_since: Instant::now(),
             shown: None,
@@ -260,7 +335,7 @@ impl Model {
                 self.fault = why;
                 self.quit();
             }
-            Msg::Resize(w, h) => (self.w, self.h) = (usize::from(w), usize::from(h)),
+            Msg::Resize(w, h) => self.on_resize(w, h),
             Msg::Focus(on) => self.hidden = !on,
             Msg::Key(key) => self.on_key(key, now),
             Msg::Paste(text) => self.on_paste(&text, now),
@@ -276,6 +351,18 @@ impl Model {
             }
             Msg::Agent(event) => self.on_agent(event, now),
             Msg::FleetMessage(text) => self.on_fleet_message(&text),
+            Msg::Checks(found) => self.on_checks(found),
+            Msg::Fixed(done) => self.on_fixed(done),
+            Msg::FirstTask(done) => {
+                if let Err(why) = done {
+                    self.say(Who::Error, &format!("The first Task stopped: {why}"));
+                }
+            }
+            Msg::Plan(opened) => self.on_plan(*opened),
+            Msg::Sent { count, error } => self.on_sent(count, error),
+            Msg::Page { review, page } => self.on_page(&review, page),
+            Msg::Browser(opened) => self.on_browser(opened),
+            Msg::Picture { path, cols, rows } => self.on_picture(path, cols, rows),
         }
         std::mem::take(&mut self.out)
     }
@@ -321,8 +408,24 @@ impl Model {
         &self.cfg.home
     }
 
+    pub fn sending(&self) -> bool {
+        self.viewer.as_ref().is_some_and(viewer::Viewer::sending)
+    }
+
+    pub fn review(&self) -> Option<crate::plan::State> {
+        self.viewer.as_ref().map(viewer::Viewer::state)
+    }
+
+    pub fn page_url(&self) -> Option<String> {
+        self.viewer.as_ref().and_then(viewer::Viewer::page_url)
+    }
+
+    pub fn found(&self) -> Option<&Found> {
+        self.setup.found()
+    }
+
     fn ready(&self) -> bool {
-        self.cfg.home.state.setup_done || self.first_run_put_off
+        self.cfg.home.state.setup_done
     }
 
     fn on_tick(&mut self, now: Instant) {
@@ -331,8 +434,11 @@ impl Model {
         if self.frame.is_multiple_of(25) && self.ready() {
             self.load_board();
         }
-        if self.screen == Screen::Splash {
-            self.splash_tick();
+        match self.screen {
+            Screen::Splash => self.splash_tick(),
+            Screen::Plan => self.plan_tick(now),
+            Screen::Setup => self.setup_tick(now),
+            Screen::Main => {}
         }
         self.settle_allow(now);
         if self.moving() || self.screen != before {
@@ -341,10 +447,14 @@ impl Model {
     }
 
     fn moving(&self) -> bool {
+        if matches!(self.screen, Screen::Plan | Screen::Setup) {
+            return true;
+        }
         if self.cfg.still {
             return false;
         }
         match self.screen {
+            Screen::Plan | Screen::Setup => true,
             Screen::Splash => !self.cfg.quiet,
             Screen::Main => {
                 !(self.cfg.quiet || self.hidden)
@@ -371,22 +481,6 @@ impl Model {
         self.dirty = true;
     }
 
-    fn open_need(&mut self, index: usize) {
-        let Some(need) = self.board.needs.get(index) else {
-            return;
-        };
-        if need.kind != "question" {
-            let text = format!("{}: {}", need.task, need.text);
-            self.say(Who::Note, &text);
-            return;
-        }
-        let text = format!(
-            "The plan viewer comes in a later part of this build, so {}'s question cannot be opened here yet.",
-            need.task
-        );
-        self.say(Who::Note, &text);
-    }
-
     fn open_real(&mut self) {
         if self.role == Some(Role::Task) {
             self.say(Who::Note, "This already is the real VEGA.");
@@ -398,22 +492,12 @@ impl Model {
         );
     }
 
-    fn begin_first_run(&mut self) {
-        self.first_run_put_off = true;
-        self.say(
-            Who::Note,
-            "The first run, with its checks, your choices and a first Task, comes in a later part of this build. Nothing was set up: VEGA goes on with the store and the home it finds.",
-        );
-        self.screen = Screen::Main;
-        self.load_board();
-        self.start_agent();
-    }
-
     fn quit(&mut self) {
         self.quitting = true;
         if let Some(agent) = &mut self.agent {
             agent.close();
         }
+        self.close_review();
         self.cfg.home.unlock();
         self.remember();
         let _ = self.cfg.home.save();

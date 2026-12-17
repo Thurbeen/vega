@@ -4,17 +4,30 @@ use unicode_width::UnicodeWidthChar;
 use super::paint::{Tones, span};
 use crate::text::clean;
 
-const PROMPT: &str = "❯ ";
-const PLACEHOLDER: &str = "Tell VEGA what you need";
-const MOST: usize = 16_000;
-
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Input {
+    prompt: &'static str,
+    placeholder: String,
+    most: usize,
     chars: Vec<char>,
     at: usize,
 }
 
 impl Input {
+    pub fn new(prompt: &'static str, placeholder: &str, most: usize) -> Self {
+        Self {
+            prompt,
+            placeholder: clean(placeholder),
+            most,
+            chars: Vec::new(),
+            at: 0,
+        }
+    }
+
+    pub fn ask(&mut self, placeholder: &str) {
+        self.placeholder = clean(placeholder);
+    }
+
     pub fn value(&self) -> String {
         self.chars.iter().collect()
     }
@@ -26,7 +39,7 @@ impl Input {
 
     pub fn insert(&mut self, text: &str) {
         for c in clean(text).chars() {
-            if self.chars.len() >= MOST {
+            if self.chars.len() >= self.most {
                 return;
             }
             self.chars.insert(self.at, c);
@@ -94,9 +107,9 @@ impl Input {
     }
 
     pub fn view(&self, tones: Tones, room: usize) -> Vec<Span<'static>> {
-        let mut out = vec![span(tones.text(), PROMPT)];
+        let mut out = vec![span(tones.text(), self.prompt)];
         if self.chars.is_empty() {
-            let mut rest = PLACEHOLDER.chars();
+            let mut rest = self.placeholder.chars();
             let first = rest.next().unwrap_or(' ');
             out.push(span(tones.selected(), first.to_string()));
             out.push(span(tones.muted(), rest.collect::<String>()));

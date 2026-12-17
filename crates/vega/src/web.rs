@@ -83,6 +83,7 @@ pub struct Server {
     addr: SocketAddr,
     want_send: Receiver<()>,
     accept: Option<JoinHandle<()>>,
+    url_file: Option<PathBuf>,
 }
 
 impl fmt::Debug for Server {
@@ -142,6 +143,7 @@ pub fn start_with(
         addr,
         want_send,
         accept: Some(accept),
+        url_file: None,
     })
 }
 
@@ -177,7 +179,25 @@ impl Server {
         &self.want_send
     }
 
+    pub fn publish(&mut self, file: &Path) {
+        let line = format!("{}\n", self.url());
+        if crate::demo::write_private(file, line.as_bytes()).is_ok() {
+            self.url_file = Some(file.to_owned());
+        }
+    }
+
+    pub fn withdraw(&mut self) {
+        let Some(file) = self.url_file.take() else {
+            return;
+        };
+        let line = format!("{}\n", self.url());
+        if std::fs::read_to_string(&file).is_ok_and(|kept| kept == line) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
     pub fn close(&mut self) {
+        self.withdraw();
         self.site.closed.store(true, Ordering::SeqCst);
         if let Some(accept) = self.accept.take() {
             while !accept.is_finished() {
@@ -265,7 +285,7 @@ fn open(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
-fn image_at(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn image_at(path: &Path) -> Option<Vec<u8>> {
     let file = open(path).ok()?;
     let info = file.metadata().ok()?;
     if !info.is_file() || info.len() > IMAGE_LIMIT {
