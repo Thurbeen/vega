@@ -128,6 +128,72 @@ class Install(unittest.TestCase):
         self.assertIn('fleet send vega', out)
         self.assertIn('thurbox', out)
 
+    def test_vegas_own_program_is_installed_with_its_harness_profile(self):
+        box = Sandbox(self, agents=('codex', 'vega'))
+        profile = box.config.parent / 'harnesses' / 'vega.toml'
+        ours = (ROOT / 'crates' / 'vega' / 'harness' / 'vega.toml').read_text()
+        out = box.run('--config', str(box.config), '--harness', 'vega').stdout
+        spec = box.task()['spec']
+        self.assertEqual(spec['harness'], 'vega', out)
+        self.assertEqual(spec['env']['VEGA_WORKER_HARNESS'], 'codex', 'a worker cannot run vega')
+        self.assertIn('Its workers run codex.', out)
+        intake = (ROOT / 'workspace/.agents/skills/task-intake/SKILL.md').read_text()
+        self.assertIn('`spec.env.VEGA_WORKER_HARNESS` when that harness is `vega`', intake)
+        self.assertEqual(profile.read_text(), ours)
+        self.assertIn(f'Added the harness profile {profile}.', out)
+        self.assertIn('vega open', out)
+        again = box.run('--config', str(box.config), '--harness', 'vega').stdout
+        self.assertIn('already installed', again)
+        self.assertNotIn('Added the harness profile', again)
+
+        refused = box.run('--config', str(box.config), '--harness', 'codex', check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('another setup', refused.stderr)
+        box.run('--config', str(box.config), '--uninstall')
+        box.fleet('reconcile', '--max-passes', '8')
+        back = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertEqual(box.task()['spec']['harness'], 'codex', back)
+        self.assertNotIn('vega open', back)
+        self.assertNotIn('VEGA_WORKER_HARNESS', box.task()['spec']['env'])
+
+    def test_a_refused_switch_to_vegas_own_program_writes_no_profile(self):
+        box = Sandbox(self, agents=('codex', 'vega'))
+        box.run('--config', str(box.config), '--harness', 'codex')
+        refused = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('another setup', refused.stderr)
+        self.assertFalse((box.config.parent / 'harnesses').exists())
+        self.assertEqual(box.task()['spec']['harness'], 'codex')
+
+    def test_vegas_own_program_needs_a_coding_agent_for_its_workers(self):
+        box = Sandbox(self, agents=('vega',))
+        refused = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("no coding agent found on PATH for VEGA's workers", refused.stderr)
+        self.assertFalse((box.config.parent / 'harnesses').exists())
+        self.assertIsNone(box.task())
+
+    def test_vegas_own_program_missing_from_path_is_refused_before_anything_is_written(self):
+        box = Sandbox(self)
+        result = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('vega is not on PATH', result.stderr)
+        self.assertIn('https://github.com/Thurbeen/vega/releases', result.stderr)
+        self.assertFalse((box.config.parent / 'harnesses').exists())
+        self.assertIsNone(box.task())
+
+    def test_a_harness_profile_that_is_not_ours_is_left_alone(self):
+        box = Sandbox(self, agents=('codex', 'vega'))
+        profile = box.config.parent / 'harnesses' / 'vega.toml'
+        profile.parent.mkdir()
+        theirs = 'name = "vega"\nprogram = "vega"\nauthority = "full"\n\n[launch]\nargs = ["run"]\n'
+        profile.write_text(theirs)
+        result = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not this checkout's crates/vega/harness/vega.toml", result.stderr)
+        self.assertEqual(profile.read_text(), theirs)
+        self.assertIsNone(box.task())
+
     def test_a_second_run_changes_nothing(self):
         box = Sandbox(self)
         box.run('--config', str(box.config), '--harness', 'codex')

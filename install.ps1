@@ -16,8 +16,14 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME]
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
                  Fleet's per-user config, which `fleet init` writes if absent)
   -Harness NAME  The coding agent VEGA runs (default: the first one
-                 `fleet doctor` finds on PATH)
+                 `fleet doctor` finds on PATH). `vega` runs VEGA's own
+                 program, which must be on PATH; this adds its harness
+                 profile beside the config, and workers run claude, or
+                 else the first coding agent found
   -Uninstall     Delete the Task `vega`; this checkout and its files stay
+
+To change the agent, or to go back from VEGA's own program to a coding
+agent: -Uninstall, then install again with the -Harness you want.
 '@
     exit 0
 }
@@ -106,6 +112,14 @@ then tell your agent "Set up thurstack." and run this again
 }
 Assert-Thurstack (Join-Path $HOME '.agents/skills')
 
+if ($Harness -ceq 'vega' -and -not (Get-Command vega -CommandType Application -ErrorAction SilentlyContinue)) {
+    Die @"
+vega is not on PATH: download it for your system from
+  https://github.com/Thurbeen/vega/releases
+or build it here with cargo build --release -p vega, put it on PATH and run this again
+"@
+}
+
 $r = if ($named) { Fleet @('--config', $Config, 'init') } else { Fleet @('init') }
 if ($r.Code -ne 0) { Die ($r.Out + $r.Err).Trim() }
 
@@ -116,7 +130,7 @@ if (-not $Harness) {
     $Harness = ($harnessChecks | Where-Object { $_.level -eq 'ok' } | Select-Object -First 1).name
     if (-not $Harness) { Die 'no coding agent found on PATH: install and log in to one, or pass -Harness' }
 }
-if ($version.harnesses -notcontains $Harness) {
+if ($Harness -cne 'vega' -and $version.harnesses -notcontains $Harness) {
     Die "Fleet has no harness '$Harness'; it knows: $($version.harnesses -join ', ')"
 }
 $missing = $harnessChecks | Where-Object { $_.name -eq $Harness -and $_.level -ne 'ok' } | Select-Object -First 1
@@ -124,7 +138,21 @@ if ($missing) {
     $hint = if ($missing.hint) { ": $($missing.hint)" } else { '' }
     Die "harness ${Harness}: $($missing.detail)$hint"
 }
-if ($Harness -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
+$workers = $Harness
+$ours = Join-Path $here 'crates/vega/harness/vega.toml'
+$profilePath = ''
+$profiled = ''
+if ($Harness -ceq 'vega') {
+    $found = @($harnessChecks | Where-Object { $_.level -eq 'ok' -and $_.name -cne 'vega' } | ForEach-Object { $_.name })
+    $workers = if ($found -ccontains 'claude') { 'claude' } else { $found | Select-Object -First 1 }
+    if (-not $workers) { Die "no coding agent found on PATH for VEGA's workers: install and log in to one" }
+    $profilePath = Join-Path (Join-Path (Split-Path -Parent $Config) 'harnesses') 'vega.toml'
+    if ((Test-Path -LiteralPath $profilePath -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $ours).Hash -ne (Get-FileHash -LiteralPath $profilePath).Hash) {
+        Die "$profilePath is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
+    }
+}
+if ($workers -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
 
 $added = @()
 if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts\s*=|forge\.hosts)' -Quiet)) {
@@ -152,7 +180,22 @@ $workspaceDir = Join-Path $here 'workspace'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $here 'tasks/vega.json') | ConvertFrom-Json
 $manifest.spec.harness = $Harness
 $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::Absolute).AbsoluteUri)
-$manifest.spec | Add-Member -NotePropertyName env -NotePropertyValue ([ordered]@{ FLEET_CONFIG = $Config }) -Force
+$wanted = [ordered]@{ FLEET_CONFIG = $Config }
+if ($Harness -ceq 'vega') { $wanted.VEGA_WORKER_HARNESS = $workers }
+$manifest.spec | Add-Member -NotePropertyName env -NotePropertyValue $wanted -Force
+
+function Add-Profile {
+    if (-not $profilePath -or (Test-Path -LiteralPath $profilePath -PathType Leaf)) { return }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $profilePath) | Out-Null
+    Copy-Item -LiteralPath $ours -Destination $profilePath
+    $known = $null
+    try { $known = (Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json } catch {}
+    if (-not $known -or $known.harnesses -notcontains 'vega') {
+        Remove-Item -LiteralPath $profilePath
+        Die "this Fleet does not take VEGA's harness profile: update Fleet (see README.md)"
+    }
+    $script:profiled = $profilePath
+}
 
 function Test-FleetUp {
     try { return ((Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json).manager.held -eq $true } catch { return $false }
@@ -188,6 +231,7 @@ if ($vega) {
     if ($differs) {
         Die "VEGA is already installed with another setup:`n$($differs -join "`n")`n  Run ./install.ps1 -Uninstall first to replace it."
     }
+    Add-Profile
     if (-not $vega.spec.dispatch) {
         $vega.spec.dispatch = $true
         $vega.PSObject.Properties.Remove('status')
@@ -196,15 +240,22 @@ if ($vega) {
     }
     Write-Output "VEGA is already installed in $Config."
 } else {
+    Add-Profile
     $r = Fleet @('--config', $Config, 'apply', '-f', '-', '--create-only') ($manifest | ConvertTo-Json -Depth 20)
-    if ($r.Code -ne 0) { Die $r.Err.Trim() }
+    if ($r.Code -ne 0) {
+        if ($profiled) { Remove-Item -LiteralPath $profiled }
+        Die $r.Err.Trim()
+    }
     Write-Output "Installed VEGA in ${Config}: the Task vega runs $Harness in $workspaceDir."
+    if ($Harness -cne $workers) { Write-Output "Its workers run $workers." }
 }
 if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
+if ($profiled) { Write-Output "Added the harness profile $profiled." }
 
 Write-Output ''
 Write-Output 'Talk to VEGA:'
 if ($named) { Write-Output "  `$env:FLEET_CONFIG = '$Config'" }
+if ($Harness -ceq 'vega') { Write-Output '  vega open                     # from any terminal; ctrl+] or F12 leaves it running' }
 Write-Output '  thurbox                       # VEGA is the session vega'
 Write-Output '  fleet send vega "MESSAGE"     # or queue a message for it'
 if (Test-FleetUp) {

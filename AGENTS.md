@@ -4,12 +4,11 @@ This repository is VEGA, a Mission Control Task for Fleet v3: its installers,
 its Task template and the workspace its agent reads. It is not the Fleet
 engine. Keep the content plain text, JSON and the two install scripts; never
 copy local operator configuration, Fleet stores, credentials or machine paths.
-The one exception is VEGA's own agent: `agent/` is its Go prototype and
-`crates/vega` the Rust program that replaces it part by part; nothing installs
-either yet. The Rust code follows thurbox's conventions (pinned toolchain,
-`cargo fmt`, `cargo clippy -- -D warnings`, `cargo nextest run`, `cargo deny
-check`); the Go program stays the reference until the Rust one passes the same
-scenarios.
+The one exception is VEGA's own agent: `crates/vega` is the Rust program
+`vega`, which runs as the Fleet Task in place of a coding agent. It follows
+thurbox's conventions (pinned toolchain, `cargo fmt`, `cargo clippy -- -D
+warnings`, `cargo nextest run`, `cargo deny check`), has no code comments, no
+`unsafe` and no `unwrap` outside tests.
 
 Check every Fleet claim against Fleet v3's code and docs (`docs/fleet/` in
 Thurbeen/thurbox). A place is `<runtime>/<place>`. `install.sh` and
@@ -17,8 +16,10 @@ Thurbeen/thurbox). A place is `<runtime>/<place>`. `install.sh` and
 
 For a reported issue, write an end-to-end reproducer and see it fail for the
 right reason before fixing. Required gate: set FLEET_BIN to a Fleet v3 binary
-and have `jq` and Go installed, then run `uv run --no-project python -m unittest
+and have `jq` installed, then run `uv run --no-project python -m unittest
 discover -s tests -v` and `prek run --all-files`. Hooks run that same test.
+A change under `crates/` also passes the four cargo commands above, which CI
+runs on Linux, macOS and Windows.
 Do not skip integration because a binary is missing; report the blocker.
 
 Publish with thurstack's publish skill. Require an independent exact-head

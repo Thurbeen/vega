@@ -1,0 +1,131 @@
+# VEGA's own program
+
+`vega` is VEGA as a program of its own, in place of a coding agent's screen.
+It is written in Rust, like Fleet and thurbox, and reuses thurbox's
+`term-stream` crate to show a session. It drives the coding agent you have
+installed and signed in to; it holds no credentials.
+
+What it does:
+
+- a conversation with one agent: the installed `claude` over its headless
+  stream (`--agent claude`, what the first run proposes and what the Task
+  runs), `codex exec` (`--agent codex`, experimental) or a scripted stand-in
+  with no model (`--agent stand-in`);
+- the workers of the Task `vega` and what needs you, read from Fleet;
+- a plan viewer (`ctrl+p`): a worker's Question points at the part of its plan
+  it concerns; you move, pick, comment, ask back and send all together;
+- a browser page for the same plan (`b`), served on 127.0.0.1 only and linked
+  live with the terminal;
+- a first run (`vega setup`) that checks Fleet, its store, an agent, its
+  sign-in and forge access, fixes a gap only after a yes, and resumes where it
+  stopped. Enter at every step ends in a working VEGA.
+
+A tool permission is granted only by a key you type, after a pause. A paste
+never approves. What a worker or Fleet writes is shown and handed to the model
+as quoted data.
+
+## One VEGA
+
+VEGA is the Fleet Task `vega`, and only that session receives worker messages.
+The program knows which it is from `FLEET_TASK`:
+
+| Started | What it is |
+| --- | --- |
+| by Fleet, as the Task | the real VEGA |
+| by you, on a scratch store with the fake runtime | a stand-in for the Task, one window per home |
+| by you, anywhere else, or as a second window | a reading window: no agent starts, and it says so; `ctrl+o` opens the real one in this terminal |
+
+`vega open` opens the real VEGA from any terminal: it asks Fleet for the
+session's terminal stream and shows it. `ctrl+]` or F12 leaves, and VEGA keeps
+running. `vega where` prints which case applies, in one sentence.
+
+## Run it as the Task
+
+Put `vega` on PATH, from a [release](https://github.com/Thurbeen/vega/releases)
+or with `cargo build --release -p vega`, then:
+
+```sh
+./install.sh --harness vega
+```
+
+The installer adds the harness profile `harnesses/vega.toml` beside the Fleet
+config and applies the Task with that harness. Fleet then starts `vega`,
+delivers worker messages to its inbox, and after a crash starts it again on
+the same conversation. Workers still run a coding agent: `claude` when it is
+installed, else the first one Fleet finds. The installer records it on the
+Task as `VEGA_WORKER_HARNESS`.
+
+The way back to a coding agent's own screen:
+
+```sh
+./install.sh --uninstall
+./install.sh --harness claude
+```
+
+Nothing is migrated in either direction: Tasks, labels and instructions live
+in Fleet and in `workspace/`.
+
+## Try it safely
+
+Set `VEGA_HOME` and `FLEET_CONFIG` to scratch paths to try it without touching
+anything of yours. Without them it uses the per-user `vega` folder and Fleet's
+per-user config, and there, outside the Fleet Task, it only reads: it starts
+no agent, sends no answer and never writes Fleet's config.
+
+```sh
+export VEGA_HOME=/tmp/vega-try/home
+export FLEET_CONFIG=/tmp/vega-try/fleet/fleet.toml
+vega
+```
+
+The first run offers to create the scratch store (Fleet's fake runtime: no
+agent starts) and the Task `vega` in it, asks a few choices, then runs a
+guided first Task. Press `ctrl+p` when `first-light` asks. `vega seed` adds
+three invented workers, one with a plan and three questions. Remove
+everything with `rm -rf /tmp/vega-try`.
+
+## Options
+
+VEGA has no theme. It draws with the terminal's own foreground and
+background, its named colours, and bold, dim, reverse and underline, and it
+paints no background. The page follows the system's light or dark setting.
+
+| Option or variable | Effect |
+| --- | --- |
+| `--agent NAME` | `claude`, `codex` or `stand-in` |
+| `--model NAME`, `VEGA_MODEL` | the model the agent is asked for |
+| `--quiet`, `VEGA_QUIET=1` | no start screen, no sound |
+| `--still`, `VEGA_REDUCED_MOTION=1`, `NO_MOTION=1` | no motion |
+| `NO_COLOR=1` | no colours; state stays readable from the glyphs and words |
+| `VEGA_NO_IMAGES=1` | no pictures in a plan |
+| `VEGA_NO_BROWSER=1` | `b` starts the page and prints its address without opening a browser |
+| `vega logo`, `vega logo sizes`, `vega logo svg [animated]` | the mark, in the terminal or as SVG |
+| `vega setup` | the first run again |
+| `vega version` | the version |
+| `vega post ADDRESS TEXT` | hands one message to a running VEGA; Fleet calls it, you do not |
+
+## Tests
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+FLEET_BIN=/path/to/fleet cargo nextest run --workspace
+cargo deny check
+```
+
+`scripts/fleet-task-proof.sh` proves the program as the Task end to end, on a
+scratch store, a scratch `runtime-mux` socket and a scratch home that it
+removes at the end: a worker's message reaches VEGA through its inbox, two
+plain terminals show the one session, leaving them keeps it running, and
+after `kill -9` Fleet brings it back with the same conversation. It needs
+`fleet`, `runtime-mux`, `tmux` and `jq` on Linux, and `cargo` unless
+`VEGA_BIN` names a built `vega`. `VEGA_PROOF_AGENT=claude` runs it with the
+real agent.
+
+## Limits
+
+- Codex is experimental: its turns run in a read-only sandbox and it cannot
+  ask for a permission.
+- The first Task's worker is a stand-in that uses the real Fleet commands.
+- When `vega post` fails, Fleet types the message into the session instead;
+  it then arrives as typed text.

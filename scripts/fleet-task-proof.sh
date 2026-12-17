@@ -3,9 +3,9 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 vega_bin="${VEGA_BIN:-}"
-harness="${VEGA_HARNESS:-$here/harness/vega.toml}"
+harness="${VEGA_HARNESS:-$here/crates/vega/harness/vega.toml}"
 tools="fleet runtime-mux tmux jq"
-[ -n "$vega_bin" ] || tools="$tools go"
+[ -n "$vega_bin" ] || tools="$tools cargo"
 for tool in $tools; do
 	command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 2; }
 done
@@ -25,11 +25,11 @@ cleanup() {
 	rm -rf "$root"
 }
 trap cleanup EXIT
-if [ -n "$vega_bin" ]; then
-	cp "$vega_bin" "$root/bin/vega"
-else
-	(cd "$here" && go build -o "$root/bin/vega" ./cmd/vega)
+if [ -z "$vega_bin" ]; then
+	(cd "$here" && cargo build --quiet --locked -p vega --bin vega)
+	vega_bin="$here/target/debug/vega"
 fi
+cp "$vega_bin" "$root/bin/vega"
 passes() {
 	for _ in 1 2 3 4; do
 		scratch fleet reconcile --max-passes 8 >/dev/null 2>&1 || true
