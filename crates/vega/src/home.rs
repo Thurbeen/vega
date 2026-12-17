@@ -116,6 +116,14 @@ impl Home {
         Ok(dir)
     }
 
+    pub fn waiting(&self) -> Vec<String> {
+        read(&self.dir.join("from-fleet.json")).unwrap_or_default()
+    }
+
+    pub fn save_waiting(&self, texts: &[String]) -> io::Result<()> {
+        write(&self.dir.join("from-fleet.json"), texts)
+    }
+
     pub fn transcript(&self) -> Vec<Line> {
         read(&self.dir.join("transcript.json")).unwrap_or_default()
     }

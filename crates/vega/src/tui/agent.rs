@@ -85,6 +85,9 @@ impl Model {
             self.say(Who::Note, &text);
             return;
         }
+        if role == Role::Task {
+            self.from_fleet = self.cfg.home.waiting().into();
+        }
         let name = self.agent_name();
         let kept = self.cfg.home.state.sessions.get(&name);
         let resume = if self.cfg.resume.is_empty() {
@@ -254,38 +257,69 @@ impl Model {
         self.say(Who::Error, &text);
     }
 
-    pub(super) fn turn(&mut self, text: &str) {
+    pub(super) fn turn(&mut self, text: &str, proof: &str) -> bool {
         let Some(agent) = &mut self.agent else {
-            return;
+            return false;
         };
         let digest = format!(
             "{DIGEST_OPEN}{}\n</fleet-digest>\n\n{text}",
             self.board.digest()
         );
-        self.busy = true;
-        let sent = agent.send(&digest);
-        self.signal(Signal::Working, "");
-        if let Err(why) = sent {
-            self.busy = false;
-            self.say(Who::Error, &why.to_string());
+        match agent.send(&digest) {
+            Ok(()) => {
+                self.busy = true;
+                self.signal(Signal::Prompt, proof);
+                self.signal(Signal::Working, "");
+                true
+            }
+            Err(why) => {
+                self.say(Who::Error, &why.to_string());
+                false
+            }
         }
     }
 
-    fn pump(&mut self) {
-        if self.busy || self.agent.is_none() {
+    pub(super) fn pump(&mut self) {
+        if self.busy || self.agent.is_none() || self.role != Some(Role::Task) {
             return;
         }
-        let Some(text) = self.from_fleet.pop_front() else {
+        let Some(text) = self.from_fleet.front().cloned() else {
             return;
         };
         let wrapped = format!("{MESSAGE_OPEN}{}\n</fleet-message>", quote(&text));
-        self.turn(&wrapped);
+        if self.turn(&wrapped, &text) {
+            self.from_fleet.pop_front();
+            self.unproven.push_back(text);
+        }
+    }
+
+    pub(super) fn on_told(&mut self, text: &str) {
+        if self.unproven.front().is_some_and(|waits| waits == text) {
+            self.unproven.pop_front();
+            self.keep_waiting();
+        }
+    }
+
+    fn keep_waiting(&mut self) {
+        if self.role != Some(Role::Task) {
+            return;
+        }
+        let texts: Vec<String> = self
+            .unproven
+            .iter()
+            .chain(self.from_fleet.iter())
+            .cloned()
+            .collect();
+        if let Err(why) = self.cfg.home.save_waiting(&texts) {
+            let text = format!("What Fleet delivered could not be written to VEGA's home: {why}");
+            self.say(Who::Error, &text);
+        }
     }
 
     pub(super) fn on_fleet_message(&mut self, text: &str) {
         self.say(Who::Note, &format!("From Fleet:\n{text}"));
-        self.signal(Signal::Prompt, text);
         self.from_fleet.push_back(text.to_owned());
+        self.keep_waiting();
         self.pump();
         if !self.busy {
             self.signal(Signal::Idle, "");

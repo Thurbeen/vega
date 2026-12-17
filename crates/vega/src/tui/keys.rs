@@ -3,7 +3,7 @@ use std::time::Instant;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::input::Input;
-use super::{Model, Screen, Signal, Who};
+use super::{Model, Screen, Who};
 use crate::fleet::Role;
 use crate::text::clean;
 
@@ -213,8 +213,7 @@ impl Model {
         }
         self.input.clear();
         self.say(Who::You, &text);
-        self.signal(Signal::Prompt, &text);
-        self.turn(&text);
+        self.turn(&text, &text);
     }
 
     fn edit(&mut self, key: KeyEvent) {

@@ -33,7 +33,7 @@ fn strip(s: &str, keep_lines: bool) -> String {
         .collect()
 }
 
-fn unsafe_to_show(c: char) -> bool {
+pub(crate) fn unsafe_to_show(c: char) -> bool {
     let n = c as u32;
     n < 0x20
         || (0x7f..0xa0).contains(&n)

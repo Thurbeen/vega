@@ -4,6 +4,7 @@ pub mod demo;
 pub mod first_light;
 pub mod fleet;
 pub mod home;
+pub mod inbox;
 pub mod logo;
 pub mod paths;
 pub mod plan;

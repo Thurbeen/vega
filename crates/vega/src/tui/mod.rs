@@ -1,4 +1,5 @@
 mod agent;
+mod attach;
 mod blocks;
 mod board;
 mod checks;
@@ -26,12 +27,13 @@ use crate::core::{self, Agent};
 use crate::fleet::{Board, Client, Role, Task};
 use crate::home::Home;
 use crate::plan::{Outgoing, Review};
-use crate::text::clean_lines;
+use crate::text::{clean, clean_lines};
 use crate::web;
 
+pub use attach::{LEAVE_NAME, Pumped, Remote, encode, paint, pump};
 pub use checks::{Check, Found, Gap, Programs, SCRATCH_STORE};
 pub use picture::Rows;
-pub use run::{Runner, run};
+pub use run::{Runner, open, run};
 pub use viewer::{Opened, PlanAsk};
 pub use wire::Wire;
 
@@ -97,9 +99,14 @@ pub enum Msg {
     Board(Result<Loaded, String>),
     Role(Role, String),
     AgentStarted(Box<dyn Agent>),
+    Told(String),
     AgentFailed(String),
     Agent(core::Event),
     FleetMessage(String),
+    Trouble(String),
+    Attached(Result<Vec<String>, String>),
+    Viewed(Result<(), String>),
+    Remote(u64, Remote),
     Checks(Found),
     Fixed(Result<(), String>),
     FirstTask(Result<(), String>),
@@ -128,6 +135,17 @@ pub enum Signal {
     Blocked,
 }
 
+impl Signal {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Prompt => "prompt",
+            Self::Working => "working",
+            Self::Blocked => "blocked",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Effect {
     LoadBoard,
@@ -141,6 +159,8 @@ pub enum Effect {
         session: String,
         prompt: String,
     },
+    Attach,
+    View(Vec<String>),
     Bell,
     RunChecks {
         guessed: bool,
@@ -225,7 +245,9 @@ pub struct Model {
     dirty: bool,
     fault: String,
     from_fleet: VecDeque<String>,
+    unproven: VecDeque<String>,
     pasted: String,
+    opening: bool,
     hidden: bool,
     role: Option<Role>,
     role_note: String,
@@ -298,7 +320,9 @@ impl Model {
             dirty: true,
             fault: String::new(),
             from_fleet: VecDeque::new(),
+            unproven: VecDeque::new(),
             pasted: String::new(),
+            opening: false,
             hidden: false,
             role: None,
             role_note: String::new(),
@@ -344,13 +368,21 @@ impl Model {
                 self.on_board(loaded);
             }
             Msg::Role(role, note) => self.on_role(role, note),
-            Msg::AgentStarted(agent) => self.agent = Some(agent),
+            Msg::AgentStarted(agent) => {
+                self.agent = Some(agent);
+                self.pump();
+            }
+            Msg::Told(text) => self.on_told(&text),
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
                 self.agent_down();
             }
             Msg::Agent(event) => self.on_agent(event, now),
             Msg::FleetMessage(text) => self.on_fleet_message(&text),
+            Msg::Trouble(why) => self.say(Who::Error, &why),
+            Msg::Attached(argv) => self.on_attached(argv),
+            Msg::Viewed(ended) => self.on_viewed(ended),
+            Msg::Remote(..) => {}
             Msg::Checks(found) => self.on_checks(found),
             Msg::Fixed(done) => self.on_fixed(done),
             Msg::FirstTask(done) => {
@@ -486,10 +518,37 @@ impl Model {
             self.say(Who::Note, "This already is the real VEGA.");
             return;
         }
-        self.say(
-            Who::Note,
-            "Opening the real VEGA from this window comes in a later part of this build.",
-        );
+        if self.opening {
+            return;
+        }
+        self.opening = true;
+        let text =
+            format!("Opening the real VEGA. {LEAVE_NAME} comes back here and leaves it running.");
+        self.say(Who::Note, &text);
+        self.out.push(Effect::Attach);
+    }
+
+    fn on_attached(&mut self, argv: Result<Vec<String>, String>) {
+        match argv {
+            Ok(argv) => self.out.push(Effect::View(argv)),
+            Err(why) => {
+                self.opening = false;
+                let text = format!(
+                    "The real VEGA could not be opened from here. Fleet says: {}",
+                    clean(&why)
+                );
+                self.say(Who::Note, &text);
+            }
+        }
+    }
+
+    fn on_viewed(&mut self, ended: Result<(), String>) {
+        self.opening = false;
+        let text = match ended {
+            Ok(()) => "Back in the reading window. VEGA keeps running.".to_owned(),
+            Err(why) => format!("The window on the real VEGA closed: {}", clean(&why)),
+        };
+        self.say(Who::Note, &text);
     }
 
     fn quit(&mut self) {

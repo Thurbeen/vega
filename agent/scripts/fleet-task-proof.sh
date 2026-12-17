@@ -2,10 +2,15 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-for tool in fleet runtime-mux tmux jq go; do
+vega_bin="${VEGA_BIN:-}"
+harness="${VEGA_HARNESS:-$here/harness/vega.toml}"
+tools="fleet runtime-mux tmux jq"
+[ -n "$vega_bin" ] || tools="$tools go"
+for tool in $tools; do
 	command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 2; }
 done
-root=$(mktemp -d /tmp/vega-proof.XXXXXX)
+[ -z "$vega_bin" ] || [ -x "$vega_bin" ] || { echo "missing: $vega_bin" >&2; exit 2; }
+root=$(mktemp -d "${TMPDIR:-/tmp}/vega-proof.XXXXXX")
 socket="vega-proof-$$"
 mkdir -p "$root/bin" "$root/harnesses" "$root/home" "$root/mux" "$root/tmux"
 
@@ -20,12 +25,23 @@ cleanup() {
 	rm -rf "$root"
 }
 trap cleanup EXIT
-(cd "$here" && go build -o "$root/bin/vega" ./cmd/vega)
+if [ -n "$vega_bin" ]; then
+	cp "$vega_bin" "$root/bin/vega"
+else
+	(cd "$here" && go build -o "$root/bin/vega" ./cmd/vega)
+fi
 passes() {
 	for _ in 1 2 3 4; do
 		scratch fleet reconcile --max-passes 8 >/dev/null 2>&1 || true
 		sleep 2
 	done
+}
+until_true() {
+	for _ in 1 2 3 4 5 6 7 8; do
+		eval "$1" && return 0
+		passes
+	done
+	return 1
 }
 vega_pane() { scratch tmux -L "$socket" list-panes -a -F '#{pane_id} #{pane_current_command} #{pane_pid}' | awk '$2 == "vega"' | head -1; }
 screen() { scratch tmux -L "$socket" capture-pane -p -t "$(vega_pane | cut -d' ' -f1)"; }
@@ -45,7 +61,7 @@ printf 'version = 1\n\n[data]\ndir = "%s/data"\n\n[runtimes.mux]\nprogram = "run
 agent="${VEGA_PROOF_AGENT:-stand-in}"
 launch='"--quiet", "--agent", "stand-in", "run"'
 [ "$agent" = claude ] && launch='"--quiet", "--agent", "claude", "--model", "haiku", "run"'
-sed "s/args = \\[\"--quiet\", \"run\"\\]/args = [$launch]/" "$here/harness/vega.toml" >"$root/harnesses/vega.toml"
+sed "s/args = \\[\"--quiet\", \"run\"\\]/args = [$launch]/" "$harness" >"$root/harnesses/vega.toml"
 grep -q -- "--agent" "$root/harnesses/vega.toml"
 cat >"$root/probe.sh" <<'PROBE'
 #!/usr/bin/env bash
@@ -63,11 +79,11 @@ echo '{"name":"Tester","voice":"plain","agent":"'"$agent"'","limits":"draft"}' >
 echo '{"setupDone":true,"firstTask":true,"opened":1}' >"$root/home/state.json"
 
 jq -n --arg cfg "$root/fleet.toml" --arg home "$root/home" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"vega"},
-	spec:{harness:"vega",brief:"You are VEGA on a scratch runtime. Whenever a fleet-message block arrives, answer with one line: the letters A, C and K in capitals, a dash, then the digit seven.",workspace:[],dispatch:true,env:{FLEET_CONFIG:$cfg,VEGA_HOME:$home}}}' |
+	spec:{harness:"vega",brief:"You are VEGA on a scratch runtime. Whenever a fleet-message block arrives, answer with one line holding only the token made by joining these three pieces with nothing between them: ACK, -, 7.",workspace:[],dispatch:true,env:{FLEET_CONFIG:$cfg,VEGA_HOME:$home}}}' |
 	scratch fleet apply -f - --create-only >/dev/null
 passes
 check "vega runs as the Fleet Task and reported its conversation" \
-	'[ "$(scratch fleet get task vega | jq -r .status.phase)" = "Briefed" ] && [ -n "$(conversation)" ]'
+	'until_true "[ \"\$(scratch fleet get task vega | jq -r .status.phase)\" = Briefed ] && [ -n \"\$(conversation)\" ]"'
 
 uid=$(scratch fleet get task vega | jq -r .metadata.uid)
 jq -n --arg uid "$uid" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"probe-worker",labels:{"gateway.fleet.dev/parent":"vega","gateway.fleet.dev/parent-uid":$uid}},
@@ -79,8 +95,7 @@ check "Fleet delivered the worker's message through VEGA's own inbox" \
 	'[ "$(scratch fleet get task vega | jq -r "[.status.deliveries.receipts[] | select(.from == \"gateway/child/probe-worker\") | .deliveredVia] | first")" = "inbox" ]'
 check "the message is on VEGA's screen" 'screen | grep -q "the export plan is ready for you"'
 if [ "$agent" = claude ]; then
-	sleep 25
-	check "the model read the worker's message and answered it" 'screen | grep -q "ACK-7"'
+	check "the model read the worker's message and answered it" 'until_true "screen | grep -q ACK-7"'
 fi
 
 windows="vega-proof-windows-$$"

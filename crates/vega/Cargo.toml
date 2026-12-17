@@ -30,9 +30,11 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
+term-stream = { version = "=0.0.0-dev", git = "https://github.com/Thurbeen/thurbox", rev = "86ef9624f451236e4b3e827dcc24dfdb2cecb9e5" }
 thiserror = "2.0.21"
 toml = "1.2.3"
 unicode-width = "0.2"
+vt100 = "0.18.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
