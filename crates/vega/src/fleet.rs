@@ -8,9 +8,11 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 
+use crate::plan::clean_items;
+pub use crate::plan::{Choice, QItem};
 use crate::text::{clean, clean_lines, quote};
 
 #[derive(Debug, thiserror::Error)]
@@ -40,30 +42,6 @@ pub struct Client {
     bin: OsString,
     config: PathBuf,
     one_at_a_time: Mutex<()>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct Choice {
-    pub key: String,
-    pub label: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub changes: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct QItem {
-    pub id: String,
-    pub title: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub anchor: String,
-    pub options: Vec<Choice>,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub recommend: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub reason: String,
-    pub block: usize,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -235,22 +213,7 @@ impl Task {
             for q in &mut d.questions {
                 *q = clean(q);
             }
-            for item in &mut d.items {
-                for field in [
-                    &mut item.id,
-                    &mut item.title,
-                    &mut item.anchor,
-                    &mut item.recommend,
-                    &mut item.reason,
-                ] {
-                    *field = clean(field);
-                }
-                for option in &mut item.options {
-                    for field in [&mut option.key, &mut option.label, &mut option.changes] {
-                        *field = clean(field);
-                    }
-                }
-            }
+            clean_items(&mut d.items);
         }
         self.status.answered = std::mem::take(&mut self.status.answered)
             .into_iter()
