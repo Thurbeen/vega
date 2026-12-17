@@ -162,6 +162,7 @@ pub enum Role {
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const ATTACH_WAIT: Duration = Duration::from_secs(75);
+const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 
 impl Task {
@@ -347,6 +348,10 @@ impl Client {
     }
 
     fn run_for(&self, wait: Duration, args: &[&str]) -> Result<Vec<u8>> {
+        self.run_in(wait, args, &[])
+    }
+
+    fn run_in(&self, wait: Duration, args: &[&str], env: &[(String, OsString)]) -> Result<Vec<u8>> {
         let _turn = self
             .one_at_a_time
             .lock()
@@ -356,6 +361,7 @@ impl Client {
             .arg("--config")
             .arg(&self.config)
             .args(args)
+            .envs(env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -465,6 +471,11 @@ impl Client {
             });
         }
         Ok(argv)
+    }
+
+    pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {
+        self.run_in(SIGNAL_WAIT, &["signal", state, payload], env)
+            .map(drop)
     }
 
     pub fn send(&self, task: &str, flags: &[&str], text: &str) -> Result<()> {

@@ -2,10 +2,15 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-for tool in fleet runtime-mux tmux jq go; do
+vega_bin="${VEGA_BIN:-}"
+harness="${VEGA_HARNESS:-$here/harness/vega.toml}"
+tools="fleet runtime-mux tmux jq"
+[ -n "$vega_bin" ] || tools="$tools go"
+for tool in $tools; do
 	command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 2; }
 done
-root=$(mktemp -d /tmp/vega-proof.XXXXXX)
+[ -z "$vega_bin" ] || [ -x "$vega_bin" ] || { echo "missing: $vega_bin" >&2; exit 2; }
+root=$(mktemp -d "${TMPDIR:-/tmp}/vega-proof.XXXXXX")
 socket="vega-proof-$$"
 mkdir -p "$root/bin" "$root/harnesses" "$root/home" "$root/mux" "$root/tmux"
 
@@ -20,7 +25,11 @@ cleanup() {
 	rm -rf "$root"
 }
 trap cleanup EXIT
-(cd "$here" && go build -o "$root/bin/vega" ./cmd/vega)
+if [ -n "$vega_bin" ]; then
+	cp "$vega_bin" "$root/bin/vega"
+else
+	(cd "$here" && go build -o "$root/bin/vega" ./cmd/vega)
+fi
 passes() {
 	for _ in 1 2 3 4; do
 		scratch fleet reconcile --max-passes 8 >/dev/null 2>&1 || true
@@ -45,7 +54,7 @@ printf 'version = 1\n\n[data]\ndir = "%s/data"\n\n[runtimes.mux]\nprogram = "run
 agent="${VEGA_PROOF_AGENT:-stand-in}"
 launch='"--quiet", "--agent", "stand-in", "run"'
 [ "$agent" = claude ] && launch='"--quiet", "--agent", "claude", "--model", "haiku", "run"'
-sed "s/args = \\[\"--quiet\", \"run\"\\]/args = [$launch]/" "$here/harness/vega.toml" >"$root/harnesses/vega.toml"
+sed "s/args = \\[\"--quiet\", \"run\"\\]/args = [$launch]/" "$harness" >"$root/harnesses/vega.toml"
 grep -q -- "--agent" "$root/harnesses/vega.toml"
 cat >"$root/probe.sh" <<'PROBE'
 #!/usr/bin/env bash

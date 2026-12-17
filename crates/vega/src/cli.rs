@@ -1,14 +1,15 @@
 use std::collections::BTreeMap;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::sync::Arc;
+use std::thread;
 
 use crate::fleet::Client;
 use crate::home::Home;
-use crate::logo::{self, Depth};
-use crate::tui::{self, Config, GUARD, PACE, PARENT};
-use crate::{demo, paths, version};
+use crate::logo::{self, Depth, Size, State};
+use crate::tui::{self, Config, GUARD, PACE, PARENT, TICK};
+use crate::{demo, inbox, paths, version};
 
-const LATER: [&str; 3] = ["open", "post", "logo"];
+const STATE_FRAMES: u32 = 26;
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -37,6 +38,10 @@ fn parse(args: &[String]) -> Result<Asked, String> {
     };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
+        if asked.words.first().is_some_and(|word| word == "post") {
+            asked.words.push(arg.clone());
+            continue;
+        }
         let Some(flag) = arg.strip_prefix('-') else {
             asked.words.push(arg.clone());
             continue;
@@ -83,11 +88,99 @@ pub fn run(args: &[String]) -> Result<String, String> {
         None | Some("run" | "setup") => screen(asked),
         Some("where") => Ok(client()?.where_am_i(PARENT, in_task().as_deref()).1),
         Some("seed") => seed(asked.words.get(1).map(String::as_str)),
-        Some(later) if LATER.contains(&later) => Err(format!(
-            "`vega {later}` comes in a later part of this build"
-        )),
+        Some("post") => post(&asked.words[1..]),
+        Some("logo") => show_logo(&asked.words[1..], asked.still),
+        Some("open") => open(),
         Some(other) => Err(format!("unknown command: {other}")),
     }
+}
+
+pub fn failure(args: &[String]) -> u8 {
+    match parse(args) {
+        Ok(asked) if asked.words.len() == 3 && asked.words[0] == "post" => 1,
+        _ => 2,
+    }
+}
+
+fn post(words: &[String]) -> Result<String, String> {
+    let [address, text] = words else {
+        return Err("post needs an address and a text".to_owned());
+    };
+    inbox::post(address, text).map_err(|why| why.to_string())?;
+    Ok(String::new())
+}
+
+fn open() -> Result<String, String> {
+    let argv = client()?.attach(PARENT).map_err(|why| why.to_string())?;
+    if !std::io::stdin().is_terminal() {
+        return Err("this needs a terminal".to_owned());
+    }
+    tui::open(&argv).map_err(|why| why.to_string())??;
+    Ok("VEGA keeps running. `vega open` comes back to it.".to_owned())
+}
+
+fn mark(frame: u32, state: State, label: &str, sizes: bool, depth: Depth) -> Vec<String> {
+    let mut lines = vec![String::new(), format!("  FORGE  {label}"), String::new()];
+    let indented = |size| {
+        logo::render(size, frame, state, depth)
+            .into_iter()
+            .map(|line| format!("  {line}"))
+    };
+    lines.extend(indented(Size::Large));
+    lines.push(String::new());
+    if sizes {
+        lines.extend(indented(Size::Compact));
+        lines.push(String::new());
+        lines.push(format!("  {}", logo::line(frame, state, depth)));
+        lines.push(String::new());
+    }
+    lines
+}
+
+fn show_logo(words: &[String], still: bool) -> Result<String, String> {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let sizes = match words[..] {
+        ["svg"] | ["svg", "forge"] => return Ok(logo::svg(&logo::REFERENCE, false)),
+        ["svg", "animated"] | ["svg", "forge", "animated"] => {
+            return Ok(logo::svg(&logo::REFERENCE, true));
+        }
+        [] | ["forge"] => false,
+        ["sizes"] | ["forge", "sizes"] => true,
+        _ => {
+            return Err(
+                "logo takes `sizes`, or `svg` and then `animated`: VEGA has one mark".to_owned(),
+            );
+        }
+    };
+    let terminal = std::io::stdout().is_terminal();
+    let depth = logo::depth(|name| env(name).unwrap_or_default(), terminal);
+    if still || !terminal {
+        return Ok(mark(logo::STILL_FRAME, State::Calm, "", sizes, depth).join("\n"));
+    }
+    let mut out = std::io::stdout();
+    let mut frame = 0;
+    let shown = |out: &mut std::io::Stdout, text: &str| {
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
+            .map_err(|why| why.to_string())
+    };
+    shown(&mut out, "\x1b[?25l\x1b[2J")?;
+    let acts = std::iter::once((State::Calm, "waking", logo::START_FRAMES))
+        .chain(State::ALL.map(|state| (state, state.name(), STATE_FRAMES)));
+    let mut played = Ok(());
+    'acts: for (state, label, frames) in acts {
+        for _ in 0..frames {
+            let lines = mark(frame, state, label, sizes, depth);
+            played = shown(&mut out, &format!("\x1b[H{}\x1b[J", lines.join("\x1b[K\n")));
+            if played.is_err() {
+                break 'acts;
+            }
+            frame += 1;
+            thread::sleep(TICK);
+        }
+    }
+    let _ = shown(&mut out, "\x1b[?25h");
+    played.map(|()| String::new())
 }
 
 fn seed(kind: Option<&str>) -> Result<String, String> {

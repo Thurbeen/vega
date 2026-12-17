@@ -1,0 +1,329 @@
+use std::io::{self, Read, Write};
+use std::num::NonZeroU16;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use term_stream::{Capability, Down, Exit, Hello, Size, Snapshot, Up};
+use vega::tui::{LEAVE_NAME, Msg, Pumped, encode, paint, pump};
+
+const PATIENCE: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Default)]
+struct Shared(Arc<Mutex<Vec<u8>>>);
+
+impl Shared {
+    fn raw(&self) -> Vec<u8> {
+        self.0.lock().expect("the buffer").clone()
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.raw()).expect("text")
+    }
+}
+
+impl Write for Shared {
+    fn write(&mut self, raw: &[u8]) -> io::Result<usize> {
+        self.0.lock().expect("the buffer").extend_from_slice(raw);
+        Ok(raw.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Blocked;
+
+impl Read for Blocked {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        loop {
+            thread::park();
+        }
+    }
+}
+
+struct View {
+    up: Shared,
+    screen: Shared,
+    keys: Sender<Msg>,
+    pumped: JoinHandle<Pumped>,
+}
+
+fn view(frames: &[Down], open: bool) -> View {
+    let mut down = Vec::new();
+    for frame in frames {
+        down.extend(term_stream::to_bytes(frame));
+    }
+    let (up, screen) = (Shared::default(), Shared::default());
+    let (keys, inbox) = mpsc::channel();
+    let (to, mut glass, msgs) = (up.clone(), screen.clone(), keys.clone());
+    let pumped = thread::spawn(move || {
+        let down: Box<dyn Read + Send> = if open {
+            Box::new(io::Cursor::new(down).chain(Blocked))
+        } else {
+            Box::new(io::Cursor::new(down))
+        };
+        pump(to, down, &msgs, &inbox, &mut glass, 24, 80)
+    });
+    View {
+        up,
+        screen,
+        keys,
+        pumped,
+    }
+}
+
+fn drawn(raw: &[u8]) -> vt100::Parser {
+    let side = |cells| NonZeroU16::new(cells).expect("a size");
+    let mut terminal = vt100::Parser::new(side(24), side(80), 0);
+    terminal.process(raw);
+    terminal
+}
+
+fn until(shows: impl Fn() -> bool, what: &str) {
+    let deadline = Instant::now() + PATIENCE;
+    while !shows() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn typed(code: KeyCode, modifiers: KeyModifiers) -> Msg {
+    Msg::Key(KeyEvent::new(code, modifiers))
+}
+
+fn sent(up: &Shared) -> Vec<Up> {
+    let raw = up.raw();
+    let mut raw = raw.as_slice();
+    let mut frames = Vec::new();
+    while let Some(frame) = term_stream::read::<Up>(&mut raw).expect("a frame") {
+        frames.push(frame);
+    }
+    frames
+}
+
+fn snapshot() -> Snapshot {
+    Snapshot {
+        cols: 20,
+        rows: 2,
+        cursor: (3, 1),
+        normal: vec![
+            "old".to_owned(),
+            "line one".to_owned(),
+            "line two".to_owned(),
+        ],
+        alternate: None,
+    }
+}
+
+#[test]
+fn a_view_sizes_first_paints_the_screen_types_and_leaves_without_stopping_the_session() {
+    let view = view(
+        &[
+            Down::Hello(Hello {
+                version: 1,
+                capabilities: vec![Capability::Snapshot],
+            }),
+            Down::Snapshot(snapshot()),
+            Down::Output(b"typed".to_vec()),
+            Down::SizedElsewhere(false),
+        ],
+        true,
+    );
+    until(
+        || {
+            drawn(&view.screen.raw())
+                .screen()
+                .contents()
+                .contains("typed")
+        },
+        "the output is drawn",
+    );
+    for msg in [
+        typed(KeyCode::Char('h'), KeyModifiers::NONE),
+        Msg::At(
+            Instant::now(),
+            Box::new(typed(KeyCode::Char('i'), KeyModifiers::NONE)),
+        ),
+        Msg::Tick,
+        typed(KeyCode::Char('5'), KeyModifiers::CONTROL),
+        typed(KeyCode::Char('n'), KeyModifiers::NONE),
+    ] {
+        view.keys.send(msg).expect("the view listens");
+    }
+    let pumped = view.pumped.join().expect("the view ends");
+    assert_eq!(pumped.ended, Ok(()));
+    assert!(pumped.kept.is_empty(), "{:?}", pumped.kept);
+    assert_eq!(
+        sent(&view.up),
+        [
+            Up::Resize(Size { rows: 24, cols: 80 }),
+            Up::Input(b"h".to_vec()),
+            Up::Input(b"i".to_vec()),
+            Up::Detach
+        ],
+        "the size comes first, the leave key detaches and nothing follows it"
+    );
+    let terminal = drawn(&view.screen.raw());
+    let shown = terminal.screen().contents();
+    assert_eq!(shown, "line one\nlintyped", "{shown:?}");
+    assert_eq!(terminal.screen().cursor_position(), (1, 8));
+    assert_eq!(LEAVE_NAME, "ctrl+]");
+}
+
+#[test]
+fn a_snapshot_is_painted_from_the_rows_on_screen() {
+    assert_eq!(
+        paint(&snapshot()),
+        "\x1b[0m\x1b[2J\x1b[Hline one\x1b[0m\r\nline two\x1b[0m\x1b[2;4H"
+    );
+    let other = Snapshot {
+        alternate: Some(vec!["the other screen".to_owned()]),
+        ..snapshot()
+    };
+    assert!(paint(&other).contains("\x1b[Hthe other screen\x1b[0m"));
+}
+
+#[test]
+fn the_attached_terminal_draws_cells_and_nothing_else_on_the_users_terminal() {
+    let hostile = "\x1b]0;an invented title\x07\x1b]2;another\x1b\\\x1b]52;c;aW52ZW50ZWQ=\x07\
+        \x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?1049h\x1b[6n\x1b[c\x1b[>0q\x1b[5 q\
+        \x1bP+q544e\x1b\\\x1b[999;999Hend\x1b[2;2Ha\u{9b}31mb\u{202e}c\u{200b}d\x07";
+    let view = view(
+        &[
+            Down::Snapshot(snapshot()),
+            Down::State(b"\x1b]0;a title in a state frame\x07\x1b[?1h".to_vec()),
+            Down::Output(hostile.as_bytes().to_vec()),
+            Down::Resync(Snapshot {
+                normal: vec!["\x1b]0;a title in a row\x07safe row".to_owned()],
+                ..snapshot()
+            }),
+            Down::Exit(Exit::Known { code: Some(0) }),
+        ],
+        true,
+    );
+    let pumped = view.pumped.join().expect("the view ends");
+    assert_eq!(pumped.ended, Err("the session ended".to_owned()));
+    let wire = view.screen.text();
+    for (at, _) in wire.match_indices('\x1b') {
+        assert_eq!(
+            wire[at + 1..].chars().next(),
+            Some('['),
+            "an escape that is not a plain sequence: {wire:?}"
+        );
+    }
+    for sequence in wire.split("\x1b[").skip(1) {
+        let end = sequence
+            .find(|c: char| !(c.is_ascii_digit() || c == ';' || c == '?'))
+            .expect("a sequence ends");
+        let (numbers, last) = (&sequence[..end], &sequence[end..end + 1]);
+        let private = numbers.starts_with('?');
+        assert!(
+            if private {
+                numbers == "?25" && matches!(last, "h" | "l")
+            } else {
+                matches!(
+                    last,
+                    "m" | "H" | "J" | "K" | "C" | "D" | "A" | "B" | "G" | "X"
+                )
+            },
+            "the view wrote \\x1b[{numbers}{last}: {wire:?}"
+        );
+    }
+    for hidden in [
+        "title",
+        "another",
+        "aW52",
+        '\u{9b}'.to_string().as_str(),
+        "\u{202e}",
+        "\u{200b}",
+        "\x07",
+    ] {
+        assert!(
+            !wire.contains(hidden),
+            "{hidden:?} reached the terminal: {wire:?}"
+        );
+    }
+    assert_eq!(drawn(wire.as_bytes()).screen().contents(), "safe row");
+}
+
+#[test]
+fn a_view_sends_a_paste_and_a_new_size_and_keeps_what_is_not_for_it() {
+    let view = view(&[Down::Snapshot(snapshot())], true);
+    for msg in [
+        Msg::Paste("two\nlines".to_owned()),
+        Msg::Resize(100, 40),
+        Msg::FleetMessage("an invented message".to_owned()),
+        Msg::Remote(0, vega::tui::Remote::End),
+        typed(KeyCode::Up, KeyModifiers::NONE),
+        Msg::Stop(String::new()),
+    ] {
+        view.keys.send(msg).expect("the view listens");
+    }
+    let pumped = view.pumped.join().expect("the view ends");
+    assert_eq!(pumped.ended, Ok(()));
+    assert!(
+        matches!(
+            &pumped.kept[..],
+            [Msg::Resize(100, 40), Msg::FleetMessage(text), Msg::Stop(_)] if text == "an invented message"
+        ),
+        "{:?}",
+        pumped.kept
+    );
+    assert_eq!(
+        sent(&view.up),
+        [
+            Up::Resize(Size { rows: 24, cols: 80 }),
+            Up::Paste("two\nlines".to_owned()),
+            Up::Resize(Size {
+                rows: 40,
+                cols: 100
+            }),
+            Up::Input(b"\x1b[A".to_vec()),
+        ],
+        "a stop leaves without a detach: the stream closes with the view"
+    );
+}
+
+#[test]
+fn a_stream_that_closes_ends_the_view_without_an_error() {
+    let view = view(&[Down::Output(b"gone".to_vec())], false);
+    let pumped = view.pumped.join().expect("the view ends");
+    assert_eq!(pumped.ended, Ok(()));
+}
+
+#[test]
+fn keys_are_sent_as_a_terminal_would_send_them() {
+    let key = |code, modifiers| KeyEvent::new(code, modifiers);
+    let none = KeyModifiers::NONE;
+    for (code, modifiers, application, want) in [
+        (KeyCode::Char('é'), none, false, "é".as_bytes()),
+        (KeyCode::Char('c'), KeyModifiers::CONTROL, false, b"\x03"),
+        (KeyCode::Char('x'), KeyModifiers::ALT, false, b"\x1bx"),
+        (
+            KeyCode::Char('@'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+            false,
+            b"@",
+        ),
+        (KeyCode::Enter, none, false, b"\r"),
+        (KeyCode::Backspace, none, false, b"\x7f"),
+        (KeyCode::Esc, none, false, b"\x1b"),
+        (KeyCode::Up, none, false, b"\x1b[A"),
+        (KeyCode::Up, none, true, b"\x1bOA"),
+        (KeyCode::Left, KeyModifiers::CONTROL, true, b"\x1b[1;5D"),
+        (KeyCode::PageDown, none, false, b"\x1b[6~"),
+        (KeyCode::F(1), none, false, b"\x1bOP"),
+        (KeyCode::F(5), none, false, b"\x1b[15~"),
+    ] {
+        assert_eq!(
+            encode(&key(code, modifiers), application).as_deref(),
+            Some(want),
+            "{code:?} {modifiers:?}"
+        );
+    }
+    assert_eq!(encode(&key(KeyCode::CapsLock, none), false), None);
+}

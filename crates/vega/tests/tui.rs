@@ -863,7 +863,7 @@ fn a_note_does_not_split_a_reply_that_is_still_arriving() {
     let log = model.log();
     assert_eq!(log.len(), 2, "{log:?}");
     assert_eq!(log[0].who, Who::Note);
-    assert!(log[0].text.contains("later part"), "{log:?}");
+    assert!(log[0].text.contains("Opening the real VEGA"), "{log:?}");
     assert_eq!(
         (log[1].who, log[1].text.as_str()),
         (Who::Arriving, "Three workers are in the field.")
@@ -1055,9 +1055,54 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }
     assert!(!view.contains("dispatch something"), "{view}");
-    model.update(ctrl('o'));
+    let effects = model.update(ctrl('o'));
+    assert!(
+        matches!(effects[..], [Effect::Attach]),
+        "ctrl+o must ask Fleet for the session: {effects:?}"
+    );
     let last = model.log().last().expect("a note");
-    assert!(last.text.contains("later part"), "{last:?}");
+    assert!(
+        last.text
+            .contains("Opening the real VEGA. ctrl+] comes back here"),
+        "{last:?}"
+    );
+    assert!(
+        model.update(ctrl('o')).is_empty(),
+        "a second ctrl+o while the first one opens asks nothing more"
+    );
+    let notes = model.log().len();
+    desk.work(&mut model, effects, |model| model.log().len() > notes);
+    let last = model.log().last().expect("a note");
+    assert!(
+        last.who == Who::Note
+            && last
+                .text
+                .starts_with("The real VEGA could not be opened from here. Fleet says: "),
+        "on the fake runtime the reading window must repeat Fleet's refusal: {last:?}"
+    );
+    let effects = model.update(ctrl('o'));
+    assert!(
+        matches!(effects[..], [Effect::Attach]),
+        "after a refusal ctrl+o asks again: {effects:?}"
+    );
+    let effects = model.update(Msg::Attached(Ok(vec!["invented-stream".to_owned()])));
+    assert!(
+        matches!(&effects[..], [Effect::View(argv)] if argv == &["invented-stream"]),
+        "{effects:?}"
+    );
+    model.update(Msg::Viewed(Err(
+        "the session \u{1b}]0;x\u{7}ended".to_owned()
+    )));
+    assert_eq!(
+        model.log().last().map(|e| e.text.as_str()),
+        Some("The window on the real VEGA closed: the session ]0;xended")
+    );
+    model.update(ctrl('o'));
+    model.update(Msg::Viewed(Ok(())));
+    assert_eq!(
+        model.log().last().map(|e| e.text.as_str()),
+        Some("Back in the reading window. VEGA keeps running.")
+    );
     other.unlock();
     let mut again = Home::open(&desk.home("home")).expect("the same home");
     assert!(

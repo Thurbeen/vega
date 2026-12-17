@@ -1,8 +1,11 @@
+use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -11,17 +14,36 @@ use crossterm::event::{
     Event, KeyEventKind,
 };
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use crossterm::{cursor, execute};
 use ratatui::Terminal;
 
 use super::{
-    Config, Effect, Loaded, Model, Msg, PARENT, Programs, TICK, Wire, checks, picture, viewer,
+    Config, Effect, Loaded, Model, Msg, PARENT, Programs, Signal, TICK, Wire, attach, checks,
+    picture, viewer,
 };
 use crate::fleet::{Board, Client};
+use crate::inbox::{self, Inbox};
 use crate::plan::Outgoing;
 use crate::{core, first_light, web};
+
+const SIGNALS_KEPT: usize = 256;
+const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
+
+#[derive(Debug)]
+struct Line {
+    _inbox: Inbox,
+    signals: SyncSender<(Signal, String)>,
+}
+
+#[derive(Debug)]
+struct Link {
+    home: PathBuf,
+    env: Vec<(String, OsString)>,
+    wanted: AtomicBool,
+    line: Mutex<Option<Line>>,
+}
 
 #[derive(Debug, Clone)]
 pub struct Runner {
@@ -30,6 +52,7 @@ pub struct Runner {
     in_task: Option<String>,
     msgs: Sender<Msg>,
     pictures: Arc<picture::Decoder>,
+    link: Option<Arc<Link>>,
 }
 
 impl Runner {
@@ -40,7 +63,75 @@ impl Runner {
             in_task: in_task.map(str::to_owned),
             pictures: Arc::new(picture::Decoder::new(msgs.clone())),
             msgs,
+            link: None,
         }
+    }
+
+    pub fn listening(mut self, home: &Path, env: Vec<(String, OsString)>) -> Self {
+        self.link = Some(Arc::new(Link {
+            home: home.to_owned(),
+            env,
+            wanted: AtomicBool::new(false),
+            line: Mutex::new(None),
+        }));
+        self
+    }
+
+    pub fn close(&self) {
+        if let Some(link) = &self.link {
+            link.line
+                .lock()
+                .unwrap_or_else(|held| held.into_inner())
+                .take();
+        }
+    }
+
+    fn listen(&self, link: &Link) -> Option<Line> {
+        let msgs = self.msgs.clone();
+        let opened = Inbox::open(&link.home, move |text| {
+            let _ = msgs.send(Msg::FleetMessage(text));
+        });
+        let inbox = match opened {
+            Ok(inbox) => inbox,
+            Err(why) => {
+                let _ = self.msgs.send(Msg::Trouble(why.to_string()));
+                return None;
+            }
+        };
+        let (signals, queued) = mpsc::sync_channel::<(Signal, String)>(SIGNALS_KEPT);
+        let fleet = Arc::clone(&self.fleet);
+        let mut env = link.env.clone();
+        env.push((inbox::ADDRESS.to_owned(), inbox.address().into()));
+        thread::spawn(move || {
+            for (state, payload) in queued {
+                let _ = fleet.signal(state.name(), &payload, &env);
+            }
+        });
+        Some(Line {
+            _inbox: inbox,
+            signals,
+        })
+    }
+
+    fn signal(&self, state: Signal, session: &str, prompt: &str) {
+        let Some(link) = &self.link else {
+            return;
+        };
+        let mut line = link.line.lock().unwrap_or_else(|held| held.into_inner());
+        if line.is_none() && link.wanted.swap(false, Ordering::Relaxed) {
+            *line = self.listen(link);
+        }
+        let Some(line) = line.as_ref() else {
+            return;
+        };
+        let mut payload = serde_json::Map::new();
+        for (field, value) in [("session_id", session), ("prompt", prompt)] {
+            if !value.is_empty() {
+                payload.insert(field.to_owned(), value.into());
+            }
+        }
+        let payload = serde_json::Value::Object(payload).to_string();
+        let _ = line.signals.try_send((state, payload));
     }
 
     pub fn perform(&self, effect: Effect) {
@@ -98,7 +189,21 @@ impl Runner {
                 });
             }
             Effect::ReadPicture { path, cols } => self.pictures.read(path, cols),
-            Effect::Signal { .. } | Effect::Quit => {}
+            Effect::Signal {
+                state,
+                session,
+                prompt,
+            } => self.signal(state, &session, &prompt),
+            Effect::Attach => self.off(|this| {
+                let argv = this.fleet.attach(&this.parent);
+                Some(Msg::Attached(argv.map_err(|why| why.to_string())))
+            }),
+            Effect::View(_) => {
+                let _ = self
+                    .msgs
+                    .send(Msg::Viewed(Err("this needs a terminal".to_owned())));
+            }
+            Effect::Quit => {}
         }
     }
 
@@ -150,6 +255,9 @@ impl Runner {
         };
         if self.msgs.send(Msg::AgentStarted(agent)).is_err() {
             return;
+        }
+        if let Some(link) = &self.link {
+            link.wanted.store(true, Ordering::Relaxed);
         }
         let msgs = self.msgs.clone();
         thread::spawn(move || {
@@ -301,7 +409,8 @@ fn stop_on_signal(msgs: Sender<Msg>) {
     });
 }
 
-fn leave(model: &Model) -> io::Result<String> {
+fn leave(model: &Model, runner: &Runner) -> io::Result<String> {
+    runner.close();
     match model.fault() {
         Some(why) => Err(io::Error::other(why.to_owned())),
         None => Ok(model.farewell()),
@@ -313,35 +422,57 @@ pub fn run(mut config: Config) -> io::Result<String> {
         config.parent = PARENT.to_owned();
     }
     let (msgs, inbox) = mpsc::channel();
-    let runner = Runner::new(
+    let mut runner = Runner::new(
         Arc::clone(&config.fleet),
         &config.parent,
         config.in_task.as_deref(),
         msgs.clone(),
     );
+    if let Some(file) = std::env::var_os(SIGNAL_FILE).filter(|file| !file.is_empty()) {
+        runner = runner.listening(&config.home.dir, vec![(SIGNAL_FILE.to_owned(), file)]);
+    }
     let mut model = Model::new(config);
     let _screen = Screen::enter(msgs.clone())?;
     let mut terminal = Terminal::new(Wire::new(io::stdout()))?;
     read_terminal(msgs.clone());
     stop_on_signal(msgs.clone());
-    tick(msgs);
-    let mut effects = model.init();
+    tick(msgs.clone());
+    let mut effects = VecDeque::from(model.init());
     loop {
-        for effect in effects.drain(..) {
-            if matches!(effect, Effect::Quit) {
-                return leave(&model);
+        while let Some(effect) = effects.pop_front() {
+            match effect {
+                Effect::Quit => return leave(&model, &runner),
+                Effect::View(argv) => {
+                    let pumped = attach::view(&argv, &msgs, &inbox);
+                    execute!(io::stdout(), Clear(ClearType::All), cursor::Hide)?;
+                    terminal = Terminal::new(Wire::new(io::stdout()))?;
+                    effects.extend(model.update(Msg::Viewed(pumped.ended)));
+                    for msg in pumped.kept {
+                        effects.extend(model.update(msg));
+                    }
+                }
+                effect => runner.perform(effect),
             }
-            runner.perform(effect);
         }
         if model.dirty() {
             terminal.draw(|frame| model.draw(frame))?;
         }
         let Ok(msg) = inbox.recv() else {
-            return leave(&model);
+            return leave(&model, &runner);
         };
-        effects = model.update(msg);
+        effects.extend(model.update(msg));
         while let Ok(more) = inbox.try_recv() {
             effects.extend(model.update(more));
         }
     }
+}
+
+pub fn open(argv: &[String]) -> io::Result<Result<(), String>> {
+    let (msgs, inbox): (Sender<Msg>, Receiver<Msg>) = mpsc::channel();
+    let screen = Screen::enter(msgs.clone())?;
+    read_terminal(msgs.clone());
+    stop_on_signal(msgs.clone());
+    let pumped = attach::view(argv, &msgs, &inbox);
+    drop(screen);
+    Ok(pumped.ended)
 }
