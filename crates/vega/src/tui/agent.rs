@@ -6,7 +6,7 @@ use super::{Asked, Effect, Model, Signal, Who};
 use crate::core::{Event, Options};
 use crate::fleet::Role;
 use crate::home::Waiting;
-use crate::text::{clean, clean_lines, quote};
+use crate::text::{clean, clean_lines, count, quote};
 
 const RETOLD: u8 = 2;
 const REFUSED: u8 = 3;
@@ -230,6 +230,13 @@ impl Model {
         }
         self.keep_transcript();
         self.keep_session(session);
+        if self.held && !self.from_fleet.is_empty() {
+            let said = format!(
+                "{} from Fleet wait for a turn that works: the next message from Fleet, or yours, tries again.",
+                count(self.from_fleet.len(), "message", "messages")
+            );
+            self.say(Who::Note, &said);
+        }
         self.pump();
         if !self.busy {
             self.signal(Signal::Idle, "");
@@ -301,7 +308,7 @@ impl Model {
         } else if failed {
             self.refused = 0;
             let said = format!(
-                "A message from Fleet failed {REFUSED} turns and is set aside: {}",
+                "A message from Fleet failed {REFUSED} turns and is dropped: {}",
                 cut(&clean(&read.text), 300)
             );
             self.say(Who::Error, &said);
@@ -379,6 +386,7 @@ impl Model {
             told: false,
         });
         self.keep_waiting();
+        self.held = false;
         self.pump();
         if !self.busy {
             self.signal(Signal::Idle, "");

@@ -1010,6 +1010,13 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         "the next message was spent on an agent that fails: {:?}",
         agent.sent()
     );
+    assert!(
+        model
+            .log()
+            .iter()
+            .any(|line| line.text.contains("2 messages from Fleet wait")),
+        "messages wait after a failed turn without a word"
+    );
     let late = model.update(Msg::Told("kept by an older vega".to_owned()));
     assert!(late.is_empty(), "{late:?}");
     drop(model);
@@ -1041,7 +1048,7 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         model
             .log()
             .iter()
-            .any(|line| line.text.contains("is set aside")),
+            .any(|line| line.text.contains("is dropped")),
         "a message that fails every turn blocks the rest without a word"
     );
     model.update(letter('k'));
