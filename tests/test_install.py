@@ -182,6 +182,20 @@ class Install(unittest.TestCase):
         self.assertFalse((box.config.parent / 'harnesses').exists())
         self.assertIsNone(box.task())
 
+    def test_vegas_own_program_is_refused_on_macos_before_anything_is_written(self):
+        if self.installer != 'install.sh':
+            self.skipTest('PowerShell reads the system from $IsMacOS')
+        box = Sandbox(self, agents=('codex', 'vega'))
+        (box.bin / 'uname').unlink(missing_ok=True)
+        box.script('uname', 'echo Darwin')
+        result = box.run('--config', str(box.config), '--harness', 'vega', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not support macOS yet', result.stderr)
+        self.assertFalse((box.config.parent / 'harnesses').exists())
+        self.assertIsNone(box.task())
+        box.run('--config', str(box.config))
+        self.assertEqual(box.task()['spec']['harness'], 'codex')
+
     def test_a_harness_profile_that_is_not_ours_is_left_alone(self):
         box = Sandbox(self, agents=('codex', 'vega'))
         profile = box.config.parent / 'harnesses' / 'vega.toml'

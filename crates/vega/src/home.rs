@@ -51,6 +51,33 @@ pub struct Line {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(from = "Kept")]
+pub struct Waiting {
+    pub text: String,
+    pub told: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Kept {
+    Text(String),
+    Whole {
+        text: String,
+        #[serde(default)]
+        told: bool,
+    },
+}
+
+impl From<Kept> for Waiting {
+    fn from(kept: Kept) -> Self {
+        match kept {
+            Kept::Text(text) => Self { text, told: false },
+            Kept::Whole { text, told } => Self { text, told },
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Home {
     pub dir: PathBuf,
@@ -116,11 +143,11 @@ impl Home {
         Ok(dir)
     }
 
-    pub fn waiting(&self) -> Vec<String> {
+    pub fn waiting(&self) -> Vec<Waiting> {
         read(&self.dir.join("from-fleet.json")).unwrap_or_default()
     }
 
-    pub fn save_waiting(&self, texts: &[String]) -> io::Result<()> {
+    pub fn save_waiting(&self, texts: &[Waiting]) -> io::Result<()> {
         write(&self.dir.join("from-fleet.json"), texts)
     }
 

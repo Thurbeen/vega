@@ -215,7 +215,7 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         model
             .log()
             .iter()
-            .any(|e| e.text == "Sent to first-light through Fleet: 2 message(s)."),
+            .any(|e| e.text == "Sent to first-light through Fleet: 2 messages."),
         "{:?}",
         model.log()
     );

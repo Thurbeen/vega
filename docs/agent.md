@@ -124,6 +124,9 @@ real agent.
 
 ## Limits
 
+- macOS is not supported yet: releases are for Linux and Windows, and the
+  installers refuse `vega` as the harness there. Its checks run apart, by hand
+  or weekly, in `.github/workflows/macos.yml`.
 - Codex is experimental: its turns run in a read-only sandbox and it cannot
   ask for a permission.
 - The first Task's worker is a stand-in that uses the real Fleet commands.

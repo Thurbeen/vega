@@ -119,9 +119,7 @@ impl Runner {
                     .or_else(|_| fleet.signal(state.name(), &payload, &env));
                 let _ = msgs.send(match told {
                     Ok(()) => Msg::Told(prompt),
-                    Err(why) => Msg::Trouble(format!(
-                        "Fleet was not told that VEGA read a message: {why}. If it came from Fleet, VEGA hands it over again when it restarts."
-                    )),
+                    Err(why) => Msg::Untold(prompt, why.to_string()),
                 });
             }
         });
@@ -139,8 +137,13 @@ impl Runner {
     }
 
     fn signal(&self, state: Signal, session: &str, prompt: &str) {
+        let nobody = || {
+            if state == Signal::Prompt {
+                let _ = self.msgs.send(Msg::Told(prompt.to_owned()));
+            }
+        };
         let Some(link) = &self.link else {
-            return;
+            return nobody();
         };
         let mut line = link.line.lock().unwrap_or_else(|held| held.into_inner());
         if line.is_none() && link.wanted.swap(false, Ordering::Relaxed) {

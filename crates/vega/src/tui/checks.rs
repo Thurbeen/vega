@@ -184,7 +184,12 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
     store.command = format!("write {shown} (scratch, fake runtime: no agent starts)");
     let missing = !client.config().exists();
     match &tasks {
-        Ok(tasks) => store.detail = format!("{shown} holds {} Tasks", tasks.len()),
+        Ok(tasks) => {
+            store.detail = format!(
+                "{shown} holds {}",
+                crate::text::count(tasks.len(), "Task", "Tasks")
+            )
+        }
         Err(_) if missing && guessed => {
             store.command =
                 "fleet init (run it yourself: this is Fleet's own config, VEGA does not write it)"
@@ -276,8 +281,8 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
         if tasks.iter().any(|task| task.name() == parent) {
             vega.ok = true;
             vega.detail = format!(
-                "Already here: its instructions, private files and {} Tasks stay as they are",
-                tasks.len() - 1
+                "Already here: its instructions, private files and {} stay as they are",
+                crate::text::count(tasks.len() - 1, "Task", "Tasks")
             );
         }
     }

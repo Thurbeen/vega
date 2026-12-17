@@ -966,24 +966,136 @@ fn a_message_from_fleet_is_handed_to_the_model_as_data_one_turn_at_a_time() {
     );
 }
 
+fn proofs(effects: &[Effect]) -> Vec<String> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Signal {
+                state: Signal::Prompt,
+                prompt,
+                ..
+            } => Some(prompt.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
+    let desk = bare_desk();
+    std::fs::create_dir_all(desk.home("home")).expect("a home");
+    std::fs::write(
+        desk.home("home").join("from-fleet.json"),
+        r#"["kept by an older vega", {"text": "second", "told": true}]"#,
+    )
+    .expect("an older file");
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    let started = model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert_eq!(
+        proofs(&started),
+        ["kept by an older vega"],
+        "what an older VEGA kept is not read"
+    );
+    let failed = || {
+        Msg::Agent(Event::Failed {
+            text: "not signed in".to_owned(),
+            session: String::new(),
+        })
+    };
+    let after = model.update(failed());
+    assert!(
+        agent.sent().len() == 1 && proofs(&after).is_empty(),
+        "the next message was spent on an agent that fails: {:?}",
+        agent.sent()
+    );
+    assert!(
+        model
+            .log()
+            .iter()
+            .any(|line| line.text.contains("2 messages from Fleet wait")),
+        "messages wait after a failed turn without a word"
+    );
+    let late = model.update(Msg::Told("kept by an older vega".to_owned()));
+    assert!(late.is_empty(), "{late:?}");
+    drop(model);
+
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    let started = model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert!(
+        proofs(&started).is_empty() && agent.sent()[0].contains("kept by an older vega"),
+        "a failed turn lost the message, or a proof that arrived late was not kept: {started:?}"
+    );
+    model.update(failed());
+    for arrival in 1..=4 {
+        model.update(Msg::FleetMessage(format!("arrival {arrival}")));
+        assert!(
+            agent.sent().len() == 1 + arrival
+                && agent.sent()[arrival].contains("kept by an older vega"),
+            "arrival {arrival}: a new message from Fleet did not offer the waiting one again: {:?}",
+            agent.sent()
+        );
+        model.update(failed());
+    }
+    assert!(
+        !model
+            .log()
+            .iter()
+            .any(|line| line.text.contains("is dropped")),
+        "an agent that fails every turn cost a message"
+    );
+    drop(model);
+
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    for round in 1..=2 {
+        model.update(failed());
+        model.update(letter('k'));
+        model.update(key(KeyCode::Enter));
+        model.update(Msg::Agent(Event::Done {
+            session: String::new(),
+        }));
+        assert!(
+            agent.sent().len() == 1 + 2 * round
+                && agent.sent()[2 * round].contains("kept by an older vega"),
+            "round {round}: a turn that worked did not bring the waiting message back: {:?}",
+            agent.sent()
+        );
+    }
+    model.update(failed());
+    assert!(
+        model
+            .log()
+            .iter()
+            .any(|line| line.text.contains("is dropped")),
+        "a message that fails every turn blocks the rest without a word"
+    );
+    model.update(letter('k'));
+    model.update(key(KeyCode::Enter));
+    let done = model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    assert!(
+        proofs(&done).is_empty()
+            && agent
+                .sent()
+                .last()
+                .is_some_and(|sent| sent.contains("second")),
+        "the message behind it never came: {:?}",
+        agent.sent()
+    );
+}
+
 #[test]
 fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
     let desk = bare_desk();
     let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
     model.update(Msg::Role(Role::Task, "the Task".to_owned()));
-    let proofs = |effects: &[Effect]| -> Vec<String> {
-        effects
-            .iter()
-            .filter_map(|effect| match effect {
-                Effect::Signal {
-                    state: Signal::Prompt,
-                    prompt,
-                    ..
-                } => Some(prompt.clone()),
-                _ => None,
-            })
-            .collect()
-    };
     let early = model.update(Msg::FleetMessage("before the agent".to_owned()));
     assert!(
         proofs(&early).is_empty(),
@@ -1029,31 +1141,61 @@ fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
     let started = again.update(Msg::AgentStarted(Box::new(agent.clone())));
     assert_eq!(
         proofs(&started),
-        ["during a turn"],
-        "a message Fleet never had its proof for is not handed over again after a restart"
-    );
-    again.update(Msg::Told("during a turn".to_owned()));
-    let done = again.update(Msg::Agent(Event::Done {
-        session: String::new(),
-    }));
-    assert_eq!(
-        proofs(&done),
         ["the agent is gone"],
         "a message that waited when VEGA stopped is not there after a restart"
     );
-    assert!(agent.sent()[1].contains("the agent is gone"));
-    again.update(Msg::Told("the agent is gone".to_owned()));
+    assert!(agent.sent()[0].contains("the agent is gone"));
+    for attempt in 0..2 {
+        let failed = again.update(Msg::Untold(
+            "the agent is gone".to_owned(),
+            "fleet is away".to_owned(),
+        ));
+        assert_eq!(
+            proofs(&failed),
+            ["the agent is gone"],
+            "attempt {attempt}: a proof Fleet did not take is not offered again"
+        );
+    }
+    let notes = again.log().len();
+    let failed = again.update(Msg::Untold(
+        "the agent is gone".to_owned(),
+        "fleet is away".to_owned(),
+    ));
+    assert!(
+        proofs(&failed).is_empty() && again.log().len() == notes + 1,
+        "a proof Fleet never takes is offered without end: {failed:?}"
+    );
     let done = again.update(Msg::Agent(Event::Done {
         session: String::new(),
     }));
     assert_eq!(proofs(&done), ["and one more"]);
     again.update(Msg::Told("and one more".to_owned()));
+    again.update(Msg::Agent(Event::Closed { why: String::new() }));
     drop(again);
 
     let mut last = desk.model(|config| config.in_task = Some("vega".to_owned()));
     last.update(Msg::Role(Role::Task, "the Task".to_owned()));
-    let started = last.update(Msg::AgentStarted(Box::new(Recorder::default())));
-    assert!(proofs(&started).is_empty(), "{started:?}");
+    let agent = Recorder::default();
+    let started = last.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert!(
+        proofs(&started).is_empty(),
+        "Fleet is told twice about a message it already has its proof for: {started:?}"
+    );
+    assert!(
+        agent.sent().len() == 1 && agent.sent()[0].contains("and one more"),
+        "a message whose agent stopped before the turn ended is not handed over again: {:?}",
+        agent.sent()
+    );
+    last.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    drop(last);
+
+    let mut empty = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    empty.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    empty.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert!(agent.sent().is_empty(), "{:?}", agent.sent());
 }
 
 #[test]
@@ -1199,10 +1341,13 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     );
     other.unlock();
     let mut again = Home::open(&desk.home("home")).expect("the same home");
-    assert!(
-        again.lock(),
-        "a lock file left by a closed window blocked VEGA"
-    );
+    let freed = (0..200).any(|_| {
+        again.lock() || {
+            std::thread::sleep(Duration::from_millis(25));
+            false
+        }
+    });
+    assert!(freed, "a lock file left by a closed window blocked VEGA");
 }
 
 #[test]

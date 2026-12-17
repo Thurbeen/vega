@@ -153,7 +153,10 @@ fn read_some(peer: &mut impl Peer, room: &mut [u8], deadline: Instant) -> io::Re
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        peer.wait(left)?;
+        match peer.wait(left) {
+            Err(why) if why.kind() != io::ErrorKind::InvalidInput => return Err(why),
+            _ => {}
+        }
         match peer.read(room) {
             Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
             read => return read,
@@ -280,7 +283,10 @@ fn hand_over(mut peer: impl Peer, head: &str, text: &str) -> io::Result<()> {
     peer.patience(WHOLE_WAIT)?;
     peer.write_all(format!("{head}{}\n", text.len()).as_bytes())?;
     peer.write_all(text.as_bytes())?;
-    peer.written()?;
+    match peer.written() {
+        Err(why) if why.kind() != io::ErrorKind::NotConnected => return Err(why),
+        _ => {}
+    }
     let deadline = Instant::now() + TAKEN_WAIT;
     let mut answer = [0u8; TAKEN.len()];
     let mut filled = 0;
