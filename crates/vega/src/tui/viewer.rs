@@ -391,11 +391,16 @@ impl Model {
                     viewer.input.ask("Ask the worker before deciding");
                 }
             }
-            (_, Some('x')) => {
+            (_, Some('x')) if paused => {
                 let item = s.items.get(s.current).map_or("", |item| item.id.as_str());
-                if !viewer.review.forget(s.cursor, item) {
-                    viewer.note = NO_NOTE.to_owned();
+                viewer.note = if viewer.review.forget_comments(s.cursor) {
+                    "Removed the comments on the highlighted part."
+                } else if viewer.review.forget_asked(item) {
+                    "Removed what you asked back on this question."
+                } else {
+                    NO_NOTE
                 }
+                .to_owned();
             }
             (_, Some('s')) if paused => self.confirm(viewer),
             (_, Some('s')) => viewer.note = BURST.to_owned(),

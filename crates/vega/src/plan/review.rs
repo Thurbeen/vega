@@ -282,14 +282,17 @@ impl Review {
         });
     }
 
-    pub fn forget(&self, block: usize, item: &str) -> bool {
-        let item = item.to_owned();
+    pub fn forget_comments(&self, block: usize) -> bool {
         self.change(move |s| {
             let before = s.comments.len();
             s.comments.retain(|c| !(c.from..=c.to).contains(&block));
-            if s.comments.len() < before {
-                return true;
-            }
+            s.comments.len() < before
+        })
+    }
+
+    pub fn forget_asked(&self, item: &str) -> bool {
+        let item = item.to_owned();
+        self.change(move |s| {
             let before = s.ask_backs.len();
             s.ask_backs.retain(|a| a.item != item);
             s.ask_backs.len() < before

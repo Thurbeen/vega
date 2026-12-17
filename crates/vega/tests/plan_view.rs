@@ -1166,6 +1166,13 @@ fn a_part_that_starts_with_a_dash_can_be_commented_and_a_comment_can_be_removed(
     assert!(state(&model).comments.is_empty());
     model.update(letter('x'));
     assert!(show(&mut model, 120, 34).contains("Nothing to remove here"));
+    model.update(letter('a'));
+    write(&mut model, "why a cache?");
+    model.update(enter());
+    assert_eq!(state(&model).ask_backs.len(), 1);
+    model.update(letter('x'));
+    assert!(state(&model).ask_backs.is_empty());
+    assert!(show(&mut model, 120, 34).contains("Removed what you asked back"));
 
     model.update(letter('k'));
     model.update(letter('c'));

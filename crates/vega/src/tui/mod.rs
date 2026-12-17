@@ -354,7 +354,6 @@ impl Model {
             Msg::Checks(found) => self.on_checks(found),
             Msg::Fixed(done) => self.on_fixed(done),
             Msg::FirstTask(done) => {
-                self.first_playing = false;
                 if let Err(why) = done {
                     self.say(Who::Error, &format!("The first Task stopped: {why}"));
                 }

@@ -774,6 +774,14 @@ fn a_first_task_left_half_way_is_picked_up_again() {
     );
     let twice = desk.refresh(&mut model);
     assert!(twice.is_empty(), "the worker is played twice: {twice:?}");
+    model.update(Msg::FirstTask(Err(
+        "the folder cannot be written".to_owned()
+    )));
+    let after = desk.refresh(&mut model);
+    assert!(
+        after.is_empty(),
+        "a stand-in that failed is started again and again: {after:?}"
+    );
 
     desk.client
         .send(
