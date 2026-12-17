@@ -8,8 +8,9 @@ installed and signed in to; it holds no credentials.
 What it does:
 
 - a conversation with one agent: the installed `claude` over its headless
-  stream (`--agent claude`, the default), `codex exec` (`--agent codex`,
-  experimental) or a scripted stand-in with no model (`--agent stand-in`);
+  stream (`--agent claude`, what the first run proposes and what the Task
+  runs), `codex exec` (`--agent codex`, experimental) or a scripted stand-in
+  with no model (`--agent stand-in`);
 - the workers of the Task `vega` and what needs you, read from Fleet;
 - a plan viewer (`ctrl+p`): a worker's Question points at the part of its plan
   it concerns; you move, pick, comment, ask back and send all together;
@@ -50,7 +51,9 @@ or with `cargo build --release -p vega`, then:
 The installer adds the harness profile `harnesses/vega.toml` beside the Fleet
 config and applies the Task with that harness. Fleet then starts `vega`,
 delivers worker messages to its inbox, and after a crash starts it again on
-the same conversation.
+the same conversation. Workers still run a coding agent: `claude` when it is
+installed, else the first one Fleet finds. The installer records it on the
+Task as `VEGA_WORKER_HARNESS`.
 
 The way back to a coding agent's own screen:
 
@@ -98,6 +101,8 @@ paints no background. The page follows the system's light or dark setting.
 | `VEGA_NO_BROWSER=1` | `b` starts the page and prints its address without opening a browser |
 | `vega logo`, `vega logo sizes`, `vega logo svg [animated]` | the mark, in the terminal or as SVG |
 | `vega setup` | the first run again |
+| `vega version` | the version |
+| `vega post ADDRESS TEXT` | hands one message to a running VEGA; Fleet calls it, you do not |
 
 ## Tests
 
@@ -113,8 +118,9 @@ scratch store, a scratch `runtime-mux` socket and a scratch home that it
 removes at the end: a worker's message reaches VEGA through its inbox, two
 plain terminals show the one session, leaving them keeps it running, and
 after `kill -9` Fleet brings it back with the same conversation. It needs
-`fleet`, `runtime-mux`, `tmux` and `jq`. `VEGA_PROOF_AGENT=claude` runs it
-with the real agent.
+`fleet`, `runtime-mux`, `tmux` and `jq` on Linux, and `cargo` unless
+`VEGA_BIN` names a built `vega`. `VEGA_PROOF_AGENT=claude` runs it with the
+real agent.
 
 ## Limits
 

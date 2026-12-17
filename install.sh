@@ -13,7 +13,8 @@ Usage: ./install.sh [--config PATH] [--harness NAME]
   --harness NAME  The coding agent VEGA runs (default: the first one
                   `fleet doctor` finds on PATH). `vega` runs VEGA's own
                   program, which must be on PATH; this adds its harness
-                  profile beside the config
+                  profile beside the config, and workers run claude, or
+                  else the first coding agent found
   --uninstall     Delete the Task `vega`; this checkout and its files stay
 
 To change the agent, or to go back from VEGA's own program to a coding
@@ -118,26 +119,17 @@ then tell your agent \"Set up thurstack.\" and run this again"
 }
 need_thurstack "$HOME/.agents/skills"
 
-if [ -n "$named" ]; then
-	init=$(fleet --config "$config" init 2>&1) || die "$init"
-else
-	init=$(fleet init 2>&1) || die "$init"
-fi
-
 if [ "$harness" = vega ]; then
 	command -v vega >/dev/null 2>&1 ||
 		die "vega is not on PATH: download it for your system from
   https://github.com/Thurbeen/vega/releases
 or build it here with cargo build --release -p vega, put it on PATH and run this again"
-	profile=$(dirname "$config")/harnesses/vega.toml
-	if [ ! -f "$profile" ]; then
-		mkdir -p "$(dirname "$profile")"
-		cp "$here/crates/vega/harness/vega.toml" "$profile"
-		profiled=$profile
-	elif ! cmp -s "$here/crates/vega/harness/vega.toml" "$profile"; then
-		die "$profile is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
-	fi
-	version=$(fleet --config "$config" version --json 2>/dev/null) || die "fleet version --json failed"
+fi
+
+if [ -n "$named" ]; then
+	init=$(fleet --config "$config" init 2>&1) || die "$init"
+else
+	init=$(fleet init 2>&1) || die "$init"
 fi
 
 doctor=$(fleet --config "$config" doctor --json 2>/dev/null) || true
@@ -147,13 +139,27 @@ if [ -z "$harness" ]; then
 	[ -n "$harness" ] ||
 		die "no coding agent found on PATH: install and log in to one, or pass --harness"
 fi
-printf '%s' "$version" | jq -e --arg h "$harness" '.harnesses | index($h)' >/dev/null ||
+[ "$harness" = vega ] || printf '%s' "$version" | jq -e --arg h "$harness" '.harnesses | index($h)' >/dev/null ||
 	die "Fleet has no harness '$harness'; it knows: $(printf '%s' "$version" | jq -r '.harnesses | join(", ")')"
 missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
 	| select(.area == "harness" and .name == $h and .level != "ok")
 	| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
 [ -z "$missing" ] || die "harness $harness: $missing"
-[ "$harness" != claude ] || need_thurstack "$HOME/.claude/skills"
+workers=$harness
+profile=
+profiled=
+if [ "$harness" = vega ]; then
+	workers=$(printf '%s' "$doctor" | jq -r '[.checks[]
+		| select(.area == "harness" and .level == "ok" and .name != "vega") | .name]
+		| if index("claude") then "claude" else (.[0] // empty) end' 2>/dev/null) || true
+	[ -n "$workers" ] ||
+		die "no coding agent found on PATH for VEGA's workers: install and log in to one"
+	profile=$(dirname "$config")/harnesses/vega.toml
+	if [ -f "$profile" ] && ! cmp -s "$here/crates/vega/harness/vega.toml" "$profile"; then
+		die "$profile is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
+	fi
+fi
+[ "$workers" != claude ] || need_thurstack "$HOME/.claude/skills"
 
 added=
 if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$config"; then
@@ -184,8 +190,22 @@ fi
 
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
 manifest=$(jq -c --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
-	'.spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}' \
+	--arg workers "$([ "$harness" != vega ] || printf '%s' "$workers")" \
+	'.spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
+	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end' \
 	"$here/tasks/vega.json")
+
+add_profile() {
+	if [ -z "$profile" ] || [ -f "$profile" ]; then return 0; fi
+	mkdir -p "$(dirname "$profile")"
+	cp "$here/crates/vega/harness/vega.toml" "$profile"
+	if ! fleet --config "$config" version --json 2>/dev/null |
+		jq -e '.harnesses | index("vega")' >/dev/null; then
+		rm -f "$profile"
+		die "this Fleet does not take VEGA's harness profile: update Fleet (see README.md)"
+	fi
+	profiled=$profile
+}
 
 fleet_up_runs() {
 	[ "$(fleet --config "$config" version --json | jq -r '.manager.held')" = true ]
@@ -219,17 +239,23 @@ if get_vega; then
 		die "VEGA is already installed with another setup:
 $differs
   Run ./install.sh --uninstall first to replace it."
+	add_profile
 	if ! printf '%s' "$vega" | jq -e '.spec.dispatch' >/dev/null; then
 		printf '%s' "$vega" | jq '.spec.dispatch = true | del(.status)' |
 			fleet --config "$config" apply -f - >/dev/null
 	fi
 	echo "VEGA is already installed in $config."
 else
-	printf '%s' "$manifest" | fleet --config "$config" apply -f - --create-only >/dev/null
+	add_profile
+	if ! printf '%s' "$manifest" | fleet --config "$config" apply -f - --create-only >/dev/null; then
+		[ -z "$profiled" ] || rm -f "$profiled"
+		exit 1
+	fi
 	echo "Installed VEGA in $config: the Task vega runs $harness in $here/workspace."
+	[ "$harness" = "$workers" ] || echo "Its workers run $workers."
 fi
 [ -z "$added" ] || echo "Added forge hosts to the config:$added."
-[ -z "${profiled:-}" ] || echo "Added the harness profile $profiled."
+[ -z "$profiled" ] || echo "Added the harness profile $profiled."
 
 echo
 echo "Talk to VEGA:"
