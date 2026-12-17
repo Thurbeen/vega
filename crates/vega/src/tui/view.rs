@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use ratatui::Frame;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
@@ -24,8 +26,24 @@ struct Layout {
     card: Option<Card>,
 }
 
+pub(super) fn spins(task: &Task) -> bool {
+    !matches!(
+        task.state().as_str(),
+        "asks" | "shipped" | "stuck" | "failed" | "not-applicable" | "held" | "paused" | "idle"
+    )
+}
+
 impl Model {
     pub fn draw(&mut self, frame: &mut Frame) {
+        self.draw_at(frame, Instant::now());
+    }
+
+    pub fn draw_at(&mut self, frame: &mut Frame, now: Instant) {
+        self.dirty = false;
+        if self.screen == Screen::Main && !self.perms.is_empty() && self.shown.is_none() {
+            self.shown = Some(now);
+            self.quiet_since = self.quiet_since.max(now);
+        }
         let area = frame.area();
         (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
         let lines = match self.screen {
@@ -221,14 +239,34 @@ impl Model {
         line
     }
 
+    fn perm_title(&self) -> Option<(String, bool)> {
+        let asked = self.perms.front()?;
+        let count = if self.perms.len() > 1 {
+            format!(" · 1 of {}", self.perms.len())
+        } else {
+            String::new()
+        };
+        let named = format!("VEGA asks to use {}{count}", clean(&asked.tool));
+        if width(&named) <= self.w.max(6) - 5 {
+            return Some((named, true));
+        }
+        Some((format!("VEGA asks to use this tool{count}"), false))
+    }
+
     fn perm_body(&self) -> Option<(Vec<Line<'static>>, bool)> {
         let asked = self.perms.front()?;
         let tones = self.tones;
-        let mut lines: Vec<Line<'static>> =
-            wrap(&clean_lines(&asked.detail), self.w.saturating_sub(6))
+        let wide = self.w.saturating_sub(6);
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        if !self.perm_title()?.1 {
+            let name = wrap(&clean(&asked.tool), wide).into_iter();
+            lines.extend(name.map(|line| Line::from(span(tones.bold(), line))));
+        }
+        lines.extend(
+            wrap(&clean_lines(&asked.detail), wide)
                 .into_iter()
-                .map(|line| Line::from(span(tones.text(), line)))
-                .collect();
+                .map(|line| Line::from(span(tones.text(), line))),
+        );
         let room = self.h.saturating_sub(12).max(1);
         if lines.len() > room {
             let more = lines.len() - room + 1;
@@ -247,7 +285,13 @@ impl Model {
         let (mut body, readable) = self.perm_body()?;
         let whole = readable && top + body.len() + 4 <= self.h;
         let deny = [span(tones.needs(), "n"), span(tones.text(), " deny")];
-        let keys = if whole {
+        let keys = if whole && self.allowing.is_some() {
+            vec![span(tones.needs(), "allowing… any key cancels")]
+        } else if whole && self.hint {
+            let mut keys = vec![span(tones.needs(), "wait a moment, then press y once    ")];
+            keys.extend(deny);
+            keys
+        } else if whole {
             let mut keys = vec![
                 span(tones.needs(), "y"),
                 span(tones.text(), " allow once    "),
@@ -264,20 +308,14 @@ impl Model {
                 "Too long to show whole here, so it cannot be allowed.  ",
             )];
             keys.extend(deny);
+            if self.hint {
+                keys.push(span(tones.muted(), "    wait a moment, then press n once"));
+            }
             keys
         };
         body.push(blank());
         body.push(Line::from(keys));
-        let mut title = format!(
-            "VEGA asks to use {}",
-            self.perms
-                .front()
-                .map(|a| clean(&a.tool))
-                .unwrap_or_default()
-        );
-        if self.perms.len() > 1 {
-            title.push_str(&format!(" · 1 of {}", self.perms.len()));
-        }
+        let (title, _) = self.perm_title()?;
         Some(Card {
             lines: boxed(tones, &title, body, self.w, tones.needs()),
             whole,

@@ -21,9 +21,9 @@ fn describe(task: &Task, before: Option<&String>) -> String {
         return match task.artifact(&question.id) {
             Some(artifact) => {
                 let label = if artifact.label.is_empty() {
-                    "plan"
+                    "plan".to_owned()
                 } else {
-                    &artifact.label
+                    clean(&artifact.label)
                 };
                 format!(
                     "{name} asks about its {label} “{}”: ctrl+p opens it.",

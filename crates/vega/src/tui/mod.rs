@@ -70,6 +70,8 @@ pub struct Loaded {
 #[derive(Debug)]
 pub enum Msg {
     Tick,
+    At(Instant, Box<Msg>),
+    Stop(String),
     Resize(u16, u16),
     Focus(bool),
     Key(KeyEvent),
@@ -145,6 +147,12 @@ pub struct Model {
     input: input::Input,
     perms: VecDeque<Asked>,
     quiet_since: Instant,
+    shown: Option<Instant>,
+    allowing: Option<Instant>,
+    hint: bool,
+    down: bool,
+    dirty: bool,
+    fault: String,
     from_fleet: VecDeque<String>,
     pasted: String,
     hidden: bool,
@@ -208,6 +216,12 @@ impl Model {
             input: input::Input::default(),
             perms: VecDeque::new(),
             quiet_since: Instant::now(),
+            shown: None,
+            allowing: None,
+            hint: false,
+            down: false,
+            dirty: true,
+            fault: String::new(),
             from_fleet: VecDeque::new(),
             pasted: String::new(),
             hidden: false,
@@ -236,8 +250,16 @@ impl Model {
     }
 
     pub fn update_at(&mut self, msg: Msg, now: Instant) -> Vec<Effect> {
+        if !matches!(msg, Msg::Tick | Msg::At(..)) {
+            self.dirty = true;
+        }
         match msg {
-            Msg::Tick => self.on_tick(),
+            Msg::Tick => self.on_tick(now),
+            Msg::At(at, msg) => return self.update_at(*msg, at),
+            Msg::Stop(why) => {
+                self.fault = why;
+                self.quit();
+            }
             Msg::Resize(w, h) => (self.w, self.h) = (usize::from(w), usize::from(h)),
             Msg::Focus(on) => self.hidden = !on,
             Msg::Key(key) => self.on_key(key, now),
@@ -250,6 +272,7 @@ impl Model {
             Msg::AgentStarted(agent) => self.agent = Some(agent),
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
+                self.agent_down();
             }
             Msg::Agent(event) => self.on_agent(event, now),
             Msg::FleetMessage(text) => self.on_fleet_message(&text),
@@ -264,6 +287,14 @@ impl Model {
 
     pub fn farewell(&self) -> String {
         "✦ VEGA stands down. Your workers keep running in Fleet and nothing is lost. `vega` brings you back.".to_owned()
+    }
+
+    pub fn fault(&self) -> Option<&str> {
+        Some(self.fault.as_str()).filter(|why| !why.is_empty())
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.dirty
     }
 
     pub fn board(&self) -> &Board {
@@ -294,13 +325,32 @@ impl Model {
         self.cfg.home.state.setup_done || self.first_run_put_off
     }
 
-    fn on_tick(&mut self) {
+    fn on_tick(&mut self, now: Instant) {
+        let before = self.screen;
         self.frame = self.frame.wrapping_add(1);
         if self.frame.is_multiple_of(25) && self.ready() {
             self.load_board();
         }
         if self.screen == Screen::Splash {
             self.splash_tick();
+        }
+        self.settle_allow(now);
+        if self.moving() || self.screen != before {
+            self.dirty = true;
+        }
+    }
+
+    fn moving(&self) -> bool {
+        if self.cfg.still {
+            return false;
+        }
+        match self.screen {
+            Screen::Splash => !self.cfg.quiet,
+            Screen::Main => {
+                !(self.cfg.quiet || self.hidden)
+                    || self.busy && self.perms.is_empty()
+                    || self.board.workers.iter().any(view::spins)
+            }
         }
     }
 
@@ -318,6 +368,7 @@ impl Model {
             self.log.push(said);
         }
         self.scroll = 0;
+        self.dirty = true;
     }
 
     fn open_need(&mut self, index: usize) {

@@ -22,6 +22,7 @@ workspace = true
 
 [dependencies]
 crossterm = "0.29"
+ctrlc = { version = "3.5.4", features = ["termination"] }
 getrandom = "0.4.4"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 serde = { version = "1.0.230", features = ["derive"] }
