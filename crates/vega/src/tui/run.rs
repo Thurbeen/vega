@@ -150,7 +150,7 @@ impl Runner {
             *line = self.listen(link);
         }
         let Some(line) = line.as_ref() else {
-            return nobody();
+            return;
         };
         let mut payload = serde_json::Map::new();
         for (field, value) in [("session_id", session), ("prompt", prompt)] {

@@ -52,10 +52,30 @@ pub struct Line {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(from = "Kept")]
 pub struct Waiting {
     pub text: String,
-    #[serde(default)]
     pub told: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Kept {
+    Text(String),
+    Whole {
+        text: String,
+        #[serde(default)]
+        told: bool,
+    },
+}
+
+impl From<Kept> for Waiting {
+    fn from(kept: Kept) -> Self {
+        match kept {
+            Kept::Text(text) => Self { text, told: false },
+            Kept::Whole { text, told } => Self { text, told },
+        }
+    }
 }
 
 #[derive(Debug)]

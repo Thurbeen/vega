@@ -966,24 +966,105 @@ fn a_message_from_fleet_is_handed_to_the_model_as_data_one_turn_at_a_time() {
     );
 }
 
+fn proofs(effects: &[Effect]) -> Vec<String> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Signal {
+                state: Signal::Prompt,
+                prompt,
+                ..
+            } => Some(prompt.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
+    let desk = bare_desk();
+    std::fs::create_dir_all(desk.home("home")).expect("a home");
+    std::fs::write(
+        desk.home("home").join("from-fleet.json"),
+        r#"["kept by an older vega", {"text": "second", "told": true}]"#,
+    )
+    .expect("an older file");
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    let started = model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert_eq!(
+        proofs(&started),
+        ["kept by an older vega"],
+        "what an older VEGA kept is not read"
+    );
+    let failed = || {
+        Msg::Agent(Event::Failed {
+            text: "not signed in".to_owned(),
+            session: String::new(),
+        })
+    };
+    let after = model.update(failed());
+    assert!(
+        agent.sent().len() == 1 && proofs(&after).is_empty(),
+        "the next message was spent on an agent that fails: {:?}",
+        agent.sent()
+    );
+    let late = model.update(Msg::Told("kept by an older vega".to_owned()));
+    assert!(late.is_empty(), "{late:?}");
+    drop(model);
+
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    let started = model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert!(
+        proofs(&started).is_empty() && agent.sent()[0].contains("kept by an older vega"),
+        "a failed turn lost the message, or a proof that arrived late was not kept: {started:?}"
+    );
+    for round in 1..=2 {
+        model.update(failed());
+        model.update(letter('k'));
+        model.update(key(KeyCode::Enter));
+        model.update(Msg::Agent(Event::Done {
+            session: String::new(),
+        }));
+        assert!(
+            agent.sent().len() == 1 + 2 * round
+                && agent.sent()[2 * round].contains("kept by an older vega"),
+            "round {round}: a turn that worked did not bring the waiting message back: {:?}",
+            agent.sent()
+        );
+    }
+    model.update(failed());
+    assert!(
+        model
+            .log()
+            .iter()
+            .any(|line| line.text.contains("is set aside")),
+        "a message that fails every turn blocks the rest without a word"
+    );
+    model.update(letter('k'));
+    model.update(key(KeyCode::Enter));
+    let done = model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    assert!(
+        proofs(&done).is_empty()
+            && agent
+                .sent()
+                .last()
+                .is_some_and(|sent| sent.contains("second")),
+        "the message behind it never came: {:?}",
+        agent.sent()
+    );
+}
+
 #[test]
 fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
     let desk = bare_desk();
     let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
     model.update(Msg::Role(Role::Task, "the Task".to_owned()));
-    let proofs = |effects: &[Effect]| -> Vec<String> {
-        effects
-            .iter()
-            .filter_map(|effect| match effect {
-                Effect::Signal {
-                    state: Signal::Prompt,
-                    prompt,
-                    ..
-                } => Some(prompt.clone()),
-                _ => None,
-            })
-            .collect()
-    };
     let early = model.update(Msg::FleetMessage("before the agent".to_owned()));
     assert!(
         proofs(&early).is_empty(),

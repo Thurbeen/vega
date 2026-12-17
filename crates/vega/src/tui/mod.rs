@@ -248,6 +248,8 @@ pub struct Model {
     from_fleet: VecDeque<Waiting>,
     reading: Option<Waiting>,
     retold: u8,
+    refused: u8,
+    held: bool,
     pasted: String,
     opening: bool,
     hidden: bool,
@@ -324,6 +326,8 @@ impl Model {
             from_fleet: VecDeque::new(),
             reading: None,
             retold: 0,
+            refused: 0,
+            held: false,
             pasted: String::new(),
             opening: false,
             hidden: false,
@@ -373,6 +377,7 @@ impl Model {
             Msg::Role(role, note) => self.on_role(role, note),
             Msg::AgentStarted(agent) => {
                 self.agent = Some(agent);
+                self.held = false;
                 self.pump();
             }
             Msg::Told(text) => self.on_told(&text),
