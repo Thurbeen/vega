@@ -112,6 +112,9 @@ then tell your agent "Set up thurstack." and run this again
 }
 Assert-Thurstack (Join-Path $HOME '.agents/skills')
 
+if ($Harness -ceq 'vega' -and $IsMacOS) {
+    Die "VEGA's own program does not support macOS yet: it is released for Linux and Windows. Nothing was changed. Run this without -Harness vega to keep a coding agent as VEGA"
+}
 if ($Harness -ceq 'vega' -and -not (Get-Command vega -CommandType Application -ErrorAction SilentlyContinue)) {
     Die @"
 vega is not on PATH: download it for your system from

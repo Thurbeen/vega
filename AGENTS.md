@@ -19,7 +19,7 @@ right reason before fixing. Required gate: set FLEET_BIN to a Fleet v3 binary
 and have `jq` installed, then run `uv run --no-project python -m unittest
 discover -s tests -v` and `prek run --all-files`. Hooks run that same test.
 A change under `crates/` also passes the four cargo commands above; CI runs
-clippy and the tests on Linux, macOS and Windows.
+clippy and the tests on Linux and Windows; macOS runs apart, by hand or weekly.
 Do not skip integration because a binary is missing; report the blocker.
 
 Publish with thurstack's publish skill. Require an independent exact-head

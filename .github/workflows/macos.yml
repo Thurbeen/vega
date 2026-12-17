@@ -1,0 +1,59 @@
+name: macOS
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  FLEET_VERSION: "3.45.2"
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Rust clippy and tests (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-nextest
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Install Fleet
+        run: |
+          scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
+          echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
+      - name: Tests, against the real Fleet
+        run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci
+
+  package:
+    name: Release archive (aarch64-apple-darwin)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-aarch64-apple-darwin
+      - name: Build as the release does, pack and run it
+        run: |
+          VEGA_RELEASE_VERSION=0.0.0-ci cargo build --release --locked --target aarch64-apple-darwin -p vega --bin vega
+          scripts/ci/pack.sh v0.0.0-ci aarch64-apple-darwin target/aarch64-apple-darwin/release dist
+          name=vega-v0.0.0-ci-aarch64-apple-darwin
+          tar -xzf "dist/$name.tar.gz"
+          test "$("./$name/vega" version)" = "vega 0.0.0-ci"
+          test "$(ls "$name" | sort | tr '\n' ' ')" = "LICENSE vega vega.toml "
