@@ -21,13 +21,16 @@ test = false
 workspace = true
 
 [dependencies]
+crossterm = "0.29"
 getrandom = "0.4.4"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 thiserror = "2.0.21"
 toml = "1.2.3"
+unicode-width = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

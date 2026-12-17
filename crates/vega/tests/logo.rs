@@ -234,3 +234,48 @@ fn the_svg_matches_the_go_program_in_both_palettes() {
         assert_eq!(logo::svg(palette, animated) + "\n", want);
     }
 }
+
+fn sgr(tone: logo::Tone) -> &'static str {
+    match tone {
+        logo::Tone::Plain => "",
+        logo::Tone::Bold => "1",
+        logo::Tone::Dim => "2",
+        logo::Tone::Cyan => "36",
+        logo::Tone::Yellow => "33",
+        logo::Tone::Red => "31",
+        logo::Tone::BoldRed => "1;31",
+        logo::Tone::DimRed => "2;31",
+    }
+}
+
+fn written(cells: &[logo::Cell]) -> String {
+    let line: String = cells
+        .iter()
+        .map(|cell| match sgr(cell.tone) {
+            "" => cell.glyph.to_string(),
+            code => format!("\x1b[{code}m{}\x1b[0m", cell.glyph),
+        })
+        .collect();
+    line.trim_end_matches(' ').to_owned()
+}
+
+#[test]
+fn the_cells_a_screen_draws_are_the_same_logo_as_the_printed_one() {
+    for state in State::ALL {
+        for frame in (0..logo::START_FRAMES + 40).step_by(3) {
+            for (colour, depth) in [(true, Depth::Named), (false, Depth::Plain)] {
+                for size in [Size::Large, Size::Compact] {
+                    let cells: Vec<String> = logo::render_cells(size, frame, state, colour)
+                        .iter()
+                        .map(|row| written(row))
+                        .collect();
+                    assert_eq!(cells, logo::render(size, frame, state, depth));
+                }
+                assert_eq!(
+                    written(&logo::line_cells(frame, state, colour)),
+                    logo::line(frame, state, depth).trim_end_matches(' ')
+                );
+            }
+        }
+    }
+}

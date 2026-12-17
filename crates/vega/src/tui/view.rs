@@ -1,0 +1,349 @@
+use ratatui::Frame;
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
+
+use super::paint::{blank, boxed, cut, indent, span, width, wrap};
+use super::{Model, Screen, Who};
+use crate::fleet::{Role, Task};
+use crate::text::{clean, clean_lines};
+
+const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
+const HEAD: usize = 2;
+const FOOT: usize = 3;
+const WIDE_ENOUGH: usize = 44;
+const TALL_ENOUGH: usize = 14;
+
+struct Card {
+    lines: Vec<Line<'static>>,
+    whole: bool,
+}
+
+struct Layout {
+    body: usize,
+    status: Vec<Line<'static>>,
+    card: Option<Card>,
+}
+
+impl Model {
+    pub fn draw(&mut self, frame: &mut Frame) {
+        let area = frame.area();
+        (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
+        let lines = match self.screen {
+            Screen::Splash => self.splash_view(),
+            Screen::Main => self.main_view(),
+        };
+        let buffer = frame.buffer_mut();
+        for (y, line) in (area.y..area.bottom()).zip(&lines) {
+            buffer.set_line(area.x, y, line, area.width);
+        }
+    }
+
+    pub(super) fn request_shown_whole(&self) -> bool {
+        self.layout().card.is_some_and(|card| card.whole)
+    }
+
+    fn glyph(&self, task: &Task) -> Span<'static> {
+        let tones = self.tones;
+        match task.state().as_str() {
+            "asks" => span(tones.needs(), "?"),
+            "shipped" => span(tones.done(), "✔"),
+            "stuck" | "failed" => span(tones.error(), "✖"),
+            "not-applicable" => span(tones.muted(), "–"),
+            "held" | "paused" => span(tones.muted(), "⏸"),
+            "idle" => span(tones.muted(), "○"),
+            _ if self.cfg.still => span(tones.accent(), SPINNER[0]),
+            _ => span(
+                tones.accent(),
+                SPINNER[(self.frame as usize / 3) % SPINNER.len()],
+            ),
+        }
+    }
+
+    fn header(&self) -> Line<'static> {
+        let tones = self.tones;
+        let needs = self.board.needs.len();
+        let mut left = vec![Span::raw(" ")];
+        left.extend(self.logo_line(self.logo_state()));
+        left.push(span(tones.muted(), "  ·  "));
+        left.push(span(tones.text(), clean(&self.cfg.home.profile.name)));
+        let need_tone = if needs == 0 {
+            tones.muted()
+        } else {
+            tones.needs()
+        };
+        let mode = if self.mode.is_empty() {
+            "default"
+        } else {
+            &self.mode
+        };
+        let mut right = vec![
+            span(tones.muted(), format!("{} running · ", self.board.running)),
+            span(need_tone, format!("{needs} need you")),
+            span(tones.muted(), format!(" · {} done", self.board.done)),
+            span(
+                tones.muted(),
+                format!("   {} · {mode} ", clean(&self.agent_name())),
+            ),
+        ];
+        if !self.fleet_err.is_empty() {
+            right = vec![
+                span(
+                    tones.error(),
+                    format!("Fleet unreadable: {}", cut(&self.fleet_err, 50)),
+                ),
+                Span::raw(" "),
+            ];
+        }
+        let used = |spans: &[Span]| spans.iter().map(Span::width).sum::<usize>();
+        if used(&left) + used(&right) > self.w {
+            right = vec![span(tones.needs(), format!("{needs} need you "))];
+        }
+        let gap = self.w.saturating_sub(used(&left) + used(&right)).max(1);
+        left.push(Span::raw(" ".repeat(gap)));
+        left.extend(right);
+        Line::from(left)
+    }
+
+    fn conversation(&self, wide: usize, tall: usize) -> Vec<Line<'static>> {
+        let tones = self.tones;
+        let mut lines = Vec::new();
+        if self.log.is_empty() {
+            let hint = "Nothing said yet. Type below, or press ctrl+p when a worker needs you.";
+            for line in wrap(hint, wide.saturating_sub(1)) {
+                lines.push(Line::from(span(tones.muted(), line)));
+            }
+        }
+        for entry in &self.log {
+            let (style, mark) = match entry.who {
+                Who::You => (tones.accent(), "❯ "),
+                Who::Note => (tones.needs(), "◆ "),
+                Who::Tool => (tones.muted(), "⚙ "),
+                Who::Error => (tones.error(), "✖ "),
+                Who::Vega | Who::Arriving => (tones.text(), "  "),
+            };
+            let style = if entry.old { tones.muted() } else { style };
+            for (index, line) in wrap(&entry.text, wide.saturating_sub(3))
+                .into_iter()
+                .enumerate()
+            {
+                let mark = if index == 0 { mark } else { "  " };
+                lines.push(Line::from(span(style, format!("{mark}{line}"))));
+            }
+            lines.push(blank());
+        }
+        if self.busy && self.perms.is_empty() {
+            let dots = if self.cfg.still {
+                "…".to_owned()
+            } else {
+                "·".repeat(1 + (self.frame as usize / 4) % 3)
+            };
+            lines.push(Line::from(span(
+                tones.muted(),
+                format!("  VEGA is thinking {dots}"),
+            )));
+        }
+        let end = lines.len().saturating_sub(self.scroll);
+        let start = end.saturating_sub(tall);
+        lines.drain(end..);
+        lines.drain(..start);
+        lines
+    }
+
+    fn need_text(&self, index: usize, wide: usize) -> Line<'static> {
+        let tones = self.tones;
+        let need = &self.board.needs[index];
+        let asks = need.kind == "question";
+        let style = if asks { tones.needs() } else { tones.error() };
+        let mut what = match (asks, need.artifact.is_empty()) {
+            (true, true) => "asks".to_owned(),
+            (true, false) => format!("asks on its {}", clean(&need.artifact)),
+            (false, _) => clean(&need.kind),
+        };
+        if !asks && !need.text.is_empty() {
+            what = format!("{what}: {}", clean(&need.text));
+        }
+        let mark = if self.side_focus && index == self.side_idx {
+            span(tones.cursor(), "▸ ")
+        } else if asks {
+            span(style, "? ")
+        } else {
+            span(style, "✖ ")
+        };
+        let name = cut(&clean(&need.task), wide.saturating_sub(4).max(4));
+        let rest = wide.saturating_sub(2 + width(&name) + 1);
+        Line::from(vec![
+            mark,
+            span(style.add_modifier(Modifier::BOLD), name),
+            span(tones.muted(), format!(" {}", cut(&what, rest))),
+        ])
+    }
+
+    fn need_strip(&self, wide: usize, most: usize) -> Vec<Line<'static>> {
+        let needs = self.board.needs.len();
+        let first = if self.side_focus && needs > most {
+            self.side_idx.min(needs + 1 - most)
+        } else {
+            0
+        };
+        let mut out = Vec::new();
+        for index in first..needs {
+            if out.len() == most - 1 && needs - index > 1 {
+                out.push(Line::from(span(
+                    self.tones.muted(),
+                    format!("  and {} more · tab, then ↑↓", needs - index),
+                )));
+                break;
+            }
+            out.push(self.need_text(index, wide));
+        }
+        out
+    }
+
+    fn worker_line(&self, wide: usize) -> Line<'static> {
+        let tones = self.tones;
+        if self.board.workers.is_empty() {
+            return Line::from(span(tones.muted(), "no workers in the field"));
+        }
+        let mut line = Line::default();
+        for (index, task) in self.board.workers.iter().enumerate() {
+            let name = clean(task.name());
+            if line.width() + 2 + width(&name) + 3 > wide {
+                let left = self.board.workers.len() - index;
+                line.spans.push(span(tones.muted(), format!("  +{left}")));
+                break;
+            }
+            if index > 0 {
+                line.spans.push(Span::raw("   "));
+            }
+            line.spans.push(self.glyph(task));
+            line.spans.push(span(tones.muted(), format!(" {name}")));
+        }
+        line
+    }
+
+    fn perm_body(&self) -> Option<(Vec<Line<'static>>, bool)> {
+        let asked = self.perms.front()?;
+        let tones = self.tones;
+        let mut lines: Vec<Line<'static>> =
+            wrap(&clean_lines(&asked.detail), self.w.saturating_sub(6))
+                .into_iter()
+                .map(|line| Line::from(span(tones.text(), line)))
+                .collect();
+        let room = self.h.saturating_sub(12).max(1);
+        if lines.len() > room {
+            let more = lines.len() - room + 1;
+            lines.truncate(room - 1);
+            lines.push(Line::from(span(
+                tones.muted(),
+                format!("… {more} more lines"),
+            )));
+            return Some((lines, false));
+        }
+        Some((lines, self.w >= WIDE_ENOUGH && self.h >= TALL_ENOUGH))
+    }
+
+    fn card(&self, top: usize) -> Option<Card> {
+        let tones = self.tones;
+        let (mut body, readable) = self.perm_body()?;
+        let whole = readable && top + body.len() + 4 <= self.h;
+        let deny = [span(tones.needs(), "n"), span(tones.text(), " deny")];
+        let keys = if whole {
+            let mut keys = vec![
+                span(tones.needs(), "y"),
+                span(tones.text(), " allow once    "),
+            ];
+            keys.extend(deny);
+            keys.push(span(
+                tones.muted(),
+                "    Typed keys only: pasted text never approves.",
+            ));
+            keys
+        } else {
+            let mut keys = vec![span(
+                tones.error(),
+                "Too long to show whole here, so it cannot be allowed.  ",
+            )];
+            keys.extend(deny);
+            keys
+        };
+        body.push(blank());
+        body.push(Line::from(keys));
+        let mut title = format!(
+            "VEGA asks to use {}",
+            self.perms
+                .front()
+                .map(|a| clean(&a.tool))
+                .unwrap_or_default()
+        );
+        if self.perms.len() > 1 {
+            title.push_str(&format!(" · 1 of {}", self.perms.len()));
+        }
+        Some(Card {
+            lines: boxed(tones, &title, body, self.w, tones.needs()),
+            whole,
+        })
+    }
+
+    fn status(&self) -> Vec<Line<'static>> {
+        let wide = self.w.saturating_sub(4);
+        let mut status = vec![blank()];
+        status.extend(
+            self.need_strip(wide, 3)
+                .into_iter()
+                .chain([self.worker_line(wide)])
+                .map(|line| indent("  ", line)),
+        );
+        status
+    }
+
+    fn layout(&self) -> Layout {
+        let mut status = self.status();
+        let asked = self.perm_body().map_or(0, |(body, _)| body.len() + 4);
+        let fixed = HEAD + FOOT + asked;
+        if asked > 0 && fixed + status.len() > self.h {
+            status.clear();
+        }
+        let least = if asked > 0 { 0 } else { 3 };
+        let body = self.h.saturating_sub(fixed + status.len()).max(least);
+        let card = self.card(HEAD + body + status.len());
+        Layout { body, status, card }
+    }
+
+    fn foot(&self) -> [Line<'static>; 3] {
+        let tones = self.tones;
+        let hint = if self.side_focus {
+            "↑↓ choose · enter open · esc back to typing"
+        } else {
+            "enter send · tab needs · ctrl+p open plan · ctrl+c leave"
+        };
+        let mut last = vec![Span::raw("  ")];
+        match self.role {
+            Some(Role::Reader) => last.push(span(
+                tones.needs(),
+                "reading only · not the Fleet Task · ctrl+o opens the real VEGA · ",
+            )),
+            Some(Role::Scratch) => last.push(span(tones.muted(), "scratch store · ")),
+            Some(Role::Task) | None => {}
+        }
+        last.push(span(tones.muted(), hint));
+        let room = self.w.saturating_sub(8).max(10);
+        [
+            Line::from(span(tones.muted(), "─".repeat(self.w))),
+            indent("  ", Line::from(self.input.view(tones, room))),
+            Line::from(last),
+        ]
+    }
+
+    pub(super) fn main_view(&self) -> Vec<Line<'static>> {
+        let layout = self.layout();
+        let wide = self.w.saturating_sub(4).min(104);
+        let said = self.conversation(wide + 3, layout.body);
+        let mut out = vec![self.header(), blank()];
+        out.extend(vec![blank(); layout.body - said.len()]);
+        out.extend(said.into_iter().map(|line| indent("  ", line)));
+        out.extend(layout.status);
+        out.extend(layout.card.into_iter().flat_map(|card| card.lines));
+        out.extend(self.foot());
+        out
+    }
+}

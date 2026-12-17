@@ -1,0 +1,163 @@
+use std::time::Instant;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{Model, Screen, Signal, Who};
+use crate::fleet::Role;
+use crate::text::clean;
+
+fn chord(key: &KeyEvent, letter: char) -> bool {
+    key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char(letter)
+}
+
+fn typed(key: &KeyEvent) -> Option<char> {
+    let held = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER;
+    match key.code {
+        KeyCode::Char(c) if !key.modifiers.intersects(held) => Some(c),
+        _ => None,
+    }
+}
+
+fn written(key: &KeyEvent) -> Option<char> {
+    let alt_gr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    match key.code {
+        KeyCode::Char(c) if key.modifiers.contains(alt_gr) => Some(c),
+        _ => typed(key),
+    }
+}
+
+fn words(text: &str) -> Vec<&str> {
+    text.split_whitespace().collect()
+}
+
+impl Model {
+    pub(super) fn on_key(&mut self, key: KeyEvent, now: Instant) {
+        if chord(&key, 'c') {
+            self.quit();
+            return;
+        }
+        match self.screen {
+            Screen::Splash => self.leave_splash(),
+            Screen::Main if self.perms.is_empty() => self.main_key(key),
+            Screen::Main => self.approval_key(key, now),
+        }
+    }
+
+    pub(super) fn on_paste(&mut self, text: &str, now: Instant) {
+        if self.screen != Screen::Main {
+            return;
+        }
+        if !self.perms.is_empty() {
+            self.quiet_since = now;
+            return;
+        }
+        if self.side_focus {
+            return;
+        }
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.input.insert(&text);
+        self.pasted.push_str(&text);
+    }
+
+    fn approval_key(&mut self, key: KeyEvent, now: Instant) {
+        let verdict = match (typed(&key), key.code) {
+            (Some('y'), _) => Some(true),
+            (Some('n'), _) | (_, KeyCode::Esc) => Some(false),
+            _ => None,
+        };
+        let settled = now.saturating_duration_since(self.quiet_since) >= self.cfg.guard;
+        let (Some(allow), true) = (verdict, settled) else {
+            self.quiet_since = now;
+            return;
+        };
+        if allow && !self.request_shown_whole() {
+            return;
+        }
+        let Some(asked) = self.perms.pop_front() else {
+            return;
+        };
+        let decided = match &mut self.agent {
+            Some(agent) => agent.decide(&asked.id, allow),
+            None => Ok(()),
+        };
+        if let Err(why) = decided {
+            self.say(Who::Error, &why.to_string());
+        }
+        let verdict = if allow { "allowed once" } else { "denied" };
+        let text = format!("{} {verdict} by you", clean(&asked.tool));
+        self.say(Who::Tool, &text);
+        self.quiet_since = now;
+    }
+
+    fn main_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Tab => {
+                if !self.board.needs.is_empty() {
+                    self.side_focus = !self.side_focus;
+                }
+            }
+            _ if chord(&key, 'p') => self.open_need(self.side_idx),
+            _ if chord(&key, 'o') => self.open_real(),
+            KeyCode::PageUp => self.scroll += 5,
+            KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(5),
+            _ if self.side_focus => self.side_key(key),
+            KeyCode::Enter => self.send_typed(),
+            _ => self.edit(key),
+        }
+    }
+
+    fn side_key(&mut self, key: KeyEvent) {
+        let last = self.board.needs.len().saturating_sub(1);
+        match (key.code, typed(&key)) {
+            (KeyCode::Up, _) | (_, Some('k')) => self.side_idx = self.side_idx.saturating_sub(1),
+            (KeyCode::Down, _) | (_, Some('j')) => self.side_idx = (self.side_idx + 1).min(last),
+            (KeyCode::Enter, _) => self.open_need(self.side_idx),
+            (KeyCode::Esc, _) => self.side_focus = false,
+            _ => {}
+        }
+    }
+
+    fn send_typed(&mut self) {
+        let mut text = self.input.value().trim().to_owned();
+        let raw = std::mem::take(&mut self.pasted);
+        let raw = raw.trim();
+        if !raw.is_empty() && words(raw) == words(&text) {
+            text = raw.to_owned();
+        }
+        if self.agent.is_none() && self.role == Some(Role::Reader) && !text.is_empty() {
+            self.say(
+                Who::Note,
+                "This window only reads Fleet. ctrl+o opens the real VEGA, where you can talk.",
+            );
+            self.input.clear();
+            return;
+        }
+        if text.is_empty() || self.busy || self.agent.is_none() {
+            return;
+        }
+        self.input.clear();
+        self.say(Who::You, &text);
+        self.signal(Signal::Prompt, &text);
+        self.turn(&text);
+    }
+
+    fn edit(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Backspace => self.input.backspace(),
+            KeyCode::Delete => self.input.delete(),
+            KeyCode::Left => self.input.left(),
+            KeyCode::Right => self.input.right(),
+            KeyCode::Home => self.input.home(),
+            KeyCode::End => self.input.end(),
+            _ if chord(&key, 'a') => self.input.home(),
+            _ if chord(&key, 'e') => self.input.end(),
+            _ if chord(&key, 'u') => self.input.cut_before(),
+            _ if chord(&key, 'w') => self.input.cut_word(),
+            _ => {
+                if let Some(c) = written(&key) {
+                    self.input.insert(c.encode_utf8(&mut [0; 4]));
+                }
+            }
+        }
+    }
+}

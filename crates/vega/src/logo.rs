@@ -43,6 +43,76 @@ pub enum Depth {
     True,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Bold,
+    Dim,
+    Cyan,
+    Yellow,
+    Red,
+    BoldRed,
+    DimRed,
+}
+
+impl Tone {
+    fn of(role: &str) -> Self {
+        match role {
+            "36" => Self::Cyan,
+            "33" => Self::Yellow,
+            "1;31" => Self::BoldRed,
+            "31" => Self::Red,
+            "2;31" => Self::DimRed,
+            "2" => Self::Dim,
+            "1" => Self::Bold,
+            _ => Self::Plain,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cell {
+    pub glyph: char,
+    pub tone: Tone,
+}
+
+impl Cell {
+    const BLANK: Self = Self {
+        glyph: ' ',
+        tone: Tone::Plain,
+    };
+
+    fn plain(glyph: char) -> Self {
+        Self {
+            glyph,
+            tone: Tone::Plain,
+        }
+    }
+
+    fn named(colour: bool, of: Rgb, glyph: char) -> Self {
+        match named(of) {
+            _ if !colour => Self::plain(glyph),
+            "" => Self::BLANK,
+            role => Self {
+                glyph,
+                tone: Tone::of(role),
+            },
+        }
+    }
+
+    fn halves(colour: bool, top: Option<Rgb>, bottom: Option<Rgb>) -> Self {
+        match (top, bottom) {
+            (None, None) => Self::BLANK,
+            (Some(_), Some(_)) if !colour => Self::plain('█'),
+            (Some(top), Some(bottom)) if named(top).is_empty() => Self::named(colour, bottom, '▄'),
+            (Some(top), Some(bottom)) if named(bottom).is_empty() => Self::named(colour, top, '▀'),
+            (Some(top), Some(_)) => Self::named(colour, top, '█'),
+            (Some(top), None) => Self::named(colour, top, '▀'),
+            (None, Some(bottom)) => Self::named(colour, bottom, '▄'),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rgb {
     pub r: f64,
@@ -385,6 +455,17 @@ impl Canvas {
         }
     }
 
+    fn cells(&self, colour: bool) -> Vec<Vec<Cell>> {
+        self.px
+            .chunks(2)
+            .map(|rows| {
+                (0..self.w)
+                    .map(|x| Cell::halves(colour, rows[0][x], rows.get(1).and_then(|row| row[x])))
+                    .collect()
+            })
+            .collect()
+    }
+
     fn lines(&self, depth: Depth) -> Vec<String> {
         self.px
             .chunks(2)
@@ -422,6 +503,10 @@ fn cell(depth: Depth, top: Option<Rgb>, bottom: Option<Rgb>) -> String {
 
 pub fn render(size: Size, frame: u32, state: State, depth: Depth) -> Vec<String> {
     forge(raster_for(size), frame, state, &REFERENCE).lines(depth)
+}
+
+pub fn render_cells(size: Size, frame: u32, state: State, colour: bool) -> Vec<Vec<Cell>> {
+    forge(raster_for(size), frame, state, &REFERENCE).cells(colour)
 }
 
 fn forge(r: &Raster, frame: u32, state: State, p: &Palette) -> Canvas {
@@ -511,6 +596,24 @@ pub fn line(frame: u32, state: State, depth: Depth) -> String {
             out.push(' ');
         }
         out.push_str(&paint(depth, Some(col), None, letter));
+    }
+    out
+}
+
+pub fn line_cells(frame: u32, state: State, colour: bool) -> Vec<Cell> {
+    let p = &REFERENCE;
+    let core = mix(p.muted, state_colour(p, state), pulse(state, frame));
+    let mut out = vec![Cell::named(colour, core, '◆'), Cell::BLANK];
+    for (i, letter) in ['V', 'E', 'G', 'A'].into_iter().enumerate() {
+        let col = mix(
+            mix(p.text, p.border, 0.2),
+            mix(p.error, p.needs, 0.4),
+            i as f64 / 5.0,
+        );
+        if i > 0 {
+            out.push(Cell::BLANK);
+        }
+        out.push(Cell::named(colour, col, letter));
     }
     out
 }
