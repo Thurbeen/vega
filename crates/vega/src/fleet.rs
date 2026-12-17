@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -157,6 +157,7 @@ pub enum Role {
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const ATTACH_WAIT: Duration = Duration::from_secs(75);
+const PIPE_GRACE: Duration = Duration::from_secs(2);
 
 impl Task {
     pub fn name(&self) -> &str {
@@ -354,13 +355,15 @@ impl Client {
             .spawn()
             .map_err(Error::Start)?;
         let drain = |pipe: Option<Box<dyn Read + Send>>| {
+            let (done, read) = mpsc::channel();
             thread::spawn(move || {
                 let mut all = Vec::new();
                 if let Some(mut pipe) = pipe {
                     let _ = pipe.read_to_end(&mut all);
                 }
-                all
-            })
+                let _ = done.send(all);
+            });
+            read
         };
         let out = drain(
             child
@@ -375,22 +378,23 @@ impl Client {
                 .map(|p| Box::new(p) as Box<dyn Read + Send>),
         );
         let deadline = Instant::now() + wait;
+        let slow = || Error::Slow {
+            verb: verb.clone(),
+            seconds: wait.as_secs(),
+        };
         let status = loop {
-            match child.try_wait()? {
-                Some(status) => break status,
-                None if Instant::now() >= deadline => {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
+                ended => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(Error::Slow {
-                        verb,
-                        seconds: wait.as_secs(),
-                    });
+                    return Err(ended.err().map_or_else(slow, Error::Io));
                 }
-                None => thread::sleep(Duration::from_millis(15)),
             }
         };
-        let out = out.join().unwrap_or_default();
-        let err = err.join().unwrap_or_default();
+        let out = out.recv_timeout(PIPE_GRACE).map_err(|_| slow())?;
+        let err = err.recv_timeout(PIPE_GRACE).map_err(|_| slow())?;
         if !status.success() {
             let why = clean(String::from_utf8_lossy(&err).trim());
             return Err(Error::Refused { verb, why });
@@ -591,13 +595,20 @@ pub fn read_workspace_file(
             last = Error::Outside;
             continue;
         }
-        let info = fs::symlink_metadata(&real)?;
+        let Ok(info) = fs::symlink_metadata(&real) else {
+            continue;
+        };
         if !info.is_file() || info.len() > limit {
             last = Error::NotAFile;
             continue;
         }
         let mut raw = Vec::new();
-        fs::File::open(&real)?.take(limit).read_to_end(&mut raw)?;
+        let Ok(file) = fs::File::open(&real) else {
+            continue;
+        };
+        if file.take(limit).read_to_end(&mut raw).is_err() {
+            continue;
+        }
         return Ok((raw, real));
     }
     Err(last)

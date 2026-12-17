@@ -20,14 +20,12 @@ fn strip(s: &str, keep_lines: bool) -> String {
 fn unsafe_to_show(c: char) -> bool {
     let n = c as u32;
     n < 0x20
-        || n == 0x7f
-        || (0x80..0xa0).contains(&n)
-        || n == 0x2028
-        || n == 0x2029
-        || (0x202a..=0x202e).contains(&n)
-        || (0x2066..=0x2069).contains(&n)
-        || (0x200b..=0x200f).contains(&n)
-        || n == 0xfeff
+        || (0x7f..0xa0).contains(&n)
+        || matches!(n, 0xad | 0x61c | 0x180e | 0x200b | 0x200e | 0x200f | 0xfeff)
+        || (0x2028..=0x202e).contains(&n)
+        || (0x2060..=0x206f).contains(&n)
+        || (0xfff9..=0xfffb).contains(&n)
+        || (0xe0000..=0xe007f).contains(&n)
 }
 
 pub fn quote(s: &str) -> String {
