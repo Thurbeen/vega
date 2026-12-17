@@ -1,6 +1,7 @@
 pub mod core;
 pub mod fleet;
 pub mod home;
+pub mod logo;
 pub mod paths;
 pub mod plan;
 pub mod text;
