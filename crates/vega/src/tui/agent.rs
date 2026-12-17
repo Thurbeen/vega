@@ -213,7 +213,9 @@ impl Model {
     fn end_turn(&mut self, failed: Option<String>, session: String) {
         self.busy = false;
         self.held = failed.is_some();
+        let read = self.reading.is_some();
         self.keep_read(failed.is_some());
+        self.worked = failed.is_none() || (self.worked && !read);
         self.drop_requests();
         for entry in &mut self.log {
             if entry.who == Who::Arriving {
@@ -232,8 +234,12 @@ impl Model {
         self.keep_session(session);
         if self.held && !self.from_fleet.is_empty() {
             let said = format!(
-                "{} from Fleet wait for a turn that works: the next message from Fleet, or yours, tries again.",
-                count(self.from_fleet.len(), "message", "messages")
+                "{} for a turn that works: the next message from Fleet, or yours, tries again.",
+                count(
+                    self.from_fleet.len(),
+                    "message from Fleet waits",
+                    "messages from Fleet wait"
+                )
             );
             self.say(Who::Note, &said);
         }
@@ -302,7 +308,11 @@ impl Model {
         let Some(read) = self.reading.take() else {
             return;
         };
-        self.refused = if failed { self.refused + 1 } else { 0 };
+        self.refused = match (failed, self.refused == 0 || self.worked) {
+            (false, _) => 0,
+            (true, true) => self.refused + 1,
+            (true, false) => self.refused,
+        };
         if failed && self.refused < REFUSED {
             self.from_fleet.push_front(read);
         } else if failed {

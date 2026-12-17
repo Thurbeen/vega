@@ -1029,6 +1029,30 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         proofs(&started).is_empty() && agent.sent()[0].contains("kept by an older vega"),
         "a failed turn lost the message, or a proof that arrived late was not kept: {started:?}"
     );
+    model.update(failed());
+    for arrival in 1..=4 {
+        model.update(Msg::FleetMessage(format!("arrival {arrival}")));
+        assert!(
+            agent.sent().len() == 1 + arrival
+                && agent.sent()[arrival].contains("kept by an older vega"),
+            "arrival {arrival}: a new message from Fleet did not offer the waiting one again: {:?}",
+            agent.sent()
+        );
+        model.update(failed());
+    }
+    assert!(
+        !model
+            .log()
+            .iter()
+            .any(|line| line.text.contains("is dropped")),
+        "an agent that fails every turn cost a message"
+    );
+    drop(model);
+
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    model.update(Msg::AgentStarted(Box::new(agent.clone())));
     for round in 1..=2 {
         model.update(failed());
         model.update(letter('k'));
