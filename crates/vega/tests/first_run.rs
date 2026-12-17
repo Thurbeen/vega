@@ -290,6 +290,7 @@ fn pressing_enter_at_every_step_ends_in_a_working_vega() {
         "the agent chosen by default did not answer: {:?}",
         model.log()
     );
+    show(&mut model, 120, 34);
     let effects = model.update(letter('n'));
     desk.perform(effects);
 

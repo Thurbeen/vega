@@ -96,14 +96,27 @@ impl Model {
         self.heard = false;
         match self.agent_options(role, resume) {
             Ok(options) => {
+                self.down = false;
                 self.out.push(Effect::StartAgent { name, options });
                 self.signal(Signal::Idle, "");
             }
-            Err(why) => self.say(
-                Who::Error,
-                &format!("VEGA could not open the agent's folder: {why}"),
-            ),
+            Err(why) => {
+                self.say(
+                    Who::Error,
+                    &format!("VEGA could not open the agent's folder: {why}"),
+                );
+                self.agent_down();
+            }
         }
+    }
+
+    pub(super) fn agent_down(&mut self) {
+        self.down = true;
+        self.cfg.home.unlock();
+        self.say(
+            Who::Note,
+            "No agent is running here. This window let go of VEGA's home, so VEGA can be started again.",
+        );
     }
 
     pub(super) fn signal(&mut self, state: Signal, prompt: &str) {
@@ -192,6 +205,7 @@ impl Model {
 
     fn end_turn(&mut self, failed: Option<String>, session: String) {
         self.busy = false;
+        self.drop_requests();
         for entry in &mut self.log {
             if entry.who == Who::Arriving {
                 entry.who = Who::Vega;
@@ -218,6 +232,7 @@ impl Model {
             return;
         }
         self.agent = None;
+        self.drop_requests();
         if self.resumed && !self.heard {
             let name = self.agent_name();
             self.cfg.home.state.sessions.remove(&name);
@@ -227,6 +242,7 @@ impl Model {
             return;
         }
         self.busy = false;
+        self.down = true;
         let said = if why.is_empty() {
             String::new()
         } else {

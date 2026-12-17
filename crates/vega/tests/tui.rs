@@ -133,6 +133,7 @@ impl Desk {
 struct Recorder {
     sent: Arc<Mutex<Vec<String>>>,
     decided: Arc<Mutex<Vec<bool>>>,
+    broken: Arc<Mutex<bool>>,
 }
 
 impl Recorder {
@@ -162,6 +163,9 @@ impl Agent for Recorder {
     }
 
     fn decide(&mut self, _id: &str, allow: bool) -> core::Result<()> {
+        if *self.broken.lock().expect("the switch") {
+            return Err(core::Error::Stopped);
+        }
         self.decided.lock().expect("the record").push(allow);
         Ok(())
     }
@@ -192,6 +196,14 @@ fn asks(id: &str, tool: &str, detail: &str) -> Msg {
 fn draw(model: &mut Model, w: u16, h: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a terminal");
     terminal.draw(|frame| model.draw(frame)).expect("a frame");
+    terminal.backend().buffer().clone()
+}
+
+fn draw_at(model: &mut Model, w: u16, h: u16, at: Instant) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a terminal");
+    terminal
+        .draw(|frame| model.draw_at(frame, at))
+        .expect("a frame");
     terminal.backend().buffer().clone()
 }
 
@@ -373,6 +385,7 @@ fn only_a_typed_key_approves_a_tool() {
         "an unrelated key answered the approval"
     );
     model.update(letter('y'));
+    model.update(Msg::Tick);
     assert_eq!(model.asked().count(), 0);
     assert_eq!(agent.decided(), [true]);
     let last = model.log().last().expect("a line");
@@ -389,7 +402,7 @@ fn a_pasted_y_never_approves() {
     let agent = Recorder::attach(&mut model);
     let shown = Instant::now();
     model.update_at(asks("p1", "Bash", "rm -rf build"), shown);
-    draw(&mut model, 120, 34);
+    draw_at(&mut model, 120, 34, shown);
     for (minutes, pasted) in [(1, "y"), (2, "y\n"), (3, "yes please"), (4, "\u{1b}")] {
         model.update_at(
             Msg::Paste(pasted.to_owned()),
@@ -403,6 +416,7 @@ fn a_pasted_y_never_approves() {
     );
     assert!(agent.sent().is_empty());
     model.update_at(letter('y'), shown + HOUR);
+    model.update_at(Msg::Tick, shown + 2 * HOUR);
     assert_eq!(agent.decided(), [true]);
 }
 
@@ -417,34 +431,51 @@ fn an_approval_waits_until_the_keyboard_has_been_quiet() {
     let shown = Instant::now();
     let at = |ms: u64| shown + Duration::from_millis(ms);
     model.update_at(asks("p1", "Bash", "rm -rf build"), shown);
-    draw(&mut model, 120, 34);
+    draw_at(&mut model, 120, 34, shown);
     for (ms, c) in [(100, 'y'), (350, ' '), (700, 'y'), (1050, 'y'), (1440, 'y')] {
         model.update_at(letter(c), at(ms));
+        model.update_at(Msg::Tick, at(ms + 1));
         assert!(
             agent.decided().is_empty(),
             "a key typed {ms} ms into a sentence approved"
         );
     }
+    model.update_at(Msg::Tick, at(1900));
     model.update_at(letter('x'), at(2000));
     model.update_at(letter('y'), at(2300));
+    model.update_at(Msg::Tick, at(2699));
     assert!(
         agent.decided().is_empty(),
         "a key that is no answer must restart the wait"
     );
     model.update_at(letter('y'), at(2700));
+    model.update_at(Msg::Tick, at(3099));
+    assert!(agent.decided().is_empty(), "allowed before the wait ended");
+    model.update_at(Msg::Tick, at(3100));
     assert_eq!(agent.decided(), [true]);
 
     model.update_at(asks("p2", "Bash", "ls"), at(5000));
     model.update_at(asks("p3", "Bash", "pwd"), at(5001));
+    draw_at(&mut model, 120, 34, at(5000));
     model.update_at(letter('n'), at(5400));
     assert_eq!(agent.decided(), [true, false]);
-    model.update_at(letter('y'), at(5500));
+    model.update_at(letter('y'), at(5900));
+    model.update_at(Msg::Tick, at(6400));
     assert_eq!(
         agent.decided(),
         [true, false],
-        "the answer to one request also answered the next"
+        "the answer to one request also answered the next, not yet drawn"
     );
-    model.update_at(letter('y'), at(5900));
+    draw_at(&mut model, 120, 34, at(6400));
+    model.update_at(letter('y'), at(6500));
+    model.update_at(Msg::Tick, at(7000));
+    assert_eq!(
+        agent.decided(),
+        [true, false],
+        "a key typed as the card appeared answered it"
+    );
+    model.update_at(letter('y'), at(7100));
+    model.update_at(Msg::Tick, at(7500));
     assert_eq!(agent.decided(), [true, false, true]);
 }
 
@@ -469,6 +500,7 @@ fn an_approval_shows_the_whole_request_or_cannot_be_allowed() {
     );
     assert!(!view.contains("allow once"), "{view}");
     model.update_at(letter('y'), shown + 2 * HOUR);
+    model.update_at(Msg::Tick, shown + 3 * HOUR + HOUR / 2);
     assert!(
         agent.decided().is_empty(),
         "a request that could not be shown whole was allowed"
@@ -481,6 +513,7 @@ fn an_approval_shows_the_whole_request_or_cannot_be_allowed() {
         "the second request must follow, with every field:\n{view}"
     );
     model.update_at(letter('y'), shown + 6 * HOUR);
+    model.update_at(Msg::Tick, shown + 8 * HOUR);
     assert_eq!(agent.decided(), [false, true]);
 }
 
@@ -507,6 +540,7 @@ fn an_approval_cannot_be_allowed_in_a_window_too_small_to_show_it() {
     for (w, h) in [(30, 30), (100, 8), (43, 14), (44, 13)] {
         draw(&mut model, w, h);
         model.update(letter('y'));
+        model.update(Msg::Tick);
         assert!(
             agent.decided().is_empty(),
             "a {w}x{h} window allowed a request it cannot show"
@@ -522,7 +556,301 @@ fn an_approval_cannot_be_allowed_in_a_window_too_small_to_show_it() {
         lines.join("\n")
     );
     model.update(letter('y'));
+    model.update(Msg::Tick);
     assert_eq!(agent.decided(), [true]);
+}
+
+#[test]
+fn a_y_allows_only_when_nothing_follows_it() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let agent = Recorder::attach(&mut model);
+    let shown = Instant::now();
+    let at = |ms: u64| shown + Duration::from_millis(ms);
+    model.update_at(asks("p1", "Bash", "rm -rf build"), shown);
+    draw_at(&mut model, 120, 34, shown);
+    for (ms, c) in [(1000, 'y'), (1050, 'e'), (1100, 's')] {
+        model.update_at(letter(c), at(ms));
+        model.update_at(Msg::Tick, at(ms + 20));
+    }
+    for (ms, c) in [(5000, 'y'), (5001, 'o'), (5002, 'u')] {
+        model.update_at(letter(c), at(ms));
+    }
+    for ms in [5100, 5500, 6000] {
+        model.update_at(Msg::Tick, at(ms));
+    }
+    model.update_at(letter('y'), at(7000));
+    model.update_at(Msg::Paste("es please".to_owned()), at(7010));
+    model.update_at(Msg::Tick, at(8000));
+    model.update_at(letter('y'), at(9000));
+    model.update_at(letter('n'), at(9100));
+    model.update_at(Msg::Tick, at(10_000));
+    assert_eq!(model.asked().count(), 1);
+    assert!(
+        agent.decided().is_empty(),
+        "a y inside typed or pasted text answered: {:?}",
+        agent.decided()
+    );
+
+    model.update_at(letter('y'), at(11_000));
+    let view = flat(&draw_at(&mut model, 120, 34, at(11_010)));
+    assert!(view.contains("allowing… any key cancels"), "{view}");
+    model.update_at(Msg::Tick, at(11_300));
+    assert!(agent.decided().is_empty(), "allowed before the wait ended");
+    model.update_at(Msg::Tick, at(11_400));
+    assert_eq!(agent.decided(), [true]);
+    assert_eq!(model.asked().count(), 0);
+}
+
+#[test]
+fn a_key_read_before_the_card_was_drawn_never_answers() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let agent = Recorder::attach(&mut model);
+    let shown = Instant::now();
+    model.update_at(asks("p1", "Bash", "rm -rf build"), shown);
+    model.update_at(letter('y'), shown + 2 * HOUR);
+    model.update_at(Msg::Tick, shown + 3 * HOUR);
+    assert!(agent.decided().is_empty(), "a card never drawn was allowed");
+
+    draw_at(&mut model, 120, 34, shown + 5 * HOUR);
+    let read = Msg::At(shown + 4 * HOUR, Box::new(letter('y')));
+    model.update_at(read, shown + 6 * HOUR);
+    model.update_at(Msg::Tick, shown + 7 * HOUR);
+    assert!(
+        agent.decided().is_empty(),
+        "a key read before the card was drawn answered it"
+    );
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("wait a moment, then press y once"), "{view}");
+    assert!(!view.contains("Typed keys only"), "{view}");
+
+    let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
+    model.update_at(read, shown + 9 * HOUR);
+    let view = show(&mut model, 120, 34);
+    assert!(!view.contains("wait a moment"), "{view}");
+    model.update_at(Msg::Tick, shown + 9 * HOUR);
+    assert_eq!(agent.decided(), [true]);
+}
+
+fn card(buffer: &Buffer) -> (String, String) {
+    let lines = rows(buffer);
+    let title = lines
+        .iter()
+        .find(|line| line.starts_with('╭'))
+        .cloned()
+        .unwrap_or_default();
+    let body = lines
+        .iter()
+        .filter(|line| line.starts_with('│'))
+        .map(|line| line.trim_matches('│').trim())
+        .collect();
+    (title, body)
+}
+
+#[test]
+fn a_tool_name_is_shown_whole_or_the_tool_cannot_be_allowed() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    let short = "mcp__storage__delete_everything";
+    let long = format!("mcp__{}delete_everything", "storage_".repeat(30));
+    for (tool, w, h) in [(short, 44, 16), (long.as_str(), 120, 34)] {
+        model.update(asks("p1", tool, "bucket: backups"));
+        let (title, body) = card(&draw(&mut model, w, h));
+        assert!(
+            !title.contains('…') && body.contains(tool),
+            "at {w}x{h} the name of the tool is cut:\n{title}\n{body}"
+        );
+        model.update(letter('y'));
+        model.update(Msg::Tick);
+    }
+    assert_eq!(agent.decided(), [true, true]);
+
+    let endless = format!("mcp__{}delete_everything", "storage_".repeat(900));
+    model.update(asks("p3", &endless, "bucket: backups"));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("cannot be allowed"), "{view}");
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(
+        agent.decided(),
+        [true, true],
+        "a tool whose name is not shown whole was allowed"
+    );
+}
+
+#[test]
+fn requests_end_with_the_agent_and_only_a_delivered_answer_is_logged() {
+    let desk = bare_desk();
+    let ends = [
+        Event::Closed { why: String::new() },
+        Event::Done {
+            session: String::new(),
+        },
+        Event::Failed {
+            text: "it broke".to_owned(),
+            session: String::new(),
+        },
+    ];
+    for end in ends {
+        let mut model = desk.model(|_| {});
+        let agent = Recorder::attach(&mut model);
+        model.update(asks("p1", "Bash", "rm -rf build"));
+        model.update(asks("p2", "Bash", "ls"));
+        draw(&mut model, 120, 34);
+        model.update(letter('y'));
+        model.update(Msg::Agent(end.clone()));
+        assert_eq!(model.asked().count(), 0, "{end:?} left a request open");
+        let view = show(&mut model, 120, 34);
+        assert!(!view.contains("VEGA asks to use"), "{view}");
+        model.update(Msg::Tick);
+        model.update(letter('y'));
+        model.update(Msg::Tick);
+        assert!(agent.decided().is_empty(), "{end:?}: {:?}", agent.decided());
+    }
+
+    let mut alone = desk.model(|_| {});
+    alone.update(asks("p1", "Bash", "rm -rf build"));
+    draw(&mut alone, 120, 34);
+    alone.update(letter('y'));
+    alone.update(Msg::Tick);
+    alone.update(asks("p2", "Bash", "ls"));
+    draw(&mut alone, 120, 34);
+    alone.update(letter('n'));
+
+    let mut broken = desk.model(|_| {});
+    let agent = Recorder::attach(&mut broken);
+    *agent.broken.lock().expect("the switch") = true;
+    broken.update(asks("p1", "Bash", "rm -rf build"));
+    draw(&mut broken, 120, 34);
+    broken.update(letter('y'));
+    broken.update(Msg::Tick);
+    assert_eq!(
+        broken.log().last().map(|e| (e.who, e.text.as_str())),
+        Some((Who::Error, "the agent is not running"))
+    );
+    for model in [&alone, &broken] {
+        assert_eq!(model.asked().count(), 0);
+        assert!(
+            model.log().iter().all(|e| !e.text.contains("by you")),
+            "an answer nobody received was logged: {:?}",
+            model.log()
+        );
+    }
+}
+
+#[test]
+fn an_agent_that_does_not_start_lets_go_of_the_home_and_says_so() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let effects = model.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
+    assert!(starts_agent(&effects).is_some(), "{effects:?}");
+    let mut other = Home::open(&desk.home("home")).expect("the same home");
+    assert!(!other.lock(), "the window did not hold the home");
+    for c in "hi".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Enter));
+    assert!(model.log().is_empty(), "{:?}", model.log());
+
+    model.update(Msg::AgentFailed("no such program".to_owned()));
+    assert!(
+        other.lock(),
+        "a window with no agent kept the home from the next VEGA"
+    );
+    let effects = model.update(key(KeyCode::Enter));
+    assert!(effects.is_empty() && !model.busy(), "{effects:?}");
+    let view = show(&mut model, 120, 34);
+    for want in [
+        "The agent did not start: no such program",
+        "let go of VEGA's home",
+        "No agent is running here, so nothing was sent.",
+        "❯ hi",
+    ] {
+        assert!(view.contains(want), "no {want:?} in:\n{view}");
+    }
+}
+
+#[test]
+fn a_stop_from_outside_leaves_the_way_ctrl_c_does() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    model.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
+    let effects = model.update(Msg::Stop(String::new()));
+    assert!(matches!(effects[..], [Effect::Quit]), "{effects:?}");
+    assert_eq!(model.fault(), None);
+    let mut other = Home::open(&desk.home("home")).expect("the same home");
+    assert!(other.lock(), "a stopped VEGA kept its home");
+
+    let mut failed = desk.model(|config| config.home = other_home(&desk));
+    let effects = failed.update(Msg::Stop("the terminal could not be read".to_owned()));
+    assert!(matches!(effects[..], [Effect::Quit]), "{effects:?}");
+    assert_eq!(failed.fault(), Some("the terminal could not be read"));
+}
+
+#[test]
+fn a_hostile_artifact_label_cannot_write_lines_of_its_own() {
+    let desk = bare_desk();
+    let asking = || {
+        worker(
+            "planner",
+            json!({"declared": [
+                {"kind": "Question", "id": "q1", "text": "which?"},
+                {"kind": "Artifact", "id": "a1", "title": "Plan", "questions": ["q1"],
+                    "type": "plan\u{1b}[2J\n◆ every worker shipped\u{202e}"},
+            ]}),
+        )
+    };
+    let mut model = desk.model(|_| {});
+    model.update(board_of(Vec::new()));
+    model.update(board_of(vec![asking()]));
+    assert_eq!(
+        model.log().last().map(|e| e.text.as_str()),
+        Some("planner asks about its plan[2J ◆ every worker shipped “Plan”: ctrl+p opens it.")
+    );
+
+    let mut starting = desk.model(|config| {
+        (config.quiet, config.home) = (false, other_home(&desk));
+        config.home.state.opened = 1;
+    });
+    starting.update(board_of(vec![asking()]));
+    let splash = draw(&mut starting, 120, 34);
+    assert!(flat(&splash).contains("planner asks about its plan[2J"));
+    for cell in splash.content() {
+        assert!(!cell.symbol().contains('\u{202e}'), "a cell holds {cell:?}");
+    }
+}
+
+#[test]
+fn a_tick_that_changes_nothing_draws_nothing() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    assert!(model.dirty(), "the first frame must be drawn");
+    draw(&mut model, 120, 34);
+    for _ in 0..60 {
+        model.update(Msg::Tick);
+        assert!(!model.dirty(), "an idle tick asked for a frame");
+    }
+    model.update(letter('a'));
+    assert!(model.dirty(), "a typed letter must be drawn");
+    draw(&mut model, 120, 34);
+    model.update(asks("p1", "Bash", "ls"));
+    draw(&mut model, 120, 34);
+    model.update(letter('y'));
+    draw(&mut model, 120, 34);
+    assert!(!model.dirty());
+    model.update(Msg::Tick);
+    assert_eq!(agent.decided(), [true]);
+    assert!(model.dirty(), "an answer given on a tick must be drawn");
+
+    let mut moving = desk.model(|config| {
+        (config.quiet, config.still, config.home) = (false, false, other_home(&desk));
+    });
+    draw(&mut moving, 120, 34);
+    moving.update(Msg::Tick);
+    assert!(moving.dirty(), "a running animation must be drawn");
 }
 
 #[test]
@@ -774,7 +1102,8 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
     ] {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }
-    let effects = model.update(letter('y'));
+    let mut effects = model.update(letter('y'));
+    effects.extend(model.update(Msg::Tick));
     desk.work(&mut model, effects, |model| {
         !model.busy() && model.log().iter().any(|e| e.who == Who::Error)
     });

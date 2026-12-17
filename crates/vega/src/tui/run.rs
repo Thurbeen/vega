@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
+use std::time::Instant;
 
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
@@ -221,16 +222,21 @@ fn open_browser(url: &str) -> bool {
 struct Screen;
 
 impl Screen {
-    fn enter() -> io::Result<Self> {
+    fn enter(msgs: Sender<Msg>) -> io::Result<Self> {
         enable_raw_mode()?;
         let screen = Self;
         execute!(io::stdout(), EnterAlternateScreen, cursor::Hide)?;
         let _ = execute!(io::stdout(), EnableBracketedPaste);
         let _ = execute!(io::stdout(), EnableFocusChange);
+        let main = thread::current().id();
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
-            restore();
-            before(panic);
+            if thread::current().id() == main {
+                restore();
+                before(panic);
+            } else {
+                let _ = msgs.send(Msg::Stop(format!("a part of VEGA failed: {panic}")));
+            }
         }));
         Ok(screen)
     }
@@ -252,16 +258,22 @@ fn restore() {
 fn read_terminal(msgs: Sender<Msg>) {
     thread::spawn(move || {
         loop {
-            let msg = match event::read() {
+            let read = event::read();
+            let at = Instant::now();
+            let msg = match read {
                 Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => Msg::Key(key),
                 Ok(Event::Paste(text)) => Msg::Paste(text),
                 Ok(Event::Resize(w, h)) => Msg::Resize(w, h),
                 Ok(Event::FocusGained) => Msg::Focus(true),
                 Ok(Event::FocusLost) => Msg::Focus(false),
                 Ok(_) => continue,
-                Err(_) => return,
+                Err(why) => {
+                    let why = format!("the terminal could not be read: {why}");
+                    let _ = msgs.send(Msg::Stop(why));
+                    return;
+                }
             };
-            if msgs.send(msg).is_err() {
+            if msgs.send(Msg::At(at, Box::new(msg))).is_err() {
                 return;
             }
         }
@@ -270,10 +282,26 @@ fn read_terminal(msgs: Sender<Msg>) {
 
 fn tick(msgs: Sender<Msg>) {
     thread::spawn(move || {
-        while msgs.send(Msg::Tick).is_ok() {
+        while msgs
+            .send(Msg::At(Instant::now(), Box::new(Msg::Tick)))
+            .is_ok()
+        {
             thread::sleep(TICK);
         }
     });
+}
+
+fn stop_on_signal(msgs: Sender<Msg>) {
+    let _ = ctrlc::set_handler(move || {
+        let _ = msgs.send(Msg::Stop(String::new()));
+    });
+}
+
+fn leave(model: &Model) -> io::Result<String> {
+    match model.fault() {
+        Some(why) => Err(io::Error::other(why.to_owned())),
+        None => Ok(model.farewell()),
+    }
 }
 
 pub fn run(mut config: Config) -> io::Result<String> {
@@ -288,21 +316,24 @@ pub fn run(mut config: Config) -> io::Result<String> {
         msgs.clone(),
     );
     let mut model = Model::new(config);
-    let _screen = Screen::enter()?;
+    let _screen = Screen::enter(msgs.clone())?;
     let mut terminal = Terminal::new(Wire::new(io::stdout()))?;
     read_terminal(msgs.clone());
+    stop_on_signal(msgs.clone());
     tick(msgs);
     let mut effects = model.init();
     loop {
         for effect in effects.drain(..) {
             if matches!(effect, Effect::Quit) {
-                return Ok(model.farewell());
+                return leave(&model);
             }
             runner.perform(effect);
         }
-        terminal.draw(|frame| model.draw(frame))?;
+        if model.dirty() {
+            terminal.draw(|frame| model.draw(frame))?;
+        }
         let Ok(msg) = inbox.recv() else {
-            return Ok(model.farewell());
+            return leave(&model);
         };
         effects = model.update(msg);
         while let Ok(more) = inbox.try_recv() {

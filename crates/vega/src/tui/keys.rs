@@ -54,7 +54,8 @@ impl Model {
             Screen::Main => {}
         }
         if !self.perms.is_empty() {
-            self.quiet_since = now;
+            self.hint = self.allowing.take().is_some();
+            self.quiet_since = self.quiet_since.max(now);
             return;
         }
         if self.side_focus {
@@ -71,28 +72,63 @@ impl Model {
             (Some('n'), _) | (_, KeyCode::Esc) => Some(false),
             _ => None,
         };
-        let settled = now.saturating_duration_since(self.quiet_since) >= self.cfg.guard;
-        let (Some(allow), true) = (verdict, settled) else {
-            self.quiet_since = now;
+        let seen = self.shown.is_some_and(|shown| shown <= now);
+        let settled = seen && now.saturating_duration_since(self.quiet_since) >= self.cfg.guard;
+        let cancelled = self.allowing.take().is_some();
+        self.quiet_since = self.quiet_since.max(now);
+        let (Some(allow), true, false) = (verdict, settled, cancelled) else {
+            self.hint = true;
             return;
         };
-        if allow && !self.request_shown_whole() {
+        self.hint = false;
+        if !allow {
+            self.decide(false);
+        } else if self.request_shown_whole() {
+            self.allowing = Some(now);
+        }
+    }
+
+    pub(super) fn settle_allow(&mut self, now: Instant) {
+        let Some(pressed) = self.allowing else {
+            return;
+        };
+        if now.saturating_duration_since(pressed) < self.cfg.guard {
             return;
         }
+        self.dirty = true;
+        if self.request_shown_whole() {
+            self.decide(true);
+        } else {
+            self.allowing = None;
+        }
+    }
+
+    pub(super) fn drop_requests(&mut self) {
+        self.perms.clear();
+        self.next_request();
+    }
+
+    fn next_request(&mut self) {
+        (self.shown, self.allowing, self.hint) = (None, None, false);
+    }
+
+    fn decide(&mut self, allow: bool) {
+        let Some(agent) = &mut self.agent else {
+            self.drop_requests();
+            return;
+        };
         let Some(asked) = self.perms.pop_front() else {
             return;
         };
-        let decided = match &mut self.agent {
-            Some(agent) => agent.decide(&asked.id, allow),
-            None => Ok(()),
-        };
+        let decided = agent.decide(&asked.id, allow);
+        self.next_request();
         if let Err(why) = decided {
             self.say(Who::Error, &why.to_string());
+            return;
         }
         let verdict = if allow { "allowed once" } else { "denied" };
         let text = format!("{} {verdict} by you", clean(&asked.tool));
         self.say(Who::Tool, &text);
-        self.quiet_since = now;
     }
 
     fn main_key(&mut self, key: KeyEvent) {
@@ -136,6 +172,14 @@ impl Model {
                 "This window only reads Fleet. ctrl+o opens the real VEGA, where you can talk.",
             );
             self.input.clear();
+            return;
+        }
+        if self.agent.is_none() && self.down && !text.is_empty() {
+            self.pasted = raw.to_owned();
+            self.say(
+                Who::Note,
+                "No agent is running here, so nothing was sent. Start VEGA again to talk.",
+            );
             return;
         }
         if text.is_empty() || self.busy || self.agent.is_none() {
