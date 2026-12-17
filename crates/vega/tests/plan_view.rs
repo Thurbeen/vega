@@ -9,18 +9,19 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use serde_json::json;
 use support::{
-    Desk, PACE, PATIENCE, allowed, asking, bare_desk, board_of, ctrl, desk, draw, enter, flat,
-    harmless, key, letter, on_the_wire, own_colours_only, page, plan_folder, rows, show, write,
-    write_file,
+    Desk, PACE, PATIENCE, allowed, asking, bare_desk, board_of, ctrl, deliberate, desk, draw,
+    draw_at, enter, flat, harmless, in_scratch, key, letter, on_the_wire, own_colours_only, page,
+    plan_folder, rows, show, show_at, write, write_file,
 };
 use vega::fleet::Role;
-use vega::tui::{Effect, Model, Msg};
+use vega::tui::{Effect, GUARD, Model, Msg};
 use vega::{demo, first_light};
 
 fn seeded(change: impl FnOnce(&mut vega::tui::Config)) -> (Desk, Model) {
     let desk = desk();
     demo::seed(&desk.client, "vega").expect("the store is seeded");
     let mut model = desk.model(change);
+    in_scratch(&mut model);
     let effects = desk.refresh(&mut model);
     desk.perform(effects);
     (desk, model)
@@ -78,6 +79,7 @@ fn pictures_arrive(desk: &Desk, model: &mut Model, w: u16, h: u16) -> Buffer {
 fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
     let desk = desk();
     let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
     let client = Arc::clone(&desk.client);
     let worker = std::thread::spawn(move || first_light::run(&client, "vega", PACE, 400));
     let deadline = Instant::now() + PATIENCE;
@@ -181,7 +183,7 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
     };
     assert!(answered(&desk).answered.is_empty());
 
-    let effects = model.update(enter());
+    let effects = deliberate(&mut model, enter());
     assert!(
         matches!(&effects[..], [Effect::Send { task, sends }] if task == "first-light" && sends.len() == 2),
         "{effects:?}"
@@ -224,7 +226,22 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
     let status = answered(&desk);
     assert!(status.answered.contains_key("gate-approval-g1"));
     assert_eq!(status.threads.len(), 1, "{:?}", status.threads);
-    assert_eq!(status.result.map(|r| r.outcome).as_deref(), Some("shipped"));
+    let result = status.result.expect("the result");
+    assert_eq!(result.outcome, "shipped");
+    let greeting = desk
+        .client
+        .scratch_workspace("first-light")
+        .join("greeting.txt");
+    let words = fs::read_to_string(greeting).expect("the greeting");
+    assert_eq!(words, "Welcome.\n");
+    assert!(
+        result
+            .summary
+            .ends_with("the plain greeting whatever was picked: Welcome.")
+            && !result.summary.contains("the tone you picked"),
+        "B was picked, and the result claims the file follows the pick: {}",
+        result.summary
+    );
 }
 
 #[test]
@@ -239,7 +256,7 @@ fn a_reading_window_sends_nothing() {
     assert_eq!(state(&model).picks.len(), 3);
     model.update(letter('s'));
     assert!(show(&mut model, 120, 34).contains("--answers=gate-approval-g1"));
-    let effects = model.update(enter());
+    let effects = deliberate(&mut model, enter());
     assert!(effects.is_empty(), "a reading window sent: {effects:?}");
     assert!(!model.sending());
     let view = show(&mut model, 120, 34);
@@ -371,7 +388,7 @@ fn the_viewer_uses_only_the_terminals_own_colours() {
         model.update(step);
         look(&mut model);
     }
-    let effects = model.update(enter());
+    let effects = deliberate(&mut model, enter());
     assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
     look(&mut model);
     desk.work(&mut model, effects, |model| !model.sending());
@@ -479,6 +496,10 @@ fn the_page_is_linked_live_and_can_only_ask_the_terminal_to_confirm() {
         "leaving the viewer closes its page: {effects:?}"
     );
     desk.perform(effects);
+    assert!(
+        !desk.home("home").join("page-url").exists(),
+        "the address of a closed page was left behind"
+    );
     let deadline = Instant::now() + PATIENCE;
     while page(&url, "GET", "", "").is_some() {
         assert!(Instant::now() < deadline, "the page outlived its viewer");
@@ -495,6 +516,7 @@ fn a_send_fleet_refuses_keeps_the_answers() {
     );
     let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
     let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
     model.update(board_of(vec![asking("builder", Some("plan.md"), question)]));
     desk.open_plan(&mut model);
     let view = show(&mut model, 120, 34);
@@ -509,7 +531,7 @@ fn a_send_fleet_refuses_keeps_the_answers() {
     }
     model.update(letter('2'));
     model.update(letter('s'));
-    let effects = model.update(enter());
+    let effects = deliberate(&mut model, enter());
     assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
     desk.work(&mut model, effects, |model| !model.sending());
     let view = show(&mut model, 160, 34);
@@ -629,8 +651,41 @@ fn a_hostile_plan_stays_inside_its_workspace_and_its_cells() {
         "",
         "a Task named with control characters found another Task's folder"
     );
-    model.update(key(KeyCode::Esc));
+    let refused = |model: &mut Model, what: &str| {
+        model.update(letter('1'));
+        model.update(letter('s'));
+        let view = show(model, 160, 40);
+        let want = format!(
+            "Nothing was sent: {what} starts with - or holds hidden characters, so VEGA will not pass it to Fleet."
+        );
+        assert!(
+            view.contains(&want) && !view.contains("send all"),
+            "an answer was offered to be sent under a name that is not the one shown:\n{view}"
+        );
+        model.update(key(KeyCode::Esc));
+    };
+    refused(&mut model, "the Task's name");
 
+    let mut named = question.clone();
+    for (task, id, what) in [
+        ("-intruder", "gate-1", "the Task's name"),
+        ("intruder", "gate\u{1b}[2J-1", "the question's id"),
+        ("intruder", "--gate", "the question's id"),
+    ] {
+        named["id"] = json!(id);
+        model.update(board_of(vec![asking(task, None, named.clone())]));
+        desk.open_plan(&mut model);
+        refused(&mut model, what);
+    }
+    named["id"] = json!("gate-1");
+    let mut odd_plan = asking("intruder", Some("plan.md"), named);
+    odd_plan.status.declared[1].id = "plan\u{9b}31m".to_owned();
+    model.update(board_of(vec![odd_plan]));
+    desk.open_plan(&mut model);
+    refused(&mut model, "the plan's id");
+
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "ignored",
+        "items": question["items"].clone()});
     model.update(board_of(vec![asking(
         "intruder",
         Some("plan.md"),
@@ -699,7 +754,8 @@ fn a_hostile_plan_stays_inside_its_workspace_and_its_cells() {
             && !confirm.contains("enter send"),
         "{confirm}"
     );
-    let effects = model.update(enter());
+    let mut effects = model.update(enter());
+    effects.extend(model.update(Msg::Tick));
     assert!(
         effects.is_empty() && !model.sending(),
         "answers that could not be shown whole were sent: {effects:?}"
@@ -717,5 +773,290 @@ fn a_hostile_plan_stays_inside_its_workspace_and_its_cells() {
             "{path} was read from outside the workspace: {s:?}"
         );
         assert_eq!(s.blocks.len(), 1, "{:?}", s.blocks);
+    }
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+fn one_question(desk: &Desk, change: impl FnOnce(&mut vega::tui::Config)) -> Model {
+    write_file(
+        &plan_folder(desk, "builder").join("plan.md"),
+        b"# Plan\n\n## Cache\n\nKeep results for a day.\n",
+    );
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    let mut model = desk.model(change);
+    model.update(board_of(vec![asking("builder", Some("plan.md"), question)]));
+    desk.open_plan(&mut model);
+    model
+}
+
+#[test]
+fn a_pasted_answer_never_sends() {
+    let desk = bare_desk();
+    let mut model = one_question(&desk, |config| config.guard = GUARD);
+    in_scratch(&mut model);
+    let mut clock = Instant::now();
+    let mut after = move |wait: Duration| {
+        clock += wait;
+        clock
+    };
+    let ms = Duration::from_millis;
+    draw_at(&mut model, 120, 34, after(ms(1000)));
+
+    let mut did = Vec::new();
+    after(ms(1000));
+    for c in "1. yes".chars() {
+        did.extend(model.update_at(letter(c), after(ms(1))));
+    }
+    did.extend(model.update_at(enter(), after(ms(1))));
+    for wait in [GUARD, HOUR] {
+        did.extend(model.update_at(Msg::Tick, after(wait)));
+        let view = show_at(&mut model, after(ms(1)));
+        assert!(
+            !view.contains("send all"),
+            "a pasted s opened the confirmation:\n{view}"
+        );
+    }
+    did.extend(model.update_at(letter('v'), after(HOUR)));
+    did.extend(model.update_at(letter('s'), after(GUARD - ms(1))));
+    let view = show_at(&mut model, after(ms(1)));
+    assert!(
+        view.contains("Not opened: press s on its own, after a pause."),
+        "{view}"
+    );
+    did.extend(model.update_at(letter('v'), after(HOUR)));
+    assert!(did.is_empty(), "pasted text sent an answer: {did:?}");
+    assert!(!model.sending() && !state(&model).sent);
+    assert_eq!(state(&model).picks.get("1").map(String::as_str), Some("A"));
+
+    did.extend(model.update_at(letter('s'), after(HOUR)));
+    did.extend(model.update_at(enter(), after(HOUR)));
+    did.extend(model.update_at(Msg::Tick, after(HOUR)));
+    assert!(
+        did.is_empty(),
+        "Enter sent before the card was drawn: {did:?}"
+    );
+    let view = show_at(&mut model, after(HOUR));
+    assert!(
+        view.contains("send all") && view.contains("enter send"),
+        "{view}"
+    );
+    did.extend(model.update_at(enter(), after(GUARD - ms(1))));
+    did.extend(model.update_at(Msg::Tick, after(HOUR)));
+    assert!(did.is_empty(), "Enter sent before a pause: {did:?}");
+    let view = show_at(&mut model, after(ms(1)));
+    assert!(
+        view.contains("Wait a moment, then press enter once."),
+        "{view}"
+    );
+
+    did.extend(model.update_at(enter(), after(HOUR)));
+    let view = show_at(&mut model, after(ms(1)));
+    assert!(
+        view.contains("sending… any key cancels") && !model.sending(),
+        "{view}"
+    );
+    did.extend(model.update_at(letter('x'), after(ms(100))));
+    did.extend(model.update_at(Msg::Tick, after(HOUR)));
+    did.extend(model.update_at(enter(), after(HOUR)));
+    did.extend(model.update_at(Msg::Paste("y".to_owned()), after(ms(50))));
+    did.extend(model.update_at(Msg::Tick, after(HOUR)));
+    did.extend(model.update_at(enter(), after(HOUR)));
+    did.extend(model.update_at(Msg::Resize(120, 34), after(ms(50))));
+    did.extend(model.update_at(Msg::Tick, after(HOUR)));
+    assert!(did.is_empty(), "a cancelled Enter sent: {did:?}");
+    assert!(!model.sending() && !state(&model).sent);
+
+    show_at(&mut model, after(ms(1)));
+    did.extend(model.update_at(enter(), after(HOUR)));
+    did.extend(model.update_at(Msg::Tick, after(GUARD - ms(1))));
+    assert!(did.is_empty(), "the send did not wait: {did:?}");
+    let sent = model.update_at(Msg::Tick, after(ms(1)));
+    assert!(
+        matches!(&sent[..], [Effect::Send { task, sends }] if task == "builder" && sends.len() == 1),
+        "Enter alone, after a pause, sends: {sent:?}"
+    );
+    assert!(model.sending());
+}
+
+#[test]
+fn what_is_sent_is_what_the_confirmation_showed() {
+    let desk = bare_desk();
+    let mut model = one_question(&desk, |_| {});
+    in_scratch(&mut model);
+    let effects = model.update(letter('b'));
+    let [Effect::StartPage { review, .. }] = &effects[..] else {
+        panic!("b starts the page: {effects:?}");
+    };
+    let page = review.clone();
+    model.update(letter('2'));
+
+    model.update(letter('s'));
+    assert!(show(&mut model, 120, 34).contains("answer: 1. Cache: B disk"));
+    page.pick("1", "A");
+    model.update(Msg::Tick);
+    assert_eq!(state(&model).picks.get("1").map(String::as_str), Some("B"));
+    model.update(key(KeyCode::Esc));
+    assert_eq!(
+        state(&model).picks.get("1").map(String::as_str),
+        Some("A"),
+        "a pick made on the page during the confirmation was lost"
+    );
+
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let shown = show(&mut model, 120, 34);
+    assert!(shown.contains("answer: 1. Cache: B disk"), "{shown}");
+    page.pick("1", "A");
+    page.comment(0, 0, "", "said on the page");
+    model.update(Msg::Tick);
+    let again = show(&mut model, 120, 34);
+    assert!(
+        again.contains("answer: 1. Cache: B disk") && !again.contains("said on the page"),
+        "the confirmation changed under the reader:\n{again}"
+    );
+    let effects = deliberate(&mut model, enter());
+    let [Effect::Send { sends, .. }] = &effects[..] else {
+        panic!("Enter sends: {effects:?}");
+    };
+    let texts: Vec<&str> = sends.iter().map(|send| send.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["1. Cache: B disk"],
+        "what was sent is not what the confirmation showed"
+    );
+    desk.work(&mut model, effects, |model| !model.sending());
+    let s = state(&model);
+    assert!(!s.sent);
+    assert_eq!(
+        (
+            s.picks.get("1").map(String::as_str),
+            s.comments
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect::<Vec<_>>()
+        ),
+        (Some("A"), vec!["said on the page"]),
+        "a change made on the page during the confirmation was lost"
+    );
+}
+
+#[test]
+fn a_window_that_does_not_know_its_place_sends_nothing() {
+    let desk = bare_desk();
+    let mut model = one_question(&desk, |_| {});
+    assert_eq!(model.role(), None);
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(
+        effects.is_empty(),
+        "a window with no role sent: {effects:?}"
+    );
+    let view = show(&mut model, 160, 34);
+    assert!(
+        view.contains(
+            "Fleet refused after 0 sent: this window does not know its place in Fleet yet"
+        ) && !model.sending(),
+        "{view}"
+    );
+    in_scratch(&mut model);
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+}
+
+#[test]
+fn a_plan_full_of_pictures_is_read_a_few_at_a_time_and_only_so_many() {
+    let desk = bare_desk();
+    let folder = plan_folder(&desk, "painter");
+    let mut plan = String::from("# Gallery\n\n");
+    for n in 0..40 {
+        plan.push_str(&format!("![picture {n}](p{n}.png)\n\n"));
+    }
+    write_file(&folder.join("plan.md"), plan.as_bytes());
+    write_file(&folder.join("p0.png"), &demo::chart());
+    image::RgbImage::from_pixel(2100, 2100, image::Rgb([9, 9, 9]))
+        .save(folder.join("p1.png"))
+        .expect("a picture larger than VEGA decodes");
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Go: A yes, B no."});
+    let mut model = desk.model(|config| config.pictures = true);
+    model.update(board_of(vec![asking("painter", Some("plan.md"), question)]));
+    desk.open_plan(&mut model);
+
+    draw(&mut model, 120, 40);
+    let first = model.update(Msg::Focus(true));
+    assert!(
+        (1..=4).contains(&first.len()),
+        "one draw asked for {} pictures at once",
+        first.len()
+    );
+    let mut storm = Vec::new();
+    for w in 20..120 {
+        draw(&mut model, w, 40);
+        storm.extend(model.update(Msg::Focus(true)));
+    }
+    assert!(
+        storm.is_empty(),
+        "a resize storm queued {} reads",
+        storm.len()
+    );
+
+    let mut asked = std::collections::BTreeSet::new();
+    let mut read = std::collections::BTreeMap::new();
+    let mut effects = first;
+    for _ in 0..40 {
+        for effect in effects {
+            let Effect::ReadPicture { path, cols } = &effect else {
+                panic!("drawing a plan asked for {effect:?}");
+            };
+            assert_eq!(*cols, 56);
+            assert!(asked.insert(path.clone()), "{path:?} was read twice");
+            desk.runner.perform(effect);
+            let answer = desk.inbox.recv_timeout(PATIENCE).expect("the picture");
+            if let Msg::Picture { path, rows, .. } = &answer {
+                let name = path.file_name().expect("a name").to_string_lossy();
+                read.insert(name.into_owned(), rows.is_some());
+            }
+            model.update(answer);
+        }
+        draw(&mut model, 120, 40);
+        effects = model.update(Msg::Focus(true));
+        assert!(effects.len() <= 4, "{} reads at once", effects.len());
+    }
+    assert_eq!(asked.len(), 16, "the pictures of one plan are capped");
+    assert_eq!(
+        (read.get("p0.png"), read.get("p1.png"), read.get("p2.png")),
+        (Some(&true), Some(&false), Some(&false)),
+        "a picture too large to decode cheaply was decoded: {read:?}"
+    );
+    for _ in 0..42 {
+        model.update(letter('j'));
+    }
+    let view = show(&mut model, 120, 40);
+    assert!(
+        view.contains("▣ picture 39 (too many pictures to draw here; b: in the browser)"),
+        "{view}"
+    );
+    let early = rows(&draw(&mut model, 120, 200)).join("\n");
+    assert!(
+        early.contains("▣ picture 15  (b: in the browser)")
+            && early.contains("▣ picture 16  (too many pictures"),
+        "{early}"
+    );
+
+    let missing = folder.join("absent.png");
+    for _ in 0..300 {
+        desk.runner.perform(Effect::ReadPicture {
+            path: missing.clone(),
+            cols: 10,
+        });
+    }
+    for n in 0..300 {
+        let answer = desk.inbox.recv_timeout(PATIENCE);
+        assert!(
+            matches!(answer, Ok(Msg::Picture { rows: None, .. })),
+            "read {n} of a flood was never answered: {answer:?}"
+        );
     }
 }

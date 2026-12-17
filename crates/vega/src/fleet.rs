@@ -75,6 +75,8 @@ pub struct Decl {
     pub items: Vec<QItem>,
     pub source: Option<Source>,
     pub renders: Vec<Render>,
+    #[serde(skip)]
+    pub altered: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -128,6 +130,8 @@ pub struct Task {
     pub metadata: Metadata,
     pub spec: Spec,
     pub status: Status,
+    #[serde(skip)]
+    pub altered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,9 +202,11 @@ impl Task {
     }
 
     fn sanitise(&mut self) {
+        self.altered = clean(&self.metadata.name) != self.metadata.name;
         self.metadata.name = clean(&self.metadata.name);
         self.status.session_state = clean(&self.status.session_state);
         for d in &mut self.status.declared {
+            d.altered = clean(&d.id) != d.id;
             for field in [
                 &mut d.kind,
                 &mut d.id,

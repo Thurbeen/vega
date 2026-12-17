@@ -21,7 +21,7 @@ use super::{
 };
 use crate::fleet::{Board, Client};
 use crate::plan::Outgoing;
-use crate::{core, demo, first_light, web};
+use crate::{core, first_light, web};
 
 #[derive(Debug, Clone)]
 pub struct Runner {
@@ -29,6 +29,7 @@ pub struct Runner {
     parent: String,
     in_task: Option<String>,
     msgs: Sender<Msg>,
+    pictures: Arc<picture::Decoder>,
 }
 
 impl Runner {
@@ -37,6 +38,7 @@ impl Runner {
             fleet,
             parent: parent.to_owned(),
             in_task: in_task.map(str::to_owned),
+            pictures: Arc::new(picture::Decoder::new(msgs.clone())),
             msgs,
         }
     }
@@ -78,22 +80,22 @@ impl Runner {
                 image_dir,
                 url_file,
             } => self.off(move |_| {
-                let page = web::start(review.clone(), &mark, image_dir.as_deref())
+                let mut page = web::start(review.clone(), &mark, image_dir.as_deref())
                     .map_err(|why| why.to_string());
-                if let Ok(page) = &page {
-                    let _ = demo::write_private(&url_file, format!("{}\n", page.url()).as_bytes());
+                if let Ok(page) = &mut page {
+                    page.publish(&url_file);
                 }
                 Some(Msg::Page { review, page })
             }),
             Effect::OpenBrowser(url) => self.off(move |_| Some(Msg::Browser(open_browser(&url)))),
-            Effect::ClosePage(page) => self.off(move |_| {
-                drop(page);
-                None
-            }),
-            Effect::ReadPicture { path, cols } => self.off(move |_| {
-                let rows = picture::half_blocks(&path, cols);
-                Some(Msg::Picture { path, cols, rows })
-            }),
+            Effect::ClosePage(mut page) => {
+                page.withdraw();
+                self.off(move |_| {
+                    drop(page);
+                    None
+                });
+            }
+            Effect::ReadPicture { path, cols } => self.pictures.read(path, cols),
             Effect::Signal { .. } | Effect::Quit => {}
         }
     }

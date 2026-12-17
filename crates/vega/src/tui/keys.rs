@@ -37,16 +37,37 @@ impl Model {
             self.quit();
             return;
         }
+        let paused = self.paused(now);
         match self.screen {
             Screen::Splash => self.leave_splash(),
-            Screen::Setup => self.setup_key(key),
-            Screen::Plan => self.plan_key(key),
+            Screen::Setup => self.setup_key(key, now, paused),
+            Screen::Plan => self.plan_key(key, now, paused),
             Screen::Main if self.perms.is_empty() => self.main_key(key),
-            Screen::Main => self.approval_key(key, now),
+            Screen::Main => self.approval_key(key, now, paused),
+        }
+    }
+
+    fn paused(&mut self, now: Instant) -> bool {
+        let paused = now.saturating_duration_since(self.quiet_since) >= self.cfg.guard;
+        self.quiet_since = self.quiet_since.max(now);
+        paused
+    }
+
+    pub(super) fn waited(&self, pressed: Instant, now: Instant) -> bool {
+        now.saturating_duration_since(pressed) >= self.cfg.guard
+    }
+
+    pub(super) fn on_resize(&mut self, w: u16, h: u16) {
+        (self.w, self.h) = (usize::from(w), usize::from(h));
+        (self.shown, self.allowing) = (None, None);
+        self.setup.redrawn();
+        if let Some(viewer) = &mut self.viewer {
+            viewer.redrawn();
         }
     }
 
     pub(super) fn on_paste(&mut self, text: &str, now: Instant) {
+        self.quiet_since = self.quiet_since.max(now);
         match self.screen {
             Screen::Splash => return,
             Screen::Setup => return self.setup_paste(text),
@@ -55,7 +76,6 @@ impl Model {
         }
         if !self.perms.is_empty() {
             self.hint = self.allowing.take().is_some();
-            self.quiet_since = self.quiet_since.max(now);
             return;
         }
         if self.side_focus {
@@ -66,16 +86,15 @@ impl Model {
         self.pasted.push_str(&text);
     }
 
-    fn approval_key(&mut self, key: KeyEvent, now: Instant) {
+    fn approval_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
         let verdict = match (typed(&key), key.code) {
             (Some('y'), _) => Some(true),
             (Some('n'), _) | (_, KeyCode::Esc) => Some(false),
             _ => None,
         };
         let seen = self.shown.is_some_and(|shown| shown <= now);
-        let settled = seen && now.saturating_duration_since(self.quiet_since) >= self.cfg.guard;
+        let settled = seen && paused;
         let cancelled = self.allowing.take().is_some();
-        self.quiet_since = self.quiet_since.max(now);
         let (Some(allow), true, false) = (verdict, settled, cancelled) else {
             self.hint = true;
             return;
@@ -92,7 +111,11 @@ impl Model {
         let Some(pressed) = self.allowing else {
             return;
         };
-        if now.saturating_duration_since(pressed) < self.cfg.guard {
+        if self.screen != Screen::Main {
+            self.allowing = None;
+            return;
+        }
+        if !self.waited(pressed, now) {
             return;
         }
         self.dirty = true;
@@ -110,6 +133,9 @@ impl Model {
 
     fn next_request(&mut self) {
         (self.shown, self.allowing, self.hint) = (None, None, false);
+        if self.perms.is_empty() && self.screen == Screen::Main && !self.ready() {
+            self.begin_first_run();
+        }
     }
 
     fn decide(&mut self, allow: bool) {

@@ -15,6 +15,11 @@ pub const SCRATCH_STORE: &str =
     "version = 1\n[data]\ndir = \"data\"\n[runtime]\nkind = \"fake\"\ndir = \"fake-host\"\n";
 const AGENTS: [&str; 2] = ["claude", "codex"];
 const STATUS_WAIT: Duration = Duration::from_secs(15);
+const INSTALL_FLEET: &str = if cfg!(windows) {
+    "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.ps1))) -FleetOnly (run it yourself: VEGA installs nothing)"
+} else {
+    "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only (run it yourself: VEGA installs nothing)"
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Gap {
@@ -34,6 +39,20 @@ pub struct Check {
     pub command: String,
     pub ok: bool,
     pub can_fix: bool,
+}
+
+impl Check {
+    pub fn lack(&self) -> String {
+        let how = if self.can_fix {
+            "To fix it, run `vega setup` and say yes to:"
+        } else {
+            "To fix it, run:"
+        };
+        format!(
+            "Still missing: {}. {} {how} {}",
+            self.title, self.detail, self.command
+        )
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -149,7 +168,7 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
         } else {
             version
         },
-        "the Fleet installer from Thurbeen/thurbox (run it yourself: VEGA installs nothing)",
+        INSTALL_FLEET,
     ));
 
     let tasks = client.tasks();

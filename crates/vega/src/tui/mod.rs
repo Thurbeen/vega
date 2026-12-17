@@ -332,7 +332,7 @@ impl Model {
                 self.fault = why;
                 self.quit();
             }
-            Msg::Resize(w, h) => (self.w, self.h) = (usize::from(w), usize::from(h)),
+            Msg::Resize(w, h) => self.on_resize(w, h),
             Msg::Focus(on) => self.hidden = !on,
             Msg::Key(key) => self.on_key(key, now),
             Msg::Paste(text) => self.on_paste(&text, now),
@@ -433,8 +433,9 @@ impl Model {
         }
         match self.screen {
             Screen::Splash => self.splash_tick(),
-            Screen::Plan => self.plan_tick(),
-            Screen::Setup | Screen::Main => {}
+            Screen::Plan => self.plan_tick(now),
+            Screen::Setup => self.setup_tick(now),
+            Screen::Main => {}
         }
         self.settle_allow(now);
         if self.moving() || self.screen != before {

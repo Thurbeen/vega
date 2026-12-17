@@ -44,6 +44,14 @@ impl Model {
             self.shown = Some(now);
             self.quiet_since = self.quiet_since.max(now);
         }
+        let unseen = match self.screen {
+            Screen::Setup => self.setup.drawn(now),
+            Screen::Plan => self.viewer.as_mut().is_some_and(|viewer| viewer.drawn(now)),
+            Screen::Splash | Screen::Main => false,
+        };
+        if unseen {
+            self.quiet_since = self.quiet_since.max(now);
+        }
         let area = frame.area();
         (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
         if self.screen == Screen::Plan {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -65,12 +66,24 @@ struct Draft {
     cursor: i64,
 }
 
-#[derive(Debug)]
+type Late = Box<dyn FnOnce(&mut State) + Send>;
+
 struct Inner {
     state: State,
     subs: Vec<(u64, SyncSender<State>)>,
     next: u64,
     held: bool,
+    late: Vec<Late>,
+}
+
+impl fmt::Debug for Inner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Inner")
+            .field("state", &self.state)
+            .field("held", &self.held)
+            .field("late", &self.late.len())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug)]
@@ -92,6 +105,7 @@ pub struct Subscription {
 }
 
 const QUEUED: usize = 8;
+const LATE: usize = 64;
 const QUOTED: usize = 160;
 
 impl Subscription {
@@ -145,6 +159,7 @@ impl Review {
                     subs: Vec::new(),
                     next: 0,
                     held: false,
+                    late: Vec::new(),
                 }),
                 draft: draft.map(Path::to_owned),
             }),
@@ -172,25 +187,35 @@ impl Review {
         }
     }
 
-    fn change<T: Default>(&self, edit: impl FnOnce(&mut State) -> T) -> T {
+    fn change<T: Default>(&self, edit: impl FnOnce(&mut State) -> T + Send + 'static) -> T {
         let mut inner = self.shared.lock();
-        if inner.state.sent || inner.held {
+        if inner.state.sent {
+            return T::default();
+        }
+        if inner.held {
+            if inner.late.len() < LATE {
+                inner.late.push(Box::new(move |state| drop(edit(state))));
+            }
             return T::default();
         }
         let done = edit(&mut inner.state);
-        if let Some(draft) = &self.shared.draft {
-            let _ = save(draft, &inner.state);
-        }
-        publish(&inner);
+        self.changed(&inner);
         done
     }
 
+    fn changed(&self, inner: &Inner) {
+        if let Some(draft) = &self.shared.draft {
+            let _ = save(draft, &inner.state);
+        }
+        publish(inner);
+    }
+
     pub fn move_to(&self, block: usize) {
-        self.change(|s| s.cursor = block.min(last(s.blocks.len())));
+        self.change(move |s| s.cursor = block.min(last(s.blocks.len())));
     }
 
     pub fn select(&self, from: Option<usize>, to: usize) {
-        self.change(|s| {
+        self.change(move |s| {
             s.sel_from = from
                 .filter(|_| !s.blocks.is_empty())
                 .map(|from| from.min(last(s.blocks.len())));
@@ -199,7 +224,7 @@ impl Review {
     }
 
     pub fn focus(&self, index: i64) {
-        self.change(|s| {
+        self.change(move |s| {
             let Ok(count) = i64::try_from(s.items.len()) else {
                 return;
             };
@@ -215,13 +240,14 @@ impl Review {
     }
 
     pub fn pick(&self, item: &str, key: &str) -> bool {
-        self.change(|s| {
+        let (item, key) = (item.to_owned(), key.to_owned());
+        self.change(move |s| {
             let offered = s
                 .items
                 .iter()
                 .any(|it| it.id == item && it.options.iter().any(|o| o.key == key));
             if offered {
-                s.picks.insert(item.to_owned(), key.to_owned());
+                s.picks.insert(item, key);
             }
             offered
         })
@@ -232,19 +258,20 @@ impl Review {
         if text.is_empty() {
             return;
         }
-        self.change(|s| {
+        let (quoted, text) = (quoted.to_owned(), text.to_owned());
+        self.change(move |s| {
             let end = last(s.blocks.len());
             let (from, to) = (from.min(to).min(end), from.max(to).min(end));
             let quote = if quoted.trim().is_empty() {
                 quote(&s.blocks, from, to)
             } else {
-                quoted.to_owned()
+                quoted
             };
             s.comments.push(Comment {
                 from,
                 to,
                 quote,
-                text: text.to_owned(),
+                text,
             });
             s.sel_from = None;
         });
@@ -255,38 +282,57 @@ impl Review {
         if text.is_empty() {
             return;
         }
-        self.change(|s| {
+        let (item, text) = (item.to_owned(), text.to_owned());
+        self.change(move |s| {
             if s.items.iter().any(|it| it.id == item) {
-                s.ask_backs.push(AskBack {
-                    item: item.to_owned(),
-                    text: text.to_owned(),
-                });
+                s.ask_backs.push(AskBack { item, text });
             }
         });
     }
 
     pub fn hold(&self, on: bool) {
-        self.shared.lock().held = on;
+        let mut inner = self.shared.lock();
+        inner.held = on;
+        if !on && replay(&mut inner) {
+            self.changed(&inner);
+        }
     }
 
     pub fn delivered(&self, count: usize) {
-        self.hold(false);
-        self.change(|s| {
-            let comments = count.min(s.comments.len());
-            s.comments.drain(..comments);
-            let asked = (count - comments).min(s.ask_backs.len());
-            s.ask_backs.drain(..asked);
-        });
+        let mut inner = self.shared.lock();
+        inner.held = false;
+        if inner.state.sent {
+            return;
+        }
+        let s = &mut inner.state;
+        let comments = count.min(s.comments.len());
+        s.comments.drain(..comments);
+        let asked = (count - comments).min(s.ask_backs.len());
+        s.ask_backs.drain(..asked);
+        replay(&mut inner);
+        self.changed(&inner);
     }
 
     pub fn mark_sent(&self) {
         let mut inner = self.shared.lock();
         inner.state.sent = true;
+        inner.late.clear();
         publish(&inner);
         if let Some(draft) = &self.shared.draft {
             let _ = fs::remove_file(draft);
         }
     }
+}
+
+fn replay(inner: &mut Inner) -> bool {
+    let late = std::mem::take(&mut inner.late);
+    if inner.state.sent || late.is_empty() {
+        return false;
+    }
+    for edit in late {
+        edit(&mut inner.state);
+    }
+    true
 }
 
 fn publish(inner: &Inner) {

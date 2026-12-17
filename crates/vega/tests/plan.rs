@@ -466,8 +466,18 @@ fn a_held_review_does_not_change_until_the_delivery_is_known() {
 
     r.delivered(3);
     let s = r.snapshot();
-    assert!(s.comments.is_empty() && s.ask_backs.is_empty());
-    assert!(r.pick("queue", "A"), "the review is released");
+    assert!(s.ask_backs.is_empty());
+    let kept: Vec<&str> = s.comments.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(
+        kept,
+        ["while sending"],
+        "a change made while held is neither sent nor lost"
+    );
+    assert_eq!(
+        (s.cursor, s.picks.get("queue").map(String::as_str)),
+        (5, Some("A"))
+    );
+    assert!(r.pick("queue", "B"), "the review is released");
     r.delivered(5);
     assert_eq!(
         r.snapshot().picks.len(),

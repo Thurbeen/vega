@@ -14,6 +14,7 @@ pub(super) type Kept = BTreeMap<(PathBuf, usize), Option<Rows>>;
 pub(super) struct Pictures<'a> {
     pub dir: Option<&'a Path>,
     pub kept: &'a Kept,
+    pub spare: bool,
 }
 
 fn padded(text: &str, room: usize) -> String {
@@ -175,15 +176,24 @@ fn image_lines(
     room: usize,
     pictures: Pictures<'_>,
 ) -> Vec<Line<'static>> {
+    let note = if pictures.spare {
+        "  (too many pictures to draw here; b: in the browser)"
+    } else {
+        "  (b: in the browser)"
+    };
     let caption = Line::from(span(
         tones.muted(),
         format!(
-            "{}  (b: in the browser)",
-            cut(&format!("▣ {alt}"), room.saturating_sub(22).max(8))
+            "{}{note}",
+            cut(
+                &format!("▣ {alt}"),
+                room.saturating_sub(width(note) + 1).max(8)
+            )
         ),
     ));
     let drawn = pictures
         .dir
+        .filter(|_| !pictures.spare)
         .and_then(|dir| picture::named(dir, src))
         .and_then(|path| pictures.kept.get(&(path, picture_width(room))))
         .and_then(Option::as_ref);

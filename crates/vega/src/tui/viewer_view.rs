@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 use super::Model;
 use super::blocks::{Pictures, block_lines};
 use super::paint::{blank, boxed, clip, cut, indent, span, wrap};
-use super::viewer::{Mode, Viewer};
+use super::viewer::{Mode, PICTURES, Viewer};
 use crate::logo;
 use crate::plan::Kind;
 use crate::text::{clean, clean_lines};
@@ -34,10 +34,12 @@ impl Model {
             Some(from) => (from.min(s.cursor), from.max(s.cursor)),
             None => (s.cursor, s.cursor),
         };
-        let pictures = Pictures {
+        let mut pictures = Pictures {
             dir: viewer.image_dir.as_deref().filter(|_| self.cfg.pictures),
             kept: &viewer.pictures,
+            spare: false,
         };
+        let mut images = 0;
         let current = s.items.get(s.current).and_then(|item| item.block);
         let mut lines = Vec::new();
         let mut cursor_at = 0;
@@ -50,6 +52,10 @@ impl Model {
             }
             let tag = s.items.iter().rposition(|item| item.block == Some(i));
             let noted = s.comments.iter().any(|c| (c.from..=c.to).contains(&i));
+            if block.kind == Kind::Image {
+                images += 1;
+                pictures.spare = pictures.dir.is_some() && images > PICTURES;
+            }
             let drawn = block_lines(tones, block, wide.saturating_sub(6), pictures);
             for (n, line) in drawn.into_iter().enumerate() {
                 let gutter = match tag {
@@ -231,13 +237,19 @@ impl Model {
         lines.push(blank());
         lines.push(if viewer.mode == Mode::Sending {
             Line::from(span(tones.muted(), "· sending through Fleet"))
+        } else if whole && viewer.pending.is_some() {
+            Line::from(span(tones.needs(), "sending… any key cancels"))
         } else if whole {
             Line::from(vec![
                 span(tones.needs(), "enter"),
                 span(tones.text(), " send    "),
                 span(tones.needs(), "esc"),
                 span(tones.text(), " keep editing    "),
-                span(tones.muted(), "Typed keys only."),
+                if viewer.hint {
+                    span(tones.needs(), "Wait a moment, then press enter once.")
+                } else {
+                    span(tones.muted(), "Typed keys only.")
+                },
             ])
         } else {
             Line::from(vec![

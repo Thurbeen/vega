@@ -1,5 +1,6 @@
-use std::collections::btree_map::Entry;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -10,7 +11,7 @@ use super::picture::{self, Rows};
 use super::{Effect, Model, Screen, Who};
 use crate::fleet::{Client, Decl, Role, Task, read_workspace_file};
 use crate::logo;
-use crate::plan::{self, Kind, Review, State};
+use crate::plan::{self, Kind, Outgoing, Review, State};
 use crate::text::{clean, clean_lines};
 use crate::web;
 
@@ -19,6 +20,12 @@ const NOTHING: &str = "Nothing to send yet: pick, comment or ask back first.";
 const NO_PLAN: &str =
     "This question has no plan to comment on: pick an option, or answer in the conversation.";
 const READS: &str = "this window only reads: answer in the real VEGA (ctrl+o)";
+const NO_ROLE: &str = "this window does not know its place in Fleet yet: try again in a moment";
+const BURST: &str = "Not opened: press s on its own, after a pause.";
+const ASKED: &str =
+    "A tool waits for your answer: allow or deny it first, then open the plan again.";
+pub(super) const PICTURES: usize = 16;
+const READING: usize = 4;
 
 #[derive(Debug, Clone)]
 pub struct PlanAsk {
@@ -31,6 +38,7 @@ pub struct PlanAsk {
 pub struct Opened {
     pub review: Review,
     pub image_dir: Option<PathBuf>,
+    pub odd: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,11 +61,32 @@ pub(super) struct Viewer {
     pub page: Option<web::Server>,
     pub image_dir: Option<PathBuf>,
     pub pictures: Kept,
+    pub reading: BTreeSet<(PathBuf, usize)>,
+    pub odd: Option<&'static str>,
+    pub shown: Option<Instant>,
+    pub pending: Option<Instant>,
+    pub hint: bool,
 }
 
 impl Viewer {
     pub fn sending(&self) -> bool {
         self.mode == Mode::Sending
+    }
+
+    pub fn drawn(&mut self, now: Instant) -> bool {
+        let unseen = self.shown.is_none();
+        self.shown.get_or_insert(now);
+        unseen
+    }
+
+    pub fn redrawn(&mut self) {
+        (self.shown, self.pending) = (None, None);
+    }
+
+    fn refresh(&mut self) {
+        if !matches!(self.mode, Mode::Confirm | Mode::Sending) {
+            self.rs = self.review.snapshot();
+        }
     }
 
     pub fn state(&self) -> State {
@@ -69,8 +98,36 @@ impl Viewer {
     }
 }
 
+fn odd(id: &str) -> bool {
+    id.starts_with('-') || clean(id) != id
+}
+
+fn unsendable(s: &State, sends: &[Outgoing]) -> Option<&'static str> {
+    let mut anchors = sends
+        .iter()
+        .flat_map(|send| &send.args)
+        .filter_map(|arg| arg.strip_prefix("--anchor="));
+    if odd(&s.task) {
+        Some("the Task's name")
+    } else if odd(&s.question) {
+        Some("the question's id")
+    } else if odd(&s.artifact) {
+        Some("the plan's id")
+    } else if anchors.any(odd) {
+        Some("a quoted part of the plan")
+    } else {
+        None
+    }
+}
+
 pub fn read_plan(client: &Client, ask: &PlanAsk) -> Opened {
     let (task, question) = (&ask.task, &ask.question);
+    let mut strange = None;
+    if task.altered || odd(task.name()) {
+        strange = Some("the Task's name");
+    } else if question.altered || odd(&question.id) {
+        strange = Some("the question's id");
+    }
     let mut state = State {
         task: clean(task.name()),
         question: question.id.clone(),
@@ -91,6 +148,9 @@ pub fn read_plan(client: &Client, ask: &PlanAsk) -> Opened {
             read_workspace_file(&client.workspace_roots(task), &source.path, PLAN_LIMIT)
     {
         state.blocks = plan::parse(&clean_lines(&String::from_utf8_lossy(&raw)));
+        if artifact.altered || odd(&artifact.id) {
+            strange = strange.or(Some("the plan's id"));
+        }
         state.artifact = artifact.id.clone();
         state.revision = artifact.revision;
         state.title = clean(&artifact.title);
@@ -104,6 +164,7 @@ pub fn read_plan(client: &Client, ask: &PlanAsk) -> Opened {
     Opened {
         review: Review::new(state, Some(&ask.draft)),
         image_dir,
+        odd: strange,
     }
 }
 
@@ -137,6 +198,10 @@ impl Model {
         if !free || self.sending() {
             return;
         }
+        if !self.perms.is_empty() {
+            self.say(Who::Note, ASKED);
+            return;
+        }
         self.close_review();
         self.viewer = Some(Viewer {
             rs: opened.review.snapshot(),
@@ -147,6 +212,11 @@ impl Model {
             page: None,
             image_dir: opened.image_dir,
             pictures: Kept::new(),
+            reading: BTreeSet::new(),
+            odd: opened.odd,
+            shown: None,
+            pending: None,
+            hint: false,
         });
         self.screen = Screen::Plan;
         self.side_focus = false;
@@ -162,48 +232,82 @@ impl Model {
         }
     }
 
-    pub(super) fn plan_tick(&mut self) {
-        let Some(viewer) = &mut self.viewer else {
+    pub(super) fn plan_tick(&mut self, now: Instant) {
+        let Some(mut viewer) = self.viewer.take() else {
             self.screen = Screen::Main;
             return;
         };
-        viewer.rs = viewer.review.snapshot();
+        viewer.refresh();
         let asked = viewer
             .page
             .as_ref()
             .is_some_and(|page| page.want_send().try_recv().is_ok());
         if asked && viewer.mode == Mode::Browse {
-            if !viewer.rs.sent && !viewer.rs.sends().is_empty() {
-                viewer.mode = Mode::Confirm;
-            } else {
-                viewer.note = NOTHING.to_owned();
+            self.confirm(&mut viewer);
+        }
+        let due = viewer
+            .pending
+            .is_some_and(|pressed| self.waited(pressed, now));
+        if due && viewer.mode == Mode::Confirm {
+            viewer.pending = None;
+            if self.confirm_whole(&viewer) {
+                viewer.mode = Mode::Sending;
+                self.send_all(&mut viewer);
             }
         }
+        self.viewer = Some(viewer);
+    }
+
+    fn confirm(&mut self, viewer: &mut Viewer) {
+        viewer.review.hold(true);
+        viewer.rs = viewer.review.snapshot();
+        let sends = viewer.rs.sends();
+        let refusal = if viewer.rs.sent || sends.is_empty() {
+            Some(NOTHING.to_owned())
+        } else {
+            let what = viewer.odd.or_else(|| unsendable(&viewer.rs, &sends));
+            what.map(|what| {
+                format!(
+                    "Nothing was sent: {what} starts with - or holds hidden characters, so VEGA will not pass it to Fleet."
+                )
+            })
+        };
+        if let Some(why) = refusal {
+            viewer.review.hold(false);
+            viewer.note = why;
+            return;
+        }
+        viewer.redrawn();
+        (viewer.mode, viewer.hint) = (Mode::Confirm, false);
     }
 
     pub(super) fn plan_paste(&mut self, text: &str) {
-        if let Some(viewer) = &mut self.viewer
-            && matches!(viewer.mode, Mode::Comment | Mode::Ask)
-        {
+        let Some(viewer) = &mut self.viewer else {
+            return;
+        };
+        if matches!(viewer.mode, Mode::Comment | Mode::Ask) {
             viewer.input.insert(text);
+        }
+        if viewer.pending.take().is_some() {
+            viewer.hint = true;
         }
     }
 
-    pub(super) fn plan_key(&mut self, key: KeyEvent) {
+    pub(super) fn plan_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
         let Some(mut viewer) = self.viewer.take() else {
             self.screen = Screen::Main;
             return;
         };
-        viewer.rs = viewer.review.snapshot();
-        let stays = self.plan_act(&mut viewer, key);
-        viewer.rs = viewer.review.snapshot();
+        viewer.refresh();
+        let stays = self.plan_act(&mut viewer, key, now, paused);
+        viewer.refresh();
         self.viewer = Some(viewer);
         if !stays {
             self.close_review();
         }
     }
 
-    fn plan_act(&mut self, viewer: &mut Viewer, key: KeyEvent) -> bool {
+    fn plan_act(&mut self, viewer: &mut Viewer, key: KeyEvent, now: Instant, paused: bool) -> bool {
         match viewer.mode {
             Mode::Comment | Mode::Ask => {
                 match key.code {
@@ -225,24 +329,29 @@ impl Model {
                 true
             }
             Mode::Confirm => {
+                let seen = viewer.shown.is_some_and(|shown| shown <= now);
+                let cancelled = viewer.pending.take().is_some();
                 match key.code {
-                    KeyCode::Enter if self.confirm_whole(viewer) => {
-                        viewer.mode = Mode::Sending;
-                        viewer.review.hold(true);
-                        self.send_all(viewer);
+                    KeyCode::Esc => {
+                        viewer.review.hold(false);
+                        viewer.mode = Mode::Browse;
                     }
-                    KeyCode::Esc => viewer.mode = Mode::Browse,
-                    _ => {}
+                    KeyCode::Enter
+                        if seen && paused && !cancelled && self.confirm_whole(viewer) =>
+                    {
+                        (viewer.pending, viewer.hint) = (Some(now), false);
+                    }
+                    _ => viewer.hint = true,
                 }
                 true
             }
             Mode::Sending => true,
             Mode::Sent => false,
-            Mode::Browse => self.browse_key(viewer, key),
+            Mode::Browse => self.browse_key(viewer, key, paused),
         }
     }
 
-    fn browse_key(&mut self, viewer: &mut Viewer, key: KeyEvent) -> bool {
+    fn browse_key(&mut self, viewer: &mut Viewer, key: KeyEvent, paused: bool) -> bool {
         viewer.note.clear();
         let s = &viewer.rs;
         match (key.code, typed(&key)) {
@@ -272,13 +381,8 @@ impl Model {
                     viewer.input.ask("Ask the worker before deciding");
                 }
             }
-            (_, Some('s')) => {
-                if s.sends().is_empty() {
-                    viewer.note = NOTHING.to_owned();
-                } else {
-                    viewer.mode = Mode::Confirm;
-                }
-            }
+            (_, Some('s')) if paused => self.confirm(viewer),
+            (_, Some('s')) => viewer.note = BURST.to_owned(),
             (_, Some('b')) => self.browser(viewer),
             (_, Some(digit @ '1'..='9')) => {
                 let nth = digit as usize - '1' as usize;
@@ -353,8 +457,9 @@ impl Model {
     }
 
     fn send_all(&mut self, viewer: &mut Viewer) {
-        if self.role == Some(Role::Reader) {
-            self.refused(viewer, 0, READS);
+        if !matches!(self.role, Some(Role::Task | Role::Scratch)) {
+            let why = if self.role.is_some() { READS } else { NO_ROLE };
+            self.refused(viewer, 0, why);
             return;
         }
         self.out.push(Effect::Send {
@@ -402,22 +507,26 @@ impl Model {
         let Some(dir) = &viewer.image_dir else {
             return;
         };
-        for block in viewer.rs.blocks.iter().filter(|b| b.kind == Kind::Image) {
+        let images = viewer.rs.blocks.iter().filter(|b| b.kind == Kind::Image);
+        for block in images.take(PICTURES) {
             let Some(path) = picture::named(dir, &block.src) else {
                 continue;
             };
-            if let Entry::Vacant(unread) = viewer.pictures.entry((path.clone(), cols)) {
-                unread.insert(None);
+            let key = (path, cols);
+            let free = viewer.reading.len() < READING;
+            if free && !viewer.pictures.contains_key(&key) && viewer.reading.insert(key.clone()) {
+                let (path, cols) = key;
                 self.out.push(Effect::ReadPicture { path, cols });
             }
         }
     }
 
     pub(super) fn on_picture(&mut self, path: PathBuf, cols: usize, rows: Option<Rows>) {
+        let key = (path, cols);
         if let Some(viewer) = &mut self.viewer
-            && let Some(kept) = viewer.pictures.get_mut(&(path, cols))
+            && viewer.reading.remove(&key)
         {
-            *kept = rows;
+            viewer.pictures.insert(key, rows);
         }
     }
 }

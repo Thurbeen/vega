@@ -97,7 +97,7 @@ pub fn run(client: &Client, parent: &str, pace: Duration, waits: usize) -> Resul
             client.result(
                 NAME,
                 "shipped",
-                "Wrote greeting.txt in its scratch folder with the tone you picked.",
+                "Wrote greeting.txt in its scratch folder. A stand-in played the worker, so the file holds the plain greeting whatever was picked: Welcome.",
             )?;
             return Ok(());
         }

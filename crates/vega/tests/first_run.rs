@@ -6,13 +6,14 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 use support::{
-    Desk, PACE, PATIENCE, REAL_STORE, allowed, ctrl, desk_on, draw, empty_desk, enter, flat,
-    fleet_bin, harmless, key, letter, on_the_wire, own_colours_only, show, test_agent, write,
+    Desk, PACE, PATIENCE, REAL_STORE, allowed, ctrl, deliberate, desk_on, draw, draw_at,
+    empty_desk, enter, flat, fleet_bin, harmless, key, letter, on_the_wire, own_colours_only, show,
+    show_at, test_agent, write,
 };
 use vega::first_light;
 use vega::fleet::Role;
 use vega::home::Home;
-use vega::tui::{Config, Effect, Gap, Model, Msg, SCRATCH_STORE, Who};
+use vega::tui::{Config, Effect, GUARD, Gap, Model, Msg, SCRATCH_STORE, Who};
 
 fn tools(config: &mut Config) {
     for name in ["claude", "codex", "gh"] {
@@ -121,7 +122,7 @@ fn the_first_run_finds_what_is_missing_and_fixes_only_after_a_yes() {
     }
     assert!(!store.exists(), "the store was created without a typed yes");
 
-    let effects = model.update(letter('y'));
+    let effects = deliberate(&mut model, letter('y'));
     assert!(
         matches!(
             effects[..],
@@ -153,13 +154,13 @@ fn the_first_run_finds_what_is_missing_and_fixes_only_after_a_yes() {
         "{view}"
     );
 
-    assert!(model.update(letter('s')).is_empty());
+    assert!(deliberate(&mut model, letter('s')).is_empty());
     let view = show(&mut model, 120, 34);
     assert!(
         view.contains("– Your VEGA") && view.contains("Ready. enter continues."),
         "{view}"
     );
-    assert!(model.update(enter()).is_empty());
+    assert!(deliberate(&mut model, enter()).is_empty());
     let view = show(&mut model, 120, 34);
     assert!(
         view.contains("1 of 5") && view.contains("What should VEGA call you?"),
@@ -168,7 +169,7 @@ fn the_first_run_finds_what_is_missing_and_fixes_only_after_a_yes() {
     assert!(view.contains("❯ Slayer"), "{view}");
     model.update(Msg::Paste("Ad".to_owned()));
     write(&mut model, "a");
-    assert!(model.update(enter()).is_empty());
+    assert!(deliberate(&mut model, enter()).is_empty());
     let view = show(&mut model, 120, 34);
     assert!(
         view.contains("2 of 5") && view.contains("How should VEGA speak?"),
@@ -192,8 +193,8 @@ fn the_first_run_finds_what_is_missing_and_fixes_only_after_a_yes() {
     let mut back = desk.newcomer(tools);
     begin(&desk, &mut back);
     assert_eq!(gap(&back), Some(Gap::Vega));
-    back.update(letter('n'));
-    back.update(enter());
+    deliberate(&mut back, letter('n'));
+    deliberate(&mut back, enter());
     let view = show(&mut back, 120, 34);
     assert!(
         view.contains("2 of 5") && view.contains("▸ Plain"),
@@ -204,17 +205,26 @@ fn the_first_run_finds_what_is_missing_and_fixes_only_after_a_yes() {
 #[test]
 fn pressing_enter_at_every_step_ends_in_a_working_vega() {
     let desk = empty_desk(Some(fleet_bin()));
-    let mut model = desk.newcomer(tools);
+    let mut model = desk.newcomer(|config| {
+        tools(config);
+        config.guard = GUARD;
+    });
+    let mut clock = Instant::now();
+    let mut later = move || {
+        clock += 2 * GUARD;
+        clock
+    };
     let mut screens = vec![draw(&mut model, 120, 34)];
     let mut last = Vec::new();
     for _ in 0..40 {
         if model.home().state.setup_done {
             break;
         }
-        let effects = model.update(enter());
+        screens.push(draw_at(&mut model, 60, 20, later()));
+        screens.push(draw_at(&mut model, 120, 34, later()));
+        let mut effects = model.update_at(enter(), later());
+        effects.extend(model.update_at(Msg::Tick, later()));
         last = settle(&desk, &mut model, effects);
-        screens.push(draw(&mut model, 120, 34));
-        screens.push(draw(&mut model, 60, 20));
     }
     let home = model.home();
     assert!(home.state.setup_done, "Enter alone did not finish setup");
@@ -290,8 +300,8 @@ fn pressing_enter_at_every_step_ends_in_a_working_vega() {
         "the agent chosen by default did not answer: {:?}",
         model.log()
     );
-    show(&mut model, 120, 34);
-    let effects = model.update(letter('n'));
+    show_at(&mut model, later());
+    let effects = model.update_at(letter('n'), later());
     desk.perform(effects);
 
     desk.open_plan(&mut model);
@@ -300,9 +310,16 @@ fn pressing_enter_at_every_step_ends_in_a_working_vega() {
         view.contains("First light") && view.contains("Tone of the greeting"),
         "{view}"
     );
-    model.update(letter('1'));
-    model.update(letter('s'));
-    let effects = model.update(enter());
+    model.update_at(letter('1'), later());
+    model.update_at(letter('s'), later());
+    show_at(&mut model, later());
+    let armed = model.update_at(enter(), later());
+    assert!(armed.is_empty(), "Enter sent before the pause: {armed:?}");
+    let effects: Vec<Effect> = model
+        .update_at(Msg::Tick, later())
+        .into_iter()
+        .filter(|effect| !matches!(effect, Effect::LoadBoard))
+        .collect();
     assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
     desk.work(&mut model, effects, |model| !model.sending());
     let deadline = Instant::now() + PATIENCE;
@@ -356,12 +373,12 @@ fn vega_does_not_write_fleets_own_config() {
         ) && !view.contains("fix it now"),
         "{view}"
     );
-    let did = model.update(letter('y'));
+    let did = deliberate(&mut model, letter('y'));
     assert!(did.is_empty(), "a yes wrote Fleet's own config: {did:?}");
     assert!(
         show(&mut model, 120, 34).contains("VEGA does not run that for you. Press s to go on.")
     );
-    let did = model.update(enter());
+    let did = deliberate(&mut model, enter());
     assert!(did.is_empty(), "{did:?}");
     assert_eq!(gap(&model), Some(Gap::Store));
     assert!(show(&mut model, 120, 34).contains("– Fleet store"));
@@ -400,7 +417,7 @@ fn the_task_and_the_first_task_are_made_only_in_a_scratch_store() {
     let vega = check(&model, Gap::Vega);
     assert!(!vega.ok && !vega.can_fix, "{vega:?}");
     assert!(!model.found().expect("the checks").scratch);
-    let did = model.update(letter('y'));
+    let did = deliberate(&mut model, letter('y'));
     assert!(did.is_empty(), "{did:?}");
 
     desk.runner.perform(Effect::Fix {
@@ -422,10 +439,10 @@ fn the_task_and_the_first_task_are_made_only_in_a_scratch_store() {
         if model.home().state.setup_done {
             break;
         }
-        let effects = model.update(enter());
+        let effects = deliberate(&mut model, enter());
         if !model.home().state.setup_done && model.found().is_some() {
             let view = show(&mut model, 120, 34);
-            assert!(!view.contains("run it"), "{view}");
+            assert!(!view.contains("enter run it"), "{view}");
         }
         last = settle(&desk, &mut model, effects);
     }
@@ -462,20 +479,20 @@ fn a_missing_sign_in_is_explained_and_stays_with_the_tools_own_command() {
     let forge = check(&model, Gap::Forge);
     assert!(!forge.ok && !forge.can_fix, "{forge:?}");
     assert_eq!(gap(&model), Some(Gap::SignIn));
-    let did = model.update(letter('y'));
+    let did = deliberate(&mut model, letter('y'));
     assert!(did.is_empty(), "VEGA ran a sign-in: {did:?}");
     let view = show(&mut model, 120, 34);
     assert!(
         view.contains("codex is not signed in.") && view.contains("enter skip"),
         "{view}"
     );
-    let effects = model.update(letter('r'));
+    let effects = deliberate(&mut model, letter('r'));
     assert!(
         matches!(effects[..], [Effect::RunChecks { .. }]),
         "{effects:?}"
     );
     desk.answer(&mut model, effects);
-    model.update(enter());
+    deliberate(&mut model, enter());
     assert_eq!(
         model
             .found()
@@ -503,17 +520,68 @@ fn a_missing_sign_in_is_explained_and_stays_with_the_tools_own_command() {
         "{view}"
     );
     let mut last = Vec::new();
+    let mut closing = String::new();
     for _ in 0..40 {
         if model.home().state.setup_done {
             break;
         }
-        let effects = model.update(enter());
+        closing = show(&mut model, 120, 50);
+        let effects = deliberate(&mut model, enter());
         last = settle(&alone, &mut model, effects);
     }
     assert_eq!(model.home().profile.agent, "stand-in");
     assert!(
         matches!(last[..], [Effect::LoadBoard, Effect::FindRole, ..]),
         "{last:?}"
+    );
+    let install = if cfg!(windows) {
+        "install.ps1))) -FleetOnly"
+    } else {
+        "https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only"
+    };
+    let said: Vec<&str> = model.log().iter().map(|e| e.text.as_str()).collect();
+    let said = said.join("\n");
+    for want in [
+        "Setup is done, but VEGA still lacks what is listed below.",
+        "Still missing: Fleet. Fleet runs your workers, each in its own session. It is not installed. To fix it, run:",
+        install,
+        "Still missing: An agent.",
+        "Still missing: Forge access.",
+        "gh auth login (run it yourself in another terminal)",
+    ] {
+        assert!(
+            said.contains(want),
+            "the transcript lacks {want:?}:\n{said}"
+        );
+    }
+    assert!(
+        closing.contains("A first success")
+            && closing.contains("Still missing: Fleet.")
+            && closing.contains("--fleet-only") == cfg!(not(windows)),
+        "the closing screen does not say what is missing:\n{closing}"
+    );
+
+    let guessed = empty_desk(Some(fleet_bin()));
+    let mut model = guessed.newcomer(|config| {
+        tools(config);
+        config.guessed = true;
+    });
+    begin(&guessed, &mut model);
+    let mut last = Vec::new();
+    for _ in 0..40 {
+        if model.home().state.setup_done {
+            break;
+        }
+        let effects = deliberate(&mut model, enter());
+        last = settle(&guessed, &mut model, effects);
+    }
+    assert!(model.home().state.setup_done, "{last:?}");
+    let said: Vec<&str> = model.log().iter().map(|e| e.text.as_str()).collect();
+    let said = said.join("\n");
+    assert!(
+        said.contains("Still missing: Fleet store.")
+            && said.contains("To fix it, run: fleet init (run it yourself: this is Fleet's own config, VEGA does not write it)"),
+        "a store VEGA must not write was skipped without a word:\n{said}"
     );
 }
 
@@ -538,7 +606,7 @@ fn the_first_run_uses_only_the_terminals_own_colours() {
         }
         effects = settle(&desk, &mut model, effects);
         assert!(effects.is_empty(), "{effects:?}");
-        effects = model.update(enter());
+        effects = deliberate(&mut model, enter());
     }
     assert!(model.home().state.setup_done);
     assert!(screens.len() > 20);
@@ -559,4 +627,122 @@ fn the_first_run_uses_only_the_terminals_own_colours() {
     ] {
         assert!(seen.contains(want), "the scan never saw {want:?}");
     }
+}
+
+#[test]
+fn pasted_lines_never_fix_skip_or_accept_a_step() {
+    const HOUR: Duration = Duration::from_secs(3600);
+    let ms = Duration::from_millis;
+    let desk = empty_desk(Some(fleet_bin()));
+    let store = desk.client.config().to_owned();
+    let mut model = desk.newcomer(|config| {
+        tools(config);
+        config.guard = GUARD;
+    });
+    begin(&desk, &mut model);
+    assert_eq!(gap(&model), Some(Gap::Store));
+    let mut clock = Instant::now();
+    let mut after = move |wait: Duration| {
+        clock += wait;
+        clock
+    };
+    let before = show_at(&mut model, after(HOUR));
+    assert!(before.contains("y or enter fix it now"), "{before}");
+
+    let mut did = Vec::new();
+    after(HOUR);
+    let pasted = [
+        enter(),
+        letter('y'),
+        enter(),
+        letter('j'),
+        letter('s'),
+        enter(),
+        letter('n'),
+        letter('r'),
+        enter(),
+    ];
+    for typed in pasted {
+        did.extend(model.update_at(typed, after(ms(1))));
+    }
+    for wait in [GUARD, HOUR] {
+        did.extend(model.update_at(Msg::Tick, after(wait)));
+    }
+    assert!(did.is_empty(), "pasted lines acted: {did:?}");
+    assert!(!store.exists(), "pasted lines wrote the store");
+    let view = show_at(&mut model, after(ms(1)));
+    assert!(
+        view.contains("● Fleet store")
+            && view.contains("y or enter fix it now")
+            && view.contains("Not taken: wait a moment, then press the key once."),
+        "pasted lines moved the first run:\n{view}"
+    );
+
+    did.extend(model.update_at(letter('y'), after(HOUR)));
+    let view = show_at(&mut model, after(ms(1)));
+    assert!(view.contains("taking that… any key cancels"), "{view}");
+    did.extend(model.update_at(Msg::Tick, after(GUARD - ms(2))));
+    assert!(did.is_empty() && !store.exists(), "{did:?}");
+    let fix = model.update_at(Msg::Tick, after(ms(1)));
+    assert!(
+        matches!(
+            fix[..],
+            [Effect::Fix {
+                gap: Gap::Store,
+                ..
+            }]
+        ),
+        "a y alone, after a pause, fixes: {fix:?}"
+    );
+    let rest = settle(&desk, &mut model, fix);
+    assert!(rest.is_empty() && store.exists(), "{rest:?}");
+    assert_eq!(gap(&model), Some(Gap::Vega));
+
+    did.extend(model.update_at(enter(), after(HOUR)));
+    did.extend(model.update_at(Msg::Tick, after(HOUR)));
+    assert!(
+        did.is_empty(),
+        "Enter acted on a step not yet drawn: {did:?}"
+    );
+    let mut alone = |model: &mut Model, typed: Msg| {
+        show_at(model, after(HOUR));
+        let mut effects = model.update_at(typed, after(HOUR));
+        effects.extend(model.update_at(Msg::Tick, after(GUARD)));
+        (effects, show_at(model, after(HOUR)))
+    };
+    let (effects, view) = alone(&mut model, letter('s'));
+    assert!(
+        effects.is_empty() && view.contains("Ready. enter continues."),
+        "{view}"
+    );
+    let (effects, view) = alone(&mut model, enter());
+    assert!(effects.is_empty() && view.contains("1 of 5"), "{view}");
+
+    let mut at = Instant::now() + 100 * HOUR;
+    for c in "Ada".chars() {
+        at += ms(1);
+        did.extend(model.update_at(letter(c), at));
+    }
+    did.extend(model.update_at(enter(), at + ms(1)));
+    did.extend(model.update_at(Msg::Tick, at + HOUR));
+    let view = show_at(&mut model, at + HOUR);
+    assert!(
+        did.is_empty() && view.contains("1 of 5") && view.contains("❯ Ada"),
+        "a name is typed as usual, and the Enter that ends a paste does not accept it:\n{view}"
+    );
+    did.extend(model.update_at(enter(), at + 2 * HOUR));
+    did.extend(model.update_at(Msg::Tick, at + 3 * HOUR));
+    let view = show_at(&mut model, at + 3 * HOUR);
+    assert!(did.is_empty() && view.contains("2 of 5"), "{view}");
+    assert_eq!(model.home().profile.name, "Ada");
+
+    did.extend(model.update_at(letter('j'), at + 4 * HOUR));
+    did.extend(model.update_at(enter(), at + 4 * HOUR + ms(1)));
+    did.extend(model.update_at(Msg::Tick, at + 5 * HOUR));
+    let view = show_at(&mut model, at + 5 * HOUR);
+    assert!(
+        did.is_empty() && view.contains("2 of 5") && view.contains("▸ Doom's lexicon"),
+        "a pasted j and newline chose a voice:\n{view}"
+    );
+    assert_eq!(model.home().profile.voice, "plain");
 }

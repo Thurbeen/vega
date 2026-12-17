@@ -17,7 +17,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use serde_json::json;
-use vega::fleet::{Board, Client, Task};
+use vega::fleet::{Board, Client, Role, Task};
 use vega::home::Home;
 use vega::tui::{Config, Effect, Loaded, Model, Msg, Runner, Wire};
 
@@ -205,6 +205,30 @@ pub fn draw(model: &mut Model, w: u16, h: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a terminal");
     terminal.draw(|frame| model.draw(frame)).expect("a frame");
     terminal.backend().buffer().clone()
+}
+
+pub fn draw_at(model: &mut Model, w: u16, h: u16, at: Instant) -> Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("a terminal");
+    terminal
+        .draw(|frame| model.draw_at(frame, at))
+        .expect("a frame");
+    terminal.backend().buffer().clone()
+}
+
+pub fn show_at(model: &mut Model, at: Instant) -> String {
+    flat(&draw_at(model, 120, 34, at))
+}
+
+pub fn deliberate(model: &mut Model, msg: Msg) -> Vec<Effect> {
+    draw(model, 120, 34);
+    let mut effects = model.update(msg);
+    effects.extend(model.update(Msg::Tick));
+    effects
+}
+
+pub fn in_scratch(model: &mut Model) {
+    model.update(Msg::Role(Role::Scratch, String::new()));
+    assert_eq!(model.role(), Some(Role::Scratch));
 }
 
 pub fn rows(buffer: &Buffer) -> Vec<String> {

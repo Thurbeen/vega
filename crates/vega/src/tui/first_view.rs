@@ -141,6 +141,12 @@ impl Model {
             out.push(Line::from(span(tones.text(), format!(" {line}"))));
         }
         out.push(blank());
+        for check in self.setup.missing() {
+            for line in wrap(&check.lack(), wide) {
+                out.push(Line::from(span(tones.needs(), format!(" {line}"))));
+            }
+            out.push(blank());
+        }
         let mut keys = vec![Span::raw(" "), span(tones.needs(), "enter")];
         if runs {
             keys.push(span(tones.text(), " run it    "));
@@ -163,6 +169,19 @@ impl Model {
             Phase::Checks => self.checks_view(wide, &mut out),
             Phase::Profile => self.profile_view(&mut out),
             Phase::First => self.first_view(wide, &mut out),
+        }
+        if self.setup.armed.is_some() {
+            out.push(blank());
+            out.push(Line::from(span(
+                tones.needs(),
+                " taking that… any key cancels",
+            )));
+        } else if self.setup.hint {
+            out.push(blank());
+            out.push(Line::from(span(
+                tones.needs(),
+                " Not taken: wait a moment, then press the key once.",
+            )));
         }
         out
     }

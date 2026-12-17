@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -11,6 +12,10 @@ use crate::text::clean;
 
 const NO_FIX: &str = "VEGA does not run that for you. Press s to go on.";
 const DEFAULT_NAME: &str = "Slayer";
+const DONE: &str = "Setup is done. Everything you chose can change later with `vega setup`. Colours are your terminal's own.";
+const NOT_WHOLE: &str = "Setup is done, but VEGA still lacks what is listed below. Run each fix, then `vega setup` to check again. Colours are your terminal's own.";
+const ASKED: &str =
+    "A tool waits for your answer: allow or deny it first. Setup starts after that.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -54,6 +59,9 @@ pub(super) struct Setup {
     pub step: usize,
     pub pick: usize,
     pub text: Input,
+    pub shown: Option<Instant>,
+    pub armed: Option<(KeyEvent, Instant)>,
+    pub hint: bool,
 }
 
 fn choice(value: &str, label: &str, hint: &'static str) -> Choice {
@@ -77,7 +85,32 @@ impl Setup {
             step,
             pick: 0,
             text: Input::new("❯ ", "", 40),
+            shown: None,
+            armed: None,
+            hint: false,
         }
+    }
+
+    pub fn drawn(&mut self, now: Instant) -> bool {
+        let unseen = self.shown.is_none() && !self.busy;
+        if unseen {
+            self.shown = Some(now);
+        }
+        unseen
+    }
+
+    pub fn redrawn(&mut self) {
+        (self.shown, self.armed) = (None, None);
+    }
+
+    pub fn missing(&self) -> Vec<&Check> {
+        let checks = self.found.iter().flat_map(|found| &found.checks);
+        checks.filter(|check| !check.ok).collect()
+    }
+
+    fn acts(&self, key: &KeyEvent) -> bool {
+        let answers = matches!(typed(key), Some('y' | 's' | 'n' | 'r'));
+        key.code == KeyCode::Enter || self.phase != Phase::Profile && answers
     }
 
     pub fn found(&self) -> Option<&Found> {
@@ -175,6 +208,11 @@ impl Model {
     }
 
     pub(super) fn begin_first_run(&mut self) {
+        if !self.perms.is_empty() {
+            self.screen = Screen::Main;
+            self.say(Who::Note, ASKED);
+            return;
+        }
         self.screen = Screen::Setup;
         self.setup = Setup::new(self.cfg.home.state.setup_step);
         self.run_checks();
@@ -186,6 +224,7 @@ impl Model {
         }
         self.setup.found = Some(found);
         self.setup.busy = false;
+        self.setup.redrawn();
         self.setup.idx = self.setup.next_open();
     }
 
@@ -201,11 +240,15 @@ impl Model {
             Err(why) => {
                 self.setup.note = format!("That did not work: {}", clean(&why));
                 self.setup.busy = false;
+                self.setup.redrawn();
             }
         }
     }
 
     pub(super) fn setup_paste(&mut self, text: &str) {
+        if self.setup.armed.take().is_some() {
+            self.setup.hint = true;
+        }
         let naming = self.setup.phase == Phase::Profile
             && self
                 .setup
@@ -217,10 +260,35 @@ impl Model {
         }
     }
 
-    pub(super) fn setup_key(&mut self, key: KeyEvent) {
+    pub(super) fn setup_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
         if self.setup.busy {
             return;
         }
+        let seen = self.setup.shown.is_some_and(|shown| shown <= now);
+        let cancelled = self.setup.armed.take().is_some();
+        if !self.setup.acts(&key) {
+            self.setup.hint = false;
+            self.setup_act(key);
+        } else if seen && paused && !cancelled {
+            (self.setup.armed, self.setup.hint) = (Some((key, now)), false);
+        } else {
+            self.setup.hint = true;
+        }
+    }
+
+    pub(super) fn setup_tick(&mut self, now: Instant) {
+        let Some((key, pressed)) = self.setup.armed else {
+            return;
+        };
+        if !self.waited(pressed, now) {
+            return;
+        }
+        self.setup.redrawn();
+        self.dirty = true;
+        self.setup_act(key);
+    }
+
+    fn setup_act(&mut self, key: KeyEvent) {
         match self.setup.phase {
             Phase::Checks => self.checks_key(key),
             Phase::Profile => self.profile_key(key),
@@ -366,10 +434,11 @@ impl Model {
         let _ = self.cfg.home.save();
         self.screen = Screen::Main;
         self.fresh = true;
-        self.say(
-            Who::Note,
-            "Setup is done. Everything you chose can change later with `vega setup`. Colours are your terminal's own.",
-        );
+        let missing: Vec<String> = self.setup.missing().into_iter().map(Check::lack).collect();
+        self.say(Who::Note, if missing.is_empty() { DONE } else { NOT_WHOLE });
+        for lack in missing {
+            self.say(Who::Note, &lack);
+        }
         self.load_board();
         self.start_agent();
         if first {
