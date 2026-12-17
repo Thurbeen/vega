@@ -3,8 +3,8 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
@@ -34,7 +34,8 @@ const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
 #[derive(Debug)]
 struct Line {
     _inbox: Option<Inbox>,
-    signals: SyncSender<(Signal, String)>,
+    signals: Sender<(Signal, String, String)>,
+    backlog: Arc<AtomicUsize>,
 }
 
 #[derive(Debug)]
@@ -98,18 +99,30 @@ impl Runner {
         if taken {
             return None;
         }
-        let (signals, queued) = mpsc::sync_channel::<(Signal, String)>(SIGNALS_KEPT);
+        let (signals, queued) = mpsc::channel::<(Signal, String, String)>();
+        let backlog = Arc::new(AtomicUsize::new(0));
+        let (waiting, msgs) = (Arc::clone(&backlog), self.msgs.clone());
         let fleet = Arc::clone(&self.fleet);
         let mut env = link.env.clone();
         if let Some(inbox) = &inbox {
             env.push((inbox::ADDRESS.to_owned(), inbox.address().into()));
         }
         let started = thread::Builder::new().spawn(move || {
-            for (state, payload) in queued {
-                let told = fleet.signal(state.name(), &payload, &env);
-                if told.is_err() && state == Signal::Prompt {
+            for (state, payload, prompt) in queued {
+                if state != Signal::Prompt {
+                    waiting.fetch_sub(1, Ordering::Relaxed);
                     let _ = fleet.signal(state.name(), &payload, &env);
+                    continue;
                 }
+                let told = fleet
+                    .signal(state.name(), &payload, &env)
+                    .or_else(|_| fleet.signal(state.name(), &payload, &env));
+                let _ = msgs.send(match told {
+                    Ok(()) => Msg::Told(prompt),
+                    Err(why) => Msg::Trouble(format!(
+                        "Fleet was not told that VEGA read a message: {why}. If it came from Fleet, VEGA hands it over again when it restarts."
+                    )),
+                });
             }
         });
         if let Err(why) = started {
@@ -121,6 +134,7 @@ impl Runner {
         Some(Line {
             _inbox: inbox,
             signals,
+            backlog,
         })
     }
 
@@ -143,9 +157,10 @@ impl Runner {
         }
         let payload = serde_json::Value::Object(payload).to_string();
         if state == Signal::Prompt {
-            let _ = line.signals.send((state, payload));
-        } else {
-            let _ = line.signals.try_send((state, payload));
+            let _ = line.signals.send((state, payload, prompt.to_owned()));
+        } else if line.backlog.load(Ordering::Relaxed) < SIGNALS_KEPT {
+            line.backlog.fetch_add(1, Ordering::Relaxed);
+            let _ = line.signals.send((state, payload, String::new()));
         }
     }
 

@@ -99,6 +99,7 @@ pub enum Msg {
     Board(Result<Loaded, String>),
     Role(Role, String),
     AgentStarted(Box<dyn Agent>),
+    Told(String),
     AgentFailed(String),
     Agent(core::Event),
     FleetMessage(String),
@@ -244,6 +245,7 @@ pub struct Model {
     dirty: bool,
     fault: String,
     from_fleet: VecDeque<String>,
+    unproven: VecDeque<String>,
     pasted: String,
     opening: bool,
     hidden: bool,
@@ -261,7 +263,6 @@ impl Model {
         if cfg.parent.is_empty() {
             cfg.parent = PARENT.to_owned();
         }
-        let waiting = cfg.home.waiting();
         let log = cfg
             .home
             .transcript()
@@ -318,7 +319,8 @@ impl Model {
             down: false,
             dirty: true,
             fault: String::new(),
-            from_fleet: waiting.into(),
+            from_fleet: VecDeque::new(),
+            unproven: VecDeque::new(),
             pasted: String::new(),
             opening: false,
             hidden: false,
@@ -370,6 +372,7 @@ impl Model {
                 self.agent = Some(agent);
                 self.pump();
             }
+            Msg::Told(text) => self.on_told(&text),
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
                 self.agent_down();

@@ -82,7 +82,7 @@ fn message(desk: &Desk) -> String {
     loop {
         match desk.inbox.recv_timeout(PATIENCE).expect("a message") {
             Msg::FleetMessage(text) => return text,
-            Msg::Agent(_) => {}
+            Msg::Agent(_) | Msg::Told(_) => {}
             other => panic!("not a message from Fleet: {other:?}"),
         }
     }

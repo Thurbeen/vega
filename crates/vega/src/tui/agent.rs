@@ -85,6 +85,9 @@ impl Model {
             self.say(Who::Note, &text);
             return;
         }
+        if role == Role::Task {
+            self.from_fleet = self.cfg.home.waiting().into();
+        }
         let name = self.agent_name();
         let kept = self.cfg.home.state.sessions.get(&name);
         let resume = if self.cfg.resume.is_empty() {
@@ -277,7 +280,7 @@ impl Model {
     }
 
     pub(super) fn pump(&mut self) {
-        if self.busy || self.agent.is_none() {
+        if self.busy || self.agent.is_none() || self.role != Some(Role::Task) {
             return;
         }
         let Some(text) = self.from_fleet.front().cloned() else {
@@ -286,14 +289,29 @@ impl Model {
         let wrapped = format!("{MESSAGE_OPEN}{}\n</fleet-message>", quote(&text));
         if self.turn(&wrapped, &text) {
             self.from_fleet.pop_front();
+            self.unproven.push_back(text);
+        }
+    }
+
+    pub(super) fn on_told(&mut self, text: &str) {
+        if self.unproven.front().is_some_and(|waits| waits == text) {
+            self.unproven.pop_front();
             self.keep_waiting();
         }
     }
 
     fn keep_waiting(&mut self) {
-        let texts: Vec<String> = self.from_fleet.iter().cloned().collect();
+        if self.role != Some(Role::Task) {
+            return;
+        }
+        let texts: Vec<String> = self
+            .unproven
+            .iter()
+            .chain(self.from_fleet.iter())
+            .cloned()
+            .collect();
         if let Err(why) = self.cfg.home.save_waiting(&texts) {
-            let text = format!("A message from Fleet is kept in this window only: {why}");
+            let text = format!("What Fleet delivered could not be written to VEGA's home: {why}");
             self.say(Who::Error, &text);
         }
     }
