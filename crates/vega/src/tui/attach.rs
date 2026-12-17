@@ -17,7 +17,7 @@ pub const LEAVE_NAME: &str = "ctrl+] or F12";
 const CLEAR: &str = "\x1b[0m\x1b[2J\x1b[H\x1b[?25h";
 const ENDED: &str = "the session ended";
 const CLOSED: &str = "the stream to VEGA closed";
-const SAID: u64 = 2048;
+const SAID: usize = 2048;
 const NO_TERMINAL: &str = "this needs a terminal";
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 const SAID_WAIT: Duration = Duration::from_millis(300);
@@ -232,7 +232,7 @@ pub fn pump(
             };
             match msg {
                 Msg::Key(key) if leaves(&key) => {
-                    term_stream::write(&mut up, &Up::Detach)?;
+                    let _ = term_stream::write(&mut up, &Up::Detach);
                     return Ok(Ok(()));
                 }
                 Msg::Key(key) => {
@@ -333,11 +333,16 @@ pub(super) fn view(argv: &[String], msgs: &Sender<Msg>, inbox: &Receiver<Msg>) -
 fn said(pipe: Option<impl Read + Send + 'static>) -> Receiver<String> {
     let (tell, told) = std::sync::mpsc::channel();
     let _ = thread::Builder::new().spawn(move || {
-        let mut all = Vec::new();
-        if let Some(pipe) = pipe {
-            let _ = pipe.take(SAID).read_to_end(&mut all);
+        let mut last = Vec::new();
+        let mut room = [0u8; 1024];
+        if let Some(mut pipe) = pipe {
+            while let Ok(read @ 1..) = pipe.read(&mut room) {
+                last.extend_from_slice(&room[..read]);
+                let extra = last.len().saturating_sub(SAID);
+                last.drain(..extra);
+            }
         }
-        let _ = tell.send(String::from_utf8_lossy(&all).into_owned());
+        let _ = tell.send(String::from_utf8_lossy(&last).into_owned());
     });
     told
 }

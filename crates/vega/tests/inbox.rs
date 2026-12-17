@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use support::{Desk, PATIENCE, bare_desk, desk};
+use support::{Desk, PATIENCE, desk};
 use vega::core::Options;
 use vega::inbox::{self, Inbox};
 use vega::tui::{Effect, Msg, Signal};
@@ -203,7 +203,7 @@ fn a_second_window_is_refused(desk: &Desk, home: &Path, address: &str) {
 #[cfg(unix)]
 #[test]
 fn a_signal_fleet_cannot_take_neither_blocks_nor_stops_the_inbox() {
-    let desk = bare_desk();
+    let desk = support::bare_desk();
     let (home, signals) = (desk.home("home"), desk.home("signals.jsonl"));
     let desk = listening(desk, &home, &signals);
     start_agent(&desk);

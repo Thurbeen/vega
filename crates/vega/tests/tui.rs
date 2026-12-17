@@ -158,6 +158,9 @@ impl Agent for Recorder {
     }
 
     fn send(&mut self, text: &str) -> core::Result<()> {
+        if *self.broken.lock().expect("the switch") {
+            return Err(core::Error::Stopped);
+        }
         self.sent.lock().expect("the record").push(text.to_owned());
         Ok(())
     }
@@ -996,6 +999,31 @@ fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
         session: String::new(),
     }));
     assert_eq!(proofs(&done), ["during a turn"]);
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+
+    let agent = Recorder::attach(&mut model);
+    *agent.broken.lock().expect("the switch") = true;
+    let refused = model.update(Msg::FleetMessage("the agent is gone".to_owned()));
+    assert!(proofs(&refused).is_empty(), "{refused:?}");
+    model.update(Msg::FleetMessage("and one more".to_owned()));
+    drop(model);
+
+    let mut again = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    again.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    let started = again.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert_eq!(
+        proofs(&started),
+        ["the agent is gone"],
+        "a message that waited when VEGA stopped is not there after a restart"
+    );
+    assert!(agent.sent()[0].contains("the agent is gone"));
+    let done = again.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    assert_eq!(proofs(&done), ["and one more"]);
 }
 
 #[test]

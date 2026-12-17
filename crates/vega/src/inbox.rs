@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -32,12 +32,17 @@ type Got = Arc<Mutex<Box<dyn Fn(String) + Send>>>;
 
 trait Peer: Read + Write + Send + 'static {
     fn wait(&self, longest: Duration) -> io::Result<()>;
+    fn patience(&self, longest: Duration) -> io::Result<()>;
     fn written(&self) -> io::Result<()>;
 }
 
 impl Peer for TcpStream {
     fn wait(&self, longest: Duration) -> io::Result<()> {
         self.set_read_timeout(Some(longest))
+    }
+
+    fn patience(&self, longest: Duration) -> io::Result<()> {
+        self.set_write_timeout(Some(longest))
     }
 
     fn written(&self) -> io::Result<()> {
@@ -51,6 +56,10 @@ impl Peer for std::os::unix::net::UnixStream {
         self.set_read_timeout(Some(longest))
     }
 
+    fn patience(&self, longest: Duration) -> io::Result<()> {
+        self.set_write_timeout(Some(longest))
+    }
+
     fn written(&self) -> io::Result<()> {
         self.shutdown(Shutdown::Write)
     }
@@ -60,7 +69,7 @@ impl Peer for std::os::unix::net::UnixStream {
 enum Door {
     Loopback(SocketAddr),
     #[cfg(unix)]
-    File(PathBuf),
+    File(std::path::PathBuf),
 }
 
 #[derive(Debug)]
@@ -175,8 +184,10 @@ fn whole(peer: &mut impl Peer) -> Option<String> {
     }
     let all = String::from_utf8(all).ok()?;
     let (length, text) = all.split_once('\n')?;
-    let complete = length.parse() == Ok(text.len()) && !text.is_empty();
-    complete.then(|| text.to_owned())
+    let plain = !length.is_empty() && length.bytes().all(|digit| digit.is_ascii_digit());
+    let complete = plain && length.parse() == Ok(text.len());
+    let sized = !text.is_empty() && text.len() <= LIMIT;
+    (complete && sized).then(|| text.to_owned())
 }
 
 fn take(mut peer: impl Peer, token: Option<&str>, got: &Got) {
@@ -193,6 +204,14 @@ fn take(mut peer: impl Peer, token: Option<&str>, got: &Got) {
     let _ = peer.write_all(TAKEN);
 }
 
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn serve(peer: impl Peer, token: Option<Arc<String>>, got: &Got, busy: &Arc<AtomicUsize>) {
     if busy.fetch_add(1, Ordering::SeqCst) >= AT_ONCE {
         busy.fetch_sub(1, Ordering::SeqCst);
@@ -202,8 +221,8 @@ fn serve(peer: impl Peer, token: Option<Arc<String>>, got: &Got, busy: &Arc<Atom
     let started = thread::Builder::new()
         .name("inbox-message".to_owned())
         .spawn(move || {
+            let _slot = Slot(counted);
             take(peer, token.as_ref().map(|token| token.as_str()), &got);
-            counted.fetch_sub(1, Ordering::SeqCst);
         });
     if started.is_err() {
         busy.fetch_sub(1, Ordering::SeqCst);
@@ -253,6 +272,7 @@ fn open(_home: &Path, got: Got) -> Result<Inbox, Error> {
 }
 
 fn hand_over(mut peer: impl Peer, head: &str, text: &str) -> io::Result<()> {
+    peer.patience(WHOLE_WAIT)?;
     peer.write_all(format!("{head}{}\n", text.len()).as_bytes())?;
     peer.write_all(text.as_bytes())?;
     peer.written()?;

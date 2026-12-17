@@ -261,6 +261,7 @@ impl Model {
         if cfg.parent.is_empty() {
             cfg.parent = PARENT.to_owned();
         }
+        let waiting = cfg.home.waiting();
         let log = cfg
             .home
             .transcript()
@@ -317,7 +318,7 @@ impl Model {
             down: false,
             dirty: true,
             fault: String::new(),
-            from_fleet: VecDeque::new(),
+            from_fleet: waiting.into(),
             pasted: String::new(),
             opening: false,
             hidden: false,

@@ -106,7 +106,10 @@ impl Runner {
         }
         let started = thread::Builder::new().spawn(move || {
             for (state, payload) in queued {
-                let _ = fleet.signal(state.name(), &payload, &env);
+                let told = fleet.signal(state.name(), &payload, &env);
+                if told.is_err() && state == Signal::Prompt {
+                    let _ = fleet.signal(state.name(), &payload, &env);
+                }
             }
         });
         if let Err(why) = started {
@@ -139,7 +142,11 @@ impl Runner {
             }
         }
         let payload = serde_json::Value::Object(payload).to_string();
-        let _ = line.signals.try_send((state, payload));
+        if state == Signal::Prompt {
+            let _ = line.signals.send((state, payload));
+        } else {
+            let _ = line.signals.try_send((state, payload));
+        }
     }
 
     pub fn perform(&self, effect: Effect) {

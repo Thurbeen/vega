@@ -286,12 +286,22 @@ impl Model {
         let wrapped = format!("{MESSAGE_OPEN}{}\n</fleet-message>", quote(&text));
         if self.turn(&wrapped, &text) {
             self.from_fleet.pop_front();
+            self.keep_waiting();
+        }
+    }
+
+    fn keep_waiting(&mut self) {
+        let texts: Vec<String> = self.from_fleet.iter().cloned().collect();
+        if let Err(why) = self.cfg.home.save_waiting(&texts) {
+            let text = format!("A message from Fleet is kept in this window only: {why}");
+            self.say(Who::Error, &text);
         }
     }
 
     pub(super) fn on_fleet_message(&mut self, text: &str) {
         self.say(Who::Note, &format!("From Fleet:\n{text}"));
         self.from_fleet.push_back(text.to_owned());
+        self.keep_waiting();
         self.pump();
         if !self.busy {
             self.signal(Signal::Idle, "");
