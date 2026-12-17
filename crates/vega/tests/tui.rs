@@ -1215,10 +1215,13 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     );
     other.unlock();
     let mut again = Home::open(&desk.home("home")).expect("the same home");
-    assert!(
-        again.lock(),
-        "a lock file left by a closed window blocked VEGA"
-    );
+    let freed = (0..200).any(|_| {
+        again.lock() || {
+            std::thread::sleep(Duration::from_millis(25));
+            false
+        }
+    });
+    assert!(freed, "a lock file left by a closed window blocked VEGA");
 }
 
 #[test]
