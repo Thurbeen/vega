@@ -8,6 +8,10 @@ fn main() -> io::Result<()> {
         writeln!(out, "{line}")?;
         out.flush()
     };
+    if std::env::args().nth(1).as_deref() == Some("exec") {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        return Ok(());
+    }
     if std::env::var_os("VEGA_TEST_DIES").is_some() {
         eprintln!("not signed in: run the agent's own login");
         std::process::exit(3);
