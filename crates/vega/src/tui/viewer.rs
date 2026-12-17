@@ -507,8 +507,9 @@ impl Model {
                 viewer.rs = viewer.review.snapshot();
                 viewer.mode = Mode::Sent;
                 let text = format!(
-                    "Sent to {} through Fleet: {count} message(s).",
-                    viewer.rs.task
+                    "Sent to {} through Fleet: {}.",
+                    viewer.rs.task,
+                    crate::text::count(count, "message", "messages")
                 );
                 self.say(Who::Note, &text);
                 self.load_board();

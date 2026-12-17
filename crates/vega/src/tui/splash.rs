@@ -41,8 +41,8 @@ impl Model {
         let ticked =
             |text: String| Line::from(vec![span(tones.done(), "✔ "), span(tones.text(), text)]);
         lines.push(ticked(format!(
-            "Fleet holds {} workers; nothing was lost",
-            self.board.workers.len()
+            "Fleet holds {}; nothing was lost",
+            crate::text::count(self.board.workers.len(), "worker", "workers")
         )));
         lines.push(match self.cfg.home.state.sessions.get(&self.agent_name()) {
             Some(id) if !id.is_empty() => ticked(format!(
