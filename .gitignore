@@ -4,3 +4,4 @@ vega-test-*/
 workspace/private/
 workspace/CUSTOM.md
 workspace/dispatch/
+target/
