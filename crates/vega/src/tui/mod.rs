@@ -25,7 +25,7 @@ use crossterm::event::KeyEvent;
 
 use crate::core::{self, Agent};
 use crate::fleet::{Board, Client, Role, Task};
-use crate::home::Home;
+use crate::home::{Home, Waiting};
 use crate::plan::{Outgoing, Review};
 use crate::text::{clean, clean_lines};
 use crate::web;
@@ -245,10 +245,9 @@ pub struct Model {
     down: bool,
     dirty: bool,
     fault: String,
-    from_fleet: VecDeque<String>,
-    unproven: VecDeque<String>,
-    handed: Vec<String>,
-    owed: Vec<String>,
+    from_fleet: VecDeque<Waiting>,
+    reading: Option<Waiting>,
+    retold: u8,
     pasted: String,
     opening: bool,
     hidden: bool,
@@ -323,9 +322,8 @@ impl Model {
             dirty: true,
             fault: String::new(),
             from_fleet: VecDeque::new(),
-            unproven: VecDeque::new(),
-            handed: Vec::new(),
-            owed: Vec::new(),
+            reading: None,
+            retold: 0,
             pasted: String::new(),
             opening: false,
             hidden: false,
@@ -378,7 +376,7 @@ impl Model {
                 self.pump();
             }
             Msg::Told(text) => self.on_told(&text),
-            Msg::Untold(text, why) => self.on_untold(text, &why),
+            Msg::Untold(text, why) => self.on_untold(&text, &why),
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
                 self.agent_down();

@@ -11,13 +11,14 @@ viewer, the result, a conversation, then VEGA closed and opened again.
 
 It runs on a scratch Fleet store and a scratch home that it removes at the
 end, and writes vega-demo.mp4, vega-demo.gif, vega-demo.png and one frame a
-second under frames/ into OUTPUT_DIRECTORY (default: demo-out, which git
+second under vega-demo-frames/ into OUTPUT_DIRECTORY (default: demo-out, which git
 ignores). The conversation is a real one with the signed-in claude, so look
 at every frame before you publish the files. They go on a GitHub release,
 never into git.
 
-Needs: tmux, vhs, ffmpeg, fleet, claude signed in, and vega (VEGA_BIN, or
-cargo to build it).
+Needs: tmux, vhs with ttyd, ffmpeg, fleet, claude and gh signed in, and vega
+(VEGA_BIN, or cargo to build it). The first run must find nothing it cannot
+fix, or the recording stops and says so in its last caption.
 EOF
 	exit 0
 fi
@@ -25,7 +26,7 @@ fi
 here=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-$here/demo-out}
 vega_bin=${VEGA_BIN:-}
-tools="tmux vhs ffmpeg fleet claude"
+tools="tmux vhs ttyd ffmpeg fleet claude gh"
 [ -n "$vega_bin" ] || tools="$tools cargo"
 for tool in $tools; do
 	command -v "$tool" >/dev/null || {
@@ -65,7 +66,7 @@ set -g window-status-format ""
 set -g window-status-current-format ""
 EOF
 
-unset FLEET_TASK FLEET_TASK_UID FLEET_SIGNAL_FILE FLEET_EVENT_FILE FLEET_HARNESS FLEET_HARNESS_DIR TMUX
+unset FLEET_TASK FLEET_TASK_UID FLEET_SIGNAL_FILE FLEET_EVENT_FILE FLEET_HARNESS FLEET_HARNESS_DIR FLEET_BIN VEGA_SOCKET TMUX
 export VEGA_HOME="$root/home"
 export FLEET_CONFIG="$root/fleet/fleet.toml"
 export VEGA_NO_BROWSER=1
@@ -80,7 +81,7 @@ key() { mux send-keys "$@"; }
 slowly() {
 	local text=$1 i
 	for ((i = 0; i < ${#text}; i++)); do
-		mux send-keys -l "${text:i:1}"
+		mux send-keys -l -- "${text:i:1}"
 		sleep 0.05
 	done
 }
@@ -95,14 +96,15 @@ until_screen() {
 		sleep 0.5
 	done
 }
-until_still() {
-	local before after
-	before=$(screen)
-	while :; do
-		sleep 3
-		after=$(screen)
-		[ "$before" != "$after" ] || break
-		before=$after
+until_gone() {
+	local pattern=$1 tries=${2:-360}
+	while screen | grep -Eq "$pattern"; do
+		tries=$((tries - 1))
+		[ "$tries" -gt 0 ] || {
+			caption "the recording stopped: $pattern stayed"
+			return 1
+		}
+		sleep 0.5
 	done
 }
 
@@ -121,7 +123,13 @@ play() {
 	caption "First run: Enter at every step"
 	key Enter
 	until_screen "What VEGA needs"
+	local tries=240
 	while ! screen | grep -Eq "Ready. enter continues|1 of 5"; do
+		tries=$((tries - 1))
+		[ "$tries" -gt 0 ] || {
+			caption "the recording stopped: the first run has a gap it cannot fix"
+			return 1
+		}
 		sleep 0.5
 		if screen | grep -q "fix it now" && ! screen | grep -Eq "working|taking that|Not taken"; then
 			sleep 3
@@ -170,9 +178,9 @@ play() {
 	slowly "What did first-light deliver?"
 	sleep 0.6
 	key Enter
+	sleep 2
+	until_gone "VEGA is thinking"
 	sleep 4
-	until_still
-	sleep 3
 
 	caption "Close it"
 	sleep 1.5
@@ -205,6 +213,7 @@ Set Framerate 20
 Hide
 Type "tmux -L $socket attach"
 Enter
+Sleep 1s
 Show
 Wait+Screen@900s /Mission Control for Fleet  ·|the recording stopped/
 Sleep 4s
@@ -216,13 +225,14 @@ wait "$driver" || {
 }
 driver=
 
-rm -rf "$out/frames"
-mkdir "$out/frames"
-ffmpeg -loglevel error -y -i "$out/vega-demo.mp4" -vf fps=1 "$out/frames/%03d.png"
+frames=$out/vega-demo-frames
+rm -rf "$frames"
+mkdir "$frames"
+ffmpeg -loglevel error -y -i "$out/vega-demo.mp4" -vf fps=1 "$frames/%03d.png"
 ffmpeg -loglevel error -y -i "$out/vega-demo.mp4" \
 	-vf "fps=6,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48[p];[b][p]paletteuse=dither=none" \
 	"$out/vega-demo.gif"
-still=$(find "$out/frames" -name '*.png' | sort | tail -n 12 | head -n 1)
+still=$(find "$frames" -name '*.png' | sort | tail -n 12 | sed -n 1p)
 ffmpeg -loglevel error -y -i "$still" -vf scale=960:-1 "$out/vega-demo.png"
 ls -l "$out"/vega-demo.*
-echo "Look at every frame under $out/frames before publishing."
+echo "Look at every frame under $frames before publishing."

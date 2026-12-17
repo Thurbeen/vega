@@ -1029,47 +1029,61 @@ fn fleet_is_told_a_message_arrived_only_once_the_model_has_it() {
     let started = again.update(Msg::AgentStarted(Box::new(agent.clone())));
     assert_eq!(
         proofs(&started),
-        ["during a turn"],
-        "a message Fleet never had its proof for is not handed over again after a restart"
-    );
-    again.update(Msg::Told("during a turn".to_owned()));
-    let done = again.update(Msg::Agent(Event::Done {
-        session: String::new(),
-    }));
-    assert_eq!(
-        proofs(&done),
         ["the agent is gone"],
         "a message that waited when VEGA stopped is not there after a restart"
     );
-    assert!(agent.sent()[1].contains("the agent is gone"));
-    again.update(Msg::Told("the agent is gone".to_owned()));
+    assert!(agent.sent()[0].contains("the agent is gone"));
+    for attempt in 0..2 {
+        let failed = again.update(Msg::Untold(
+            "the agent is gone".to_owned(),
+            "fleet is away".to_owned(),
+        ));
+        assert_eq!(
+            proofs(&failed),
+            ["the agent is gone"],
+            "attempt {attempt}: a proof Fleet did not take is not offered again"
+        );
+    }
+    let notes = again.log().len();
+    let failed = again.update(Msg::Untold(
+        "the agent is gone".to_owned(),
+        "fleet is away".to_owned(),
+    ));
+    assert!(
+        proofs(&failed).is_empty() && again.log().len() == notes + 1,
+        "a proof Fleet never takes is offered without end: {failed:?}"
+    );
     let done = again.update(Msg::Agent(Event::Done {
         session: String::new(),
     }));
     assert_eq!(proofs(&done), ["and one more"]);
-    let failed = again.update(Msg::Untold(
-        "and one more".to_owned(),
-        "fleet is away".to_owned(),
-    ));
-    assert!(proofs(&failed).is_empty(), "{failed:?}");
-    let later = again.update(Msg::FleetMessage("a later one".to_owned()));
-    assert!(proofs(&later).is_empty(), "{later:?}");
-    let done = again.update(Msg::Agent(Event::Done {
-        session: String::new(),
-    }));
-    assert_eq!(
-        proofs(&done),
-        ["and one more", "a later one"],
-        "a proof Fleet did not take is not offered again after the turn"
-    );
-    again.update(Msg::Told("a later one".to_owned()));
     again.update(Msg::Told("and one more".to_owned()));
+    again.update(Msg::Agent(Event::Closed { why: String::new() }));
     drop(again);
 
     let mut last = desk.model(|config| config.in_task = Some("vega".to_owned()));
     last.update(Msg::Role(Role::Task, "the Task".to_owned()));
-    let started = last.update(Msg::AgentStarted(Box::new(Recorder::default())));
-    assert!(proofs(&started).is_empty(), "{started:?}");
+    let agent = Recorder::default();
+    let started = last.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert!(
+        proofs(&started).is_empty(),
+        "Fleet is told twice about a message it already has its proof for: {started:?}"
+    );
+    assert!(
+        agent.sent().len() == 1 && agent.sent()[0].contains("and one more"),
+        "a message whose agent stopped before the turn ended is not handed over again: {:?}",
+        agent.sent()
+    );
+    last.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    drop(last);
+
+    let mut empty = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    empty.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    empty.update(Msg::AgentStarted(Box::new(agent.clone())));
+    assert!(agent.sent().is_empty(), "{:?}", agent.sent());
 }
 
 #[test]
