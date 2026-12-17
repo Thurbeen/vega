@@ -96,13 +96,13 @@ class MissionControl(unittest.TestCase):
 
     def test_always_loaded_guidance_stays_small(self):
         words = sum(len(text(a).split()) for a in ['AGENTS.md', 'prompts/mission-control.md'])
-        self.assertLessEqual(words, 830)
+        self.assertLessEqual(words, 840)
 
     def test_a_session_outside_the_task_says_so_and_dispatches_nothing(self):
         guard = ' '.join(text('AGENTS.md').split())
-        self.assertIn('If the environment variable `FLEET_TASK` is not `vega`, you are not the Task', guard)
-        self.assertIn('worker messages will not reach you', guard)
-        self.assertIn('dispatch or answer nothing', guard)
+        self.assertIn('At session start, read the environment variable `FLEET_TASK`.', guard)
+        self.assertIn('If it is not `vega`, you are not the Task: worker messages will not reach you.', guard)
+        self.assertIn('Say so, tell the user to open VEGA in thurbox, and stop.', guard)
         self.assertLess(guard.index('FLEET_TASK'), guard.index('## Rules'))
 
     def test_vega_calls_the_user_slayer_and_keeps_facts_and_workers_plain(self):
