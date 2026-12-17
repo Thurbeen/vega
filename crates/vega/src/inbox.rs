@@ -147,13 +147,18 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |all, (x, y)| all | (x ^ y)) == 0
 }
 
-fn read_some(peer: &mut impl Peer, room: &mut [u8], deadline: Instant) -> Option<usize> {
-    let left = deadline.checked_duration_since(Instant::now())?;
-    if left.is_zero() {
-        return None;
+fn read_some(peer: &mut impl Peer, room: &mut [u8], deadline: Instant) -> io::Result<usize> {
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        peer.wait(left)?;
+        match peer.read(room) {
+            Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
+            read => return read,
+        }
     }
-    peer.wait(left).ok()?;
-    peer.read(room).ok()
 }
 
 fn named(peer: &mut impl Peer, token: &str) -> bool {
@@ -162,7 +167,7 @@ fn named(peer: &mut impl Peer, token: &str) -> bool {
     let mut filled = 0;
     while filled < given.len() {
         match read_some(peer, &mut given[filled..], deadline) {
-            Some(read) if read > 0 => filled += read,
+            Ok(read) if read > 0 => filled += read,
             _ => return false,
         }
     }
@@ -174,7 +179,7 @@ fn whole(peer: &mut impl Peer) -> Option<String> {
     let mut all = Vec::new();
     let mut room = [0u8; 8192];
     loop {
-        match read_some(peer, &mut room, deadline)? {
+        match read_some(peer, &mut room, deadline).ok()? {
             0 => break,
             read => all.extend_from_slice(&room[..read]),
         }
@@ -281,8 +286,9 @@ fn hand_over(mut peer: impl Peer, head: &str, text: &str) -> io::Result<()> {
     let mut filled = 0;
     while filled < answer.len() {
         match read_some(&mut peer, &mut answer[filled..], deadline) {
-            Some(read) if read > 0 => filled += read,
-            _ => return Err(io::Error::other(NOT_TAKEN)),
+            Ok(read) if read > 0 => filled += read,
+            Ok(_) => return Err(io::Error::other(NOT_TAKEN)),
+            Err(why) => return Err(io::Error::other(format!("{NOT_TAKEN}: {why}"))),
         }
     }
     if answer == TAKEN {

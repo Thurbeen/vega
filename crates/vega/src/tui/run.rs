@@ -268,11 +268,11 @@ impl Runner {
                 return;
             }
         };
-        if self.msgs.send(Msg::AgentStarted(agent)).is_err() {
-            return;
-        }
         if let Some(link) = &self.link {
             link.wanted.store(true, Ordering::Relaxed);
+        }
+        if self.msgs.send(Msg::AgentStarted(agent)).is_err() {
+            return;
         }
         let msgs = self.msgs.clone();
         thread::spawn(move || {

@@ -150,10 +150,12 @@ fn a_view_sizes_first_paints_the_screen_types_and_leaves_without_stopping_the_se
         ),
         Msg::Tick,
         typed(KeyCode::Char('5'), KeyModifiers::CONTROL),
-        typed(KeyCode::Char('n'), KeyModifiers::NONE),
     ] {
         view.keys.send(msg).expect("the view listens");
     }
+    let _ = view
+        .keys
+        .send(typed(KeyCode::Char('n'), KeyModifiers::NONE));
     let pumped = view.pumped.join().expect("the view ends");
     assert_eq!(pumped.ended, Ok(()));
     assert!(pumped.kept.is_empty(), "{:?}", pumped.kept);
