@@ -45,6 +45,7 @@ jobs:
               - 'clippy.toml'
               - 'deny.toml'
               - '.config/nextest.toml'
+              - 'scripts/ci/install-fleet.sh'
               - '.github/workflows/ci.yml'
             gate:
               - 'agent/**'
@@ -186,7 +187,14 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo nextest run --workspace --locked --profile ci
+      - name: Install Fleet
+        shell: bash
+        run: |
+          scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
+          echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
+      - name: Tests, against the real Fleet
+        shell: bash
+        run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci
 
   rust-deny:
     name: Rust dependencies and licences

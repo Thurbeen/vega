@@ -1,0 +1,149 @@
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Profile {
+    pub name: String,
+    pub voice: String,
+    pub agent: String,
+    pub limits: String,
+    pub sound: bool,
+    pub logo: String,
+    pub look: String,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            voice: "plain".to_owned(),
+            agent: String::new(),
+            limits: "draft".to_owned(),
+            sound: false,
+            logo: String::new(),
+            look: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct State {
+    pub setup_step: usize,
+    pub setup_done: bool,
+    pub first_task: bool,
+    pub sessions: BTreeMap<String, String>,
+    pub seen: BTreeMap<String, String>,
+    pub opened: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Line {
+    pub who: String,
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub struct Home {
+    pub dir: PathBuf,
+    pub profile: Profile,
+    pub state: State,
+    lock: Option<File>,
+}
+
+const KEPT_LINES: usize = 80;
+
+impl Home {
+    pub fn open(dir: &Path) -> io::Result<Self> {
+        if dir.as_os_str().is_empty() {
+            return Err(io::Error::other(
+                "no home directory for VEGA: set VEGA_HOME",
+            ));
+        }
+        make_private(dir)?;
+        Ok(Self {
+            dir: dir.to_owned(),
+            profile: read(&dir.join("profile.json")).unwrap_or_default(),
+            state: read(&dir.join("state.json")).unwrap_or_default(),
+            lock: None,
+        })
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        write(&self.dir.join("profile.json"), &self.profile)?;
+        write(&self.dir.join("state.json"), &self.state)
+    }
+
+    pub fn lock(&mut self) -> bool {
+        if self.lock.is_some() {
+            return true;
+        }
+        let opened = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join("open.lock"));
+        match opened {
+            Ok(file) if file.try_lock().is_ok() => {
+                self.lock = Some(file);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn unlock(&mut self) {
+        self.lock = None;
+    }
+
+    pub fn draft(&self, task: &str, question: &str) -> PathBuf {
+        let sum = Sha256::digest(format!("{task}\0{question}").as_bytes());
+        let name: String = sum[..12].iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join("drafts").join(format!("{name}.json"))
+    }
+
+    pub fn workspace(&self) -> io::Result<PathBuf> {
+        let dir = self.dir.join("workspace");
+        make_private(&dir)?;
+        Ok(dir)
+    }
+
+    pub fn transcript(&self) -> Vec<Line> {
+        read(&self.dir.join("transcript.json")).unwrap_or_default()
+    }
+
+    pub fn save_transcript(&self, lines: &[Line]) -> io::Result<()> {
+        let from = lines.len().saturating_sub(KEPT_LINES);
+        write(&self.dir.join("transcript.json"), &lines[from..])
+    }
+}
+
+fn make_private(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+fn write<T: Serialize + ?Sized>(path: &Path, from: &T) -> io::Result<()> {
+    let raw = serde_json::to_vec_pretty(from).map_err(io::Error::other)?;
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    io::Write::write_all(&mut tmp, &raw)?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}

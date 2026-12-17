@@ -1,3 +1,8 @@
+pub mod fleet;
+pub mod home;
+pub mod paths;
+pub mod text;
+
 pub fn version() -> &'static str {
     option_env!("VEGA_RELEASE_VERSION").unwrap_or("dev")
 }
