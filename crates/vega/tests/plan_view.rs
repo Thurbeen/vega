@@ -164,7 +164,7 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         "thread: Use my name",
         "fleet send first-light --answers=gate-approval-g1",
         "answer: 1. Tone of the greeting: B Doom's lexicon",
-        "enter send esc keep editing Typed keys only.",
+        "enter send esc keep editing A key or a click.",
     ] {
         assert!(confirm.contains(want), "no {want:?} in:\n{confirm}");
     }
@@ -199,7 +199,7 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
     let sent = show(&mut model, 120, 34);
     assert!(
         sent.contains("✔ Sent to first-light through Fleet.")
-            && sent.contains("Any key returns to the conversation."),
+            && sent.contains("Any key or a click returns to the conversation."),
         "{sent}"
     );
     assert_eq!(
@@ -447,6 +447,15 @@ fn the_page_is_linked_live_and_can_only_ask_the_terminal_to_confirm() {
         "{view}"
     );
 
+    model.update(letter('1'));
+    model.update(letter('s'));
+    let view = show(&mut model, 120, 34);
+    assert!(
+        view.contains("2 still open: answer each question, or ask back on it, then send."),
+        "{view}"
+    );
+    model.update(letter('1'));
+
     for item in ["queue", "link", "rollout"] {
         let pick = format!(r#"{{"op":"pick","item":"{item}","key":"B"}}"#);
         assert_eq!(ok(page(&url, "POST", "act", &pick)), 204);
@@ -476,7 +485,7 @@ fn the_page_is_linked_live_and_can_only_ask_the_terminal_to_confirm() {
     assert!(effects.is_empty(), "the page sent by itself: {effects:?}");
     let view = show(&mut model, 120, 34);
     assert!(
-        view.contains("send all") && view.contains("Typed keys only."),
+        view.contains("send all") && view.contains("A key or a click."),
         "the page's request did not open the confirmation:\n{view}"
     );
     assert_eq!(ok(page(&url, "POST", "act", r#"{"op":"send"}"#)), 204);

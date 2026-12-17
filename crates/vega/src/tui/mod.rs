@@ -7,6 +7,7 @@ mod first_run;
 mod first_view;
 mod input;
 mod keys;
+mod mouse;
 mod paint;
 mod picture;
 mod run;
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseEvent};
 
 use crate::core::{self, Agent};
 use crate::fleet::{Board, Client, Role, Task};
@@ -30,7 +31,7 @@ use crate::plan::{Outgoing, Review};
 use crate::text::{clean, clean_lines};
 use crate::web;
 
-pub use attach::{LEAVE_NAME, Pumped, Remote, encode, paint, pump};
+pub use attach::{LEAVE_NAME, Pumped, Remote, encode, encode_mouse, paint, pump};
 pub use checks::{Check, Found, Gap, Programs, SCRATCH_STORE};
 pub use picture::Rows;
 pub use run::{Runner, open, run};
@@ -95,6 +96,7 @@ pub enum Msg {
     Resize(u16, u16),
     Focus(bool),
     Key(KeyEvent),
+    Mouse(MouseEvent),
     Paste(String),
     Board(Result<Loaded, String>),
     Role(Role, String),
@@ -194,6 +196,7 @@ pub enum Effect {
         path: PathBuf,
         cols: usize,
     },
+    Mouse(bool),
     Quit,
 }
 
@@ -259,6 +262,11 @@ pub struct Model {
     side_focus: bool,
     side_idx: usize,
     scroll: usize,
+    said_len: usize,
+    zones: Vec<mouse::Zone>,
+    pointer: Option<(usize, usize)>,
+    hover: Option<mouse::Zone>,
+    help: bool,
     quitting: bool,
     out: Vec<Effect>,
 }
@@ -337,12 +345,20 @@ impl Model {
             side_focus: false,
             side_idx: 0,
             scroll: 0,
+            said_len: 0,
+            zones: Vec::new(),
+            pointer: None,
+            hover: None,
+            help: false,
             quitting: false,
             out: Vec::new(),
         }
     }
 
     pub fn init(&mut self) -> Vec<Effect> {
+        if self.cfg.home.profile.mouse {
+            self.out.push(Effect::Mouse(true));
+        }
         if self.ready() {
             self.load_board();
             if self.screen == Screen::Main {
@@ -357,7 +373,7 @@ impl Model {
     }
 
     pub fn update_at(&mut self, msg: Msg, now: Instant) -> Vec<Effect> {
-        if !matches!(msg, Msg::Tick | Msg::At(..)) {
+        if !matches!(msg, Msg::Tick | Msg::At(..) | Msg::Mouse(..)) {
             self.dirty = true;
         }
         match msg {
@@ -370,6 +386,7 @@ impl Model {
             Msg::Resize(w, h) => self.on_resize(w, h),
             Msg::Focus(on) => self.hidden = !on,
             Msg::Key(key) => self.on_key(key, now),
+            Msg::Mouse(event) => self.on_mouse(event, now),
             Msg::Paste(text) => self.on_paste(&text, now),
             Msg::Board(loaded) => {
                 self.loading = false;
@@ -439,6 +456,10 @@ impl Model {
 
     pub fn asked(&self) -> impl Iterator<Item = &Asked> {
         self.perms.iter()
+    }
+
+    pub fn mouse(&self) -> bool {
+        self.cfg.home.profile.mouse
     }
 
     pub fn home(&self) -> &Home {
@@ -515,7 +536,9 @@ impl Model {
         } else {
             self.log.push(said);
         }
-        self.scroll = 0;
+        if who == Who::You {
+            self.scroll = 0;
+        }
         self.dirty = true;
     }
 

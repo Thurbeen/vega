@@ -19,6 +19,7 @@ pub struct Profile {
     pub sound: bool,
     pub logo: String,
     pub look: String,
+    pub mouse: bool,
 }
 
 impl Default for Profile {
@@ -31,6 +32,7 @@ impl Default for Profile {
             sound: false,
             logo: String::new(),
             look: String::new(),
+            mouse: true,
         }
     }
 }

@@ -37,6 +37,18 @@ impl Model {
             self.quit();
             return;
         }
+        if self.help {
+            self.help = false;
+            return;
+        }
+        if chord(&key, 't') {
+            self.toggle_mouse();
+            return;
+        }
+        if key.code == KeyCode::F(1) && matches!(self.screen, Screen::Main | Screen::Plan) {
+            self.help = true;
+            return;
+        }
         let paused = self.paused(now);
         match self.screen {
             Screen::Splash => self.leave_splash(),
@@ -47,7 +59,7 @@ impl Model {
         }
     }
 
-    fn paused(&mut self, now: Instant) -> bool {
+    pub(super) fn paused(&mut self, now: Instant) -> bool {
         let paused = now.saturating_duration_since(self.quiet_since) >= self.cfg.guard;
         self.quiet_since = self.quiet_since.max(now);
         paused
@@ -166,8 +178,11 @@ impl Model {
             }
             _ if chord(&key, 'p') => self.open_need(self.side_idx),
             _ if chord(&key, 'o') => self.open_real(),
-            KeyCode::PageUp => self.scroll += 5,
-            KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(5),
+            KeyCode::PageUp => self.scroll_by(true, 5),
+            KeyCode::PageDown => self.scroll_by(false, 5),
+            _ if typed(&key) == Some('?') && (self.side_focus || self.input.value().is_empty()) => {
+                self.help = true;
+            }
             _ if self.side_focus => self.side_key(key),
             KeyCode::Enter => self.send_typed(),
             _ => self.edit(key),

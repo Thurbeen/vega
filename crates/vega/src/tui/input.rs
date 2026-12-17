@@ -93,6 +93,23 @@ impl Input {
         self.at = from;
     }
 
+    pub fn place(&mut self, col: usize, room: usize) {
+        let from = self.first_shown(room);
+        let mut used = 0;
+        self.at = self.chars.len();
+        for (index, c) in self.chars.iter().enumerate().skip(from) {
+            used += UnicodeWidthChar::width(*c).unwrap_or(0);
+            if used > col {
+                self.at = index;
+                return;
+            }
+        }
+    }
+
+    pub fn prompt_width(&self) -> usize {
+        unicode_width::UnicodeWidthStr::width(self.prompt)
+    }
+
     fn first_shown(&self, room: usize) -> usize {
         let mut used = 1;
         let mut from = self.at;

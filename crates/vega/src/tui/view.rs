@@ -1,10 +1,13 @@
 use std::time::Instant;
 
+use crossterm::event::KeyCode;
+
 use ratatui::Frame;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
-use super::paint::{blank, boxed, cut, indent, span, width, wrap};
+use super::mouse::{Act, Drawn, Zone, buttons, press};
+use super::paint::{blank, boxed, cut, hints, indent, span, width, wrap};
 use super::{Model, Screen, Who};
 use crate::fleet::{Role, Task};
 use crate::text::{clean, clean_lines};
@@ -57,16 +60,22 @@ impl Model {
         if self.screen == Screen::Plan {
             self.want_pictures();
         }
-        let lines = match self.screen {
-            Screen::Splash => self.splash_view(),
-            Screen::Setup => self.setup_view(),
-            Screen::Main => self.main_view(),
-            Screen::Plan => self.plan_view(),
+        if self.screen == Screen::Main {
+            self.keep_place();
+        }
+        let (lines, zones) = match self.screen {
+            _ if self.help => (self.help_view(), Vec::new()),
+            Screen::Splash => (self.splash_view(), Vec::new()),
+            Screen::Setup => self.setup_frame(),
+            Screen::Main => self.main_frame(),
+            Screen::Plan => self.plan_frame(),
         };
+        self.keep_zones(zones);
         let buffer = frame.buffer_mut();
         for (y, line) in (area.y..area.bottom()).zip(&lines) {
             buffer.set_line(area.x, y, line, area.width);
         }
+        self.paint_hover(buffer, area);
     }
 
     pub(super) fn request_shown_whole(&self) -> bool {
@@ -90,7 +99,7 @@ impl Model {
         }
     }
 
-    fn header(&self) -> Line<'static> {
+    pub(super) fn header(&self) -> Line<'static> {
         let tones = self.tones;
         let needs = self.board.needs.len();
         let mut left = vec![Span::raw(" ")];
@@ -135,7 +144,40 @@ impl Model {
         Line::from(left)
     }
 
+    fn said_wide(&self) -> usize {
+        self.w.saturating_sub(4).min(104) + 3
+    }
+
+    fn keep_place(&mut self) {
+        let total = self.said(self.said_wide()).len();
+        if self.scroll > 0 {
+            self.scroll = (self.scroll + total).saturating_sub(self.said_len);
+        }
+        self.said_len = total;
+    }
+
+    pub(super) fn scroll_by(&mut self, up: bool, lines: usize) {
+        let most = self
+            .said(self.said_wide())
+            .len()
+            .saturating_sub(self.layout().body);
+        self.scroll = if up {
+            (self.scroll + lines).min(most)
+        } else {
+            self.scroll.min(most).saturating_sub(lines)
+        };
+    }
+
     fn conversation(&self, wide: usize, tall: usize) -> Vec<Line<'static>> {
+        let mut lines = self.said(wide);
+        let end = lines.len().saturating_sub(self.scroll);
+        let start = end.saturating_sub(tall);
+        lines.drain(end..);
+        lines.drain(..start);
+        lines
+    }
+
+    fn said(&self, wide: usize) -> Vec<Line<'static>> {
         let tones = self.tones;
         let mut lines = Vec::new();
         if self.log.is_empty() {
@@ -162,21 +204,6 @@ impl Model {
             }
             lines.push(blank());
         }
-        if self.busy && self.perms.is_empty() {
-            let dots = if self.cfg.still {
-                "…".to_owned()
-            } else {
-                "·".repeat(1 + (self.frame as usize / 4) % 3)
-            };
-            lines.push(Line::from(span(
-                tones.muted(),
-                format!("  VEGA is thinking {dots}"),
-            )));
-        }
-        let end = lines.len().saturating_sub(self.scroll);
-        let start = end.saturating_sub(tall);
-        lines.drain(end..);
-        lines.drain(..start);
         lines
     }
 
@@ -209,7 +236,7 @@ impl Model {
         ])
     }
 
-    fn need_strip(&self, wide: usize, most: usize) -> Vec<Line<'static>> {
+    fn need_rows(&self, most: usize) -> Vec<Result<usize, usize>> {
         let needs = self.board.needs.len();
         let first = if self.side_focus && needs > most {
             self.side_idx.min(needs + 1 - most)
@@ -219,15 +246,25 @@ impl Model {
         let mut out = Vec::new();
         for index in first..needs {
             if out.len() == most - 1 && needs - index > 1 {
-                out.push(Line::from(span(
-                    self.tones.muted(),
-                    format!("  and {} more · tab, then ↑↓", needs - index),
-                )));
+                out.push(Err(needs - index));
                 break;
             }
-            out.push(self.need_text(index, wide));
+            out.push(Ok(index));
         }
         out
+    }
+
+    fn need_strip(&self, wide: usize, most: usize) -> Vec<Line<'static>> {
+        let more = |left: usize| {
+            Line::from(span(
+                self.tones.muted(),
+                format!("  and {left} more · tab, then ↑↓"),
+            ))
+        };
+        self.need_rows(most)
+            .into_iter()
+            .map(|row| row.map_or_else(more, |index| self.need_text(index, wide)))
+            .collect()
     }
 
     fn worker_line(&self, wide: usize) -> Line<'static> {
@@ -300,20 +337,20 @@ impl Model {
         let deny = [span(tones.needs(), "n"), span(tones.text(), " deny")];
         let keys = if whole && self.allowing.is_some() {
             vec![span(tones.needs(), "allowing… any key cancels")]
-        } else if whole && self.hint {
-            let mut keys = vec![span(tones.needs(), "wait a moment, then press y once    ")];
-            keys.extend(deny);
-            keys
         } else if whole {
             let mut keys = vec![
                 span(tones.needs(), "y"),
                 span(tones.text(), " allow once    "),
             ];
             keys.extend(deny);
-            keys.push(span(
-                tones.muted(),
-                "    Typed keys only: pasted text never approves.",
-            ));
+            keys.push(if self.hint {
+                span(tones.needs(), "    wait a moment, then press y once")
+            } else {
+                span(
+                    tones.muted(),
+                    "    A key or a click: pasted text never approves.",
+                )
+            });
             keys
         } else {
             let mut keys = vec![span(
@@ -337,7 +374,24 @@ impl Model {
 
     fn status(&self) -> Vec<Line<'static>> {
         let wide = self.w.saturating_sub(4);
-        let mut status = vec![blank()];
+        let mut status = vec![if self.scroll > 0 {
+            Line::from(span(
+                self.tones.muted(),
+                "  ↓ more below · PageDown, the wheel or a click",
+            ))
+        } else if self.busy && self.perms.is_empty() {
+            let dots = if self.cfg.still {
+                "…".to_owned()
+            } else {
+                "·".repeat(1 + (self.frame as usize / 4) % 3)
+            };
+            Line::from(span(
+                self.tones.muted(),
+                format!("  VEGA is thinking {dots}"),
+            ))
+        } else {
+            blank()
+        }];
         status.extend(
             self.need_strip(wide, 3)
                 .into_iter()
@@ -362,21 +416,36 @@ impl Model {
 
     fn foot(&self) -> [Line<'static>; 3] {
         let tones = self.tones;
-        let hint = if self.side_focus {
-            "↑↓ choose · enter open · esc back to typing"
+        let keys: &[(&str, u8)] = if self.side_focus {
+            &[
+                ("↑↓ choose", 2),
+                ("enter open", 0),
+                ("esc back to typing", 1),
+                ("? help", 3),
+            ]
         } else {
-            "enter send · tab needs · ctrl+p open plan · ctrl+c leave"
+            &[
+                ("enter send", 0),
+                ("tab needs", 2),
+                ("ctrl+p open plan", 3),
+                ("? help", 1),
+                ("ctrl+c leave", 4),
+            ]
         };
         let mut last = vec![Span::raw("  ")];
         match self.role {
             Some(Role::Reader) => last.push(span(
                 tones.needs(),
-                "reading only · not the Fleet Task · ctrl+o opens the real VEGA · ",
+                "reading only · ctrl+o opens the real VEGA · ",
             )),
             Some(Role::Scratch) => last.push(span(tones.muted(), "scratch store · ")),
             Some(Role::Task) | None => {}
         }
-        last.push(span(tones.muted(), hint));
+        let used: usize = last.iter().map(Span::width).sum();
+        last.push(span(
+            tones.muted(),
+            hints(keys, self.w.saturating_sub(used + 1)),
+        ));
         let room = self.w.saturating_sub(8).max(10);
         [
             Line::from(span(tones.muted(), "─".repeat(self.w))),
@@ -385,16 +454,50 @@ impl Model {
         ]
     }
 
-    pub(super) fn main_view(&self) -> Vec<Line<'static>> {
+    pub(super) fn main_frame(&self) -> Drawn {
         let layout = self.layout();
-        let wide = self.w.saturating_sub(4).min(104);
-        let said = self.conversation(wide + 3, layout.body);
+        let said = self.conversation(self.said_wide(), layout.body);
         let mut out = vec![self.header(), blank()];
         out.extend(vec![blank(); layout.body - said.len()]);
         out.extend(said.into_iter().map(|line| indent("  ", line)));
+        let mut zones = Vec::new();
+        let idle = self.perms.is_empty();
+        let wide = self.w.saturating_sub(2);
+        if !layout.status.is_empty() {
+            let y = out.len();
+            if self.scroll > 0 {
+                let act = Act::Latest;
+                zones.push(Zone { y, x: 2, wide, act });
+            }
+            let rows = self.need_rows(3).into_iter().enumerate();
+            for (row, need) in rows.filter(|_| idle) {
+                let act = need.map_or(Act::Key(press(KeyCode::Tab)), Act::Need);
+                zones.push(Zone {
+                    y: y + 1 + row,
+                    x: 2,
+                    wide,
+                    act,
+                });
+            }
+        }
         out.extend(layout.status);
-        out.extend(layout.card.into_iter().flat_map(|card| card.lines));
+        if let Some(card) = layout.card {
+            let y = out.len() + card.lines.len().saturating_sub(2);
+            out.extend(card.lines);
+            buttons(&out[y], y, &mut zones);
+        }
+        let y = out.len();
         out.extend(self.foot());
-        out
+        if idle {
+            let x = 2 + self.input.prompt_width();
+            zones.push(Zone {
+                y: y + 1,
+                x,
+                wide: self.w.saturating_sub(x),
+                act: Act::Type,
+            });
+            buttons(&out[y + 2], y + 2, &mut zones);
+        }
+        (out, zones)
     }
 }

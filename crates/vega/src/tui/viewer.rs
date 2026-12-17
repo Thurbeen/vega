@@ -84,7 +84,7 @@ impl Viewer {
         (self.shown, self.pending) = (None, None);
     }
 
-    fn refresh(&mut self) {
+    pub(super) fn refresh(&mut self) {
         if !matches!(self.mode, Mode::Confirm | Mode::Sending) {
             self.rs = self.review.snapshot();
         }
@@ -269,7 +269,12 @@ impl Model {
         viewer.review.hold(true);
         viewer.rs = viewer.review.snapshot();
         let sends = viewer.rs.sends();
-        let refusal = if viewer.rs.sent || sends.is_empty() {
+        let open = viewer.rs.missing().len();
+        let refusal = if !viewer.rs.sent && sends.is_empty() && open < viewer.rs.items.len() {
+            Some(format!(
+                "{open} still open: answer each question, or ask back on it, then send."
+            ))
+        } else if viewer.rs.sent || sends.is_empty() {
             Some(NOTHING.to_owned())
         } else {
             let what = viewer.odd.or_else(|| unsendable(&viewer.rs, &sends));
@@ -405,6 +410,7 @@ impl Model {
             (_, Some('s')) if paused => self.confirm(viewer),
             (_, Some('s')) => viewer.note = BURST.to_owned(),
             (_, Some('b')) => self.browser(viewer),
+            (_, Some('?')) => self.help = true,
             (_, Some(digit @ '1'..='9')) => {
                 let nth = digit as usize - '1' as usize;
                 let offered = s

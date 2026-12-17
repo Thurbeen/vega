@@ -345,7 +345,7 @@ pub fn attributes(wire: &str) -> Vec<String> {
 
 pub fn own_colours_only(wire: &str) {
     let codes = attributes(wire);
-    let own = ["0", "1", "2", "7", "31", "32", "33", "36"];
+    let own = ["0", "1", "2", "4", "7", "31", "32", "33", "36"];
     assert!(
         codes.iter().all(|code| own.contains(&code.as_str())),
         "not the terminal's own colours: {codes:?}"

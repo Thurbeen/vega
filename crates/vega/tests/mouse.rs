@@ -1,0 +1,461 @@
+mod support;
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::buffer::Buffer;
+use ratatui::style::Modifier;
+use serde_json::json;
+use support::{
+    Desk, bare_desk, board_of, ctrl, deliberate, desk, draw, draw_at, flat, in_scratch, key,
+    letter, rows, show, worker, write,
+};
+use vega::core::{self, Agent, Event};
+use vega::demo;
+use vega::tui::{Effect, GUARD, Model, Msg};
+
+const W: u16 = 120;
+const H: u16 = 34;
+
+#[derive(Debug, Clone, Default)]
+struct Recorder {
+    decided: Arc<Mutex<Vec<bool>>>,
+}
+
+impl Recorder {
+    fn decided(&self) -> Vec<bool> {
+        self.decided.lock().expect("the record").clone()
+    }
+}
+
+impl Agent for Recorder {
+    fn name(&self) -> &'static str {
+        "recorder"
+    }
+
+    fn send(&mut self, _text: &str) -> core::Result<()> {
+        Ok(())
+    }
+
+    fn decide(&mut self, _id: &str, allow: bool) -> core::Result<()> {
+        self.decided.lock().expect("the record").push(allow);
+        Ok(())
+    }
+
+    fn close(&mut self) {}
+}
+
+fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Msg {
+    Msg::Mouse(MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+fn click(at: (u16, u16)) -> Msg {
+    mouse(MouseEventKind::Down(MouseButton::Left), at.0, at.1)
+}
+
+fn wheel(up: bool) -> Msg {
+    let kind = if up {
+        MouseEventKind::ScrollUp
+    } else {
+        MouseEventKind::ScrollDown
+    };
+    mouse(kind, 10, 10)
+}
+
+fn find(buffer: &Buffer, text: &str) -> (u16, u16) {
+    for (y, row) in rows(buffer).iter().enumerate() {
+        if let Some(at) = row.find(text) {
+            let x = row[..at].chars().count();
+            return (
+                u16::try_from(x).expect("a column"),
+                u16::try_from(y).expect("a row"),
+            );
+        }
+    }
+    panic!(
+        "{text:?} is not on the screen:\n{}",
+        rows(buffer).join("\n")
+    );
+}
+
+fn part(text: &str) -> String {
+    text.chars().take(14).collect()
+}
+
+fn seeded() -> (Desk, Model) {
+    let desk = desk();
+    demo::seed(&desk.client, "vega").expect("the store is seeded");
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    let effects = desk.refresh(&mut model);
+    desk.perform(effects);
+    (desk, model)
+}
+
+fn talkative(desk: &Desk) -> Model {
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    for n in 0..60 {
+        model.update(Msg::Trouble(format!("line number {n}")));
+    }
+    model
+}
+
+#[test]
+fn the_wheel_scrolls_the_conversation_and_new_text_does_not_move_what_is_read() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let bottom = show(&mut model, W, H);
+    assert!(bottom.contains("line number 59"), "{bottom}");
+    for _ in 0..4 {
+        model.update(wheel(true));
+    }
+    let up = rows(&draw(&mut model, W, H));
+    assert!(
+        !up.join(" ").contains("line number 59") && up.join(" ").contains("line number 5"),
+        "the wheel did not scroll up:\n{}",
+        up.join("\n")
+    );
+    assert!(
+        up.join(" ").contains("more below"),
+        "nothing says there is more below:\n{}",
+        up.join("\n")
+    );
+    model.update(Msg::Trouble("something new arrives".to_owned()));
+    let after = rows(&draw(&mut model, W, H));
+    assert_eq!(
+        up[2..20],
+        after[2..20],
+        "what was being read moved when new text arrived"
+    );
+    for _ in 0..400 {
+        model.update(wheel(true));
+    }
+    let top = show(&mut model, W, H);
+    assert!(top.contains("line number 0"), "{top}");
+    for _ in 0..3 {
+        model.update(wheel(false));
+    }
+    assert!(
+        !show(&mut model, W, H).contains("line number 0"),
+        "scrolling past the top is kept and has to be scrolled back"
+    );
+    let drawn = draw(&mut model, W, H);
+    model.update(click(find(&drawn, "more below")));
+    let back = show(&mut model, W, H);
+    assert!(back.contains("something new arrives"), "{back}");
+}
+
+#[test]
+fn what_vega_said_stays_where_it_is_when_its_turn_ends() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    model.update(Msg::AgentStarted(Box::new(Recorder::default())));
+    write(&mut model, "how is the field");
+    deliberate(&mut model, key(crossterm::event::KeyCode::Enter));
+    model.update(Msg::Agent(Event::Text("Three workers are out.".to_owned())));
+    let thinking = rows(&draw(&mut model, W, H));
+    assert!(thinking.join(" ").contains("VEGA is thinking"));
+    let said = thinking
+        .iter()
+        .position(|row| row.contains("Three workers are out."))
+        .expect("the answer");
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    let done = rows(&draw(&mut model, W, H));
+    assert!(!done.join(" ").contains("VEGA is thinking"));
+    assert!(
+        done[said].contains("Three workers are out."),
+        "the answer moved when the turn ended:\n{}",
+        done.join("\n")
+    );
+}
+
+#[test]
+fn a_click_places_the_cursor_in_what_is_typed() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    write(&mut model, "helo there");
+    let drawn = draw(&mut model, W, H);
+    let (x, y) = find(&drawn, "helo there");
+    model.update(click((x + 3, y)));
+    model.update(letter('l'));
+    let view = show(&mut model, W, H);
+    assert!(view.contains("hello there"), "{view}");
+}
+
+#[test]
+fn a_click_on_a_need_opens_its_plan_and_clicks_answer_it() {
+    let (desk, mut model) = seeded();
+    let drawn = draw(&mut model, W, H);
+    let need = model.board().needs[0].task.clone();
+    let effects = model.update(click(find(&drawn, &need)));
+    assert!(
+        matches!(effects[..], [Effect::OpenPlan(_)]),
+        "a click on a need did {effects:?}"
+    );
+    desk.work(&mut model, effects, |model| model.review().is_some());
+    let before = model.review().expect("the viewer");
+    let drawn = draw(&mut model, W, H);
+    let item = &before.items[before.current];
+    let second = format!("2 {}", item.options[1].key);
+    model.update(click(find(&drawn, &second)));
+    let picked = model.review().expect("the viewer");
+    assert_eq!(
+        picked.picks.get(&item.id),
+        Some(&item.options[1].key),
+        "a click on an option did not pick it"
+    );
+    if before.items.len() > 1 {
+        let drawn = draw(&mut model, W, H);
+        model.update(click(find(&drawn, "Q2")));
+        assert_eq!(model.review().expect("the viewer").current, 1);
+    }
+    let drawn = draw(&mut model, W, H);
+    let pane = rows(&drawn)[2..12].join("\n");
+    let heading = before
+        .blocks
+        .iter()
+        .enumerate()
+        .position(|(at, block)| {
+            at != before.cursor && block.text.len() > 12 && pane.contains(&part(&block.text))
+        })
+        .expect("another part of the plan on the screen");
+    let at = find(&drawn, &part(&before.blocks[heading].text));
+    model.update(click(at));
+    assert_eq!(
+        model.review().expect("the viewer").cursor,
+        heading,
+        "a click on a part of the plan did not move the cursor there"
+    );
+    model.update(wheel(false));
+    assert_eq!(model.review().expect("the viewer").cursor, heading + 1);
+    for (index, item) in before.items.iter().enumerate() {
+        let drawn = draw(&mut model, W, H);
+        let chip = [format!("Q{} ○", index + 1), format!("Q{} ●", index + 1)]
+            .into_iter()
+            .find(|chip| flat(&drawn).contains(chip.as_str()))
+            .expect("the question is listed");
+        model.update(click(find(&drawn, &chip)));
+        if let Some(first) = item.options.first() {
+            let drawn = draw(&mut model, W, H);
+            model.update(click(find(&drawn, &format!(" 1 {}", first.key))));
+        }
+    }
+    let drawn = draw(&mut model, W, H);
+    model.update(click(find(&drawn, "s send")));
+    let card = draw(&mut model, W, H);
+    assert!(flat(&card).contains("send all"), "{}", flat(&card));
+    assert!(
+        rows(&card).len() > 20 && !rows(&card)[20].contains('│'),
+        "the card is taller than what it says"
+    );
+    model.update(click(find(&card, "esc keep editing")));
+    assert!(
+        !show(&mut model, W, H).contains("send all"),
+        "a click on esc did not go back to the plan"
+    );
+    model.update(letter('s'));
+    let card = draw(&mut model, W, H);
+    let sent = deliberate(&mut model, click(find(&card, "enter send")));
+    assert!(
+        matches!(&sent[..], [Effect::Send { .. }]),
+        "a click on enter send did {sent:?}"
+    );
+}
+
+#[test]
+fn a_click_closes_the_plan() {
+    let (desk, mut model) = seeded();
+    let effects = model.update(ctrl('p'));
+    desk.work(&mut model, effects, |model| model.review().is_some());
+    let drawn = draw(&mut model, W, H);
+    model.update(click(find(&drawn, "esc back")));
+    assert!(
+        model.review().is_none(),
+        "a click on esc back did not close"
+    );
+}
+
+#[test]
+fn a_click_allows_a_tool_only_as_a_deliberate_key_would() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = GUARD);
+    in_scratch(&mut model);
+    let agent = Recorder::default();
+    model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    model.update(Msg::Agent(Event::Permission {
+        id: "one".to_owned(),
+        tool: "Bash".to_owned(),
+        detail: "ls".to_owned(),
+    }));
+    let start = Instant::now();
+    let drawn = draw_at(&mut model, W, H, start);
+    let allow = find(&drawn, "y allow once");
+    model.update(Msg::At(start, Box::new(click(allow))));
+    model.update(Msg::At(start + GUARD * 3, Box::new(Msg::Tick)));
+    assert!(
+        agent.decided().is_empty(),
+        "a click in the same instant the card appeared allowed the tool"
+    );
+    let later = start + GUARD * 4;
+    draw_at(&mut model, W, H, later);
+    model.update(Msg::At(later + GUARD * 2, Box::new(click(allow))));
+    assert!(agent.decided().is_empty(), "allowed before the wait ended");
+    model.update(Msg::At(later + GUARD * 4, Box::new(Msg::Tick)));
+    assert_eq!(agent.decided(), [true]);
+}
+
+#[test]
+fn the_mouse_can_be_switched_off_and_the_help_says_how_to_select_text() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let started = model.init();
+    assert!(
+        started.iter().any(|e| matches!(e, Effect::Mouse(true))),
+        "the mouse is not asked for at the start: {started:?}"
+    );
+    let view = show(&mut model, W, H);
+    assert!(view.contains("? help"), "{view}");
+    model.update(letter('?'));
+    let help = show(&mut model, W, H);
+    for want in ["Shift", "drag", "ctrl+t", "wheel", "click"] {
+        assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
+    }
+    for (wide, tall) in [(60, 20), (80, 24), (170, 46)] {
+        let small = show(&mut model, wide, tall);
+        for want in ["Shift", "ctrl+t", "closes this", "esc back"] {
+            assert!(
+                small.contains(want),
+                "at {wide}x{tall} the help lacks {want:?}:\n{small}"
+            );
+        }
+    }
+    model.update(key(crossterm::event::KeyCode::Esc));
+    assert!(!show(&mut model, W, H).contains("Shift"));
+    write(&mut model, "why");
+    model.update(letter('?'));
+    assert!(
+        show(&mut model, W, H).contains("why?"),
+        "a question mark could not be typed"
+    );
+    for _ in 0..4 {
+        model.update(key(crossterm::event::KeyCode::Backspace));
+    }
+    let off = model.update(ctrl('t'));
+    assert!(
+        matches!(off[..], [Effect::Mouse(false)]),
+        "ctrl+t did {off:?}"
+    );
+    assert!(!model.home().profile.mouse, "the choice is not kept");
+    let before = show(&mut model, W, H);
+    assert!(before.contains("Mouse off"), "{before}");
+    model.update(wheel(true));
+    model.update(wheel(true));
+    assert_eq!(
+        before,
+        show(&mut model, W, H),
+        "the wheel still acts with the mouse off"
+    );
+    drop(model);
+    let mut again = desk.model(|_| {});
+    assert!(
+        !again
+            .init()
+            .iter()
+            .any(|e| matches!(e, Effect::Mouse(true))),
+        "the mouse came back after a restart"
+    );
+    let on = again.update(ctrl('t'));
+    assert!(matches!(on[..], [Effect::Mouse(true)]), "{on:?}");
+}
+
+#[test]
+fn what_the_pointer_is_over_is_underlined_and_nothing_else_changes() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    model.update(board_of(vec![worker(
+        "alpha",
+        json!({"declared": [{"kind": "Question", "id": "q1", "text": "Which?"}]}),
+    )]));
+    let plain = draw(&mut model, W, H);
+    assert!(
+        plain
+            .content()
+            .iter()
+            .all(|cell| !cell.modifier.contains(Modifier::UNDERLINED)),
+        "something is underlined with no pointer over it"
+    );
+    let at = find(&plain, "alpha");
+    model.update(mouse(MouseEventKind::Moved, at.0, at.1));
+    assert!(model.dirty(), "moving onto a need does not redraw");
+    let over = draw(&mut model, W, H);
+    assert_eq!(flat(&plain), flat(&over), "hovering changed the text");
+    let lined = |x: u16, y: u16| {
+        over.cell((x, y))
+            .expect("a cell")
+            .modifier
+            .contains(Modifier::UNDERLINED)
+    };
+    assert!(
+        lined(at.0, at.1),
+        "the need under the pointer is not marked"
+    );
+    assert!(!lined(at.0, at.1 - 3), "the conversation is underlined");
+    let taller = draw(&mut model, W, 40);
+    let there = find(&taller, "alpha");
+    model.update(mouse(MouseEventKind::Moved, there.0, there.1));
+    assert!(
+        support::attributes(&support::on_the_wire(&mut model))
+            .iter()
+            .any(|code| code == "4"),
+        "the underline never reaches the terminal"
+    );
+    assert!(!model.dirty(), "drawing left the screen to draw again");
+    model.update(mouse(MouseEventKind::Moved, there.0 + 1, there.1));
+    assert!(!model.dirty(), "moving inside the same target redraws");
+}
+
+#[test]
+fn a_click_chooses_in_the_first_run_and_a_second_click_keeps_it() {
+    let desk = bare_desk();
+    let mut model = desk.newcomer(|config| {
+        config.home.state.setup_step = 1;
+        config.guard = Duration::ZERO;
+    });
+    model.update(key(crossterm::event::KeyCode::Enter));
+    let found = vega::tui::Found {
+        checks: Vec::new(),
+        agents: vec!["claude".to_owned()],
+        scratch: true,
+    };
+    model.update(Msg::Checks(found));
+    let drawn = draw(&mut model, W, H);
+    model.update(click(find(&drawn, "Ready.")));
+    model.update(Msg::Tick);
+    let drawn = draw(&mut model, W, H);
+    let view = flat(&drawn);
+    assert!(view.contains("How should VEGA speak?"), "{view}");
+    let doom = find(&drawn, "Doom's lexicon");
+    model.update(click(doom));
+    model.update(Msg::Tick);
+    assert!(
+        show(&mut model, W, H).contains("How should VEGA speak?"),
+        "one click on a choice already went on"
+    );
+    draw(&mut model, W, H);
+    model.update(click(doom));
+    model.update(Msg::Tick);
+    assert_eq!(model.home().profile.voice, "doom");
+    assert!(show(&mut model, W, H).contains("Which agent thinks for VEGA?"));
+}

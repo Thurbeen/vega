@@ -265,7 +265,10 @@ fn the_board_comes_from_fleet_and_a_narrow_window_keeps_what_needs_you() {
         config.home.state.opened = 1;
     });
     let effects = model.init();
-    assert!(matches!(effects[..], [Effect::LoadBoard]), "{effects:?}");
+    assert!(
+        matches!(effects[..], [Effect::Mouse(true), Effect::LoadBoard]),
+        "{effects:?}"
+    );
     desk.refresh(&mut model);
     let board = model.board();
     assert_eq!(
@@ -371,7 +374,7 @@ fn only_a_typed_key_approves_a_tool() {
     let view = flat(&card);
     assert!(view.contains("VEGA asks to use Bash"), "{view}");
     assert!(view.contains("rm -rf x[2J"), "{view}");
-    assert!(view.contains("Typed keys only: pasted text never approves."));
+    assert!(view.contains("A key or a click: pasted text never approves."));
     assert!(!rows(&card).join("").contains('\u{1b}'));
     for other in [
         letter('x'),
@@ -626,7 +629,7 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
     );
     let view = show(&mut model, 120, 34);
     assert!(view.contains("wait a moment, then press y once"), "{view}");
-    assert!(!view.contains("Typed keys only"), "{view}");
+    assert!(!view.contains("A key or a click"), "{view}");
 
     let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
     model.update_at(read, shown + 9 * HOUR);
@@ -1370,7 +1373,10 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     assert!(other.lock(), "the first window could not take the home");
     let effects = model.init();
     assert!(
-        matches!(effects[..], [Effect::LoadBoard, Effect::FindRole]),
+        matches!(
+            effects[..],
+            [Effect::Mouse(true), Effect::LoadBoard, Effect::FindRole]
+        ),
         "{effects:?}"
     );
     desk.work(&mut model, effects, |model| model.role().is_some());

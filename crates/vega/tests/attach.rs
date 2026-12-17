@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use term_stream::{Capability, Down, Exit, Hello, Size, Snapshot, Up};
-use vega::tui::{LEAVE_NAME, Msg, Pumped, encode, paint, pump};
+use vega::tui::{LEAVE_NAME, Msg, Pumped, encode, encode_mouse, paint, pump};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -225,7 +225,10 @@ fn the_attached_terminal_draws_cells_and_nothing_else_on_the_users_terminal() {
         let private = numbers.starts_with('?');
         assert!(
             if private {
-                numbers == "?25" && matches!(last, "h" | "l")
+                matches!(
+                    numbers,
+                    "?25" | "?1000" | "?1002" | "?1003" | "?1006" | "?1015"
+                ) && matches!(last, "h" | "l")
             } else {
                 matches!(
                     last,
@@ -355,4 +358,93 @@ fn f12_leaves_too_for_keyboards_where_the_bracket_needs_altgr() {
     let pumped = view.pumped.join().expect("the view ends");
     assert_eq!(pumped.ended, Ok(()));
     assert_eq!(sent(&view.up).last(), Some(&Up::Detach));
+}
+
+fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
+    MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+#[test]
+fn the_mouse_reaches_vega_only_while_it_asks_for_it_and_the_terminal_gets_it_back() {
+    let click = mouse(MouseEventKind::Down(MouseButton::Left), 9, 4);
+    let view = view(&[Down::Snapshot(snapshot())], true);
+    until(|| view.screen.text().contains("line two"), "the snapshot");
+    view.keys.send(Msg::Mouse(click)).expect("a click");
+    view.keys
+        .send(typed(KeyCode::Char('a'), KeyModifiers::NONE))
+        .expect("a key");
+    until(|| sent(&view.up).len() == 2, "the key");
+    assert_eq!(
+        sent(&view.up)[1],
+        Up::Input(b"a".to_vec()),
+        "a click went to a program that did not ask for the mouse"
+    );
+    assert!(!view.screen.text().contains("?1000h"));
+    view.keys
+        .send(typed(KeyCode::Char(']'), KeyModifiers::CONTROL))
+        .expect("the way out");
+    view.pumped.join().expect("the view ends");
+
+    let asks = Down::State(b"\x1b[?1003h\x1b[?1006h".to_vec());
+    let view = self::view(&[Down::Snapshot(snapshot()), asks], true);
+    until(|| view.screen.text().contains("?1000h"), "the mouse is on");
+    view.keys.send(Msg::Mouse(click)).expect("a click");
+    view.keys
+        .send(Msg::Mouse(mouse(MouseEventKind::ScrollUp, 0, 0)))
+        .expect("the wheel");
+    until(|| sent(&view.up).len() == 3, "the mouse");
+    assert_eq!(
+        sent(&view.up)[1..],
+        [
+            Up::Input(b"\x1b[<0;10;5M".to_vec()),
+            Up::Input(b"\x1b[<64;1;1M".to_vec())
+        ]
+    );
+    view.keys
+        .send(typed(KeyCode::Char(']'), KeyModifiers::CONTROL))
+        .expect("the way out");
+    view.pumped.join().expect("the view ends");
+}
+
+#[test]
+fn a_mouse_event_is_written_as_the_program_asked() {
+    use vt100::{MouseProtocolEncoding as Encoding, MouseProtocolMode as Mode};
+    let press = mouse(MouseEventKind::Down(MouseButton::Right), 2, 3);
+    let lift = mouse(MouseEventKind::Up(MouseButton::Left), 2, 3);
+    let moved = mouse(MouseEventKind::Moved, 0, 0);
+    let drag = mouse(MouseEventKind::Drag(MouseButton::Left), 1, 1);
+    assert_eq!(encode_mouse(&press, Mode::None, Encoding::Sgr), None);
+    assert_eq!(
+        encode_mouse(&press, Mode::Press, Encoding::Sgr),
+        Some(b"\x1b[<2;3;4M".to_vec())
+    );
+    assert_eq!(encode_mouse(&lift, Mode::Press, Encoding::Sgr), None);
+    assert_eq!(
+        encode_mouse(&lift, Mode::PressRelease, Encoding::Sgr),
+        Some(b"\x1b[<0;3;4m".to_vec())
+    );
+    assert_eq!(
+        encode_mouse(&moved, Mode::ButtonMotion, Encoding::Sgr),
+        None
+    );
+    assert_eq!(
+        encode_mouse(&drag, Mode::ButtonMotion, Encoding::Sgr),
+        Some(b"\x1b[<32;2;2M".to_vec())
+    );
+    assert_eq!(
+        encode_mouse(&moved, Mode::AnyMotion, Encoding::Sgr),
+        Some(b"\x1b[<35;1;1M".to_vec())
+    );
+    assert_eq!(
+        encode_mouse(&lift, Mode::PressRelease, Encoding::Default),
+        Some(vec![0x1b, b'[', b'M', 35, 35, 36])
+    );
+    let far = mouse(MouseEventKind::Down(MouseButton::Left), 300, 3);
+    assert_eq!(encode_mouse(&far, Mode::Press, Encoding::Default), None);
+    assert_eq!(encode_mouse(&press, Mode::Press, Encoding::Utf8), None);
 }
