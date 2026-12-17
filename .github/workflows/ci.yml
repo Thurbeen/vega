@@ -24,6 +24,7 @@ jobs:
       pull-requests: read
     outputs:
       go: ${{ steps.filter.outputs.go }}
+      rust: ${{ steps.filter.outputs.rust }}
       gate: ${{ steps.filter.outputs.gate }}
       docs: ${{ steps.filter.outputs.docs }}
     steps:
@@ -35,6 +36,15 @@ jobs:
             go:
               - 'agent/**'
               - 'scripts/ci/**'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'clippy.toml'
+              - 'deny.toml'
+              - '.config/nextest.toml'
               - '.github/workflows/ci.yml'
             gate:
               - 'agent/**'
@@ -143,6 +153,50 @@ jobs:
           tar -xzf dist/vega-v0.0.0-ci-linux-amd64.tar.gz
           test "$(./vega-v0.0.0-ci-linux-amd64/vega version)" = "vega 0.0.0-ci"
 
+  rust-fmt:
+    name: Rustfmt
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  rust-test:
+    name: Rust clippy and tests (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-nextest
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo nextest run --workspace --locked --profile ci
+
+  rust-deny:
+    name: Rust dependencies and licences
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+
   gate:
     name: Repository gate
     needs: changes
@@ -178,7 +232,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependencies, test, package, gate, docs]
+    needs: [changes, lint, dependencies, test, package, rust-fmt, rust-test, rust-deny, gate, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

@@ -4,8 +4,12 @@ This repository is VEGA, a Mission Control Task for Fleet v3: its installers,
 its Task template and the workspace its agent reads. It is not the Fleet
 engine. Keep the content plain text, JSON and the two install scripts; never
 copy local operator configuration, Fleet stores, credentials or machine paths.
-The one exception is `agent/`, a Go prototype of VEGA's own agent: nothing
-installs it, and it runs only on a scratch store (`agent/README.md`).
+The one exception is VEGA's own agent: `agent/` is its Go prototype and
+`crates/vega` the Rust program that replaces it part by part; nothing installs
+either yet. The Rust code follows thurbox's conventions (pinned toolchain,
+`cargo fmt`, `cargo clippy -- -D warnings`, `cargo nextest run`, `cargo deny
+check`); the Go program stays the reference until the Rust one passes the same
+scenarios.
 
 Check every Fleet claim against Fleet v3's code and docs (`docs/fleet/` in
 Thurbeen/thurbox). A place is `<runtime>/<place>`. `install.sh` and
