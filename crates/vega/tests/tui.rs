@@ -2030,17 +2030,17 @@ fn a_refused_key_on_a_permission_card_never_steers_you_to_allow() {
 }
 
 #[test]
-fn the_conversation_records_a_denial_and_says_when_more_lines_ran() {
+fn the_conversation_records_a_denial_by_its_first_line_not_its_fields() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});
     let recorder = Recorder::attach(&mut model);
-    model.update(asks("1", "Bash", "\necho ok\nrm -rf ~"));
+    model.update(asks("1", "Bash", "\necho ok\ndescription: \"say ok\""));
     draw(&mut model, 120, 34);
     model.update(letter('n'));
     model.update(Msg::Tick);
     assert_eq!(recorder.decided(), [false]);
     let last = model.log().last().expect("a record");
-    assert_eq!(last.text, "You denied Bash: echo ok …");
+    assert_eq!(last.text, "You denied Bash: echo ok");
 }
 
 #[test]

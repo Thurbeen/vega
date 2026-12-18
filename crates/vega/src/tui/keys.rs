@@ -295,11 +295,9 @@ impl Model {
             format!("You denied {tool}")
         };
         let what = clean_lines(&asked.detail);
-        let mut ran = what.lines().map(str::trim).filter(|line| !line.is_empty());
-        let text = match (ran.next(), ran.next()) {
-            (Some(line), None) => format!("{verdict}: {}", cut(line, 120)),
-            (Some(line), Some(_)) => format!("{verdict}: {} …", cut(line, 120)),
-            (None, _) => verdict,
+        let text = match what.lines().map(str::trim).find(|line| !line.is_empty()) {
+            Some(line) => format!("{verdict}: {}", cut(line, 120)),
+            None => verdict,
         };
         self.say(Who::Tool, &text);
     }
