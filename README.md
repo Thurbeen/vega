@@ -32,7 +32,7 @@ arm64 and a Windows zip with `vega.exe`; set the same two variables to
 folders of your choice.
 
 Press Enter at every step. VEGA checks what it needs, keeps the default
-choices and runs one harmless first Task: press `ctrl+p` when it asks, `1` to
+choices and runs one harmless first Task: press `alt+n` when it asks, `1` to
 pick, `s` then Enter to send. `ctrl+c` leaves, and `./vega` brings the
 conversation back. Remove it all with `rm -rf /tmp/vega-try`.
 
@@ -75,7 +75,7 @@ VEGA:
 
 ```sh
 thurbox                       # VEGA is the session vega
-vega open                     # VEGA's own program; ctrl+] or F12 leaves it running
+vega open                     # VEGA's own program; ctrl+] or alt+q leaves it running
 fleet send vega "MESSAGE"     # or queue a message for it
 ```
 

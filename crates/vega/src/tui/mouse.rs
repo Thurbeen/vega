@@ -12,8 +12,8 @@ use super::viewer::Mode;
 use super::{Effect, Model, Screen, Who};
 
 const WHEEL: usize = 3;
-const MOUSE_ON: &str = "Mouse on: the wheel scrolls and a click chooses. To select text, hold Shift and drag. ctrl+t turns it off.";
-const MOUSE_OFF: &str = "Mouse off: select text as your terminal does. ctrl+t turns it back on.";
+const MOUSE_ON: &str = "Mouse on: the wheel scrolls and a click chooses. To select text, hold Shift and drag. alt+m turns it off.";
+const MOUSE_OFF: &str = "Mouse off: select text as your terminal does. alt+m turns it back on.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Act {
@@ -45,10 +45,10 @@ fn named(word: &str) -> Option<KeyEvent> {
         "enter" => press(KeyCode::Enter),
         "esc" => press(KeyCode::Esc),
         "tab" => press(KeyCode::Tab),
-        "ctrl+p" => KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
-        "ctrl+o" => KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
-        "ctrl+t" => KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
-        "F1" => press(KeyCode::F(1)),
+        "alt+n" => KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT),
+        "alt+r" => KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT),
+        "alt+m" => KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT),
+        "alt+h" => KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT),
         _ => {
             let mut letters = word.chars();
             let letter = letters.next().filter(|c| "ynsrcaxbv?".contains(*c))?;
@@ -308,7 +308,7 @@ impl Model {
         let parts = [
             (
                 "Select and copy",
-                "Hold Shift and drag, then copy as your terminal does. Or press ctrl+t: the mouse is off and selecting works as usual. ctrl+t turns it back on; the choice is kept.",
+                "Hold Shift and drag, then copy as your terminal does. Or press alt+m: the mouse is off and selecting works as usual. alt+m turns it back on; the choice is kept.",
             ),
             (
                 "Mouse",
@@ -316,7 +316,7 @@ impl Model {
             ),
             (
                 "Keys",
-                "enter send · PageUp PageDown scroll · tab needs · ctrl+p plan · ctrl+o the real VEGA · ctrl+c leave",
+                "enter send · PageUp PageDown scroll · tab needs · alt+n plan · alt+r the real VEGA · ctrl+c leave",
             ),
             (
                 "In a plan",
@@ -345,7 +345,7 @@ impl Model {
         body.truncate(room);
         body.push(Line::from(span(
             tones.muted(),
-            "Any key or a click closes this · F1 opens it",
+            "Any key or a click closes this · alt+h opens it",
         )));
         let mut out = vec![self.header(), blank()];
         out.extend(boxed(tones, "help", body, wide, tones.muted()));

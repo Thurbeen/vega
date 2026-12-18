@@ -19,7 +19,7 @@ const PLAN_LIMIT: u64 = 4 << 20;
 const NOTHING: &str = "Nothing to send yet: pick, comment or ask back first.";
 const NO_PLAN: &str =
     "This question has no plan to comment on: pick an option, or answer in the conversation.";
-const READS: &str = "this window only reads: answer in the real VEGA (ctrl+o)";
+const READS: &str = "this window only reads: answer in the real VEGA (alt+r)";
 const NO_ROLE: &str = "this window does not know its place in Fleet yet: try again in a moment";
 const NO_NOTE: &str = "Nothing to remove here: x removes the comments on the highlighted part, or what you asked back on this question.";
 const BURST: &str = "Not opened: press s on its own, after a pause.";

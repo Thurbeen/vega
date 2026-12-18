@@ -277,9 +277,9 @@ Write-Output 'Talk to VEGA:'
 if ($named) { Write-Output "  `$env:FLEET_CONFIG = '$Config'" }
 if ($Harness -ceq 'vega') {
     if ($Name -ceq 'vega') {
-        Write-Output '  vega open                     # from any terminal; ctrl+] or F12 leaves it running'
+        Write-Output '  vega open                     # from any terminal; ctrl+] or alt+q leaves it running'
     } else {
-        Write-Output "  vega --task $Name open         # from any terminal; ctrl+] or F12 leaves it running"
+        Write-Output "  vega --task $Name open         # from any terminal; ctrl+] or alt+q leaves it running"
     }
 }
 Write-Output "  thurbox                       # VEGA is the session $Name"

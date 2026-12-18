@@ -286,9 +286,9 @@ echo "Talk to VEGA:"
 [ -z "$named" ] || echo "  export FLEET_CONFIG='$config'"
 if [ "$harness" = vega ]; then
 	if [ "$name" = vega ]; then
-		echo "  vega open                     # from any terminal; ctrl+] or F12 leaves it running"
+		echo "  vega open                     # from any terminal; ctrl+] or alt+q leaves it running"
 	else
-		echo "  vega --task $name open         # from any terminal; ctrl+] or F12 leaves it running"
+		echo "  vega --task $name open         # from any terminal; ctrl+] or alt+q leaves it running"
 	fi
 fi
 echo "  thurbox                       # VEGA is the session $name"
