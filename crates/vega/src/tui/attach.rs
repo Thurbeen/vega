@@ -229,17 +229,16 @@ impl<'a, W: Write> Glass<'a, W> {
         })
     }
 
-    fn follow_mouse(&mut self) -> io::Result<()> {
+    fn follow_mouse(&mut self) {
         let wanted = self.parser.screen().mouse_protocol_mode() != MouseProtocolMode::None;
         if wanted != self.mouse {
             self.mouse = wanted;
-            if wanted {
-                queue!(self.screen, EnableMouseCapture)?;
+            let _ = if wanted {
+                queue!(self.screen, EnableMouseCapture)
             } else {
-                queue!(self.screen, DisableMouseCapture)?;
-            }
+                queue!(self.screen, DisableMouseCapture)
+            };
         }
-        Ok(())
     }
 
     fn mouse(&self, event: &MouseEvent) -> Option<Vec<u8>> {
@@ -257,7 +256,7 @@ impl<'a, W: Write> Glass<'a, W> {
         let drawn = shown(&now.contents_diff(&self.last));
         self.last = now;
         self.screen.write_all(drawn.as_bytes())?;
-        self.follow_mouse()?;
+        self.follow_mouse();
         self.screen.flush()
     }
 

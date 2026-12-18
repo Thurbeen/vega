@@ -105,6 +105,12 @@ fn sent(up: &Shared) -> Vec<Up> {
     frames
 }
 
+const CAPTURE_IS_WRITTEN: bool = !cfg!(windows);
+
+fn ready() -> Down {
+    Down::Output(b"ready".to_vec())
+}
+
 fn snapshot() -> Snapshot {
     Snapshot {
         cols: 20,
@@ -391,8 +397,12 @@ fn the_mouse_reaches_vega_only_while_it_asks_for_it_and_the_terminal_gets_it_bac
     view.pumped.join().expect("the view ends");
 
     let asks = Down::State(b"\x1b[?1003h\x1b[?1006h".to_vec());
-    let view = self::view(&[Down::Snapshot(snapshot()), asks], true);
-    until(|| view.screen.text().contains("?1000h"), "the mouse is on");
+    let view = self::view(&[Down::Snapshot(snapshot()), asks, ready()], true);
+    until(|| view.screen.text().contains("ready"), "the program asked");
+    assert!(
+        !CAPTURE_IS_WRITTEN || view.screen.text().contains("?1000h"),
+        "the terminal was not asked for the mouse"
+    );
     view.keys.send(Msg::Mouse(click)).expect("a click");
     view.keys
         .send(Msg::Mouse(mouse(MouseEventKind::ScrollUp, 0, 0)))
@@ -453,14 +463,18 @@ fn a_mouse_event_is_written_as_the_program_asked() {
 fn the_terminal_gets_its_mouse_back_when_the_program_stops_asking() {
     let on = Down::State(b"\x1b[?1000h\x1b[?1006h".to_vec());
     let off = Down::State(b"\x1b[?1000l".to_vec());
-    let view = view(&[Down::Snapshot(snapshot()), on, off], true);
+    let view = view(&[Down::Snapshot(snapshot()), on, off, ready()], true);
     until(
-        || {
-            let text = view.screen.text();
-            text.find("?1000h")
-                .is_some_and(|at| text[at..].contains("?1000l"))
-        },
-        "the mouse is given back",
+        || view.screen.text().contains("ready"),
+        "the program stopped asking",
+    );
+    let text = view.screen.text();
+    assert!(
+        !CAPTURE_IS_WRITTEN
+            || text
+                .find("?1000h")
+                .is_some_and(|at| text[at..].contains("?1000l")),
+        "the mouse was not given back: {text:?}"
     );
     view.keys
         .send(typed(KeyCode::Char(']'), KeyModifiers::CONTROL))
