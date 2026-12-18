@@ -372,9 +372,9 @@ fn only_a_typed_key_approves_a_tool() {
     model.update(asks("p1", "Bash", "rm -rf x\u{1b}[2J"));
     let card = draw(&mut model, 120, 34);
     let view = flat(&card);
-    assert!(view.contains("VEGA asks to use Bash"), "{view}");
+    assert!(view.contains("VEGA asks you: allow Bash?"), "{view}");
     assert!(view.contains("rm -rf x[2J"), "{view}");
-    assert!(view.contains("A key or a click: pasted text never approves."));
+    assert!(view.contains("Keys count after a short pause. A paste never approves."));
     assert!(!rows(&card).join("").contains('\u{1b}'));
     for other in [
         letter('x'),
@@ -397,7 +397,7 @@ fn only_a_typed_key_approves_a_tool() {
     let last = model.log().last().expect("a line");
     assert_eq!(
         (last.who, last.text.as_str()),
-        (Who::Tool, "Bash allowed once by you")
+        (Who::Tool, "You allowed Bash once: rm -rf x[2J")
     );
 }
 
@@ -600,7 +600,7 @@ fn a_y_allows_only_when_nothing_follows_it() {
 
     model.update_at(letter('y'), at(11_000));
     let view = flat(&draw_at(&mut model, 120, 34, at(11_010)));
-    assert!(view.contains("allowing… any key cancels"), "{view}");
+    assert!(view.contains("any key cancels"), "{view}");
     model.update_at(Msg::Tick, at(11_300));
     assert!(agent.decided().is_empty(), "allowed before the wait ended");
     model.update_at(Msg::Tick, at(11_400));
@@ -628,7 +628,10 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
         "a key read before the card was drawn answered it"
     );
     let view = show(&mut model, 120, 34);
-    assert!(view.contains("wait a moment, then press y once"), "{view}");
+    assert!(
+        view.contains("That key came too soon: wait, then press y again."),
+        "{view}"
+    );
     assert!(!view.contains("A key or a click"), "{view}");
 
     let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
@@ -709,7 +712,7 @@ fn requests_end_with_the_agent_and_only_a_delivered_answer_is_logged() {
         model.update(Msg::Agent(end.clone()));
         assert_eq!(model.asked().count(), 0, "{end:?} left a request open");
         let view = show(&mut model, 120, 34);
-        assert!(!view.contains("VEGA asks to use"), "{view}");
+        assert!(!view.contains("VEGA asks you: allow"), "{view}");
         model.update(Msg::Tick);
         model.update(letter('y'));
         model.update(Msg::Tick);
@@ -1485,7 +1488,7 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         "❯ hi",
         "hello",
         "⚙ Bash: touch x",
-        "VEGA asks to use Bash",
+        "VEGA asks you: allow Bash?",
         "scratch store",
         "claude · default",
     ] {
@@ -1506,7 +1509,7 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         [
             (Who::You, "hi"),
             (Who::Tool, "Bash: touch x"),
-            (Who::Tool, "Bash allowed once by you"),
+            (Who::Tool, "You allowed Bash once: touch x"),
             (Who::Vega, "hello "),
         ],
         "{said:?}"
