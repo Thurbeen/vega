@@ -96,6 +96,9 @@ pub fn encode(key: &KeyEvent, application: bool) -> Option<Vec<u8>> {
     let modifiers = key.modifiers;
     let alt = modifiers.contains(KeyModifiers::ALT);
     let ctrl = modifiers.contains(KeyModifiers::CONTROL);
+    if modifiers.contains(KeyModifiers::SUPER) {
+        return None;
+    }
     Some(match key.code {
         KeyCode::Char(c) if ctrl && !alt => vec![control(c)?],
         KeyCode::Char(c) => prefixed(alt && !ctrl, c.to_string().into_bytes()),

@@ -15,6 +15,7 @@ use crate::text::{clean, clean_lines};
 const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
 const HEAD: usize = 2;
 const FOOT_UNDER_CARD: usize = 3;
+const LEAST_SAID: usize = 3;
 const WIDE_ENOUGH: usize = 44;
 const TALL_ENOUGH: usize = 14;
 const PERMISSION_FRAME: usize = 5;
@@ -50,6 +51,7 @@ impl Model {
         }
         let area = frame.area();
         (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
+        self.input.fit(self.h.saturating_sub(HEAD + 2 + LEAST_SAID));
         if self.screen == Screen::Plan {
             self.want_pictures();
         }
@@ -511,10 +513,10 @@ impl Model {
         };
         let asked = self.perm_body().map_or(0, |(body, _)| body.len() + frame);
         let fixed = HEAD + 2 + self.input.rows() + asked;
-        if asked > 0 && fixed + status.len() > self.h {
+        let least = if asked > 0 { 0 } else { LEAST_SAID };
+        if fixed + least + status.len() > self.h {
             status.clear();
         }
-        let least = if asked > 0 { 0 } else { 3 };
         let body = self.h.saturating_sub(fixed + status.len()).max(least);
         let card = self.card(HEAD + body + status.len());
         Layout { body, status, card }

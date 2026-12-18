@@ -2,7 +2,7 @@ use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::paint::{Tones, span};
-use crate::text::{clean, clean_lines};
+use crate::text::{clean, clean_typed};
 
 #[derive(Debug)]
 pub(super) struct Input {
@@ -10,6 +10,7 @@ pub(super) struct Input {
     placeholder: String,
     most: usize,
     tallest: usize,
+    fits: usize,
     chars: Vec<char>,
     at: usize,
 }
@@ -21,6 +22,7 @@ impl Input {
             placeholder: clean(placeholder),
             most,
             tallest: 1,
+            fits: 1,
             chars: Vec::new(),
             at: 0,
         }
@@ -28,7 +30,12 @@ impl Input {
 
     pub fn growing(mut self, tallest: usize) -> Self {
         self.tallest = tallest.max(1);
+        self.fits = self.tallest;
         self
+    }
+
+    pub fn fit(&mut self, rows: usize) {
+        self.fits = rows.clamp(1, self.tallest);
     }
 
     pub fn ask(&mut self, placeholder: &str) {
@@ -46,7 +53,7 @@ impl Input {
 
     pub fn insert(&mut self, text: &str) {
         let text = if self.tallest > 1 {
-            clean_lines(text)
+            clean_typed(text)
         } else {
             clean(text)
         };
@@ -60,9 +67,6 @@ impl Input {
     }
 
     pub fn break_line(&mut self) {
-        if self.chars.get(self.at.wrapping_sub(1)) == Some(&'\\') {
-            self.backspace();
-        }
         self.insert("\n");
     }
 
@@ -199,8 +203,8 @@ impl Input {
             .iter()
             .position(|(start, end)| (start..=end).contains(&&self.at))
             .unwrap_or(0);
-        let top = cursor_line.saturating_sub(self.tallest - 1);
-        lines.into_iter().skip(top).take(self.tallest).collect()
+        let top = cursor_line.saturating_sub(self.fits - 1);
+        lines.into_iter().skip(top).take(self.fits).collect()
     }
 
     fn first_shown(&self, start: usize, room: usize) -> usize {
@@ -269,7 +273,7 @@ impl Input {
         let mut cursor = None;
         let mut used = 0;
         for index in from..end {
-            let c = self.chars[index];
+            let c = shown(self.chars[index]);
             used += width(c);
             if used > room {
                 break;
@@ -290,6 +294,10 @@ impl Input {
     }
 }
 
+fn shown(c: char) -> char {
+    if c == '\t' { ' ' } else { c }
+}
+
 fn width(c: char) -> usize {
-    UnicodeWidthChar::width(c).unwrap_or(0)
+    UnicodeWidthChar::width(shown(c)).unwrap_or(0)
 }

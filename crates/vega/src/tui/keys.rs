@@ -319,7 +319,11 @@ impl Model {
             KeyCode::PageDown => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
-            _ if breaks_line(&key) || ends_line(&key, &self.input) => self.input.break_line(),
+            _ if breaks_line(&key) => self.input.break_line(),
+            _ if ends_line(&key, &self.input) => {
+                self.input.backspace();
+                self.input.break_line();
+            }
             KeyCode::Enter => self.send_typed(),
             KeyCode::Up => {
                 self.input.up();

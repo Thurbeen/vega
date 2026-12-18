@@ -2178,7 +2178,9 @@ fn each_newline_key_breaks_the_line_and_enter_alone_sends() {
     model.update(ctrl('j'));
     type_text(&mut model, "d\\");
     model.update(key(KeyCode::Enter));
-    type_text(&mut model, "e \\ f");
+    type_text(&mut model, "e \\ f\\");
+    model.update(with(KeyCode::Enter, KeyModifiers::SHIFT));
+    type_text(&mut model, "g");
     assert!(
         agent.sent().is_empty(),
         "a newline key sent: {:?}",
@@ -2193,7 +2195,7 @@ fn each_newline_key_breaks_the_line_and_enter_alone_sends() {
         assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
     }
     assert!(
-        sent[0].ends_with("\n\na\nb\nc\nd\ne \\ f"),
+        sent[0].ends_with("\n\na\nb\nc\nd\ne \\ f\\\ng"),
         "the agent received {sent:?}"
     );
 }
@@ -2284,4 +2286,46 @@ fn a_sent_message_of_several_lines_shows_as_several_lines() {
         model.log().last().map(|e| e.text.as_str()),
         Some("first line\nsecond line")
     );
+}
+
+#[test]
+fn a_pasted_tab_reaches_the_agent_and_shows_as_a_space() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    model.update(Msg::Paste("build:\n\tcargo build".to_owned()));
+    assert_eq!(
+        input_rows(&draw(&mut model, 120, 34)),
+        ["  ❯ build:", "     cargo build"]
+    );
+    model.update(key(KeyCode::Enter));
+    let sent = agent.sent();
+    assert!(
+        sent[0].ends_with("\n\nbuild:\n\tcargo build"),
+        "the agent received {sent:?}"
+    );
+}
+
+#[test]
+fn a_tall_input_in_a_short_window_keeps_its_cursor_and_keys_on_screen() {
+    let desk = desk();
+    demo::seed(&desk.client, "vega").expect("the store is seeded");
+    let mut model = desk.model(|_| {});
+    desk.refresh(&mut model);
+    Recorder::attach(&mut model);
+    for n in 1..=6 {
+        if n > 1 {
+            model.update(ctrl('j'));
+        }
+        type_text(&mut model, &format!("line{n}"));
+    }
+    for tall in [14, 12, 10] {
+        let shown = rows(&draw(&mut model, 100, tall));
+        assert!(
+            shown.iter().any(|row| row.contains("line6"))
+                && shown.last().is_some_and(|row| row.contains("enter send")),
+            "at 100x{tall} the cursor row or the keys are cut:\n{}",
+            shown.join("\n")
+        );
+    }
 }
