@@ -203,10 +203,7 @@ impl Model {
                     }),
                 }
             }
-            Event::Tool { tool, detail } => {
-                let text = format!("{tool}: {}", cut(&clean(&detail), 200));
-                self.say(Who::Tool, &text);
-            }
+            Event::Tool { .. } => self.settle_arriving(),
             Event::Permission { id, tool, detail } => {
                 self.signal(Signal::Blocked);
                 if self.perms.is_empty() {
@@ -250,17 +247,24 @@ impl Model {
         }
     }
 
-    fn end_turn(&mut self, failed: Option<String>, session: String, now: Instant) {
-        self.busy = false;
-        self.keep_read(failed.is_some());
-        let wait = RETRY_WAIT * u32::from(self.refused.max(1));
-        self.held_until = failed.is_some().then(|| now + wait);
-        self.drop_requests();
+    fn settle_arriving(&mut self) {
         for entry in &mut self.log {
             if entry.who == Who::Arriving {
                 entry.who = Who::Vega;
             }
         }
+    }
+
+    fn end_turn(&mut self, failed: Option<String>, session: String, now: Instant) {
+        let stopped = std::mem::take(&mut self.stopping);
+        let failed = failed.filter(|_| !stopped);
+        let unanswered = stopped && self.reading.is_some();
+        self.busy = false;
+        self.keep_read(failed.is_some());
+        let wait = RETRY_WAIT * u32::from(self.refused.max(1));
+        self.held_until = failed.is_some().then(|| now + wait);
+        self.drop_requests();
+        self.settle_arriving();
         if let Some(text) = failed {
             let text = if text.is_empty() {
                 "The turn failed.".to_owned()
@@ -268,6 +272,14 @@ impl Model {
                 text
             };
             self.say(Who::Error, &text);
+        }
+        if unanswered {
+            self.say(
+                Who::Note,
+                "Stopped. The message from Fleet was not answered and is not sent again.",
+            );
+        } else if stopped {
+            self.say(Who::Note, "Stopped.");
         }
         self.keep_transcript();
         self.keep_session(session);
@@ -294,6 +306,7 @@ impl Model {
             return;
         }
         self.agent = None;
+        self.stopping = false;
         self.drop_requests();
         if let Some(unread) = self.reading.take() {
             self.from_fleet.push_front(unread);

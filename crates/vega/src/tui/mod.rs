@@ -71,7 +71,6 @@ pub enum Who {
     Vega,
     Arriving,
     Note,
-    Tool,
     Error,
 }
 
@@ -256,6 +255,9 @@ pub struct Model {
     refused: u8,
     held_until: Option<Instant>,
     pasted: String,
+    recalled: Option<usize>,
+    draft: String,
+    stopping: bool,
     opening: bool,
     hidden: bool,
     role: Option<Role>,
@@ -340,6 +342,9 @@ impl Model {
             refused: 0,
             held_until: None,
             pasted: String::new(),
+            recalled: None,
+            draft: String::new(),
+            stopping: false,
             opening: false,
             hidden: false,
             role: None,

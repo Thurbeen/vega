@@ -226,7 +226,6 @@ impl Model {
         let (mark_style, style, mark) = match entry.who {
             Who::You => (tones.accent(), tones.accent(), "❯ "),
             Who::Note => (tones.accent(), tones.text(), "◆ "),
-            Who::Tool => (tones.muted(), tones.muted(), "⚙ "),
             Who::Error => (tones.error(), tones.error(), "✖ "),
             Who::Vega | Who::Arriving => (tones.text(), tones.text(), "  "),
         };

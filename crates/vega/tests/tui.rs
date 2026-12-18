@@ -132,6 +132,7 @@ impl Desk {
 #[derive(Debug, Clone, Default)]
 struct Recorder {
     sent: Arc<Mutex<Vec<String>>>,
+    interrupted: Arc<Mutex<u32>>,
     decided: Arc<Mutex<Vec<bool>>>,
     broken: Arc<Mutex<bool>>,
 }
@@ -150,6 +151,10 @@ impl Recorder {
     fn decided(&self) -> Vec<bool> {
         self.decided.lock().expect("the record").clone()
     }
+
+    fn interrupted(&self) -> u32 {
+        *self.interrupted.lock().expect("the record")
+    }
 }
 
 impl Agent for Recorder {
@@ -162,6 +167,11 @@ impl Agent for Recorder {
             return Err(core::Error::Stopped);
         }
         self.sent.lock().expect("the record").push(text.to_owned());
+        Ok(())
+    }
+
+    fn interrupt(&mut self) -> core::Result<()> {
+        *self.interrupted.lock().expect("the record") += 1;
         Ok(())
     }
 
@@ -397,7 +407,7 @@ fn only_a_typed_key_approves_a_tool() {
     let last = model.log().last().expect("a line");
     assert_eq!(
         (last.who, last.text.as_str()),
-        (Who::Tool, "You allowed Bash once: rm -rf x[2J")
+        (Who::Note, "You allowed Bash once: rm -rf x[2J")
     );
 }
 
@@ -1488,13 +1498,13 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
     for want in [
         "❯ hi",
         "hello",
-        "⚙ Bash: touch x",
         "VEGA asks you: allow Bash?",
         "scratch store",
         "claude · default",
     ] {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }
+    assert!(!view.contains('⚙'), "a tool call is on the screen:\n{view}");
     let mut effects = model.update(letter('y'));
     effects.extend(model.update(Msg::Tick));
     desk.work(&mut model, effects, |model| {
@@ -1509,13 +1519,20 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         said[..4],
         [
             (Who::You, "hi"),
-            (Who::Tool, "Bash: touch x"),
-            (Who::Tool, "You allowed Bash once: touch x"),
             (Who::Vega, "hello "),
+            (Who::Note, "You allowed Bash once: touch x"),
+            (Who::Vega, "done"),
         ],
         "{said:?}"
     );
     assert!(said[4].1.starts_with("The agent stopped."), "{said:?}");
+    let view = show(&mut model, 120, 34);
+    for hidden in ["⚙", "Bash: touch x"] {
+        assert!(
+            !view.contains(hidden),
+            "{hidden:?} is on the screen:\n{view}"
+        );
+    }
     let effects = model.update(ctrl('c'));
     assert!(matches!(effects[..], [Effect::Quit]), "{effects:?}");
 
@@ -1533,13 +1550,14 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         lines,
         [
             ("you".to_owned(), "hi".to_owned()),
-            ("vega".to_owned(), "hello ".to_owned())
+            ("vega".to_owned(), "hello ".to_owned()),
+            ("vega".to_owned(), "done".to_owned())
         ]
     );
     drop(kept);
 
     let mut back = desk.model(scripted);
-    assert!(back.log().iter().all(|entry| entry.old) && back.log().len() == 2);
+    assert!(back.log().iter().all(|entry| entry.old) && back.log().len() == 3);
     let effects = back.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
     let options = starts_agent(&effects).expect("the agent starts again");
     assert_eq!(options.resume, "s-1", "the kept session is resumed");
@@ -2141,4 +2159,266 @@ fn a_narrow_fallback_title_keeps_the_waiting_count_whole() {
     model.update(letter('y'));
     model.update(Msg::Tick);
     assert_eq!(recorder.decided(), [true]);
+}
+
+fn held(code: KeyCode, modifiers: KeyModifiers) -> Msg {
+    Msg::Key(KeyEvent::new(code, modifiers))
+}
+
+#[test]
+fn the_input_moves_and_deletes_by_word_and_line_as_a_terminal_does() {
+    let (ctrl, alt) = (KeyModifiers::CONTROL, KeyModifiers::ALT);
+    let home = key(KeyCode::Home);
+    let cases: Vec<(&str, Vec<Msg>, &str)> = vec![
+        (
+            "ctrl+left",
+            vec![held(KeyCode::Left, ctrl), letter('X')],
+            "one two Xthree",
+        ),
+        (
+            "alt+b",
+            vec![
+                held(KeyCode::Char('b'), alt),
+                held(KeyCode::Char('b'), alt),
+                letter('X'),
+            ],
+            "one Xtwo three",
+        ),
+        (
+            "ctrl+right",
+            vec![home, held(KeyCode::Right, ctrl), letter('X')],
+            "oneX two three",
+        ),
+        (
+            "alt+f",
+            vec![
+                key(KeyCode::Home),
+                held(KeyCode::Char('f'), alt),
+                held(KeyCode::Char('f'), alt),
+                letter('X'),
+            ],
+            "one twoX three",
+        ),
+        (
+            "ctrl+backspace",
+            vec![held(KeyCode::Backspace, ctrl)],
+            "one two",
+        ),
+        (
+            "ctrl+backspace as ^H",
+            vec![held(KeyCode::Char('h'), ctrl)],
+            "one two",
+        ),
+        (
+            "alt+backspace",
+            vec![held(KeyCode::Backspace, alt)],
+            "one two",
+        ),
+        (
+            "ctrl+w",
+            vec![
+                held(KeyCode::Char('w'), ctrl),
+                held(KeyCode::Char('w'), ctrl),
+            ],
+            "one",
+        ),
+        (
+            "ctrl+delete",
+            vec![key(KeyCode::Home), held(KeyCode::Delete, ctrl)],
+            "two three",
+        ),
+        (
+            "alt+d",
+            vec![
+                key(KeyCode::Home),
+                held(KeyCode::Char('d'), alt),
+                held(KeyCode::Char('d'), alt),
+            ],
+            "three",
+        ),
+        (
+            "home",
+            vec![key(KeyCode::Home), letter('X')],
+            "Xone two three",
+        ),
+        (
+            "end",
+            vec![key(KeyCode::Home), key(KeyCode::End), letter('X')],
+            "one two threeX",
+        ),
+        (
+            "ctrl+a",
+            vec![held(KeyCode::Char('a'), ctrl), letter('X')],
+            "Xone two three",
+        ),
+        (
+            "ctrl+e",
+            vec![
+                key(KeyCode::Home),
+                held(KeyCode::Char('e'), ctrl),
+                letter('X'),
+            ],
+            "one two threeX",
+        ),
+        (
+            "ctrl+u",
+            vec![held(KeyCode::Left, ctrl), held(KeyCode::Char('u'), ctrl)],
+            "three",
+        ),
+        (
+            "ctrl+k",
+            vec![held(KeyCode::Left, ctrl), held(KeyCode::Char('k'), ctrl)],
+            "one two",
+        ),
+    ];
+    for (name, keys, want) in cases {
+        let desk = bare_desk();
+        let mut model = desk.model(|_| {});
+        Recorder::attach(&mut model);
+        for c in "one two three".chars() {
+            model.update(letter(c));
+        }
+        for pressed in keys {
+            model.update(pressed);
+        }
+        model.update(key(KeyCode::Enter));
+        let sent = model.log().iter().rev().find(|e| e.who == Who::You);
+        assert_eq!(sent.map(|e| e.text.as_str()), Some(want), "{name}");
+    }
+}
+
+fn said_last(model: &Model) -> Option<String> {
+    model
+        .log()
+        .iter()
+        .rev()
+        .find(|e| e.who == Who::You)
+        .map(|e| e.text.clone())
+}
+
+fn send_and_finish(model: &mut Model, text: &str) {
+    for c in text.chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Enter));
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+}
+
+#[test]
+fn up_and_down_walk_the_messages_already_sent() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    send_and_finish(&mut model, "first");
+    send_and_finish(&mut model, "second");
+    for c in "draft".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("first"));
+
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Down));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("first"));
+
+    for c in "draft".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Down));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("draft"));
+}
+
+#[test]
+fn esc_stops_the_running_turn_and_says_so_without_an_error() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    model.update(key(KeyCode::Esc));
+    assert_eq!(
+        agent.interrupted(),
+        0,
+        "esc with no turn running stopped something"
+    );
+    for c in "go".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Enter));
+    assert!(model.busy());
+    model.update(key(KeyCode::Esc));
+    assert_eq!(agent.interrupted(), 1);
+    model.update(Msg::Agent(Event::Failed {
+        text: "Request interrupted by user".to_owned(),
+        session: String::new(),
+    }));
+    assert!(!model.busy());
+    assert!(
+        model.log().iter().all(|e| e.who != Who::Error),
+        "{:?}",
+        model.log()
+    );
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("Stopped."), "{view}");
+    assert!(!view.contains("tries again"), "{view}");
+    model.update(key(KeyCode::F(1)));
+    let help = show(&mut model, 120, 40);
+    for want in [
+        "esc stop",
+        "↑↓ history",
+        "ctrl+←→",
+        "ctrl+c clears, then leaves",
+    ] {
+        assert!(help.contains(want), "no {want:?} in the help:\n{help}");
+    }
+}
+
+#[test]
+fn ctrl_c_clears_typed_text_before_it_leaves() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    for c in "half a thought".chars() {
+        model.update(letter(c));
+    }
+    let effects = model.update(ctrl('c'));
+    assert!(
+        !effects.iter().any(|e| matches!(e, Effect::Quit)),
+        "{effects:?}"
+    );
+    assert!(!show(&mut model, 120, 34).contains("half a thought"));
+    let effects = model.update(ctrl('c'));
+    assert!(
+        effects.iter().any(|e| matches!(e, Effect::Quit)),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn stopping_a_turn_on_a_fleet_message_says_the_message_went_unanswered() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::attach(&mut model);
+    let arrived = arrival(&model, "api-auth asks whether to drop the legacy endpoint");
+    model.update(arrived);
+    assert!(model.busy(), "the Fleet message did not start a turn");
+    model.update(key(KeyCode::Esc));
+    assert_eq!(agent.interrupted(), 1);
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("Stopped."), "{view}");
+    assert!(
+        view.contains("The message from Fleet was not answered"),
+        "{view}"
+    );
 }

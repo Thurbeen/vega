@@ -316,11 +316,15 @@ impl Model {
             ),
             (
                 "Keys",
-                "enter send · PageUp PageDown scroll · tab needs · ctrl+p plan · ctrl+o the real VEGA · ctrl+c leave",
+                "enter send · esc stop · ↑↓ history · PageUp PageDown scroll · tab needs · ctrl+p plan · ctrl+o the real VEGA",
             ),
             (
                 "In a plan",
                 "↑↓ move · v select · 1-9 pick · tab next · c comment · a ask back · x remove · s send · b browser · esc back",
+            ),
+            (
+                "Typing",
+                "ctrl+←→ alt+b alt+f by word · ctrl+w alt+d delete a word · ctrl+u ctrl+k to the start, the end · ctrl+c clears, then leaves",
             ),
         ];
         let sections: Vec<Vec<Line<'static>>> = parts
