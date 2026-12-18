@@ -391,6 +391,7 @@ impl Model {
 
     pub(super) fn on_fleet_message(&mut self, text: &str) {
         self.say(Who::Note, &format!("From Fleet:\n{text}"));
+        self.cfg.home.queue().read(text);
         self.from_fleet.push_back(Waiting {
             text: text.to_owned(),
             told: false,

@@ -28,7 +28,7 @@ pub enum Error {
     Closed(#[from] io::Error),
 }
 
-type Got = Arc<Mutex<Box<dyn Fn(String) + Send>>>;
+type Got = Arc<Mutex<Box<dyn Fn(String) -> bool + Send>>>;
 
 trait Peer: Read + Write + Send + 'static {
     fn wait(&self, longest: Duration) -> io::Result<()>;
@@ -80,11 +80,11 @@ pub struct Inbox {
 }
 
 impl Inbox {
-    pub fn open(home: &Path, got: impl Fn(String) + Send + 'static) -> Result<Self, Error> {
+    pub fn open(home: &Path, got: impl Fn(String) -> bool + Send + 'static) -> Result<Self, Error> {
         open(home, shared(got))
     }
 
-    pub fn open_loopback(got: impl Fn(String) + Send + 'static) -> Result<Self, Error> {
+    pub fn open_loopback(got: impl Fn(String) -> bool + Send + 'static) -> Result<Self, Error> {
         let got = shared(got);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let at = listener.local_addr()?;
@@ -132,7 +132,7 @@ impl Drop for Inbox {
     }
 }
 
-fn shared(got: impl Fn(String) + Send + 'static) -> Got {
+fn shared(got: impl Fn(String) -> bool + Send + 'static) -> Got {
     Arc::new(Mutex::new(Box::new(got)))
 }
 
@@ -205,11 +205,10 @@ fn take(mut peer: impl Peer, token: Option<&str>, got: &Got) {
     let Some(text) = whole(&mut peer) else {
         return;
     };
-    {
-        let got = got.lock().unwrap_or_else(|held| held.into_inner());
-        got(text);
+    let kept = got.lock().unwrap_or_else(|held| held.into_inner())(text);
+    if kept {
+        let _ = peer.write_all(TAKEN);
     }
-    let _ = peer.write_all(TAKEN);
 }
 
 struct Slot(Arc<AtomicUsize>);
@@ -275,7 +274,7 @@ fn open(_home: &Path, got: Got) -> Result<Inbox, Error> {
     let got = Arc::clone(&got);
     Inbox::open_loopback(move |text| {
         let got = got.lock().unwrap_or_else(|held| held.into_inner());
-        got(text);
+        got(text)
     })
 }
 
