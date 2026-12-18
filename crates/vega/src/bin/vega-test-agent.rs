@@ -29,12 +29,22 @@ fn main() -> io::Result<()> {
     say(
         r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello "}}}"#,
     )?;
-    say(
-        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"touch x"}}]}}"#,
-    )?;
-    say(
-        r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch x"}}}"#,
-    )?;
+    if std::env::var_os("VEGA_TEST_ASKS").is_some() {
+        let ask = r#"{"questions":[{"question":"Which format should the export write?","header":"Format","multiSelect":false,"options":[{"label":"JSON (Recommended)","description":"One file, easy to diff"},{"label":"CSV","description":"Opens in a spreadsheet"},{"label":"Parquet","description":"Compact, for large tables"}]}]}"#;
+        say(&format!(
+            r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","name":"AskUserQuestion","input":{ask}}}]}}}}"#
+        ))?;
+        say(&format!(
+            r#"{{"type":"control_request","request_id":"r-1","request":{{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{ask}}}}}"#
+        ))?;
+    } else {
+        say(
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"touch x"}}]}}"#,
+        )?;
+        say(
+            r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch x"}}}"#,
+        )?;
+    }
     let answer = lines.next().transpose()?.unwrap_or_default();
     if let Some(out) = std::env::var_os("VEGA_TEST_OUT") {
         std::fs::write(
