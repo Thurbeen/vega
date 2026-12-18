@@ -32,6 +32,15 @@ impl Input {
         self.chars.iter().collect()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.chars.is_empty()
+    }
+
+    pub fn set(&mut self, text: &str) {
+        self.clear();
+        self.insert(text);
+    }
+
     pub fn clear(&mut self) {
         self.chars.clear();
         self.at = 0;

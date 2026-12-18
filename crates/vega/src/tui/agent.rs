@@ -256,6 +256,8 @@ impl Model {
     }
 
     fn end_turn(&mut self, failed: Option<String>, session: String, now: Instant) {
+        let stopped = std::mem::take(&mut self.stopping);
+        let failed = failed.filter(|_| !stopped);
         self.busy = false;
         self.keep_read(failed.is_some());
         let wait = RETRY_WAIT * u32::from(self.refused.max(1));
@@ -269,6 +271,9 @@ impl Model {
                 text
             };
             self.say(Who::Error, &text);
+        }
+        if stopped {
+            self.say(Who::Note, "Stopped.");
         }
         self.keep_transcript();
         self.keep_session(session);
