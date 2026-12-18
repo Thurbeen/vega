@@ -258,6 +258,7 @@ impl Model {
     fn end_turn(&mut self, failed: Option<String>, session: String, now: Instant) {
         let stopped = std::mem::take(&mut self.stopping);
         let failed = failed.filter(|_| !stopped);
+        let unanswered = stopped && self.reading.is_some();
         self.busy = false;
         self.keep_read(failed.is_some());
         let wait = RETRY_WAIT * u32::from(self.refused.max(1));
@@ -272,7 +273,12 @@ impl Model {
             };
             self.say(Who::Error, &text);
         }
-        if stopped {
+        if unanswered {
+            self.say(
+                Who::Note,
+                "Stopped. The message from Fleet was not answered and is not sent again.",
+            );
+        } else if stopped {
             self.say(Who::Note, "Stopped.");
         }
         self.keep_transcript();
@@ -300,6 +306,7 @@ impl Model {
             return;
         }
         self.agent = None;
+        self.stopping = false;
         self.drop_requests();
         if let Some(unread) = self.reading.take() {
             self.from_fleet.push_front(unread);
