@@ -1919,15 +1919,23 @@ fn yellow_marks_only_what_needs_you_and_the_strip_names_it_plainly() {
     desk.refresh(&mut model);
     model.update(letter(' '));
     let screen = draw(&mut model, 120, 34);
-    let (note, _) = style_at(&screen, "fix-login-redirect finished: shipped");
-    assert_ne!(note, Color::Yellow, "a shipped note is drawn as a need");
-    let (_, asking) = style_at(&screen, " export-pipeline   ");
-    assert!(
-        !asking.contains(Modifier::DIM),
-        "the worker that asks is dimmed in the strip"
+    let note = style_at(&screen, "fix-login-redirect finished: shipped");
+    assert_eq!(
+        note,
+        (Color::Reset, Modifier::empty()),
+        "a note is not plain"
     );
-    let (_, running) = style_at(&screen, " docs-refresh   ");
-    assert!(running.contains(Modifier::DIM), "a busy worker stands out");
-    let (need, _) = style_at(&screen, "? export-pipeline asks on its plan");
-    assert_eq!(need, Color::Yellow, "the need lost its colour");
+    let mark = style_at(&screen, "◆ While you were away");
+    assert_eq!(mark.0, Color::Cyan, "a note's mark is not cyan");
+    let asking = style_at(&screen, " export-pipeline   ");
+    assert_eq!(asking.1, Modifier::BOLD, "the worker that asks is not bold");
+    let running = style_at(&screen, " docs-refresh   ");
+    assert_eq!(running.1, Modifier::DIM, "a busy worker stands out");
+    let need = style_at(&screen, "? export-pipeline asks on its plan");
+    assert_eq!(need.0, Color::Yellow, "the need lost its colour");
+
+    demo::trouble(&desk.client).expect("a worker gets stuck");
+    desk.refresh(&mut model);
+    let stuck = style_at(&draw(&mut model, 120, 34), " docs-refresh   ");
+    assert_eq!(stuck.1, Modifier::BOLD, "a stuck worker is not bold");
 }
