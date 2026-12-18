@@ -410,7 +410,10 @@ impl Model {
             (_, Some('s')) if paused => self.confirm(viewer),
             (_, Some('s')) => viewer.note = BURST.to_owned(),
             (_, Some('b')) => self.browser(viewer),
-            (_, Some('?')) => self.help = true,
+            (_, Some('?')) => {
+                viewer.redrawn();
+                self.help = true;
+            }
             (_, Some(digit @ '1'..='9')) => {
                 let nth = digit as usize - '1' as usize;
                 let offered = s

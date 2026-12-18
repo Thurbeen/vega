@@ -291,7 +291,7 @@ impl Model {
             Line::from(vec![
                 span(
                     tones.error(),
-                    "Too long to show whole here, so it cannot be sent.  ",
+                    "Too long to show whole here, so it cannot be sent.    ",
                 ),
                 span(tones.needs(), "esc"),
                 span(tones.text(), " keep editing"),

@@ -38,15 +38,16 @@ impl Model {
             return;
         }
         if self.help {
-            self.help = false;
+            self.close_help(now);
             return;
         }
         if chord(&key, 't') {
+            self.unsee(now);
             self.toggle_mouse();
             return;
         }
         if key.code == KeyCode::F(1) && matches!(self.screen, Screen::Main | Screen::Plan) {
-            self.help = true;
+            self.open_help(now);
             return;
         }
         let paused = self.paused(now);
@@ -54,7 +55,7 @@ impl Model {
             Screen::Splash => self.leave_splash(),
             Screen::Setup => self.setup_key(key, now, paused),
             Screen::Plan => self.plan_key(key, now, paused),
-            Screen::Main if self.perms.is_empty() => self.main_key(key),
+            Screen::Main if self.perms.is_empty() => self.main_key(key, now),
             Screen::Main => self.approval_key(key, now, paused),
         }
     }
@@ -71,11 +72,30 @@ impl Model {
 
     pub(super) fn on_resize(&mut self, w: u16, h: u16) {
         (self.w, self.h) = (usize::from(w), usize::from(h));
+        self.forget_shown();
+    }
+
+    fn forget_shown(&mut self) {
         (self.shown, self.allowing) = (None, None);
         self.setup.redrawn();
         if let Some(viewer) = &mut self.viewer {
             viewer.redrawn();
         }
+    }
+
+    pub(super) fn unsee(&mut self, now: Instant) {
+        self.paused(now);
+        self.forget_shown();
+    }
+
+    pub(super) fn open_help(&mut self, now: Instant) {
+        self.unsee(now);
+        self.help = true;
+    }
+
+    pub(super) fn close_help(&mut self, now: Instant) {
+        self.unsee(now);
+        self.help = false;
     }
 
     pub(super) fn on_paste(&mut self, text: &str, now: Instant) {
@@ -169,7 +189,7 @@ impl Model {
         self.say(Who::Tool, &text);
     }
 
-    fn main_key(&mut self, key: KeyEvent) {
+    fn main_key(&mut self, key: KeyEvent, now: Instant) {
         match key.code {
             KeyCode::Tab => {
                 if !self.board.needs.is_empty() {
@@ -180,9 +200,7 @@ impl Model {
             _ if chord(&key, 'o') => self.open_real(),
             KeyCode::PageUp => self.scroll_by(true, 5),
             KeyCode::PageDown => self.scroll_by(false, 5),
-            _ if typed(&key) == Some('?') && (self.side_focus || self.input.value().is_empty()) => {
-                self.help = true;
-            }
+            _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
             KeyCode::Enter => self.send_typed(),
             _ => self.edit(key),

@@ -8,7 +8,7 @@ use ratatui::text::{Line, Span};
 
 use super::mouse::{Act, Drawn, Zone, buttons, press};
 use super::paint::{blank, boxed, cut, hints, indent, span, width, wrap};
-use super::{Model, Screen, Who};
+use super::{Entry, Model, Screen, Who};
 use crate::fleet::{Role, Task};
 use crate::text::{clean, clean_lines};
 
@@ -43,17 +43,8 @@ impl Model {
 
     pub fn draw_at(&mut self, frame: &mut Frame, now: Instant) {
         self.dirty = false;
-        if self.screen == Screen::Main && !self.perms.is_empty() && self.shown.is_none() {
-            self.shown = Some(now);
-            self.quiet_since = self.quiet_since.max(now);
-        }
-        let unseen = match self.screen {
-            Screen::Setup => self.setup.drawn(now),
-            Screen::Plan => self.viewer.as_mut().is_some_and(|viewer| viewer.drawn(now)),
-            Screen::Splash | Screen::Main => false,
-        };
-        if unseen {
-            self.quiet_since = self.quiet_since.max(now);
+        if !self.help {
+            self.mark_shown(now);
         }
         let area = frame.area();
         (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
@@ -76,6 +67,22 @@ impl Model {
             buffer.set_line(area.x, y, line, area.width);
         }
         self.paint_hover(buffer, area);
+    }
+
+    fn mark_shown(&mut self, now: Instant) {
+        let unseen = match self.screen {
+            Screen::Main if self.perms.is_empty() || self.shown.is_some() => false,
+            Screen::Main => {
+                self.shown = Some(now);
+                true
+            }
+            Screen::Setup => self.setup.drawn(now),
+            Screen::Plan => self.viewer.as_mut().is_some_and(|viewer| viewer.drawn(now)),
+            Screen::Splash => false,
+        };
+        if unseen {
+            self.quiet_since = self.quiet_since.max(now);
+        }
     }
 
     pub(super) fn request_shown_whole(&self) -> bool {
@@ -149,11 +156,29 @@ impl Model {
     }
 
     fn keep_place(&mut self) {
-        let total = self.said(self.said_wide()).len();
-        if self.scroll > 0 {
+        let wide = self.said_wide();
+        let total = self.said(wide).len();
+        if self.scroll > 0 && wide != self.said_at {
+            self.scroll = total.saturating_sub(self.rewrapped_bottom(wide));
+        } else if self.scroll > 0 {
             self.scroll = (self.scroll + total).saturating_sub(self.said_len);
         }
-        self.said_len = total;
+        (self.said_len, self.said_at) = (total, wide);
+    }
+
+    fn rewrapped_bottom(&self, wide: usize) -> usize {
+        let bottom = self.said_len.saturating_sub(self.scroll);
+        let (mut before, mut after) = (0, 0);
+        for entry in &self.log {
+            let was = self.entry_lines(entry, self.said_at).len();
+            let is = self.entry_lines(entry, wide).len();
+            if before + was >= bottom {
+                let into = bottom - before;
+                return after + (into * is).div_ceil(was.max(1)).min(is);
+            }
+            (before, after) = (before + was, after + is);
+        }
+        after
     }
 
     pub(super) fn scroll_by(&mut self, up: bool, lines: usize) {
@@ -187,23 +212,30 @@ impl Model {
             }
         }
         for entry in &self.log {
-            let (style, mark) = match entry.who {
-                Who::You => (tones.accent(), "❯ "),
-                Who::Note => (tones.needs(), "◆ "),
-                Who::Tool => (tones.muted(), "⚙ "),
-                Who::Error => (tones.error(), "✖ "),
-                Who::Vega | Who::Arriving => (tones.text(), "  "),
-            };
-            let style = if entry.old { tones.muted() } else { style };
-            for (index, line) in wrap(&entry.text, wide.saturating_sub(3))
-                .into_iter()
-                .enumerate()
-            {
-                let mark = if index == 0 { mark } else { "  " };
-                lines.push(Line::from(span(style, format!("{mark}{line}"))));
-            }
-            lines.push(blank());
+            lines.extend(self.entry_lines(entry, wide));
         }
+        lines
+    }
+
+    fn entry_lines(&self, entry: &Entry, wide: usize) -> Vec<Line<'static>> {
+        let tones = self.tones;
+        let mut lines = Vec::new();
+        let (style, mark) = match entry.who {
+            Who::You => (tones.accent(), "❯ "),
+            Who::Note => (tones.needs(), "◆ "),
+            Who::Tool => (tones.muted(), "⚙ "),
+            Who::Error => (tones.error(), "✖ "),
+            Who::Vega | Who::Arriving => (tones.text(), "  "),
+        };
+        let style = if entry.old { tones.muted() } else { style };
+        for (index, line) in wrap(&entry.text, wide.saturating_sub(3))
+            .into_iter()
+            .enumerate()
+        {
+            let mark = if index == 0 { mark } else { "  " };
+            lines.push(Line::from(span(style, format!("{mark}{line}"))));
+        }
+        lines.push(blank());
         lines
     }
 
@@ -355,7 +387,7 @@ impl Model {
         } else {
             let mut keys = vec![span(
                 tones.error(),
-                "Too long to show whole here, so it cannot be allowed.  ",
+                "Too long to show whole here, so it cannot be allowed.    ",
             )];
             keys.extend(deny);
             if self.hint {
@@ -428,7 +460,7 @@ impl Model {
                 ("enter send", 0),
                 ("tab needs", 2),
                 ("ctrl+p open plan", 3),
-                ("? help", 1),
+                ("F1 help", 1),
                 ("ctrl+c leave", 4),
             ]
         };

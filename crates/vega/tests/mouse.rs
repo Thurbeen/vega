@@ -325,8 +325,15 @@ fn the_mouse_can_be_switched_off_and_the_help_says_how_to_select_text() {
         "the mouse is not asked for at the start: {started:?}"
     );
     let view = show(&mut model, W, H);
-    assert!(view.contains("? help"), "{view}");
-    model.update(letter('?'));
+    assert!(view.contains("F1 help"), "{view}");
+    let drawn = draw(&mut model, W, H);
+    model.update(click(find(&drawn, "F1 help")));
+    assert!(
+        show(&mut model, W, H).contains("Shift"),
+        "a click on F1 help did not open it"
+    );
+    model.update(key(crossterm::event::KeyCode::Esc));
+    model.update(key(crossterm::event::KeyCode::F(1)));
     let help = show(&mut model, W, H);
     for want in ["Shift", "drag", "ctrl+t", "wheel", "click"] {
         assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
@@ -458,4 +465,347 @@ fn a_click_chooses_in_the_first_run_and_a_second_click_keeps_it() {
     model.update(Msg::Tick);
     assert_eq!(model.home().profile.voice, "doom");
     assert!(show(&mut model, W, H).contains("Which agent thinks for VEGA?"));
+}
+
+fn asking_with(desk: &Desk, detail: &str, guard: Duration) -> (Model, Recorder) {
+    let mut model = desk.model(|config| config.guard = guard);
+    in_scratch(&mut model);
+    for n in 0..60 {
+        model.update(Msg::Trouble(format!("line number {n}")));
+    }
+    let agent = Recorder::default();
+    model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    model.update(Msg::Agent(Event::Permission {
+        id: "one".to_owned(),
+        tool: "Bash".to_owned(),
+        detail: detail.to_owned(),
+    }));
+    (model, agent)
+}
+
+fn asking(desk: &Desk, detail: &str) -> (Model, Recorder) {
+    asking_with(desk, detail, Duration::ZERO)
+}
+
+fn guarded(desk: &Desk, detail: &str) -> (Model, Recorder) {
+    asking_with(desk, detail, GUARD)
+}
+
+fn at(model: &mut Model, when: Instant, msg: Msg) -> Vec<Effect> {
+    model.update(Msg::At(when, Box::new(msg)))
+}
+
+fn allowed_then(model: &mut Model, start: Instant, then: impl FnOnce(&mut Model, Instant)) {
+    draw_at(model, W, H, start);
+    let pressed = start + GUARD * 4;
+    at(model, pressed, letter('y'));
+    then(model, pressed + Duration::from_millis(1));
+    at(model, pressed + GUARD * 8, Msg::Tick);
+}
+
+#[test]
+fn the_help_and_the_mouse_switch_cancel_an_allow_that_waits() {
+    let openers: [(&str, Msg); 2] = [
+        ("F1", key(crossterm::event::KeyCode::F(1))),
+        ("ctrl+t", ctrl('t')),
+    ];
+    for (name, opener) in openers {
+        let desk = bare_desk();
+        let (mut model, agent) = guarded(&desk, "ls");
+        allowed_then(&mut model, Instant::now(), |model, now| {
+            at(model, now, opener);
+        });
+        assert!(
+            agent.decided().is_empty(),
+            "{name} after y let the tool through"
+        );
+    }
+}
+
+#[test]
+fn a_card_that_arrives_under_the_help_is_not_seen_until_the_help_closes() {
+    let closers: [(&str, Msg); 2] = [
+        ("esc", key(crossterm::event::KeyCode::Esc)),
+        ("a click", click((0, 0))),
+    ];
+    for (name, closer) in closers {
+        let desk = bare_desk();
+        let (mut model, agent) = guarded(&desk, "ls");
+        let start = Instant::now();
+        at(&mut model, start, key(crossterm::event::KeyCode::F(1)));
+        for step in 0..4 {
+            draw_at(&mut model, W, H, start + GUARD * step);
+        }
+        let closed = start + GUARD * 4;
+        at(&mut model, closed, closer);
+        at(&mut model, closed + GUARD * 2, letter('y'));
+        at(&mut model, closed + GUARD * 8, Msg::Tick);
+        assert!(
+            agent.decided().is_empty(),
+            "y right after {name} closed the help allowed a card never seen"
+        );
+    }
+}
+
+fn answer_all(model: &mut Model) {
+    let items = model.review().expect("the viewer").items.len();
+    for _ in 0..items {
+        model.update(letter('1'));
+        model.update(key(crossterm::event::KeyCode::Tab));
+    }
+}
+
+#[test]
+fn the_help_cancels_a_send_that_waits() {
+    let desk = desk();
+    demo::seed(&desk.client, "vega").expect("the store is seeded");
+    let mut model = desk.model(|config| config.guard = GUARD);
+    in_scratch(&mut model);
+    let effects = desk.refresh(&mut model);
+    desk.perform(effects);
+    let start = Instant::now();
+    let effects = at(&mut model, start, ctrl('p'));
+    desk.work(&mut model, effects, |model| model.review().is_some());
+    draw_at(&mut model, W, H, start + GUARD * 4);
+    answer_all(&mut model);
+    at(&mut model, start + GUARD * 8, letter('s'));
+    let card = flat(&draw_at(&mut model, W, H, start + GUARD * 8));
+    assert!(card.contains("send all"), "{card}");
+    let pressed = start + GUARD * 12;
+    at(&mut model, pressed, key(crossterm::event::KeyCode::Enter));
+    at(
+        &mut model,
+        pressed + Duration::from_millis(1),
+        key(crossterm::event::KeyCode::F(1)),
+    );
+    let sent = at(&mut model, pressed + GUARD * 8, Msg::Tick);
+    assert!(
+        !sent.iter().any(|e| matches!(e, Effect::Send { .. })),
+        "F1 after enter let the send through: {sent:?}"
+    );
+}
+
+#[test]
+fn the_wheel_and_a_click_on_more_below_cancel_an_allow_that_waits() {
+    let desk = bare_desk();
+    let (mut model, agent) = guarded(&desk, "ls");
+    allowed_then(&mut model, Instant::now(), |model, now| {
+        at(model, now, wheel(true));
+    });
+    assert!(
+        agent.decided().is_empty(),
+        "the wheel after y let the tool through"
+    );
+
+    let desk = bare_desk();
+    let (mut model, agent) = guarded(&desk, "ls");
+    let start = Instant::now();
+    at(&mut model, start, wheel(true));
+    let drawn = draw_at(&mut model, W, H, start);
+    let below = find(&drawn, "more below");
+    allowed_then(&mut model, start + GUARD * 4, |model, now| {
+        at(model, now, click(below));
+    });
+    assert!(
+        agent.decided().is_empty(),
+        "a click on more below after y let the tool through"
+    );
+}
+
+#[test]
+fn a_stray_click_cancels_an_allow_that_waits() {
+    let desk = bare_desk();
+    let (mut model, agent) = guarded(&desk, "ls");
+    allowed_then(&mut model, Instant::now(), |model, now| {
+        at(model, now, click((0, 0)));
+    });
+    assert!(
+        agent.decided().is_empty(),
+        "a stray click after y let the tool through"
+    );
+}
+
+fn long_talk(model: &mut Model) {
+    for n in 0..40 {
+        let text = format!("entry {n:02} {}", "word ".repeat(30));
+        model.update(Msg::Trouble(text));
+    }
+}
+
+fn entries(view: &[String]) -> Vec<String> {
+    view.iter()
+        .filter_map(|row| {
+            let at = row.find("entry ")?;
+            Some(row[at..at + 8].to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn what_is_read_stays_on_the_screen_when_the_window_changes_width() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    long_talk(&mut model);
+    draw(&mut model, W, H);
+    for _ in 0..10 {
+        model.update(wheel(true));
+    }
+    let wide = entries(&rows(&draw(&mut model, W, H)));
+    let read = wide.last().expect("an entry on the screen").clone();
+    for (w, h) in [(60, H), (W, H), (90, 20)] {
+        let narrow = entries(&rows(&draw(&mut model, w, h)));
+        assert!(
+            narrow.contains(&read),
+            "at {w} columns {read} left the screen: {narrow:?}"
+        );
+    }
+}
+
+#[test]
+fn the_first_wheel_up_while_text_streams_moves_three_lines() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    model.update(Msg::AgentStarted(Box::new(Recorder::default())));
+    long_talk(&mut model);
+    write(&mut model, "go on");
+    deliberate(&mut model, key(crossterm::event::KeyCode::Enter));
+    let mut seen = Vec::new();
+    for n in 0..30 {
+        model.update(Msg::Agent(Event::Text(format!("streamed {n:02}\n\n"))));
+        seen = rows(&draw(&mut model, W, H));
+    }
+    model.update(Msg::Agent(Event::Text("streamed late\n\n".to_owned())));
+    model.update(wheel(true));
+    let up = rows(&draw(&mut model, W, H));
+    let last_seen = seen
+        .iter()
+        .rev()
+        .find(|row| row.contains("streamed "))
+        .expect("streamed text")
+        .clone();
+    let was = seen.iter().position(|row| *row == last_seen).expect("seen");
+    let now = up.iter().position(|row| *row == last_seen);
+    assert_eq!(
+        now,
+        Some(was + 3),
+        "one wheel step did not move the read text by three lines:\n{}\n---\n{}",
+        seen.join("\n"),
+        up.join("\n")
+    );
+}
+
+#[test]
+fn a_card_too_long_to_show_can_still_be_denied_by_a_click() {
+    let desk = bare_desk();
+    let detail = (0..80)
+        .map(|n| format!("step {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (mut model, agent) = asking(&desk, &detail);
+    let drawn = draw(&mut model, W, H);
+    assert!(flat(&drawn).contains("Too long"), "{}", flat(&drawn));
+    deliberate(&mut model, click(find(&drawn, "n deny")));
+    assert_eq!(agent.decided(), [false], "a click on n deny did nothing");
+}
+
+#[test]
+fn a_send_too_long_to_show_can_still_be_left_by_a_click() {
+    let (desk, mut model) = seeded();
+    let effects = model.update(ctrl('p'));
+    desk.work(&mut model, effects, |model| model.review().is_some());
+    answer_all(&mut model);
+    draw(&mut model, W, 12);
+    model.update(letter('s'));
+    let card = draw(&mut model, W, 12);
+    assert!(flat(&card).contains("Too long"), "{}", flat(&card));
+    model.update(click(find(&card, "esc keep editing")));
+    assert!(
+        !show(&mut model, W, 12).contains("send all"),
+        "a click on esc keep editing did not go back to the plan"
+    );
+}
+
+#[test]
+fn with_the_mouse_off_a_click_and_the_pointer_do_nothing() {
+    let (_desk, mut model) = seeded();
+    model.update(ctrl('t'));
+    let drawn = draw(&mut model, W, H);
+    let need = model.board().needs[0].task.clone();
+    let at = find(&drawn, &need);
+    model.update(mouse(MouseEventKind::Moved, at.0, at.1));
+    let over = draw(&mut model, W, H);
+    assert!(
+        over.content()
+            .iter()
+            .all(|cell| !cell.modifier.contains(Modifier::UNDERLINED)),
+        "the pointer underlines with the mouse off"
+    );
+    let effects = model.update(click(at));
+    assert!(
+        effects.is_empty(),
+        "a click acted with the mouse off: {effects:?}"
+    );
+    assert!(model.review().is_none());
+}
+
+#[test]
+fn very_small_windows_take_the_mouse_without_breaking() {
+    for (w, h) in [(1, 1), (10, 5)] {
+        let (desk, mut model) = seeded();
+        model.update(Msg::Agent(Event::Permission {
+            id: "one".to_owned(),
+            tool: "Bash".to_owned(),
+            detail: "ls".to_owned(),
+        }));
+        let poke = |model: &mut Model| {
+            for msg in [
+                mouse(MouseEventKind::Moved, 0, 0),
+                click((0, 0)),
+                click((w - 1, h - 1)),
+                click((w + 5, h + 5)),
+                wheel(true),
+                wheel(false),
+            ] {
+                draw(model, w, h);
+                model.update(msg);
+            }
+        };
+        poke(&mut model);
+        model.update(key(crossterm::event::KeyCode::F(1)));
+        poke(&mut model);
+        model.update(key(crossterm::event::KeyCode::Esc));
+        model.update(key(crossterm::event::KeyCode::Esc));
+        let effects = model.update(ctrl('p'));
+        desk.work(&mut model, effects, |model| model.review().is_some());
+        poke(&mut model);
+    }
+}
+
+#[test]
+fn a_question_mark_can_start_a_message() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    write(&mut model, "?why");
+    let view = show(&mut model, W, H);
+    assert!(view.contains("?why"), "{view}");
+    assert!(!view.contains("Select and copy"), "the help opened: {view}");
+}
+
+#[test]
+fn one_window_saving_its_profile_keeps_the_mouse_choice_of_another() {
+    let desk = bare_desk();
+    let mut first = desk.model(|_| {});
+    let mut second = desk.model(|_| {});
+    first.update(ctrl('t'));
+    assert!(!first.home().profile.mouse);
+    second.update(ctrl('c'));
+    drop((first, second));
+    let again = desk.model(|_| {});
+    assert!(
+        !again.home().profile.mouse,
+        "the other window wrote its own mouse choice over the one just made"
+    );
 }

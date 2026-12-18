@@ -48,6 +48,7 @@ fn named(word: &str) -> Option<KeyEvent> {
         "ctrl+p" => KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
         "ctrl+o" => KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
         "ctrl+t" => KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL),
+        "F1" => press(KeyCode::F(1)),
         _ => {
             let mut letters = word.chars();
             let letter = letters.next().filter(|c| "ynsrcaxbv?".contains(*c))?;
@@ -184,6 +185,7 @@ impl Model {
         if self.help {
             return;
         }
+        self.disarm(now);
         let code = if up { KeyCode::Up } else { KeyCode::Down };
         let browsing = self
             .viewer
@@ -199,7 +201,7 @@ impl Model {
 
     fn click(&mut self, at: (usize, usize), now: Instant) {
         if self.help {
-            self.help = false;
+            self.close_help(now);
             return;
         }
         let Some(zone) = self.zone_at(at) else {
@@ -218,14 +220,17 @@ impl Model {
         let room = self.w.saturating_sub(8).max(10);
         match zone.act {
             Act::Key(key) => self.on_key(key, now),
-            Act::Latest => self.scroll = 0,
+            Act::Latest => {
+                self.disarm(now);
+                self.scroll = 0;
+            }
             Act::Need(index) => {
-                self.paused(now);
+                self.disarm(now);
                 (self.side_focus, self.side_idx) = (true, index);
                 self.open_need(index);
             }
             Act::Type => {
-                self.paused(now);
+                self.disarm(now);
                 match self.screen {
                     Screen::Main => {
                         self.side_focus = false;
@@ -241,7 +246,7 @@ impl Model {
                 }
             }
             Act::Block(_) | Act::Item(_) => {
-                self.paused(now);
+                self.disarm(now);
                 let Some(viewer) = &mut self.viewer else {
                     return;
                 };
@@ -274,8 +279,7 @@ impl Model {
 
     pub(super) fn toggle_mouse(&mut self) {
         let on = !self.mouse();
-        self.cfg.home.profile.mouse = on;
-        let _ = self.cfg.home.save();
+        let _ = self.cfg.home.save_mouse(on);
         (self.pointer, self.hover) = (None, None);
         self.zones.clear();
         self.out.push(Effect::Mouse(on));
@@ -330,7 +334,7 @@ impl Model {
         body.truncate(room);
         body.push(Line::from(span(
             tones.muted(),
-            "Any key or a click closes this · ? or F1 opens it",
+            "Any key or a click closes this · F1 opens it",
         )));
         let mut out = vec![self.header(), blank()];
         out.extend(boxed(tones, "help", body, wide, tones.muted()));

@@ -448,3 +448,62 @@ fn a_mouse_event_is_written_as_the_program_asked() {
     assert_eq!(encode_mouse(&far, Mode::Press, Encoding::Default), None);
     assert_eq!(encode_mouse(&press, Mode::Press, Encoding::Utf8), None);
 }
+
+#[test]
+fn the_terminal_gets_its_mouse_back_when_the_program_stops_asking() {
+    let on = Down::State(b"\x1b[?1000h\x1b[?1006h".to_vec());
+    let off = Down::State(b"\x1b[?1000l".to_vec());
+    let view = view(&[Down::Snapshot(snapshot()), on, off], true);
+    until(
+        || {
+            let text = view.screen.text();
+            text.find("?1000h")
+                .is_some_and(|at| text[at..].contains("?1000l"))
+        },
+        "the mouse is given back",
+    );
+    view.keys
+        .send(typed(KeyCode::Char(']'), KeyModifiers::CONTROL))
+        .expect("the way out");
+    view.pumped.join().expect("the view ends");
+}
+
+#[test]
+fn a_mouse_event_carries_its_modifiers() {
+    use vt100::{MouseProtocolEncoding as Encoding, MouseProtocolMode as Mode};
+    let held = |kind, modifiers| MouseEvent {
+        kind,
+        column: 0,
+        row: 0,
+        modifiers,
+    };
+    let cases = [
+        (
+            MouseEventKind::Down(MouseButton::Left),
+            KeyModifiers::SHIFT,
+            "4",
+        ),
+        (
+            MouseEventKind::Down(MouseButton::Left),
+            KeyModifiers::ALT,
+            "8",
+        ),
+        (
+            MouseEventKind::Down(MouseButton::Left),
+            KeyModifiers::CONTROL,
+            "16",
+        ),
+        (
+            MouseEventKind::ScrollUp,
+            KeyModifiers::SHIFT | KeyModifiers::ALT | KeyModifiers::CONTROL,
+            "92",
+        ),
+    ];
+    for (kind, modifiers, code) in cases {
+        assert_eq!(
+            encode_mouse(&held(kind, modifiers), Mode::AnyMotion, Encoding::Sgr),
+            Some(format!("\x1b[<{code};1;1M").into_bytes()),
+            "{kind:?} with {modifiers:?}"
+        );
+    }
+}
