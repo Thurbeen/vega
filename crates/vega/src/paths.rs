@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+pub const DEFAULT_TASK: &str = "vega";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Named {
     pub path: PathBuf,
@@ -29,11 +31,46 @@ pub fn fleet_config(env: &dyn Fn(&str) -> Option<String>, windows: bool) -> Opti
     }
 }
 
-pub fn vega_home(env: &dyn Fn(&str) -> Option<String>, windows: bool) -> Option<PathBuf> {
+pub fn vega_home(
+    env: &dyn Fn(&str) -> Option<String>,
+    windows: bool,
+    task: &str,
+) -> Option<PathBuf> {
     env("VEGA_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| config_dir(env, windows).map(|dir| dir.join("vega")))
+        .or_else(|| {
+            let home = config_dir(env, windows)?.join(DEFAULT_TASK);
+            Some(if task == DEFAULT_TASK {
+                home
+            } else {
+                home.join("tasks").join(task)
+            })
+        })
+}
+
+pub fn task_name(fleet_task: Option<String>, chosen: Option<String>) -> Result<String, String> {
+    let name = fleet_task
+        .filter(|name| !name.is_empty())
+        .or(chosen)
+        .unwrap_or_else(|| DEFAULT_TASK.to_owned());
+    if is_task_name(&name) {
+        Ok(name)
+    } else {
+        Err(format!(
+            "{name:?} is not a Fleet Task name: use 1-253 lowercase letters, digits, '-' or '.', starting and ending with a letter or digit"
+        ))
+    }
+}
+
+fn is_task_name(name: &str) -> bool {
+    let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+    name.len() <= 253
+        && edge(name.chars().next())
+        && edge(name.chars().last())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
 }
 
 fn same(a: &Path, b: &Path) -> bool {

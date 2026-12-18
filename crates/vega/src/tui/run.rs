@@ -20,14 +20,14 @@ use crossterm::{cursor, execute};
 use ratatui::Terminal;
 
 use super::{
-    Config, Effect, Loaded, Model, Msg, PARENT, Programs, Signal, TICK, Wire, attach, checks,
-    picture, viewer,
+    Config, Effect, Loaded, Model, Msg, Programs, Signal, TICK, Wire, attach, checks, picture,
+    viewer,
 };
 use crate::fleet::{Board, Client};
 use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
 use crate::plan::Outgoing;
-use crate::{core, first_light, web};
+use crate::{core, first_light, paths, web};
 
 const SIGNALS_KEPT: usize = 256;
 const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
@@ -472,7 +472,7 @@ fn leave(model: &Model, runner: &Runner) -> io::Result<String> {
 
 pub fn run(mut config: Config) -> io::Result<String> {
     if config.parent.is_empty() {
-        config.parent = PARENT.to_owned();
+        config.parent = paths::DEFAULT_TASK.to_owned();
     }
     let (msgs, inbox) = mpsc::channel();
     let mut runner = Runner::new(

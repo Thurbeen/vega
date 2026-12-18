@@ -53,7 +53,7 @@ class MissionControl(unittest.TestCase):
         self.config = self.tmp / 'fleet.toml'
         self.config.write_text('version = 1\n[data]\ndir = "data"\n[runtime]\nkind = "fake"\ndir = "fake-host"\n')
         self.env = {'HOME': str(self.tmp), 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
-                    'FLEET_CONFIG': str(self.config)}
+                    'FLEET_CONFIG': str(self.config), 'FLEET_TASK': 'vega'}
         self.sh(f'{shlex.quote(str(ROOT / "install.sh"))} --harness codex')
         self.fleet('reconcile')
         vega = self.get('vega')
@@ -84,13 +84,15 @@ class MissionControl(unittest.TestCase):
         intake = text('.agents/skills/task-intake/SKILL.md')
         task = next(t for t in json_blocks(intake) if t['kind'] == 'Task' and 'labels' in t['metadata'])
         task['metadata']['name'] = name
-        uid_command = re.search(r'`(fleet get task vega \| jq -r \.metadata\.uid)`', intake).group(1)
+        uid_command = re.search(r'`(fleet get task "\$FLEET_TASK" \| jq -r \.metadata\.uid)`',
+                                intake).group(1)
         uid = self.sh(uid_command).strip()
-        task['metadata']['labels'] = {key: uid if value == 'VEGA_UID' else value
+        mine = {'VEGA_UID': uid, 'FLEET_TASK': self.env['FLEET_TASK']}
+        task['metadata']['labels'] = {key: mine.get(value, value)
                                       for key, value in task['metadata']['labels'].items()}
         task['metadata']['labels'].update(labels)
         task['spec']['env']['FLEET_CONFIG'] = self.env['FLEET_CONFIG']
-        task['spec']['harness'] = self.get('vega')['spec']['harness']
+        task['spec']['harness'] = self.get(self.env['FLEET_TASK'])['spec']['harness']
         task['spec']['dispatch'] = dispatch
         return task
 
@@ -101,7 +103,7 @@ class MissionControl(unittest.TestCase):
     def test_a_session_outside_the_task_says_so_and_dispatches_nothing(self):
         guard = ' '.join(text('AGENTS.md').split())
         self.assertIn('At session start, read the environment variable `FLEET_TASK`.', guard)
-        self.assertIn('If it is not `vega`, you are not the Task: worker messages will not reach you.', guard)
+        self.assertIn('If it is empty, you are not the Task: worker messages will not reach you.', guard)
         self.assertIn('Say so, tell the user to open VEGA in thurbox, and stop.', guard)
         self.assertLess(guard.index('FLEET_TASK'), guard.index('## Rules'))
 
@@ -176,7 +178,8 @@ class MissionControl(unittest.TestCase):
         examples = [r for a in GUIDANCE for r in json_blocks(text(a))]
         self.assertGreaterEqual(len(examples), 3)
         for resource in examples:
-            resource = json.loads(json.dumps(resource).replace('VEGA_UID', self.get('vega')['metadata']['uid']))
+            resource = json.loads(json.dumps(resource).replace('VEGA_UID', self.get('vega')['metadata']['uid'])
+                                  .replace('"FLEET_TASK"', '"vega"'))
             resource.setdefault('spec', {})
             if resource['kind'] == 'Task':
                 resource['spec']['dispatch'] = False
@@ -512,6 +515,40 @@ class MissionControl(unittest.TestCase):
         self.assertEqual(released['metadata']['labels']['gateway.fleet.dev/parent'], 'vega')
         self.assertEqual(released['metadata']['generation'], generation + 1)
 
+    def test_a_second_vega_on_the_store_follows_only_its_own_workers(self):
+        self.sh(f'{shlex.quote(str(ROOT / "install.sh"))} --harness codex --name vega-next')
+        self.fleet('reconcile')
+        self.apply(self.worker('fix-login', True))
+        self.env['FLEET_TASK'] = 'vega-next'
+        self.apply(self.worker('fix-logout', True))
+        skill = text('.agents/skills/recurring-dispatch/SKILL.md')
+        template = self.filled(next(r for r in json_blocks(skill) if r['kind'] == 'CronTask'))
+        run = {'apiVersion': 'fleet/v1alpha1', 'kind': 'Task', **template['spec']['template']}
+        run['metadata'] = {**run['metadata'], 'name': 'nightly-health-1'}
+        run['spec']['dispatch'] = False
+        self.apply(run)
+        elsewhere = {'apiVersion': 'fleet/v1alpha1', 'kind': 'Task',
+                     'metadata': {'name': 'vega-elsewhere',
+                                  'labels': {'vega.fleet.dev/by': 'vega-elsewhere'}},
+                     'spec': {**self.get('vega')['spec']}}
+        elsewhere['spec']['workspace'] = ['file:///another/clone/workspace']
+        self.apply(elsewhere)
+        self.fleet('reconcile')
+        self.assertEqual(self.get('fix-logout')['metadata']['labels']['gateway.fleet.dev/parent'],
+                         'vega-next')
+        digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
+        for me, mine in [('vega', ['fix-login']), ('vega-next', ['fix-logout', 'nightly-health-1'])]:
+            self.env['FLEET_TASK'] = me
+            names = sorted(line.split()[0] for line in self.sh(digest).splitlines())
+            self.assertEqual(names, mine)
+        self.assertEqual(self.get('vega-next')['metadata']['labels']['vega.fleet.dev/by'],
+                         'vega-next')
+        rehydrate = next(b for b in sh_blocks(text('prompts/mission-control.md'))
+                         if 'VEGA re-hydrate' in b)
+        self.sh(rehydrate)
+        self.assertTrue(self.get('vega-next')['status'].get('inbox'))
+        self.assertFalse(self.get('vega')['status'].get('inbox'))
+
     def test_questions_reach_the_user_as_choices_and_answers_go_back(self):
         prompt = text('prompts/mission-control.md')
         section = prompt.split('## Ask the user\n', 1)[1].split('\n## ', 1)[0]
@@ -537,7 +574,8 @@ class MissionControl(unittest.TestCase):
     def filled(self, resource):
         """A skill's example resource, as VEGA fills it in for this store."""
         uid = self.get('vega')['metadata']['uid']
-        resource = json.loads(json.dumps(resource).replace('VEGA_UID', uid))
+        resource = json.loads(json.dumps(resource).replace('VEGA_UID', uid)
+                              .replace('"FLEET_TASK"', json.dumps(self.env['FLEET_TASK'])))
         spec = resource['spec']['template']['spec']
         spec['env']['FLEET_CONFIG'] = self.env['FLEET_CONFIG']
         spec['harness'] = self.get('vega')['spec']['harness']
@@ -554,7 +592,7 @@ class MissionControl(unittest.TestCase):
         self.assertFalse([k for k in labels if k.startswith('gateway.fleet.dev/')])
         self.apply(cron)
         name = cron['metadata']['name']
-        subscribe = [b for b in sh_blocks(skill) if b.startswith('fleet event subscribe vega')]
+        subscribe = [b for b in sh_blocks(skill) if b.startswith('fleet event subscribe "$FLEET_TASK"')]
         self.assertTrue(subscribe, 'recurring-dispatch must subscribe VEGA to its runs')
         for command in subscribe:
             self.sh(command, NAME=name)

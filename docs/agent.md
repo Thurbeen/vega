@@ -11,7 +11,7 @@ What it does:
   stream (`--agent claude`, what the first run proposes and what the Task
   runs), `codex exec` (`--agent codex`, experimental) or a scripted stand-in
   with no model (`--agent stand-in`);
-- the workers of the Task `vega` and what needs you, read from Fleet;
+- the workers of its Task and what needs you, read from Fleet;
 - a plan viewer (`ctrl+p`): a worker's Question points at the part of its plan
   it concerns; you move, pick, comment, ask back and send all together;
 - a browser page for the same plan (`b`), served on 127.0.0.1 only and linked
@@ -26,8 +26,14 @@ as quoted data.
 
 ## One VEGA
 
-VEGA is the Fleet Task `vega`, and only that session receives worker messages.
-The program knows which it is from `FLEET_TASK`:
+VEGA is a Fleet Task, `vega` unless it was installed under another name, and
+only that session receives worker messages. The program reads the name once:
+`FLEET_TASK`, which Fleet gives the session, else `--task NAME`, else
+`VEGA_TASK`, else `vega`. The board, `vega open`, `vega where`, `vega seed`,
+the first run and the parent label on new Tasks all use it. A Task other than
+`vega` keeps its home in `vega/tasks/NAME` under the config folder, unless
+`VEGA_HOME` is set, so two VEGAs never share an inbox.
+It knows which window it is from `FLEET_TASK`:
 
 | Started | What it is |
 | --- | --- |
@@ -86,7 +92,7 @@ vega
 ```
 
 The first run offers to create the scratch store (Fleet's fake runtime: no
-agent starts) and the Task `vega` in it, asks a few choices, then runs a
+agent starts) and its Task (`vega` by default) in it, asks a few choices, then runs a
 guided first Task. Press `ctrl+p` when `first-light` asks. `vega seed` adds
 three invented workers, one with a plan and three questions. Remove
 everything with `rm -rf /tmp/vega-try`.
@@ -100,6 +106,7 @@ paints no background. The page follows the system's light or dark setting.
 | Option or variable | Effect |
 | --- | --- |
 | `--agent NAME` | `claude`, `codex` or `stand-in` |
+| `--task NAME`, `VEGA_TASK` | the Fleet Task this VEGA is, outside Fleet (default `vega`) |
 | `--model NAME`, `VEGA_MODEL` | the model the agent is asked for |
 | `--quiet`, `VEGA_QUIET=1` | no start screen, no sound |
 | `--still`, `VEGA_REDUCED_MOTION=1`, `NO_MOTION=1` | no motion |

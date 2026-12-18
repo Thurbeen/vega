@@ -1,7 +1,8 @@
 # Installing VEGA
 
 `./install.sh` (`./install.ps1` in PowerShell 7 on Windows) installs VEGA
-into a Fleet v3 store as the Task `vega`.
+into a Fleet v3 store as the Task `vega`, or under the name `--name NAME`
+(`-Name NAME`) gives.
 
 The installer:
 
@@ -15,7 +16,7 @@ The installer:
    agent the workers run;
 4. adds `[forge.hosts]` for `github.com` and `gitlab.com` when the config has
    none and `gh` or `glab` is on PATH, so workers can declare their changes;
-5. applies the Task `vega`, which works in this checkout's `workspace/`.
+5. applies the Task, which works in this checkout's `workspace/`.
 
 It installs into `--config PATH`, else `FLEET_CONFIG`, else Fleet's per-user
 config. Run it again at any time: it changes only what is missing.
@@ -25,11 +26,27 @@ Fleet must be running: thurbox starts `fleet up`; with the fleet-only install, r
 session, since Fleet never does; VEGA starts once you do.
 
 Update with `git pull`: VEGA reads its instructions from this checkout.
-Uninstall with `./install.sh --uninstall` (`./install.ps1 -Uninstall`). It
-deletes the Task `vega`; its workers and this checkout stay. Fleet removes
-the Task once its session is at rest, so finish or exit VEGA's agent in
-thurbox; until then the installer says what Fleet waits for. To change the
-agent or the checkout, uninstall, then install again.
+Uninstall with `./install.sh --uninstall` (`./install.ps1 -Uninstall`), with
+the same `--name` it was installed under. It deletes the Task; its workers
+and this checkout stay. Fleet removes the Task once its session is at rest,
+so finish or exit VEGA's agent in thurbox; until then the installer says what
+Fleet waits for. To change the agent or the checkout, uninstall, then install
+again.
+
+## A second VEGA
+
+`--name` installs another VEGA beside the first, on the same store:
+
+```sh
+./install.sh --harness vega --name vega-next
+```
+
+Each VEGA follows only the workers it started: they carry its name in their
+`gateway.fleet.dev/parent` label, and the guidance reads that name from
+`FLEET_TASK`, which Fleet gives every session. The installer labels each
+VEGA `vega.fleet.dev/by` with its own name, so no VEGA lists another as a
+worker; run it again once on a VEGA installed before that label existed. Talk to it with
+`fleet send vega-next "MESSAGE"`, or `vega --task vega-next open`.
 
 ## Checking a download of VEGA's program
 

@@ -20,7 +20,8 @@ drop or reorder steps later, use the `after` lane instead.
 
 `template.spec` holds what every node shares, written as task-intake writes a
 Task: harness, workspace, `env.FLEET_CONFIG` and `dispatch` true. The two
-`gateway.fleet.dev/parent` labels in `template.metadata.labels` relay each
+`gateway.fleet.dev/parent` labels in `template.metadata.labels`, your
+`FLEET_TASK` and its uid, relay each
 node's Questions and result to you, like any worker.
 
 Each node's `spec.brief` is a whole thurstack brief, as task-intake's Brief
@@ -44,7 +45,7 @@ result's outputs when a later node must use it.
     "parallelism": 2,
     "template": {
       "metadata": {"labels": {
-        "gateway.fleet.dev/parent": "vega",
+        "gateway.fleet.dev/parent": "FLEET_TASK",
         "gateway.fleet.dev/parent-uid": "VEGA_UID",
         "vega.fleet.dev/request": "add the field end to end"
       }},

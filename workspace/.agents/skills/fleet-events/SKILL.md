@@ -10,7 +10,7 @@ Fleet relays a child's Questions, Comments, Artifacts and result into your
 inbox. A Task
 without the parent labels, such as each run of a CronTask, relays nothing. The
 Board `fleet` records every Task's phase changes, declarations and results;
-a subscription on Task `vega` turns the matching events into one inbox notice
+a subscription on your own Task (`FLEET_TASK`) turns the matching events into one inbox notice
 at a time. Every `fleet` command reads `FLEET_CONFIG`.
 
 | Type | When | `data` |
@@ -28,12 +28,12 @@ your children already reach you through the relay. Subscribe to results, and
 to declarations when their workers may ask a Question:
 
 ```sh
-fleet event subscribe vega --board fleet --type fleet.task.result --subject 'NAME-*'
+fleet event subscribe "$FLEET_TASK" --board fleet --type fleet.task.result --subject 'NAME-*'
 ```
 
 Unsubscribe with the same filter when you stop following them. A Task holds
 at most 16 subscriptions, so spend them on what Fleet cannot relay;
-`fleet get task vega | jq .spec.subscriptions` lists yours. Fleet keeps the cursor of each one, so keep none yourself.
+`fleet get task "$FLEET_TASK" | jq .spec.subscriptions` lists yours. Fleet keeps the cursor of each one, so keep none yourself.
 
 ## A notice
 
@@ -48,7 +48,7 @@ fleet event list --board fleet --type fleet.task.result --subject 'NAME-*' --aft
 
 Delivery is at least once: an event seen before, by its seq, is not news.
 The event's `subject` is the Task it is about. Skip an event whose Task has
-the `gateway.fleet.dev/parent` label naming `vega`: the relay already brought
+the `gateway.fleet.dev/parent` label naming your `FLEET_TASK`: the relay already brought
 it to you.
 
 - A result: check it with task-status before any `Done:` line. The event

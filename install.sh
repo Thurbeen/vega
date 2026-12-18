@@ -1,12 +1,12 @@
 #!/bin/sh
-# Install VEGA into a Fleet v3 store as the Task `vega`, or take it out.
+# Install VEGA into a Fleet v3 store as a Task (default `vega`), or take it out.
 # Safe to run again: it changes only what is missing.
 set -eu
 
 usage() {
 	cat <<'EOF'
-Usage: ./install.sh [--config PATH] [--harness NAME]
-       ./install.sh --uninstall [--config PATH]
+Usage: ./install.sh [--config PATH] [--harness NAME] [--name NAME]
+       ./install.sh --uninstall [--config PATH] [--name NAME]
 
   --config PATH   Fleet config to install into (else FLEET_CONFIG, then
                   Fleet's per-user config, which `fleet init` writes if absent)
@@ -15,7 +15,9 @@ Usage: ./install.sh [--config PATH] [--harness NAME]
                   program, which must be on PATH; this adds its harness
                   profile beside the config, and workers run claude, or
                   else the first coding agent found
-  --uninstall     Delete the Task `vega`; this checkout and its files stay
+  --name NAME     The Task VEGA runs as (default: vega). Another name
+                  installs a second VEGA beside the first, on the same store
+  --uninstall     Delete the Task; this checkout and its files stay
 
 To change the agent, or to go back from VEGA's own program to a coding
 agent: --uninstall, then install again with the --harness you want.
@@ -30,6 +32,7 @@ die() {
 here=$(cd "$(dirname "$0")" && pwd -P)
 config=
 harness=
+name=vega
 uninstall=
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -51,6 +54,15 @@ while [ $# -gt 0 ]; do
 		harness=${1#*=}
 		shift
 		;;
+	--name)
+		[ $# -ge 2 ] || die "--name needs a Task name"
+		name=$2
+		shift 2
+		;;
+	--name=*)
+		name=${1#*=}
+		shift
+		;;
 	--uninstall)
 		uninstall=1
 		shift
@@ -65,6 +77,14 @@ while [ $# -gt 0 ]; do
 		;;
 	esac
 done
+
+not_a_name() {
+	die "'$name' is not a Fleet Task name: use 1-253 lowercase letters, digits, '-' or '.', starting and ending with a letter or digit"
+}
+case $name in
+'' | *[!abcdefghijklmnopqrstuvwxyz0123456789.-]* | [.-]* | *[.-]) not_a_name ;;
+esac
+[ ${#name} -le 253 ] || not_a_name
 
 command -v fleet >/dev/null 2>&1 ||
 	die "fleet is not on PATH: install Fleet v3 first (see README.md)"
@@ -92,18 +112,18 @@ case $config in
 esac
 
 get_vega() {
-	vega=$(fleet --config "$config" get task vega 2>&1) && return 0 || rc=$?
+	vega=$(fleet --config "$config" get task "$name" 2>&1) && return 0 || rc=$?
 	[ "$rc" -eq 3 ] && return 1
 	die "$vega"
 }
 
 if [ -n "$uninstall" ]; then
 	if [ ! -f "$config" ] || ! get_vega; then
-		echo "VEGA is not installed in $config."
+		echo "VEGA is not installed in $config as the Task $name."
 		exit 0
 	fi
-	fleet --config "$config" delete task vega >/dev/null
-	echo "Removing the Task vega from $config."
+	fleet --config "$config" delete task "$name" >/dev/null
+	echo "Removing the Task $name from $config."
 	echo "fleet up releases its session once its agent is at rest: finish or exit it in thurbox."
 	echo "Its worker Tasks keep running; this checkout stays."
 	exit 0
@@ -191,9 +211,9 @@ if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$
 fi
 
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
-manifest=$(jq -c --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
+manifest=$(jq -c --arg name "$name" --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
 	--arg workers "$([ "$harness" != vega ] || printf '%s' "$workers")" \
-	'.spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
+	'.metadata.name = $name | .metadata.labels["vega.fleet.dev/by"] = $name | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
 	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end' \
 	"$here/tasks/vega.json")
 
@@ -223,7 +243,7 @@ if get_vega; then
 		why="VEGA is still being removed from $config: $waits_for."
 		[ "$reason" != SessionBusy ] ||
 			why="$why
-  Open the session vega in thurbox, let it finish or exit its agent."
+  Open the session $name in thurbox, let it finish or exit its agent."
 		fleet_up_runs ||
 			why="$why
   fleet up is not running: start it, or thurbox, so it can release the session."
@@ -242,8 +262,10 @@ if get_vega; then
 $differs
   Run ./install.sh --uninstall first to replace it."
 	add_profile
-	if ! printf '%s' "$vega" | jq -e '.spec.dispatch' >/dev/null; then
-		printf '%s' "$vega" | jq '.spec.dispatch = true | del(.status)' |
+	if ! printf '%s' "$vega" | jq -e --arg name "$name" \
+		'.spec.dispatch and .metadata.labels["vega.fleet.dev/by"] == $name' >/dev/null; then
+		printf '%s' "$vega" | jq --arg name "$name" \
+			'.spec.dispatch = true | .metadata.labels["vega.fleet.dev/by"] = $name | del(.status)' |
 			fleet --config "$config" apply -f - >/dev/null
 	fi
 	echo "VEGA is already installed in $config."
@@ -253,7 +275,7 @@ else
 		[ -z "$profiled" ] || rm -f "$profiled"
 		exit 1
 	fi
-	echo "Installed VEGA in $config: the Task vega runs $harness in $here/workspace."
+	echo "Installed VEGA in $config: the Task $name runs $harness in $here/workspace."
 	[ "$harness" = "$workers" ] || echo "Its workers run $workers."
 fi
 [ -z "$added" ] || echo "Added forge hosts to the config:$added."
@@ -262,9 +284,15 @@ fi
 echo
 echo "Talk to VEGA:"
 [ -z "$named" ] || echo "  export FLEET_CONFIG='$config'"
-[ "$harness" != vega ] || echo "  vega open                     # from any terminal; ctrl+] or F12 leaves it running"
-echo "  thurbox                       # VEGA is the session vega"
-echo "  fleet send vega \"MESSAGE\"     # or queue a message for it"
+if [ "$harness" = vega ]; then
+	if [ "$name" = vega ]; then
+		echo "  vega open                     # from any terminal; ctrl+] or F12 leaves it running"
+	else
+		echo "  vega --task $name open         # from any terminal; ctrl+] or F12 leaves it running"
+	fi
+fi
+echo "  thurbox                       # VEGA is the session $name"
+echo "  fleet send $name \"MESSAGE\"     # or queue a message for it"
 if fleet_up_runs; then
 	[ -z "$added" ] || echo "Restart fleet up to follow changes on the new forge hosts."
 else

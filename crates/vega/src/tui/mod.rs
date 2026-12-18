@@ -29,7 +29,7 @@ use crate::fleet::{Board, Client, Role, Task};
 use crate::home::{Home, Waiting};
 use crate::plan::{Outgoing, Review};
 use crate::text::{clean, clean_lines};
-use crate::web;
+use crate::{paths, web};
 
 pub use attach::{LEAVE_NAME, Pumped, Remote, encode, encode_mouse, paint, pump};
 pub use checks::{Check, Found, Gap, Programs, SCRATCH_STORE};
@@ -38,7 +38,6 @@ pub use run::{Runner, open, run};
 pub use viewer::{Opened, PlanAsk};
 pub use wire::Wire;
 
-pub const PARENT: &str = "vega";
 pub const GUARD: Duration = Duration::from_millis(400);
 pub const TICK: Duration = Duration::from_millis(80);
 pub const PACE: Duration = Duration::from_secs(1);
@@ -275,7 +274,7 @@ pub struct Model {
 impl Model {
     pub fn new(mut cfg: Config) -> Self {
         if cfg.parent.is_empty() {
-            cfg.parent = PARENT.to_owned();
+            cfg.parent = paths::DEFAULT_TASK.to_owned();
         }
         let log = cfg
             .home

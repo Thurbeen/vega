@@ -6,7 +6,7 @@ use std::thread;
 use crate::fleet::Client;
 use crate::home::Home;
 use crate::logo::{self, Depth, Size, State};
-use crate::tui::{self, Config, GUARD, PACE, PARENT, TICK};
+use crate::tui::{self, Config, GUARD, PACE, TICK};
 use crate::{demo, inbox, paths, version};
 
 const STATE_FRAMES: u32 = 26;
@@ -18,6 +18,7 @@ struct Asked {
     quiet: bool,
     still: bool,
     resume: String,
+    task: Option<String>,
     words: Vec<String>,
 }
 
@@ -34,6 +35,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         model: env("VEGA_MODEL").unwrap_or_default(),
         quiet: set("VEGA_QUIET"),
         still: set("VEGA_REDUCED_MOTION") || set("NO_MOTION"),
+        task: env("VEGA_TASK").filter(|task| !task.is_empty()),
         ..Asked::default()
     };
     let mut args = args.iter();
@@ -61,6 +63,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "agent" => asked.agent = value()?,
             "model" => asked.model = value()?,
             "resume" => asked.resume = value()?,
+            "task" => asked.task = Some(value()?),
             "quiet" => asked.quiet = true,
             "still" => asked.still = true,
             _ => return Err(format!("unknown option: {arg}")),
@@ -82,15 +85,16 @@ fn in_task() -> Option<String> {
 
 pub fn run(args: &[String]) -> Result<String, String> {
     let asked = parse(args)?;
+    let task = || paths::task_name(in_task(), asked.task.clone());
     let command = asked.words.first().map(String::as_str);
     match command {
         Some("version") => Ok(format!("vega {}", version())),
-        None | Some("run" | "setup") => screen(asked),
-        Some("where") => Ok(client()?.where_am_i(PARENT, in_task().as_deref()).1),
-        Some("seed") => seed(asked.words.get(1).map(String::as_str)),
+        None | Some("run" | "setup") => screen(task()?, asked),
+        Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
+        Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
         Some("logo") => show_logo(&asked.words[1..], asked.still),
-        Some("open") => open(),
+        Some("open") => open(&task()?),
         Some(other) => Err(format!("unknown command: {other}")),
     }
 }
@@ -110,8 +114,8 @@ fn post(words: &[String]) -> Result<String, String> {
     Ok(String::new())
 }
 
-fn open() -> Result<String, String> {
-    let argv = client()?.attach(PARENT).map_err(|why| why.to_string())?;
+fn open(task: &str) -> Result<String, String> {
+    let argv = client()?.attach(task).map_err(|why| why.to_string())?;
     if !std::io::stdin().is_terminal() {
         return Err("this needs a terminal".to_owned());
     }
@@ -183,9 +187,9 @@ fn show_logo(words: &[String], still: bool) -> Result<String, String> {
     played.map(|()| String::new())
 }
 
-fn seed(kind: Option<&str>) -> Result<String, String> {
+fn seed(task: &str, kind: Option<&str>) -> Result<String, String> {
     let client = client()?;
-    demo::seed(&client, PARENT).map_err(|why| why.to_string())?;
+    demo::seed(&client, task).map_err(|why| why.to_string())?;
     if kind == Some("trouble") {
         demo::trouble(&client).map_err(|why| why.to_string())?;
     }
@@ -195,7 +199,7 @@ fn seed(kind: Option<&str>) -> Result<String, String> {
     ))
 }
 
-fn screen(asked: Asked) -> Result<String, String> {
+fn screen(task: String, asked: Asked) -> Result<String, String> {
     let resume = match asked.words.first().map(String::as_str) {
         Some("run") => asked.resume,
         _ => String::new(),
@@ -204,11 +208,11 @@ fn screen(asked: Asked) -> Result<String, String> {
         .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
     let bin = std::env::var_os("FLEET_BIN");
     let fleet = Arc::new(Client::new(&named.path, bin).map_err(|why| why.to_string())?);
-    let dir = paths::vega_home(&env, cfg!(windows)).unwrap_or_default();
+    let dir = paths::vega_home(&env, cfg!(windows), &task).unwrap_or_default();
     let mut home = Home::open(&dir).map_err(|why| why.to_string())?;
     let again = asked.words.first().map(String::as_str) == Some("setup");
     let in_task = in_task();
-    if in_task.as_deref() == Some(PARENT) && !home.state.setup_done {
+    if in_task.as_deref() == Some(task.as_str()) && !home.state.setup_done {
         home.state.setup_done = true;
         home.state.first_task = true;
         if home.profile.agent.is_empty() {
@@ -229,7 +233,7 @@ fn screen(asked: Asked) -> Result<String, String> {
         fleet,
         agent: asked.agent,
         model: asked.model,
-        parent: PARENT.to_owned(),
+        parent: task,
         quiet: asked.quiet,
         still: asked.still || !terminal,
         colour: depth != Depth::Plain,
