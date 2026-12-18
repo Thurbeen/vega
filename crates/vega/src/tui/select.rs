@@ -60,7 +60,7 @@ fn row_text(buffer: &Buffer, y: usize, from: usize, to: usize) -> String {
 }
 
 impl Model {
-    fn selects(&self) -> bool {
+    pub(super) fn selects(&self) -> bool {
         self.screen == Screen::Main && !self.help
     }
 

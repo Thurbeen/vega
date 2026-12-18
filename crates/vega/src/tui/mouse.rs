@@ -179,7 +179,7 @@ impl Model {
                 self.dirty = true;
                 self.pointer = Some(at);
                 self.copied = None;
-                let selects = !self.help;
+                let selects = self.selects();
                 self.click(at, now);
                 if selects {
                     self.start_selection(at);

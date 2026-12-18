@@ -136,7 +136,8 @@ A drag on the main screen copies the cells it covers, line by line, with the
 spaces at the end of each line dropped. VEGA sends the text to the terminal as
 OSC 52, so the terminal must allow OSC 52 for the copy to reach the clipboard;
 tmux needs `set-clipboard on`. The footer then says how many characters were
-copied, until the next key or click. A click without a drag still chooses.
+copied, until the next key or click. A click without a drag still chooses. A
+key, the wheel or a resize during a drag drops the selection and copies nothing.
 
 To let the terminal select instead, hold Shift and drag: the terminal then
 selects as usual. Or press `ctrl+t`, which turns the mouse off and gives the terminal

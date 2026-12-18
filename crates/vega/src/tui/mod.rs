@@ -397,7 +397,7 @@ impl Model {
             Msg::Resize(w, h) => self.on_resize(w, h),
             Msg::Focus(on) => self.hidden = !on,
             Msg::Key(key) => {
-                self.copied = None;
+                (self.copied, self.selection) = (None, None);
                 self.on_key(key, now);
             }
             Msg::Mouse(event) => self.on_mouse(event, now),

@@ -1068,7 +1068,12 @@ fn a_drag_that_closes_the_help_or_leaves_the_screen_copies_nothing() {
     model.update(down);
     model.update(moved);
     model.update(key(crossterm::event::KeyCode::F(1)));
-    draw(&mut model, W, H);
+    let help = draw(&mut model, W, H);
+    assert!(
+        (from.1..=from.1 + 2).all(|y| reversed(&help, y).is_empty()),
+        "the highlight shows over the help"
+    );
+    model.update(key(crossterm::event::KeyCode::Esc));
     assert!(
         copied(&model.update(up)).is_empty(),
         "a drag that outlived its screen copied the help"
