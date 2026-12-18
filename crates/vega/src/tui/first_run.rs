@@ -14,8 +14,7 @@ const NO_FIX: &str = "VEGA does not run that for you. Press s to go on.";
 const DEFAULT_NAME: &str = "Slayer";
 const DONE: &str = "Setup is done. Everything you chose can change later with `vega setup`. Colours are your terminal's own.";
 const NOT_WHOLE: &str = "Setup is done, but VEGA still lacks what is listed below. Run each fix, then `vega setup` to check again. Colours are your terminal's own.";
-const ASKED: &str =
-    "A tool waits for your answer: allow or deny it first. Setup starts after that.";
+const ASKED: &str = "VEGA waits for your answer to the card below. Setup starts after that.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Phase {

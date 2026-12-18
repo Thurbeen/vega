@@ -24,7 +24,7 @@ const NO_ROLE: &str = "this window does not know its place in Fleet yet: try aga
 const NO_NOTE: &str = "Nothing to remove here: x removes the comments on the highlighted part, or what you asked back on this question.";
 const BURST: &str = "Not opened: press s on its own, after a pause.";
 const ASKED: &str =
-    "A tool waits for your answer: allow or deny it first, then open the plan again.";
+    "VEGA waits for your answer to the card below: answer it, then open the plan again.";
 pub(super) const PICTURES: usize = 16;
 const READING: usize = 4;
 

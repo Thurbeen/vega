@@ -212,7 +212,37 @@ impl Model {
                 if self.perms.is_empty() {
                     self.quiet_since = now;
                 }
-                self.perms.push_back(Asked { id, tool, detail });
+                self.perms.push_back(Asked {
+                    id,
+                    tool,
+                    detail,
+                    form: None,
+                });
+            }
+            Event::Question { id, asks } => {
+                let questions: Vec<String> = asks.iter().map(|ask| clean(&ask.question)).collect();
+                let Some(form) = super::ask::Form::new(asks) else {
+                    let said = format!(
+                        "VEGA asked a question with no options to pick, so it was declined: {}",
+                        questions.join(" · ")
+                    );
+                    self.say(Who::Note, &said);
+                    if let Some(Err(why)) = self.agent.as_mut().map(|agent| agent.answer(&id, None))
+                    {
+                        self.say(Who::Error, &why.to_string());
+                    }
+                    return;
+                };
+                self.signal(Signal::Blocked);
+                if self.perms.is_empty() {
+                    self.quiet_since = now;
+                }
+                self.perms.push_back(Asked {
+                    id,
+                    tool: String::new(),
+                    detail: String::new(),
+                    form: Some(form),
+                });
             }
             Event::Done { session } => self.end_turn(None, session, now),
             Event::Failed { text, session } => self.end_turn(Some(text), session, now),

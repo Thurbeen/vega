@@ -8,10 +8,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Agent, Error, Event, Options, Result, tool_detail};
+use super::{Agent, Ask, Choice, Error, Event, Options, Result, tool_detail};
 
 type Asked = Arc<Mutex<HashMap<String, Value>>>;
 
+const ASK_TOOL: &str = "AskUserQuestion";
+const DECLINED: &str = "The user declined to answer.";
 const KEPT_STDERR: usize = 2000;
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 const LAST_WORDS_WAIT: Duration = Duration::from_secs(2);
@@ -158,6 +160,7 @@ pub fn parse(line: &[u8], asked: &Mutex<HashMap<String, Value>>) -> Vec<Event> {
             .into_iter()
             .flatten()
             .filter(|part| part.get("type").and_then(Value::as_str) == Some("tool_use"))
+            .filter(|part| part.get("name").and_then(Value::as_str) != Some(ASK_TOOL))
             .map(|part| Event::Tool {
                 tool: part
                     .get("name")
@@ -173,15 +176,16 @@ pub fn parse(line: &[u8], asked: &Mutex<HashMap<String, Value>>) -> Vec<Event> {
                 .pointer("/request/input")
                 .cloned()
                 .unwrap_or(Value::Null);
+            let tool = text("/request/tool_name");
+            let asks = (tool == ASK_TOOL).then(|| asks(&input)).flatten();
             let detail = tool_detail(&input);
             if let Ok(mut asked) = asked.lock() {
                 asked.insert(id.clone(), input);
             }
-            vec![Event::Permission {
-                id,
-                tool: text("/request/tool_name"),
-                detail,
-            }]
+            if let Some(asks) = asks {
+                return vec![Event::Question { id, asks }];
+            }
+            vec![Event::Permission { id, tool, detail }]
         }
         "result" => {
             let session = text("/session_id");
@@ -198,7 +202,51 @@ pub fn parse(line: &[u8], asked: &Mutex<HashMap<String, Value>>) -> Vec<Event> {
     }
 }
 
+fn asks(input: &Value) -> Option<Vec<Ask>> {
+    let words = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let asks = input
+        .get("questions")?
+        .as_array()?
+        .iter()
+        .map(|ask| Ask {
+            header: words(ask, "header"),
+            question: words(ask, "question"),
+            options: ask
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|option| Choice {
+                    label: words(option, "label"),
+                    description: words(option, "description"),
+                })
+                .collect(),
+            several: ask.get("multiSelect").and_then(Value::as_bool) == Some(true),
+        })
+        .collect();
+    Some(asks)
+}
+
 impl Claude {
+    fn take(&self, id: &str) -> Result<Value> {
+        self.asked
+            .lock()
+            .ok()
+            .and_then(|mut asked| asked.remove(id))
+            .ok_or_else(|| Error::NotAsked(id.to_owned()))
+    }
+
+    fn respond(&mut self, id: &str, response: &Value) -> Result<()> {
+        self.write(&json!({"type": "control_response",
+            "response": {"subtype": "success", "request_id": id, "response": response}}))
+    }
+
     fn write(&mut self, message: &Value) -> Result<()> {
         let stdin = self.stdin.as_mut().ok_or(Error::Stopped)?;
         let mut raw = message.to_string().into_bytes();
@@ -219,19 +267,29 @@ impl Agent for Claude {
     }
 
     fn decide(&mut self, id: &str, allow: bool) -> Result<()> {
-        let input = self
-            .asked
-            .lock()
-            .ok()
-            .and_then(|mut asked| asked.remove(id));
-        let input = input.ok_or_else(|| Error::NotAsked(id.to_owned()))?;
+        let input = self.take(id)?;
         let response = if allow {
             json!({"behavior": "allow", "updatedInput": input})
         } else {
             json!({"behavior": "deny", "message": "The user denied this action."})
         };
-        self.write(&json!({"type": "control_response",
-            "response": {"subtype": "success", "request_id": id, "response": response}}))
+        self.respond(id, &response)
+    }
+
+    fn answer(&mut self, id: &str, answers: Option<Vec<(String, String)>>) -> Result<()> {
+        let mut input = self.take(id)?;
+        let response = match (answers, input.as_object_mut()) {
+            (Some(answers), Some(fields)) => {
+                let answers: serde_json::Map<String, Value> = answers
+                    .into_iter()
+                    .map(|(question, answer)| (question, Value::String(answer)))
+                    .collect();
+                fields.insert("answers".to_owned(), Value::Object(answers));
+                json!({"behavior": "allow", "updatedInput": input})
+            }
+            _ => json!({"behavior": "deny", "message": DECLINED}),
+        };
+        self.respond(id, &response)
     }
 
     fn close(&mut self) {

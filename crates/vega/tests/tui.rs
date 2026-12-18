@@ -501,7 +501,7 @@ fn an_approval_shows_the_whole_request_or_cannot_be_allowed() {
     );
     let view = show(&mut model, 120, 34);
     assert!(
-        view.contains("cannot be allowed") && view.contains("1 of 2"),
+        view.contains("cannot be allowed") && view.contains("+1 waiting"),
         "a request too long to show must say so:\n{view}"
     );
     assert!(!view.contains("allow once"), "{view}");

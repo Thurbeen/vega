@@ -1,4 +1,5 @@
 mod agent;
+mod ask;
 mod attach;
 mod blocks;
 mod board;
@@ -204,6 +205,7 @@ pub struct Asked {
     pub id: String,
     pub tool: String,
     pub detail: String,
+    pub form: Option<ask::Form>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

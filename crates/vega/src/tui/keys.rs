@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::ask::Step;
 use super::input::Input;
 use super::{Model, Screen, Who};
 use crate::fleet::Role;
@@ -123,6 +124,9 @@ impl Model {
     }
 
     fn approval_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
+        if self.perms.front().is_some_and(|asked| asked.form.is_some()) {
+            return self.question_key(key, now, paused);
+        }
         let verdict = match (typed(&key), key.code) {
             (Some('y'), _) => Some(true),
             (Some('n'), _) | (_, KeyCode::Esc) => Some(false),
@@ -141,6 +145,75 @@ impl Model {
         } else if self.request_shown_whole() {
             self.allowing = Some(now);
         }
+    }
+
+    fn question_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
+        let seen = self.shown.is_some_and(|shown| shown <= now);
+        let Some(form) = self.perms.front_mut().and_then(|asked| asked.form.as_mut()) else {
+            return;
+        };
+        let counts = seen && (paused || form.engaged());
+        let step = match key.code {
+            _ if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => Step::Stay,
+            _ if !counts => {
+                form.wait();
+                Step::Stay
+            }
+            KeyCode::Up => {
+                form.step(-1);
+                Step::Stay
+            }
+            KeyCode::Down => {
+                form.step(1);
+                Step::Stay
+            }
+            KeyCode::Char(' ') => {
+                form.tick();
+                Step::Stay
+            }
+            KeyCode::Char(c) if c.is_ascii_digit() => {
+                form.digit(c.to_digit(10).map_or(0, |n| n as usize));
+                Step::Stay
+            }
+            KeyCode::Enter => form.confirm(),
+            KeyCode::Esc => Step::Declined,
+            _ => {
+                form.unknown();
+                Step::Stay
+            }
+        };
+        match step {
+            Step::Stay => {}
+            Step::Next => self.unsee(now),
+            Step::Answered(answers) => self.answer(Some(answers)),
+            Step::Declined => self.answer(None),
+        }
+    }
+
+    fn answer(&mut self, answers: Option<Vec<(String, String)>>) {
+        let Some(agent) = &mut self.agent else {
+            self.drop_requests();
+            return;
+        };
+        let Some(form) = self.perms.front().and_then(|asked| asked.form.as_ref()) else {
+            return;
+        };
+        let (who, record) = match &answers {
+            Some(_) => (Who::You, form.record()),
+            None => (Who::Note, form.declined()),
+        };
+        let id = self
+            .perms
+            .pop_front()
+            .map(|asked| asked.id)
+            .unwrap_or_default();
+        let sent = agent.answer(&id, answers);
+        self.next_request();
+        if let Err(why) = sent {
+            self.say(Who::Error, &why.to_string());
+            return;
+        }
+        self.say(who, &record);
     }
 
     pub(super) fn settle_allow(&mut self, now: Instant) {
