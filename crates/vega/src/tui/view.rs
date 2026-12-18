@@ -345,9 +345,15 @@ impl Model {
         if let Some(form) = &asked.form {
             return Some((format!("{}{count}", form.title()), true));
         }
-        let named = format!("VEGA asks you: allow {}?{count}", clean(&asked.tool));
-        if width(&named) <= self.w.max(6) - 5 {
+        let tool = clean(&asked.tool);
+        let fits = |title: &String| width(title) <= self.w.max(6) - 5;
+        let named = format!("VEGA asks you: allow {tool}?{count}");
+        if fits(&named) {
             return Some((named, true));
+        }
+        let short = format!("Allow {tool}?{count}");
+        if fits(&short) {
+            return Some((short, true));
         }
         Some((format!("VEGA asks you: allow this tool?{count}"), false))
     }

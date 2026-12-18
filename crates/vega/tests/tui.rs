@@ -669,7 +669,7 @@ fn a_tool_name_is_shown_whole_or_the_tool_cannot_be_allowed() {
         model.update(asks("p1", tool, "bucket: backups"));
         let (title, body) = card(&draw(&mut model, w, h));
         assert!(
-            !title.contains('…') && body.contains(tool),
+            !title.contains('…') && (title.contains(tool) || body.contains(tool)),
             "at {w}x{h} the name of the tool is cut:\n{title}\n{body}"
         );
         model.update(letter('y'));
@@ -2099,6 +2099,26 @@ fn a_two_line_command_can_still_be_allowed_at_44_by_14() {
     model.update(asks("1", "Bash", "cd /tmp\nls"));
     let view = rows(&draw(&mut model, 44, 14)).join("\n");
     for want in ["cd /tmp", "ls", "y allow once", "pastes never approve"] {
+        assert!(view.contains(want), "{want:?} is missing:\n{view}");
+    }
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [true]);
+}
+
+#[test]
+fn a_mid_length_tool_name_stays_in_the_title_at_44_by_14() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "mcp__github__get_issue", "owner: a\nrepo: b"));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    for want in [
+        "Allow mcp__github__get_issue?",
+        "owner: a",
+        "repo: b",
+        "y allow once",
+    ] {
         assert!(view.contains(want), "{want:?} is missing:\n{view}");
     }
     model.update(letter('y'));
