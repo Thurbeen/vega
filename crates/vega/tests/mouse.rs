@@ -872,3 +872,55 @@ fn a_paste_while_the_help_is_open_types_nothing_unseen() {
         "the paste left the help open"
     );
 }
+
+#[test]
+fn at_the_top_a_taller_window_shows_no_empty_rows_above_the_first_line() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    long_talk(&mut model);
+    draw(&mut model, W, 20);
+    for _ in 0..400 {
+        model.update(wheel(true));
+    }
+    draw(&mut model, W, 20);
+    let tall = rows(&draw(&mut model, W, 60));
+    assert!(
+        !tall[2].trim().is_empty(),
+        "empty rows above the first line at the top:\n{}",
+        tall.join("\n")
+    );
+}
+
+#[test]
+fn any_button_closes_the_help() {
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        let desk = bare_desk();
+        let mut model = desk.model(|_| {});
+        in_scratch(&mut model);
+        model.update(key(crossterm::event::KeyCode::F(1)));
+        model.update(mouse(MouseEventKind::Down(button), 5, 5));
+        assert!(
+            !show(&mut model, W, H).contains("Select and copy"),
+            "a {button:?} click left the help open"
+        );
+    }
+}
+
+#[test]
+fn a_click_on_a_need_drawn_before_a_card_came_does_not_leave_the_card() {
+    let (_desk, mut model) = seeded();
+    let drawn = draw(&mut model, W, H);
+    let need = find(&drawn, &model.board().needs[0].task.clone());
+    model.update(Msg::AgentStarted(Box::new(Recorder::default())));
+    model.update(Msg::Agent(Event::Permission {
+        id: "one".to_owned(),
+        tool: "Bash".to_owned(),
+        detail: "ls".to_owned(),
+    }));
+    let effects = model.update(click(need));
+    assert!(
+        effects.is_empty() && model.review().is_none(),
+        "a click from before the card opened a plan: {effects:?}"
+    );
+}

@@ -177,6 +177,10 @@ impl Model {
                 self.pointer = Some(at);
                 self.click(at, now);
             }
+            MouseEventKind::Down(_) if self.help => {
+                self.dirty = true;
+                self.close_help(now);
+            }
             MouseEventKind::Down(_) => {
                 self.dirty = true;
                 self.disarm(now);
@@ -227,6 +231,9 @@ impl Model {
             Act::Latest => {
                 self.disarm(now);
                 self.scroll = 0;
+            }
+            Act::Need(_) | Act::Type if self.screen == Screen::Main && !self.perms.is_empty() => {
+                self.disarm(now);
             }
             Act::Need(index) => {
                 self.disarm(now);
