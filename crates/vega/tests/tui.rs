@@ -2400,3 +2400,25 @@ fn ctrl_c_clears_typed_text_before_it_leaves() {
         "{effects:?}"
     );
 }
+
+#[test]
+fn stopping_a_turn_on_a_fleet_message_says_the_message_went_unanswered() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::attach(&mut model);
+    let arrived = arrival(&model, "api-auth asks whether to drop the legacy endpoint");
+    model.update(arrived);
+    assert!(model.busy(), "the Fleet message did not start a turn");
+    model.update(key(KeyCode::Esc));
+    assert_eq!(agent.interrupted(), 1);
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("Stopped."), "{view}");
+    assert!(
+        view.contains("The message from Fleet was not answered"),
+        "{view}"
+    );
+}
