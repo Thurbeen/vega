@@ -31,3 +31,19 @@ the Task once its session is at rest, so finish or exit VEGA's agent in
 thurbox; until then the installer says what Fleet waits for. To change the
 agent or the checkout, uninstall, then install again.
 
+## Checking a download of VEGA's program
+
+Each [release](https://github.com/Thurbeen/vega/releases) of VEGA's own
+program has a checksum file named like its archives. Download it beside the
+archive and check:
+
+```sh
+v=v0.2.0
+curl -fsSLO "https://github.com/Thurbeen/vega/releases/download/$v/vega-$v-sha256sums.txt"
+sha256sum -c --ignore-missing "vega-$v-sha256sums.txt"
+```
+
+It prints `vega-v0.2.0-<target>.tar.gz: OK` (or `.zip`) for the archive you
+have. In PowerShell, compare `(Get-FileHash vega-v0.2.0-x86_64-pc-windows-msvc.zip).Hash`
+with that archive's line in the file. v0.1.0 names the file
+`vega-0.1.0-sha256sums.txt`, without the `v`.
