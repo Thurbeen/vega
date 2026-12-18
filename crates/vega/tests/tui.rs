@@ -1389,7 +1389,7 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     let view = show(&mut model, 120, 34);
     for want in [
         "reading only",
-        "no second agent starts here",
+        "VEGA is already open in another window on this home.",
         "no agent runs here",
         "This window only reads Fleet.",
     ] {
@@ -1938,4 +1938,29 @@ fn yellow_marks_only_what_needs_you_and_the_strip_names_it_plainly() {
     desk.refresh(&mut model);
     let stuck = style_at(&draw(&mut model, 120, 34), " docs-refresh   ");
     assert_eq!(stuck.1, Modifier::BOLD, "a stuck worker is not bold");
+}
+
+#[test]
+fn a_window_that_cannot_read_fleet_says_so_and_offers_no_send() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    desk.runner.perform(Effect::LoadBoard);
+    let loaded = desk.inbox.recv_timeout(PATIENCE).expect("Fleet answers");
+    model.update(loaded);
+    let (role, note) = desk.client.where_am_i("vega", None);
+    model.update(Msg::Role(role, note));
+    let view = show(&mut model, 120, 34);
+    assert!(
+        !view.contains("no workers in the field"),
+        "an unread Fleet is shown as an empty one:\n{view}"
+    );
+    assert!(view.contains("workers unknown"), "{view}");
+    assert!(
+        view.contains("(os error 2). Worker messages"),
+        "the error runs into the next sentence:\n{view}"
+    );
+    assert!(
+        !view.contains("enter send"),
+        "a reading window offers a send:\n{view}"
+    );
 }

@@ -77,14 +77,14 @@ impl Model {
     pub(super) fn on_role(&mut self, mut role: Role, mut note: String) {
         if role != Role::Reader && !self.cfg.home.lock() {
             role = Role::Reader;
-            note = "VEGA is already open in another window on this home, so no second agent starts here.".to_owned();
+            note = "VEGA is already open in another window on this home.".to_owned();
         }
         self.role = Some(role);
         self.role_note = note;
         if role == Role::Reader {
             let text = format!(
                 "{} Worker messages do not arrive in this window and no agent runs here: it reads Fleet. ctrl+o opens the real VEGA.",
-                self.role_note
+                sentence(&self.role_note)
             );
             self.say(Who::Note, &text);
             return;
@@ -427,5 +427,14 @@ impl Model {
         if !self.busy {
             self.signal(Signal::Idle);
         }
+    }
+}
+
+fn sentence(text: &str) -> String {
+    let text = text.trim_end();
+    if text.ends_with(['.', '!', '?']) {
+        text.to_owned()
+    } else {
+        format!("{text}.")
     }
 }
