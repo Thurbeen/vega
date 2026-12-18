@@ -182,7 +182,7 @@ impl Form {
             self.start_typing();
             return Step::Stay;
         }
-        if self.typing && typed.is_empty() {
+        if self.typing && typed.is_empty() && !(self.ask().several && ticked) {
             self.hint = Some("type an answer first, or esc for the options");
             return Step::Stay;
         }
@@ -360,10 +360,12 @@ impl Form {
             (true, false) => "[x] ",
             _ => "",
         };
+        let number = format!("{tick}{}. {SOMETHING_ELSE}: “", self.other() + 1);
+        let room = wide.saturating_sub(3 + width(&number));
         let said = if self.typed.trim().is_empty() {
             ": type your own answer".to_owned()
         } else {
-            format!(": “{}”", self.typed.trim())
+            format!(": “{}”", cut(self.typed.trim(), room))
         };
         let style = if here { tones.bold() } else { tones.text() };
         Line::from(vec![

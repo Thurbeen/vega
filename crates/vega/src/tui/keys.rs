@@ -160,13 +160,19 @@ impl Model {
         };
         let counts = seen && (paused || form.engaged());
         let step = match key.code {
-            _ if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => Step::Stay,
             _ if !counts => {
                 form.wait();
                 Step::Stay
             }
-            KeyCode::Char(c) if form.typing() => {
-                form.type_text(&c.to_string());
+            _ if form.typing() && written(&key).is_some() => {
+                form.type_text(&written(&key).map(String::from).unwrap_or_default());
+                Step::Stay
+            }
+            _ if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => Step::Stay,
+            KeyCode::Enter | KeyCode::Esc
+                if !paused && (form.typing() || key.code == KeyCode::Esc) =>
+            {
+                form.wait();
                 Step::Stay
             }
             KeyCode::Backspace if form.typing() => {

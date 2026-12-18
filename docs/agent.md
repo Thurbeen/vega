@@ -27,9 +27,10 @@ numbered options with their descriptions, `★ recommended` on the one the model
 suggests and `›` on the current one. `↑↓` or a digit moves, `space` ticks when
 several apply, `enter` answers and `esc` declines. The last option, "Something
 else", takes an answer you type; `esc` there goes back to the options. Keys
-typed before the question was seen do not count. The answer goes back to the
-model and stays in the conversation. What a worker or Fleet writes is shown
-and handed to the model as quoted data.
+typed before the question was seen do not count, and `enter` in the typed line
+or `esc` to decline waits for a pause, so a paste that arrives as keys never
+answers. The answer goes back to the model and stays in the conversation. What
+a worker or Fleet writes is shown and handed to the model as quoted data.
 
 ## One VEGA
 
