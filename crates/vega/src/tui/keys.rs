@@ -100,6 +100,10 @@ impl Model {
 
     pub(super) fn on_paste(&mut self, text: &str, now: Instant) {
         self.quiet_since = self.quiet_since.max(now);
+        if self.help {
+            self.close_help(now);
+            return;
+        }
         match self.screen {
             Screen::Splash => return,
             Screen::Setup => return self.setup_paste(text),

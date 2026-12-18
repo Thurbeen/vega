@@ -177,6 +177,10 @@ impl Model {
                 self.pointer = Some(at);
                 self.click(at, now);
             }
+            MouseEventKind::Down(_) => {
+                self.dirty = true;
+                self.disarm(now);
+            }
             _ => {}
         }
     }

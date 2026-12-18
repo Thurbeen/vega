@@ -809,3 +809,66 @@ fn one_window_saving_its_profile_keeps_the_mouse_choice_of_another() {
         "the other window wrote its own mouse choice over the one just made"
     );
 }
+
+#[test]
+fn at_the_top_a_wider_window_shows_no_empty_rows_above_the_first_line() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    long_talk(&mut model);
+    draw(&mut model, 60, H);
+    for _ in 0..400 {
+        model.update(wheel(true));
+    }
+    draw(&mut model, 60, H);
+    let wide = rows(&draw(&mut model, W, H));
+    assert!(
+        !wide[2].trim().is_empty(),
+        "empty rows above the first line at the top:\n{}",
+        wide.join("\n")
+    );
+}
+
+#[test]
+fn with_nothing_said_a_width_change_keeps_the_hint_on_the_screen() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    draw(&mut model, 12, 9);
+    for _ in 0..10 {
+        model.update(wheel(true));
+    }
+    draw(&mut model, 12, 9);
+    let view = show(&mut model, 14, 9);
+    assert!(view.contains("Nothing"), "the hint left the screen: {view}");
+}
+
+#[test]
+fn a_right_or_middle_click_cancels_an_allow_that_waits() {
+    for button in [MouseButton::Right, MouseButton::Middle] {
+        let desk = bare_desk();
+        let (mut model, agent) = guarded(&desk, "ls");
+        allowed_then(&mut model, Instant::now(), |model, now| {
+            at(model, now, mouse(MouseEventKind::Down(button), 0, 0));
+        });
+        assert!(
+            agent.decided().is_empty(),
+            "a {button:?} click after y let the tool through"
+        );
+    }
+}
+
+#[test]
+fn a_paste_while_the_help_is_open_types_nothing_unseen() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    model.update(key(crossterm::event::KeyCode::F(1)));
+    model.update(Msg::Paste("hidden words".to_owned()));
+    let view = show(&mut model, W, H);
+    assert!(!view.contains("hidden words"), "{view}");
+    assert!(
+        !view.contains("Select and copy"),
+        "the paste left the help open"
+    );
+}

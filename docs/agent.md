@@ -128,8 +128,9 @@ To select and copy text, hold Shift and drag: the terminal then selects as
 usual. Or press `ctrl+t`, which turns the mouse off and gives the terminal
 its own selection back; `ctrl+t` again turns it on. The choice is kept as
 `"mouse": false` in `profile.json` in VEGA's home; a second window on the
-same home keeps it as it is. F1 shows this on the screen, and so does `?` in
-a plan or in the list of needs; where you type, `?` is only a question mark.
+same home keeps it as it is. On the main screen and in a plan, F1 shows this
+on the screen, and so does `?` in a plan or in the list of needs; where you
+type, `?` is only a question mark.
 
 A click, the wheel, F1 and `ctrl+t` cancel an approval or a send that waits,
 as any key does. A card that comes while the help is open counts as seen only

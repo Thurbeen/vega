@@ -159,7 +159,8 @@ impl Model {
         let wide = self.said_wide();
         let total = self.said(wide).len();
         if self.scroll > 0 && wide != self.said_at {
-            self.scroll = total.saturating_sub(self.rewrapped_bottom(wide));
+            let most = total.saturating_sub(self.layout().body);
+            self.scroll = total.saturating_sub(self.rewrapped_bottom(wide)).min(most);
         } else if self.scroll > 0 {
             self.scroll = (self.scroll + total).saturating_sub(self.said_len);
         }
