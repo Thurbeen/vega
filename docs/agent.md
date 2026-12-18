@@ -130,9 +130,16 @@ The mouse is on by default, and every click has a key.
 | click on a key named on the screen (`s send`, `esc back`, `y allow once`, `F1 help`) | presses that key, with the same pause before an approval or a send |
 | click where you type | places the cursor |
 | pointer over something a click chooses | underlines it |
+| drag on the main screen | shows the cells between the press and the pointer in reverse; letting go copies them |
 
-To select and copy text, hold Shift and drag: the terminal then selects as
-usual. Or press `ctrl+t`, which turns the mouse off and gives the terminal
+A drag on the main screen copies the cells it covers, line by line, with the
+spaces at the end of each line dropped. VEGA sends the text to the terminal as
+OSC 52, so the terminal must allow OSC 52 for the copy to reach the clipboard;
+tmux needs `set-clipboard on`. The footer then says how many characters were
+copied, until the next key or click. A click without a drag still chooses.
+
+To let the terminal select instead, hold Shift and drag: the terminal then
+selects as usual. Or press `ctrl+t`, which turns the mouse off and gives the terminal
 its own selection back; `ctrl+t` again turns it on. The choice is kept as
 `"mouse": false` in `profile.json` in VEGA's home; a second window on the
 same home keeps it as it is. On the main screen and in a plan, F1 shows this

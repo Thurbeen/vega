@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event, KeyEventKind,
@@ -246,7 +248,7 @@ impl Runner {
                     .msgs
                     .send(Msg::Viewed(Err("this needs a terminal".to_owned())));
             }
-            Effect::Quit | Effect::Mouse(_) => {}
+            Effect::Quit | Effect::Mouse(_) | Effect::Copy(_) => {}
         }
     }
 
@@ -411,6 +413,16 @@ fn set_mouse(on: bool) {
     };
 }
 
+fn copy(text: &str) {
+    let mut out = io::stdout();
+    let _ = write!(out, "{}", osc52(text));
+    let _ = out.flush();
+}
+
+pub fn osc52(text: &str) -> String {
+    format!("\x1b]52;c;{}\x07", BASE64_STANDARD.encode(text))
+}
+
 fn restore() {
     set_mouse(false);
     let _ = execute!(io::stdout(), DisableFocusChange);
@@ -496,6 +508,7 @@ pub fn run(mut config: Config) -> io::Result<String> {
             match effect {
                 Effect::Quit => return leave(&model, &runner),
                 Effect::Mouse(on) => set_mouse(on),
+                Effect::Copy(text) => copy(&text),
                 Effect::View(argv) => {
                     set_mouse(false);
                     let pumped = attach::view(&argv, &msgs, &inbox);

@@ -11,6 +11,7 @@ mod mouse;
 mod paint;
 mod picture;
 mod run;
+mod select;
 mod splash;
 mod view;
 mod viewer;
@@ -23,6 +24,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyEvent, MouseEvent};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 
 use crate::core::{self, Agent};
 use crate::fleet::{Board, Client, Role, Task};
@@ -34,7 +37,7 @@ use crate::{paths, web};
 pub use attach::{LEAVE_NAME, Pumped, Remote, encode, encode_mouse, paint, pump};
 pub use checks::{Check, Found, Gap, Programs, SCRATCH_STORE};
 pub use picture::Rows;
-pub use run::{Runner, open, run};
+pub use run::{Runner, open, osc52, run};
 pub use viewer::{Opened, PlanAsk};
 pub use wire::Wire;
 
@@ -196,6 +199,7 @@ pub enum Effect {
         cols: usize,
     },
     Mouse(bool),
+    Copy(String),
     Quit,
 }
 
@@ -266,6 +270,9 @@ pub struct Model {
     zones: Vec<mouse::Zone>,
     pointer: Option<(usize, usize)>,
     hover: Option<mouse::Zone>,
+    selection: Option<select::Selection>,
+    copied: Option<usize>,
+    drawn: Buffer,
     help: bool,
     quitting: bool,
     out: Vec<Effect>,
@@ -350,6 +357,9 @@ impl Model {
             zones: Vec::new(),
             pointer: None,
             hover: None,
+            selection: None,
+            copied: None,
+            drawn: Buffer::empty(Rect::default()),
             help: false,
             quitting: false,
             out: Vec::new(),
@@ -386,7 +396,10 @@ impl Model {
             }
             Msg::Resize(w, h) => self.on_resize(w, h),
             Msg::Focus(on) => self.hidden = !on,
-            Msg::Key(key) => self.on_key(key, now),
+            Msg::Key(key) => {
+                self.copied = None;
+                self.on_key(key, now);
+            }
             Msg::Mouse(event) => self.on_mouse(event, now),
             Msg::Paste(text) => self.on_paste(&text, now),
             Msg::Board(loaded) => {

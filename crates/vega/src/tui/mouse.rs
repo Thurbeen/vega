@@ -12,7 +12,7 @@ use super::viewer::Mode;
 use super::{Effect, Model, Screen, Who};
 
 const WHEEL: usize = 3;
-const MOUSE_ON: &str = "Mouse on: the wheel scrolls and a click chooses. To select text, hold Shift and drag. ctrl+t turns it off.";
+const MOUSE_ON: &str = "Mouse on: the wheel scrolls, a click chooses and a drag copies. Shift and drag selects as your terminal does. ctrl+t turns it off.";
 const MOUSE_OFF: &str = "Mouse off: select text as your terminal does. ctrl+t turns it back on.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +160,8 @@ impl Model {
         }
         let at = (usize::from(event.column), usize::from(event.row));
         match event.kind {
+            MouseEventKind::Drag(MouseButton::Left) if self.extend_selection(at) => {}
+            MouseEventKind::Up(MouseButton::Left) => self.end_selection(),
             MouseEventKind::Moved | MouseEventKind::Drag(_) => {
                 self.pointer = Some(at);
                 let over = self.zone_at(at).filter(hovers);
@@ -170,12 +172,15 @@ impl Model {
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 self.dirty = true;
+                (self.selection, self.copied) = (None, None);
                 self.wheel(event.kind == MouseEventKind::ScrollUp, now);
             }
             MouseEventKind::Down(MouseButton::Left) => {
                 self.dirty = true;
                 self.pointer = Some(at);
+                self.copied = None;
                 self.click(at, now);
+                self.start_selection(at);
             }
             MouseEventKind::Down(_) if self.help => {
                 self.dirty = true;
@@ -308,7 +313,7 @@ impl Model {
         let parts = [
             (
                 "Select and copy",
-                "Hold Shift and drag, then copy as your terminal does. Or press ctrl+t: the mouse is off and selecting works as usual. ctrl+t turns it back on; the choice is kept.",
+                "Drag over the text: letting go copies it. Or hold Shift and drag, then copy as your terminal does. Or press ctrl+t: the mouse is off and selecting works as usual. ctrl+t turns it back on; the choice is kept.",
             ),
             (
                 "Mouse",

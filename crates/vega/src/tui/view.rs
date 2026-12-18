@@ -67,6 +67,7 @@ impl Model {
             buffer.set_line(area.x, y, line, area.width);
         }
         self.paint_hover(buffer, area);
+        self.paint_selection(buffer, area);
     }
 
     fn mark_shown(&mut self, now: Instant) {
@@ -491,6 +492,9 @@ impl Model {
             )),
             Some(Role::Scratch) => last.push(span(tones.muted(), "scratch store · ")),
             Some(Role::Task) | None => {}
+        }
+        if let Some(note) = self.copied_note() {
+            last.push(span(tones.accent(), note));
         }
         let used: usize = last.iter().map(Span::width).sum();
         last.push(span(
