@@ -1,8 +1,9 @@
-# Install VEGA into a Fleet v3 store as the Task `vega`, or take it out.
+# Install VEGA into a Fleet v3 store as a Task (default `vega`), or take it out.
 # Safe to run again: it changes only what is missing. Mirrors install.sh.
 param(
     [string]$Config,
     [string]$Harness,
+    [string]$Name = 'vega',
     [switch]$Uninstall,
     [switch]$Help
 )
@@ -10,8 +11,8 @@ $ErrorActionPreference = 'Stop'
 
 if ($Help) {
     @'
-Usage: ./install.ps1 [-Config PATH] [-Harness NAME]
-       ./install.ps1 -Uninstall [-Config PATH]
+Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Name NAME]
+       ./install.ps1 -Uninstall [-Config PATH] [-Name NAME]
 
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
                  Fleet's per-user config, which `fleet init` writes if absent)
@@ -20,7 +21,9 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME]
                  program, which must be on PATH; this adds its harness
                  profile beside the config, and workers run claude, or
                  else the first coding agent found
-  -Uninstall     Delete the Task `vega`; this checkout and its files stay
+  -Name NAME     The Task VEGA runs as (default: vega). Another name
+                 installs a second VEGA beside the first, on the same store
+  -Uninstall     Delete the Task; this checkout and its files stay
 
 To change the agent, or to go back from VEGA's own program to a coding
 agent: -Uninstall, then install again with the -Harness you want.
@@ -47,6 +50,10 @@ function Fleet([string[]]$Arguments, [string]$Stdin) {
     $out = $p.StandardOutput.ReadToEnd()
     $p.WaitForExit()
     [pscustomobject]@{ Code = $p.ExitCode; Out = $out; Err = $err.Result }
+}
+
+if ($Name -cnotmatch '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$') {
+    Die "'$Name' is not a Fleet Task name: use 1-253 lowercase letters, digits, '-' or '.', starting and ending with a letter or digit"
 }
 
 $here = $PSScriptRoot
@@ -80,7 +87,7 @@ if ($named) {
 $Config = [System.IO.Path]::GetFullPath($Config, (Get-Location).Path)
 
 function Get-Vega {
-    $r = Fleet @('--config', $Config, 'get', 'task', 'vega')
+    $r = Fleet @('--config', $Config, 'get', 'task', $Name)
     if ($r.Code -eq 0) { return $r.Out | ConvertFrom-Json }
     if ($r.Code -eq 3) { return $null }
     Die $r.Err.Trim()
@@ -88,12 +95,12 @@ function Get-Vega {
 
 if ($Uninstall) {
     if (-not (Test-Path -LiteralPath $Config -PathType Leaf) -or -not (Get-Vega)) {
-        Write-Output "VEGA is not installed in $Config."
+        Write-Output "VEGA is not installed in $Config as the Task $Name."
         exit 0
     }
-    $r = Fleet @('--config', $Config, 'delete', 'task', 'vega')
+    $r = Fleet @('--config', $Config, 'delete', 'task', $Name)
     if ($r.Code -ne 0) { Die $r.Err.Trim() }
-    Write-Output "Removing the Task vega from ${Config}."
+    Write-Output "Removing the Task $Name from ${Config}."
     Write-Output 'fleet up releases its session once its agent is at rest: finish or exit it in thurbox.'
     Write-Output 'Its worker Tasks keep running; this checkout stays.'
     exit 0
@@ -181,6 +188,7 @@ if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts
 
 $workspaceDir = Join-Path $here 'workspace'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $here 'tasks/vega.json') | ConvertFrom-Json
+$manifest.metadata.name = $Name
 $manifest.spec.harness = $Harness
 $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::Absolute).AbsoluteUri)
 $wanted = [ordered]@{ FLEET_CONFIG = $Config }
@@ -221,7 +229,7 @@ if ($vega) {
         $waitsFor = if ($released) { $released.message } else { 'fleet up has not released its session yet' }
         $why = "VEGA is still being removed from ${Config}: $waitsFor."
         if ($released.reason -eq 'SessionBusy') {
-            $why += "`n  Open the session vega in thurbox, let it finish or exit its agent."
+            $why += "`n  Open the session $Name in thurbox, let it finish or exit its agent."
         }
         if (-not (Test-FleetUp)) {
             $why += "`n  fleet up is not running: start it, or thurbox, so it can release the session."
@@ -249,7 +257,7 @@ if ($vega) {
         if ($profiled) { Remove-Item -LiteralPath $profiled }
         Die $r.Err.Trim()
     }
-    Write-Output "Installed VEGA in ${Config}: the Task vega runs $Harness in $workspaceDir."
+    Write-Output "Installed VEGA in ${Config}: the Task $Name runs $Harness in $workspaceDir."
     if ($Harness -cne $workers) { Write-Output "Its workers run $workers." }
 }
 if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
@@ -258,9 +266,15 @@ if ($profiled) { Write-Output "Added the harness profile $profiled." }
 Write-Output ''
 Write-Output 'Talk to VEGA:'
 if ($named) { Write-Output "  `$env:FLEET_CONFIG = '$Config'" }
-if ($Harness -ceq 'vega') { Write-Output '  vega open                     # from any terminal; ctrl+] or F12 leaves it running' }
-Write-Output '  thurbox                       # VEGA is the session vega'
-Write-Output '  fleet send vega "MESSAGE"     # or queue a message for it'
+if ($Harness -ceq 'vega') {
+    if ($Name -ceq 'vega') {
+        Write-Output '  vega open                     # from any terminal; ctrl+] or F12 leaves it running'
+    } else {
+        Write-Output "  vega --task $Name open         # from any terminal; ctrl+] or F12 leaves it running"
+    }
+}
+Write-Output "  thurbox                       # VEGA is the session $Name"
+Write-Output "  fleet send $Name `"MESSAGE`"     # or queue a message for it"
 if (Test-FleetUp) {
     if ($added) { Write-Output 'Restart fleet up to follow changes on the new forge hosts.' }
 } else {

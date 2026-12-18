@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['sh', 'bash', 'env', 'cat', 'grep', 'sed', 'mkdir', 'mv', 'cp', 'rm', 'dirname',
          'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'chmod', 'cmp', 'ls']
-PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall'}
+PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall',
+            '--name': '-Name'}
 THURSTACK = ('thurstack', 'fleet-worker')
 
 
@@ -90,9 +91,9 @@ class Sandbox:
             self.case.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
-    def task(self, config=None):
+    def task(self, config=None, name='vega'):
         result = subprocess.run([str(self.case.fleet), '--config', str(config or self.config),
-                                 'get', 'task', 'vega'], text=True, capture_output=True,
+                                 'get', 'task', name], text=True, capture_output=True,
                                 timeout=60, env=self.env(), cwd=self.dir)
         return json.loads(result.stdout) if result.returncode == 0 else None
 
@@ -353,6 +354,30 @@ class Install(unittest.TestCase):
         box.add_thurstack('.claude/skills')
         box.run('--config', str(box.config), '--harness', 'claude')
         self.assertEqual(box.task()['spec']['harness'], 'claude')
+
+    def test_a_second_vega_installs_beside_the_first_under_its_own_name(self):
+        box = Sandbox(self)
+        box.run('--config', str(box.config), '--harness', 'codex')
+        out = box.run('--config', str(box.config), '--harness', 'codex', '--name', 'vega-next').stdout
+        self.assertIn('the Task vega-next runs codex', out)
+        self.assertIn('fleet send vega-next', out)
+        self.assertIn('the session vega-next', out)
+        self.assertEqual(box.task(name='vega-next')['spec'], box.task()['spec'])
+        again = box.run('--config', str(box.config), '--harness', 'codex', '--name', 'vega-next')
+        self.assertIn('already installed', again.stdout)
+
+        box.run('--uninstall', '--config', str(box.config), '--name', 'vega-next')
+        self.assertIsNotNone(box.task(name='vega-next')['metadata'].get('deletionTimestamp'))
+        self.assertIsNone(box.task()['metadata'].get('deletionTimestamp'))
+
+    def test_a_name_fleet_would_refuse_is_refused_before_anything_is_written(self):
+        box = Sandbox(self)
+        before = box.config.read_text()
+        result = box.run('--config', str(box.config), '--harness', 'codex', '--name', 'Vega_2',
+                         check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("'Vega_2' is not a Fleet Task name", result.stderr)
+        self.assertEqual(box.config.read_text(), before)
 
     def test_uninstall_without_vega_does_nothing(self):
         box = Sandbox(self)
