@@ -402,20 +402,24 @@ impl Model {
             span(tones.needs(), "esc"),
             span(tones.text(), " deny"),
         ];
+        let room = self.w.saturating_sub(3);
         let pause = if self.hint && whole {
             span(
                 tones.needs(),
-                "That key came too soon: wait, then press y again.",
+                cut("That key did not count: wait, then press y or n.", room),
             )
         } else if self.hint {
             span(
                 tones.needs(),
-                "That key came too soon: wait, then press n again.",
+                cut("That key did not count: wait, then press n to deny.", room),
             )
         } else {
             span(
                 tones.muted(),
-                "Keys count after a short pause. A paste never approves.",
+                cut(
+                    "Keys count after a short pause. A paste never approves.",
+                    room,
+                ),
             )
         };
         let keys = if whole && self.allowing.is_some() {

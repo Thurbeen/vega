@@ -629,15 +629,15 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
     );
     let view = show(&mut model, 120, 34);
     assert!(
-        view.contains("That key came too soon: wait, then press y again."),
+        view.contains("That key did not count: wait, then press y or n."),
         "{view}"
     );
-    assert!(!view.contains("A key or a click"), "{view}");
+    assert!(!view.contains("Keys count after a short pause"), "{view}");
 
     let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
     model.update_at(read, shown + 9 * HOUR);
     let view = show(&mut model, 120, 34);
-    assert!(!view.contains("wait a moment"), "{view}");
+    assert!(!view.contains("too soon"), "{view}");
     model.update_at(Msg::Tick, shown + 9 * HOUR);
     assert_eq!(agent.decided(), [true]);
 }
@@ -2007,5 +2007,57 @@ fn the_list_of_needs_takes_the_cursor_and_a_long_restore_line_ends_in_an_ellipsi
         !reversed(&choosing),
         "the input keeps its cursor while the list of needs has focus:\n{}",
         rows(&choosing).join("\n")
+    );
+}
+
+#[test]
+fn a_refused_key_on_a_permission_card_never_steers_you_to_allow() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "touch x"));
+    draw(&mut model, 120, 34);
+    model.update(letter('x'));
+    model.update(Msg::Tick);
+    let view = show(&mut model, 120, 34);
+    assert!(
+        view.contains("That key did not count: wait, then press y or n."),
+        "{view}"
+    );
+    assert!(!view.contains("press y again"), "{view}");
+    assert!(recorder.decided().is_empty());
+}
+
+#[test]
+fn the_conversation_records_a_denial_and_says_when_more_lines_ran() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "\necho ok\nrm -rf ~"));
+    draw(&mut model, 120, 34);
+    model.update(letter('n'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [false]);
+    let last = model.log().last().expect("a record");
+    assert_eq!(last.text, "You denied Bash: echo ok …");
+}
+
+#[test]
+fn a_permission_card_at_44_by_14_keeps_the_input_and_cuts_its_lines_with_an_ellipsis() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "touch x"));
+    let rows = rows(&draw(&mut model, 44, 14));
+    assert!(
+        rows.iter().any(|row| row.contains('❯')),
+        "{}",
+        rows.join("\n")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("Keys count after a short pause. A paste …")),
+        "{}",
+        rows.join("\n")
     );
 }
