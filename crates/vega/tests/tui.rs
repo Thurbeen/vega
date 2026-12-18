@@ -1032,7 +1032,9 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         model
             .log()
             .iter()
-            .any(|line| line.text.contains("2 messages from Fleet wait")),
+            .any(|line| line.text.starts_with(
+                "2 messages from Fleet wait for a turn that works: VEGA tries again in 10 s, or after a turn you type that works."
+            )),
         "messages wait after a failed turn without a word"
     );
     let late = model.update(Msg::Told("kept by an older vega".to_owned()));
@@ -1047,23 +1049,29 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         proofs(&started).is_empty() && agent.sent()[0].contains("kept by an older vega"),
         "a failed turn lost the message, or a proof that arrived late was not kept: {started:?}"
     );
-    model.update(failed());
+    let failed_at = Instant::now();
+    model.update_at(failed(), failed_at);
     for arrival in 1..=4 {
         model.update(Msg::FleetMessage(format!("arrival {arrival}")));
-        assert!(
-            agent.sent().len() == 1 + arrival
-                && agent.sent()[arrival].contains("kept by an older vega"),
-            "arrival {arrival}: a new message from Fleet did not offer the waiting one again: {:?}",
-            agent.sent()
-        );
-        model.update(failed());
     }
+    assert_eq!(
+        agent.sent().len(),
+        1,
+        "a burst of new messages from Fleet spent the waiting one's tries"
+    );
+    model.update_at(Msg::Tick, failed_at + Duration::from_secs(10));
+    assert!(
+        agent.sent().len() == 2 && agent.sent()[1].contains("kept by an older vega"),
+        "the waiting message was not tried again after 10 s: {:?}",
+        agent.sent()
+    );
+    model.update(failed());
     assert!(
         !model
             .log()
             .iter()
-            .any(|line| line.text.contains("is dropped")),
-        "an agent that fails every turn cost a message"
+            .any(|line| line.text.contains("is set aside")),
+        "a message was set aside before its third failed turn"
     );
     drop(model);
 
@@ -1090,7 +1098,7 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         model
             .log()
             .iter()
-            .any(|line| line.text.contains("is dropped")),
+            .any(|line| line.text.contains("is set aside unread")),
         "a message that fails every turn blocks the rest without a word"
     );
     model.update(letter('k'));
@@ -1106,6 +1114,72 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
                 .is_some_and(|sent| sent.contains("second")),
         "the message behind it never came: {:?}",
         agent.sent()
+    );
+}
+
+#[test]
+fn when_every_turn_fails_and_nobody_types_the_messages_behind_still_reach_the_agent() {
+    let desk = bare_desk();
+    std::fs::create_dir_all(desk.home("home")).expect("a home");
+    std::fs::write(
+        desk.home("home").join("from-fleet.json"),
+        r#"["the bad one", "the next one"]"#,
+    )
+    .expect("a queue");
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let agent = Recorder::default();
+    model.update(Msg::AgentStarted(Box::new(agent.clone())));
+    let start = Instant::now();
+    let mut clock = start;
+    let mut last_try = start;
+    let mut tried = Vec::new();
+    while agent.sent().len() > tried.len() && clock < start + 24 * HOUR {
+        tried = agent.sent();
+        model.update_at(
+            Msg::Agent(Event::Failed {
+                text: "the model is overloaded".to_owned(),
+                session: String::new(),
+            }),
+            clock,
+        );
+        while agent.sent().len() == tried.len() && clock < start + 24 * HOUR {
+            clock += Duration::from_secs(1);
+            model.update_at(Msg::Tick, clock);
+        }
+        if agent.sent().len() > tried.len() {
+            last_try = clock;
+        }
+    }
+    let sent = agent.sent();
+    let offered = |text: &str| sent.iter().filter(|turn| turn.contains(text)).count();
+    assert!(
+        offered("the bad one") == 3 && offered("the next one") == 3,
+        "a message that fails every turn holds the rest: {} tries of the bad one, {} of the next",
+        offered("the bad one"),
+        offered("the next one")
+    );
+    assert!(
+        last_try - start == Duration::from_secs(70),
+        "the retries did not wait 10 s, then 20 s, then 10 s before the next message: the last try came after {:?}",
+        last_try - start
+    );
+    let aside: Vec<&str> = model
+        .log()
+        .iter()
+        .filter(|line| line.text.contains("is set aside unread"))
+        .map(|line| line.text.as_str())
+        .collect();
+    assert!(
+        aside.len() == 2 && aside[0].contains("the bad one") && aside[1].contains("the next one"),
+        "a message set aside is not shown to the user: {aside:?}"
+    );
+    let kept =
+        std::fs::read_to_string(desk.home("home").join("from-fleet.json")).expect("the queue file");
+    assert_eq!(
+        kept.trim(),
+        "[]",
+        "a message set aside is still in the queue"
     );
 }
 

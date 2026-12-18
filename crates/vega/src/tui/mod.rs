@@ -249,8 +249,7 @@ pub struct Model {
     reading: Option<Waiting>,
     retold: u8,
     refused: u8,
-    held: bool,
-    worked: bool,
+    held_until: Option<Instant>,
     pasted: String,
     opening: bool,
     hidden: bool,
@@ -328,8 +327,7 @@ impl Model {
             reading: None,
             retold: 0,
             refused: 0,
-            held: false,
-            worked: false,
+            held_until: None,
             pasted: String::new(),
             opening: false,
             hidden: false,
@@ -379,7 +377,7 @@ impl Model {
             Msg::Role(role, note) => self.on_role(role, note),
             Msg::AgentStarted(agent) => {
                 self.agent = Some(agent);
-                self.held = false;
+                self.held_until = None;
                 self.pump();
             }
             Msg::Told(text) => self.on_told(&text),
@@ -484,6 +482,7 @@ impl Model {
             Screen::Main => {}
         }
         self.settle_allow(now);
+        self.retry_when_due(now);
         if self.moving() || self.screen != before {
             self.dirty = true;
         }
