@@ -167,6 +167,22 @@ fn one_window_holds_the_home_and_a_leftover_lock_file_blocks_nobody() {
 }
 
 #[test]
+fn a_window_that_takes_the_home_later_reads_what_the_first_one_was_given() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let mut first = Home::open(dir.path()).expect("the home opens");
+    let mut second = Home::open(dir.path()).expect("the home opens twice");
+    assert!(first.lock() && !second.lock());
+    first
+        .queue()
+        .arrive("given to the first window")
+        .expect("kept");
+    drop(first);
+    assert!(second.lock(), "the home stayed taken");
+    let waiting: Vec<String> = second.waiting().into_iter().map(|w| w.text).collect();
+    assert_eq!(waiting, ["given to the first window"]);
+}
+
+#[test]
 fn the_home_keeps_the_profile_the_state_and_the_last_lines() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let mut home = Home::open(dir.path()).expect("the home opens");

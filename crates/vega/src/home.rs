@@ -135,21 +135,22 @@ impl Queue {
         written
     }
 
-    pub fn read(&self, text: &str) {
-        let mut held = self.held();
-        if let Some(at) = held.unread.iter().position(|unread| unread == text) {
-            held.unread.remove(at);
-        }
-    }
-
     pub fn kept(&self) -> Vec<Waiting> {
         self.held().kept.clone()
     }
 
-    pub fn keep(&self, texts: &[Waiting]) -> io::Result<()> {
+    fn keep(&self, texts: &[Waiting], read: Option<&str>) -> io::Result<()> {
         let mut held = self.held();
+        let at = read.and_then(|text| held.unread.iter().position(|unread| unread == text));
+        if let Some(at) = at {
+            held.unread.remove(at);
+        }
         held.kept = texts.to_vec();
         self.write(&held)
+    }
+
+    fn reload(&self) {
+        self.held().kept = read(&self.file).unwrap_or_default();
     }
 }
 
@@ -189,6 +190,7 @@ impl Home {
         match opened {
             Ok(file) if file.try_lock().is_ok() => {
                 self.lock = Some(file);
+                self.queue.reload();
                 true
             }
             _ => false,
@@ -220,7 +222,11 @@ impl Home {
     }
 
     pub fn save_waiting(&self, texts: &[Waiting]) -> io::Result<()> {
-        self.queue.keep(texts)
+        self.queue.keep(texts, None)
+    }
+
+    pub fn save_waiting_after_reading(&self, texts: &[Waiting], read: &str) -> io::Result<()> {
+        self.queue.keep(texts, Some(read))
     }
 
     pub fn transcript(&self) -> Vec<Line> {

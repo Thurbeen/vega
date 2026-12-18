@@ -374,6 +374,10 @@ impl Model {
     }
 
     fn keep_waiting(&mut self) {
+        self.keep_waiting_after(None);
+    }
+
+    fn keep_waiting_after(&mut self, read: Option<&str>) {
         if self.role != Some(Role::Task) {
             return;
         }
@@ -383,7 +387,12 @@ impl Model {
             .chain(self.from_fleet.iter())
             .cloned()
             .collect();
-        if let Err(why) = self.cfg.home.save_waiting(&texts) {
+        let home = &self.cfg.home;
+        let kept = match read {
+            Some(read) => home.save_waiting_after_reading(&texts, read),
+            None => home.save_waiting(&texts),
+        };
+        if let Err(why) = kept {
             let text = format!("What Fleet delivered could not be written to VEGA's home: {why}");
             self.say(Who::Error, &text);
         }
@@ -391,12 +400,11 @@ impl Model {
 
     pub(super) fn on_fleet_message(&mut self, text: &str) {
         self.say(Who::Note, &format!("From Fleet:\n{text}"));
-        self.cfg.home.queue().read(text);
         self.from_fleet.push_back(Waiting {
             text: text.to_owned(),
             told: false,
         });
-        self.keep_waiting();
+        self.keep_waiting_after(Some(text));
         self.held = false;
         self.pump();
         if !self.busy {
