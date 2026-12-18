@@ -527,6 +527,12 @@ class MissionControl(unittest.TestCase):
         run['metadata'] = {**run['metadata'], 'name': 'nightly-health-1'}
         run['spec']['dispatch'] = False
         self.apply(run)
+        elsewhere = {'apiVersion': 'fleet/v1alpha1', 'kind': 'Task',
+                     'metadata': {'name': 'vega-elsewhere',
+                                  'labels': {'vega.fleet.dev/by': 'vega-elsewhere'}},
+                     'spec': {**self.get('vega')['spec']}}
+        elsewhere['spec']['workspace'] = ['file:///another/clone/workspace']
+        self.apply(elsewhere)
         self.fleet('reconcile')
         self.assertEqual(self.get('fix-logout')['metadata']['labels']['gateway.fleet.dev/parent'],
                          'vega-next')
@@ -535,6 +541,8 @@ class MissionControl(unittest.TestCase):
             self.env['FLEET_TASK'] = me
             names = sorted(line.split()[0] for line in self.sh(digest).splitlines())
             self.assertEqual(names, mine)
+        self.assertEqual(self.get('vega-next')['metadata']['labels']['vega.fleet.dev/by'],
+                         'vega-next')
         rehydrate = next(b for b in sh_blocks(text('prompts/mission-control.md'))
                          if 'VEGA re-hydrate' in b)
         self.sh(rehydrate)

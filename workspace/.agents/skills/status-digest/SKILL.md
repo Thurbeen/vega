@@ -17,7 +17,7 @@ fleet list task --json | jq -r 'def clean: tostring | gsub("\\s"; "_"); (map(sel
 
 | Field | Meaning |
 | --- | --- |
-| `by:` | The VEGA a scheduled run belongs to. |
+| `by:` | The VEGA a scheduled run belongs to. The installer puts it on each Mission Control Task too, so no VEGA lists another. A run without it counts for every VEGA. |
 | `held` | `dispatch` is false: queued behind `after`, or waiting on the user. |
 | `request:` | The request, in the user's words. |
 | `after:` | Dispatch this Task when the named one concludes. |

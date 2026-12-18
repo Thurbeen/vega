@@ -72,8 +72,8 @@ Write the manifest with a JSON serializer to `dispatch/NAME.json` in this
 workspace, replacing every example value, and never echo the brief in a reply.
 
 - The two `gateway.fleet.dev/parent` labels, the value of your `FLEET_TASK`
-  and its uid, relay the worker's Questions, Comments, Drafts, Artifacts and result into
-  your inbox. `VEGA_UID` is
+  and its uid, relay the worker's Questions, Comments, Drafts, Artifacts and
+  result into your inbox. `VEGA_UID` is
   `fleet get task "$FLEET_TASK" | jq -r .metadata.uid`.
 - `thurstack.dev/playbook` names the playbook the brief picks; leave it out
   when the router picks.

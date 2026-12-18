@@ -363,6 +363,8 @@ class Install(unittest.TestCase):
         self.assertIn('fleet send vega-next', out)
         self.assertIn('the session vega-next', out)
         self.assertEqual(box.task(name='vega-next')['spec'], box.task()['spec'])
+        self.assertEqual(box.task(name='vega-next')['metadata']['labels']['vega.fleet.dev/by'],
+                         'vega-next')
         again = box.run('--config', str(box.config), '--harness', 'codex', '--name', 'vega-next')
         self.assertIn('already installed', again.stdout)
 

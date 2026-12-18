@@ -213,7 +213,7 @@ fi
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
 manifest=$(jq -c --arg name "$name" --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
 	--arg workers "$([ "$harness" != vega ] || printf '%s' "$workers")" \
-	'.metadata.name = $name | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
+	'.metadata.name = $name | .metadata.labels["vega.fleet.dev/by"] = $name | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
 	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end' \
 	"$here/tasks/vega.json")
 
