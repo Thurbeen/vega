@@ -59,8 +59,6 @@ fn two_vegas_on_one_store_each_see_only_their_own_children() {
 
     let (seeded, said) = vega_in(&config, &home, &[], &["--task", "vega-b", "seed"]);
     assert!(seeded, "{said}");
-    let (seeded, said) = vega_in(&config, &home, &[("VEGA_TASK", "vega-b")], &["seed"]);
-    assert!(seeded, "{said}");
 
     let b_children = children(&desk.client, "vega-b");
     assert_eq!(
@@ -99,6 +97,13 @@ fn a_task_name_fleet_would_refuse_is_refused_before_anything_runs() {
         assert!(!ran, "{bad}: {said}");
         assert!(said.contains("not a Fleet Task name"), "{bad}: {said}");
     }
+    let (ran, said) = vega_in(
+        &config,
+        &desk.home("home"),
+        &[("VEGA_TASK", "Vega")],
+        &["version"],
+    );
+    assert!(ran, "{said}");
 }
 
 #[test]

@@ -373,11 +373,12 @@ class Install(unittest.TestCase):
     def test_a_name_fleet_would_refuse_is_refused_before_anything_is_written(self):
         box = Sandbox(self)
         before = box.config.read_text()
-        result = box.run('--config', str(box.config), '--harness', 'codex', '--name', 'Vega_2',
-                         check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("'Vega_2' is not a Fleet Task name", result.stderr)
-        self.assertEqual(box.config.read_text(), before)
+        for bad in ['Vega_2', 'vega\nnext', 'vega-', 'v' * 254]:
+            result = box.run('--config', str(box.config), '--harness', 'codex', '--name', bad,
+                             check=False)
+            self.assertNotEqual(result.returncode, 0, bad)
+            self.assertIn(f"'{bad}' is not a Fleet Task name", result.stderr)
+            self.assertEqual(box.config.read_text(), before)
 
     def test_uninstall_without_vega_does_nothing(self):
         box = Sandbox(self)

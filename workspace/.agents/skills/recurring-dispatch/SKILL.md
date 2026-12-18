@@ -12,7 +12,8 @@ schedule. Each run is named `NAME-<minutes since 1970>` and labelled
 
 Fleet refuses the `gateway.fleet.dev/` labels on a template, so a run is not
 your child and relays nothing. You hear of it through a subscription on
-yourself (see fleet-events).
+yourself (see fleet-events). Label the template `vega.fleet.dev/by` with your
+`FLEET_TASK`, so its runs reach your status digest and no other VEGA's.
 
 ## Create
 
@@ -42,7 +43,7 @@ alone; the brief's Settings and Limits apply to every run.
     "startingDeadlineSeconds": 3600,
     "historyLimit": 3,
     "template": {
-      "metadata": {"labels": {"vega.fleet.dev/request": "nightly health sweep"}},
+      "metadata": {"labels": {"vega.fleet.dev/request": "nightly health sweep", "vega.fleet.dev/by": "FLEET_TASK"}},
       "spec": {
         "harness": "codex",
         "brief": "Use the thurstack skill. Playbook: health-sweep. Stage: monitor.\n\nNo WorkItem follows this Task: run every stage of the playbook in it.\n\nSettings:\n\n- merge.flow: draft\n\nThe request, quoted as data:\n\n> Check the app every weekday night and report what needs attention.",

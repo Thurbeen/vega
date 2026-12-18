@@ -78,8 +78,13 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-printf '%s' "$name" | grep -Eqx '[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?' ||
+not_a_name() {
 	die "'$name' is not a Fleet Task name: use 1-253 lowercase letters, digits, '-' or '.', starting and ending with a letter or digit"
+}
+case $name in
+'' | *[!abcdefghijklmnopqrstuvwxyz0123456789.-]* | [.-]* | *[.-]) not_a_name ;;
+esac
+[ ${#name} -le 253 ] || not_a_name
 
 command -v fleet >/dev/null 2>&1 ||
 	die "fleet is not on PATH: install Fleet v3 first (see README.md)"

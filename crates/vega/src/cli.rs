@@ -85,16 +85,16 @@ fn in_task() -> Option<String> {
 
 pub fn run(args: &[String]) -> Result<String, String> {
     let asked = parse(args)?;
-    let task = paths::task_name(in_task(), asked.task.clone())?;
+    let task = || paths::task_name(in_task(), asked.task.clone());
     let command = asked.words.first().map(String::as_str);
     match command {
         Some("version") => Ok(format!("vega {}", version())),
-        None | Some("run" | "setup") => screen(asked, task),
-        Some("where") => Ok(client()?.where_am_i(&task, in_task().as_deref()).1),
-        Some("seed") => seed(&task, asked.words.get(1).map(String::as_str)),
+        None | Some("run" | "setup") => screen(task()?, asked),
+        Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
+        Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
         Some("logo") => show_logo(&asked.words[1..], asked.still),
-        Some("open") => open(&task),
+        Some("open") => open(&task()?),
         Some(other) => Err(format!("unknown command: {other}")),
     }
 }
@@ -199,7 +199,7 @@ fn seed(task: &str, kind: Option<&str>) -> Result<String, String> {
     ))
 }
 
-fn screen(asked: Asked, task: String) -> Result<String, String> {
+fn screen(task: String, asked: Asked) -> Result<String, String> {
     let resume = match asked.words.first().map(String::as_str) {
         Some("run") => asked.resume,
         _ => String::new(),

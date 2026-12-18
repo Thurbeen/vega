@@ -52,7 +52,7 @@ function Fleet([string[]]$Arguments, [string]$Stdin) {
     [pscustomobject]@{ Code = $p.ExitCode; Out = $out; Err = $err.Result }
 }
 
-if ($Name -cnotmatch '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$') {
+if ($Name -cnotmatch '\A[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\z') {
     Die "'$Name' is not a Fleet Task name: use 1-253 lowercase letters, digits, '-' or '.', starting and ending with a letter or digit"
 }
 

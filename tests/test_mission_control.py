@@ -521,17 +521,20 @@ class MissionControl(unittest.TestCase):
         self.apply(self.worker('fix-login', True))
         self.env['FLEET_TASK'] = 'vega-next'
         self.apply(self.worker('fix-logout', True))
+        skill = text('.agents/skills/recurring-dispatch/SKILL.md')
+        template = self.filled(next(r for r in json_blocks(skill) if r['kind'] == 'CronTask'))
+        run = {'apiVersion': 'fleet/v1alpha1', 'kind': 'Task', **template['spec']['template']}
+        run['metadata'] = {**run['metadata'], 'name': 'nightly-health-1'}
+        run['spec']['dispatch'] = False
+        self.apply(run)
         self.fleet('reconcile')
         self.assertEqual(self.get('fix-logout')['metadata']['labels']['gateway.fleet.dev/parent'],
                          'vega-next')
         digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
-        for me, mine, theirs in [('vega', 'fix-login', 'fix-logout'),
-                                 ('vega-next', 'fix-logout', 'fix-login')]:
+        for me, mine in [('vega', ['fix-login']), ('vega-next', ['fix-logout', 'nightly-health-1'])]:
             self.env['FLEET_TASK'] = me
-            names = [line.split()[0] for line in self.sh(digest).splitlines()]
-            self.assertIn(mine, names)
-            self.assertNotIn(theirs, names)
-            self.assertNotIn(me, names)
+            names = sorted(line.split()[0] for line in self.sh(digest).splitlines())
+            self.assertEqual(names, mine)
         rehydrate = next(b for b in sh_blocks(text('prompts/mission-control.md'))
                          if 'VEGA re-hydrate' in b)
         self.sh(rehydrate)
