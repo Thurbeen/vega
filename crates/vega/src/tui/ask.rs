@@ -118,11 +118,7 @@ impl Form {
 
     pub(super) fn type_text(&mut self, text: &str) {
         self.hint = None;
-        let line: String = text
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
-        self.typed.push_str(&line);
+        self.typed.push_str(&clean(text));
     }
 
     pub(super) fn backspace(&mut self) {
@@ -169,7 +165,9 @@ impl Form {
     }
 
     pub(super) fn unknown(&mut self) {
-        self.hint = Some(if self.ask().several {
+        self.hint = Some(if self.typing {
+            "type your answer · enter sends it · esc goes back"
+        } else if self.ask().several {
             "press a number, space or enter"
         } else {
             "press a number or enter"
@@ -178,7 +176,9 @@ impl Form {
 
     pub(super) fn confirm(&mut self) -> Step {
         let typed = self.typed.trim().to_owned();
-        if self.cursor == self.other() && !self.typing {
+        let ticked = self.ticked.iter().any(|ticked| *ticked);
+        let ready = !typed.is_empty() || self.ask().several && ticked;
+        if self.cursor == self.other() && !self.typing && !ready {
             self.start_typing();
             return Step::Stay;
         }
@@ -194,14 +194,14 @@ impl Form {
                 .filter(|(_, ticked)| **ticked)
                 .map(|(choice, _)| choice)
                 .collect()
-        } else if self.typing {
+        } else if self.typing || self.cursor == self.other() {
             Vec::new()
         } else {
             vec![&ask.options[self.cursor]]
         };
         let mut labels: Vec<String> = picked.iter().map(|choice| choice.label.clone()).collect();
         let mut said: Vec<String> = picked.iter().map(|choice| shown(choice).0).collect();
-        if !typed.is_empty() && (self.typing || ask.several) {
+        if !typed.is_empty() && (self.typing || ask.several || self.cursor == self.other()) {
             labels.push(typed.clone());
             said.push(clean(&typed));
         }
@@ -224,7 +224,8 @@ impl Form {
 
     pub(super) fn body(&self, tones: Tones, wide: usize, room: usize) -> Vec<Line<'static>> {
         let ask = self.ask();
-        let hint = usize::from(self.hint.is_some());
+        let hints: Vec<String> = self.hint.map(|hint| wrap(hint, wide)).unwrap_or_default();
+        let hint = hints.len();
         let mut head: Vec<Line<'static>> = Vec::new();
         let title_room = room.saturating_sub(hint + 2).max(1);
         let mut title = wrap(&titled(ask), wide);
@@ -260,9 +261,11 @@ impl Form {
         }
         let mut lines = head;
         lines.extend(rows.into_iter().map(|(_, line)| line));
-        if let Some(hint) = self.hint {
-            lines.push(Line::from(span(tones.needs(), hint)));
-        }
+        lines.extend(
+            hints
+                .into_iter()
+                .map(|hint| Line::from(span(tones.needs(), hint))),
+        );
         lines
     }
 
@@ -337,18 +340,18 @@ impl Form {
                 rows.push((index, line));
             }
         }
-        rows.push((self.other(), self.other_row(tones)));
+        rows.push((self.other(), self.other_row(tones, wide)));
         rows
     }
 
-    fn other_row(&self, tones: Tones) -> Line<'static> {
+    fn other_row(&self, tones: Tones, wide: usize) -> Line<'static> {
         let ask = self.ask();
         let here = self.cursor == self.other();
         if self.typing {
             return Line::from(vec![
                 span(tones.needs(), "› "),
                 span(tones.bold(), "Your answer: "),
-                span(tones.text(), self.typed.clone()),
+                span(tones.text(), tail(&self.typed, wide.saturating_sub(16))),
                 span(tones.needs(), "▏"),
             ]);
         }
@@ -406,4 +409,22 @@ impl Form {
         ];
         Line::from(span(tones.text(), hints(&parts, wide)))
     }
+}
+
+fn tail(text: &str, room: usize) -> String {
+    if width(text) <= room {
+        return text.to_owned();
+    }
+    let mut kept: Vec<char> = Vec::new();
+    let mut used = 1;
+    for c in text.chars().rev() {
+        let wide = width(&c.to_string());
+        if used + wide > room {
+            break;
+        }
+        used += wide;
+        kept.push(c);
+    }
+    kept.reverse();
+    format!("…{}", kept.into_iter().collect::<String>())
 }

@@ -177,6 +177,10 @@ impl Model {
                 form.stop_typing();
                 Step::Stay
             }
+            KeyCode::Up | KeyCode::Down if form.typing() => {
+                form.unknown();
+                Step::Stay
+            }
             KeyCode::Up => {
                 form.step(-1);
                 Step::Stay
