@@ -29,8 +29,13 @@ fn written(key: &KeyEvent) -> Option<char> {
     }
 }
 
-fn words(text: &str) -> Vec<&str> {
-    text.split_whitespace().collect()
+fn breaks_line(key: &KeyEvent) -> bool {
+    let held = KeyModifiers::SHIFT | KeyModifiers::ALT;
+    key.code == KeyCode::Enter && key.modifiers.intersects(held) || chord(key, 'j')
+}
+
+fn ends_line(key: &KeyEvent, input: &Input) -> bool {
+    key.code == KeyCode::Enter && input.ends_in_backslash()
 }
 
 impl Model {
@@ -127,7 +132,6 @@ impl Model {
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         self.input.insert(&text);
-        self.pasted.push_str(&text);
     }
 
     fn approval_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
@@ -315,7 +319,18 @@ impl Model {
             KeyCode::PageDown => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
+            _ if breaks_line(&key) => self.input.break_line(),
+            _ if ends_line(&key, &self.input) => {
+                self.input.backspace();
+                self.input.break_line();
+            }
             KeyCode::Enter => self.send_typed(),
+            KeyCode::Up => {
+                self.input.up();
+            }
+            KeyCode::Down => {
+                self.input.down();
+            }
             _ => self.edit(key),
         }
     }
@@ -332,12 +347,7 @@ impl Model {
     }
 
     fn send_typed(&mut self) {
-        let mut text = self.input.value().trim().to_owned();
-        let raw = std::mem::take(&mut self.pasted);
-        let raw = raw.trim();
-        if !raw.is_empty() && words(raw) == words(&text) {
-            text = raw.to_owned();
-        }
+        let text = self.input.value().trim().to_owned();
         if self.agent.is_none() && self.role == Some(Role::Reader) && !text.is_empty() {
             self.say(
                 Who::Note,
@@ -347,7 +357,6 @@ impl Model {
             return;
         }
         if self.agent.is_none() && self.down && !text.is_empty() {
-            self.pasted = raw.to_owned();
             self.say(
                 Who::Note,
                 "No agent is running here, so nothing was sent. Start VEGA again to talk.",

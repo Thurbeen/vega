@@ -14,7 +14,8 @@ use crate::text::{clean, clean_lines};
 
 const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
 const HEAD: usize = 2;
-const FOOT: usize = 3;
+const FOOT_UNDER_CARD: usize = 3;
+const LEAST_SAID: usize = 3;
 const WIDE_ENOUGH: usize = 44;
 const TALL_ENOUGH: usize = 14;
 const PERMISSION_FRAME: usize = 5;
@@ -50,6 +51,12 @@ impl Model {
         }
         let area = frame.area();
         (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
+        let input_room = if self.perms.is_empty() {
+            self.h.saturating_sub(HEAD + 2 + LEAST_SAID)
+        } else {
+            1
+        };
+        self.input.fit(input_room);
         if self.screen == Screen::Plan {
             self.want_pictures();
         }
@@ -367,7 +374,7 @@ impl Model {
         let tones = self.tones;
         let wide = self.w.saturating_sub(6);
         if let Some(form) = &asked.form {
-            let room = self.h.saturating_sub(HEAD + FOOT + 5).max(2);
+            let room = self.h.saturating_sub(HEAD + FOOT_UNDER_CARD + 5).max(2);
             return Some((form.body(tones, wide, room), true));
         }
         let mut lines: Vec<Line<'static>> = Vec::new();
@@ -382,7 +389,7 @@ impl Model {
         );
         let room = self
             .h
-            .saturating_sub(HEAD + FOOT + PERMISSION_FRAME + CONVERSATION_KEPT)
+            .saturating_sub(HEAD + FOOT_UNDER_CARD + PERMISSION_FRAME + CONVERSATION_KEPT)
             .max(1);
         if lines.len() > room {
             let more = lines.len() - room + 1;
@@ -510,17 +517,17 @@ impl Model {
             _ => 4,
         };
         let asked = self.perm_body().map_or(0, |(body, _)| body.len() + frame);
-        let fixed = HEAD + FOOT + asked;
-        if asked > 0 && fixed + status.len() > self.h {
+        let fixed = HEAD + 2 + self.input.rows() + asked;
+        let least = if asked > 0 { 0 } else { LEAST_SAID };
+        if fixed + least + status.len() > self.h {
             status.clear();
         }
-        let least = if asked > 0 { 0 } else { 3 };
         let body = self.h.saturating_sub(fixed + status.len()).max(least);
         let card = self.card(HEAD + body + status.len());
         Layout { body, status, card }
     }
 
-    fn foot(&self) -> [Line<'static>; 3] {
+    fn foot(&self) -> Vec<Line<'static>> {
         let tones = self.tones;
         let keys: &[(&str, u8)] = if self.side_focus {
             &[
@@ -560,17 +567,16 @@ impl Model {
             hints(keys, self.w.saturating_sub(used + 1)),
         ));
         let room = self.w.saturating_sub(8).max(10);
-        let mut typed = self.input.view(tones, room);
+        let mut typed = self.input.view_lines(tones, room);
         if self.side_focus {
-            for part in &mut typed {
+            for part in typed.iter_mut().flat_map(|line| line.spans.iter_mut()) {
                 part.style = part.style.remove_modifier(Modifier::REVERSED);
             }
         }
-        [
-            Line::from(span(tones.muted(), "─".repeat(self.w))),
-            indent("  ", Line::from(typed)),
-            Line::from(last),
-        ]
+        let mut out = vec![Line::from(span(tones.muted(), "─".repeat(self.w)))];
+        out.extend(typed.into_iter().map(|line| indent("  ", line)));
+        out.push(Line::from(last));
+        out
     }
 
     pub(super) fn main_frame(&self) -> Drawn {
@@ -609,13 +615,16 @@ impl Model {
         out.extend(self.foot());
         if idle {
             let x = 2 + self.input.prompt_width();
-            zones.push(Zone {
-                y: y + 1,
-                x,
-                wide: self.w.saturating_sub(x),
-                act: Act::Type,
-            });
-            buttons(&out[y + 2], y + 2, &mut zones);
+            let rows = self.input.rows();
+            for row in 0..rows {
+                zones.push(Zone {
+                    y: y + 1 + row,
+                    x,
+                    wide: self.w.saturating_sub(x),
+                    act: Act::Type(row),
+                });
+            }
+            buttons(&out[y + 1 + rows], y + 1 + rows, &mut zones);
         }
         (out, zones)
     }

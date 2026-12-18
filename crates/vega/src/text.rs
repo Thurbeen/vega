@@ -10,6 +10,12 @@ pub fn clean_lines(s: &str) -> String {
     strip(s, true)
 }
 
+pub fn clean_typed(s: &str) -> String {
+    s.chars()
+        .filter(|c| matches!(c, '\n' | '\t') || !unsafe_to_show(*c))
+        .collect()
+}
+
 pub fn tidy(s: &str) -> String {
     let lines: Vec<String> = clean_lines(s).lines().map(tidy_line).collect();
     let first = lines.iter().position(|line| !line.is_empty());
