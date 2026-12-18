@@ -21,7 +21,13 @@ What it does:
   stopped. Enter at every step ends in a working VEGA.
 
 A tool permission is granted only by a key you type, after a pause. A paste
-never approves. What a worker or Fleet writes is shown and handed to the model
+never approves. When the model asks you a question with choices (Claude's
+`AskUserQuestion`), VEGA shows the question itself, never a permission card:
+numbered options with their descriptions, `★ recommended` on the one the model
+suggests and `›` on the current one. `↑↓` or a digit moves, `space` ticks when
+several apply, `enter` answers and `esc` declines. Keys typed before the
+question was seen do not count. The answer goes back to the model and stays in
+the conversation. What a worker or Fleet writes is shown and handed to the model
 as quoted data.
 
 ## One VEGA
