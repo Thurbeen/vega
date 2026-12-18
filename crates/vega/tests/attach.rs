@@ -179,7 +179,7 @@ fn a_view_sizes_first_paints_the_screen_types_and_leaves_without_stopping_the_se
     let shown = terminal.screen().contents();
     assert_eq!(shown, "line one\nlintyped", "{shown:?}");
     assert_eq!(terminal.screen().cursor_position(), (1, 8));
-    assert_eq!(LEAVE_NAME, "ctrl+] or F12");
+    assert_eq!(LEAVE_NAME, "ctrl+] or alt+q");
 }
 
 #[test]
@@ -344,7 +344,31 @@ fn keys_are_sent_as_a_terminal_would_send_them() {
 }
 
 #[test]
-fn f12_leaves_too_for_keyboards_where_the_bracket_needs_altgr() {
+fn f12_belongs_to_the_pane_and_does_not_leave() {
+    let view = view(
+        &[
+            Down::Snapshot(snapshot()),
+            Down::Resized(Size { rows: 10, cols: 40 }),
+        ],
+        true,
+    );
+    view.keys
+        .send(typed(KeyCode::F(12), KeyModifiers::NONE))
+        .expect("the view listens");
+    view.keys
+        .send(typed(KeyCode::Char('q'), KeyModifiers::ALT))
+        .expect("the view listens");
+    let pumped = view.pumped.join().expect("the view ends");
+    assert_eq!(pumped.ended, Ok(()));
+    assert!(
+        sent(&view.up).contains(&Up::Input(b"\x1b[24~".to_vec())),
+        "F12 did not reach the pane: {:?}",
+        sent(&view.up)
+    );
+}
+
+#[test]
+fn alt_q_leaves_too_for_keyboards_where_the_bracket_needs_altgr() {
     let view = view(
         &[
             Down::Snapshot(snapshot()),
@@ -359,7 +383,7 @@ fn f12_leaves_too_for_keyboards_where_the_bracket_needs_altgr() {
         ))
         .expect("the view listens");
     view.keys
-        .send(typed(KeyCode::F(12), KeyModifiers::NONE))
+        .send(typed(KeyCode::Char('q'), KeyModifiers::ALT))
         .expect("the view listens");
     let pumped = view.pumped.join().expect("the view ends");
     assert_eq!(pumped.ended, Ok(()));

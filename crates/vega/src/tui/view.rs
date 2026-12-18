@@ -207,7 +207,7 @@ impl Model {
         let tones = self.tones;
         let mut lines = Vec::new();
         if self.log.is_empty() {
-            let hint = "Nothing said yet. Type below, or press ctrl+p when a worker needs you.";
+            let hint = "Nothing said yet. Type below, or press alt+n when a worker needs you.";
             for line in wrap(hint, wide.saturating_sub(1)) {
                 lines.push(Line::from(span(tones.muted(), line)));
             }
@@ -470,16 +470,16 @@ impl Model {
         } else if self.role == Some(Role::Reader) {
             &[
                 ("tab needs", 2),
-                ("ctrl+p open plan", 3),
-                ("F1 help", 1),
+                ("alt+n open plan", 3),
+                ("alt+h help", 1),
                 ("ctrl+c leave", 4),
             ]
         } else {
             &[
                 ("enter send", 0),
                 ("tab needs", 2),
-                ("ctrl+p open plan", 3),
-                ("F1 help", 1),
+                ("alt+n open plan", 3),
+                ("alt+h help", 1),
                 ("ctrl+c leave", 4),
             ]
         };
@@ -487,7 +487,7 @@ impl Model {
         match self.role {
             Some(Role::Reader) => last.push(span(
                 tones.needs(),
-                "reading only · ctrl+o opens the real VEGA · ",
+                "reading only · alt+r opens the real VEGA · ",
             )),
             Some(Role::Scratch) => last.push(span(tones.muted(), "scratch store · ")),
             Some(Role::Task) | None => {}

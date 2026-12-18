@@ -27,7 +27,7 @@ fn describe(task: &Task, before: Option<&String>) -> String {
                     clean(&artifact.label)
                 };
                 format!(
-                    "{name} asks about its {label} “{}”: ctrl+p opens it.",
+                    "{name} asks about its {label} “{}”: alt+n opens it.",
                     clean(&artifact.title)
                 )
             }
