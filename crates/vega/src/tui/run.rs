@@ -35,7 +35,7 @@ const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
 #[derive(Debug)]
 struct Line {
     _inbox: Option<Inbox>,
-    signals: Sender<(Signal, String, String)>,
+    signals: Sender<(Signal, String, Option<u64>)>,
     backlog: Arc<AtomicUsize>,
 }
 
@@ -94,9 +94,10 @@ impl Runner {
         let msgs = self.msgs.clone();
         let queue = link.queue.clone();
         let opened = Inbox::open(&link.home, move |text| {
-            let kept = queue.arrive(&text).is_ok();
-            if kept {
-                let _ = msgs.send(Msg::FleetMessage(text));
+            let arrived = queue.arrive(&text);
+            let kept = arrived.is_ok();
+            if let Ok(arrived) = arrived {
+                let _ = msgs.send(Msg::FleetMessage(arrived));
             }
             kept
         });
@@ -107,7 +108,7 @@ impl Runner {
         if taken {
             return None;
         }
-        let (signals, queued) = mpsc::channel::<(Signal, String, String)>();
+        let (signals, queued) = mpsc::channel::<(Signal, String, Option<u64>)>();
         let backlog = Arc::new(AtomicUsize::new(0));
         let (waiting, msgs) = (Arc::clone(&backlog), self.msgs.clone());
         let fleet = Arc::clone(&self.fleet);
@@ -116,7 +117,7 @@ impl Runner {
             env.push((inbox::ADDRESS.to_owned(), inbox.address().into()));
         }
         let started = thread::Builder::new().spawn(move || {
-            for (state, payload, prompt) in queued {
+            for (state, payload, receipt) in queued {
                 if state != Signal::Prompt {
                     waiting.fetch_sub(1, Ordering::Relaxed);
                     let _ = fleet.signal(state.name(), &payload, &env);
@@ -126,8 +127,8 @@ impl Runner {
                     .signal(state.name(), &payload, &env)
                     .or_else(|_| fleet.signal(state.name(), &payload, &env));
                 let _ = msgs.send(match told {
-                    Ok(()) => Msg::Told(prompt),
-                    Err(why) => Msg::Untold(prompt, why.to_string()),
+                    Ok(()) => Msg::Told(receipt),
+                    Err(why) => Msg::Untold(receipt, why.to_string()),
                 });
             }
         });
@@ -144,10 +145,10 @@ impl Runner {
         })
     }
 
-    fn signal(&self, state: Signal, session: &str, prompt: &str) {
+    fn signal(&self, state: Signal, session: &str, prompt: &str, receipt: Option<u64>) {
         let nobody = || {
             if state == Signal::Prompt {
-                let _ = self.msgs.send(Msg::Told(prompt.to_owned()));
+                let _ = self.msgs.send(Msg::Told(receipt));
             }
         };
         let Some(link) = &self.link else {
@@ -168,10 +169,10 @@ impl Runner {
         }
         let payload = serde_json::Value::Object(payload).to_string();
         if state == Signal::Prompt {
-            let _ = line.signals.send((state, payload, prompt.to_owned()));
+            let _ = line.signals.send((state, payload, receipt));
         } else if line.backlog.load(Ordering::Relaxed) < SIGNALS_KEPT {
             line.backlog.fetch_add(1, Ordering::Relaxed);
-            let _ = line.signals.send((state, payload, String::new()));
+            let _ = line.signals.send((state, payload, None));
         }
     }
 
@@ -234,7 +235,8 @@ impl Runner {
                 state,
                 session,
                 prompt,
-            } => self.signal(state, &session, &prompt),
+                receipt,
+            } => self.signal(state, &session, &prompt, receipt),
             Effect::Attach => self.off(|this| {
                 let argv = this.fleet.attach(&this.parent);
                 Some(Msg::Attached(argv.map_err(|why| why.to_string())))

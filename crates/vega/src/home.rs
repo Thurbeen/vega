@@ -55,6 +55,7 @@ pub struct Line {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(from = "Kept")]
 pub struct Waiting {
+    pub id: u64,
     pub text: String,
     pub told: bool,
 }
@@ -64,6 +65,8 @@ pub struct Waiting {
 enum Kept {
     Text(String),
     Whole {
+        #[serde(default)]
+        id: u64,
         text: String,
         #[serde(default)]
         told: bool,
@@ -73,8 +76,12 @@ enum Kept {
 impl From<Kept> for Waiting {
     fn from(kept: Kept) -> Self {
         match kept {
-            Kept::Text(text) => Self { text, told: false },
-            Kept::Whole { text, told } => Self { text, told },
+            Kept::Text(text) => Self {
+                id: 0,
+                text,
+                told: false,
+            },
+            Kept::Whole { id, text, told } => Self { id, text, told },
         }
     }
 }
@@ -97,18 +104,28 @@ pub struct Queue {
 #[derive(Debug, Default)]
 struct Held {
     kept: Vec<Waiting>,
-    unread: Vec<String>,
+    unread: Vec<Waiting>,
+    last: u64,
+}
+
+impl Held {
+    fn load(&mut self, file: &Path) {
+        self.kept = read(file).unwrap_or_default();
+        self.last = self.kept.iter().map(|w| w.id).fold(self.last, u64::max);
+        for unnumbered in self.kept.iter_mut().filter(|w| w.id == 0) {
+            self.last += 1;
+            unnumbered.id = self.last;
+        }
+    }
 }
 
 impl Queue {
     fn open(file: PathBuf) -> Self {
-        let kept = read(&file).unwrap_or_default();
+        let mut held = Held::default();
+        held.load(&file);
         Self {
             file,
-            held: Arc::new(Mutex::new(Held {
-                kept,
-                unread: Vec::new(),
-            })),
+            held: Arc::new(Mutex::new(held)),
         }
     }
 
@@ -117,40 +134,39 @@ impl Queue {
     }
 
     fn write(&self, held: &Held) -> io::Result<()> {
-        let unread = held.unread.iter().map(|text| Waiting {
-            text: text.clone(),
-            told: false,
-        });
-        let all: Vec<Waiting> = held.kept.iter().cloned().chain(unread).collect();
+        let all: Vec<Waiting> = held.kept.iter().chain(&held.unread).cloned().collect();
         write(&self.file, &all)
     }
 
-    pub fn arrive(&self, text: &str) -> io::Result<()> {
+    pub fn arrive(&self, text: &str) -> io::Result<Waiting> {
         let mut held = self.held();
-        held.unread.push(text.to_owned());
+        held.last += 1;
+        let arrived = Waiting {
+            id: held.last,
+            text: text.to_owned(),
+            told: false,
+        };
+        held.unread.push(arrived.clone());
         let written = self.write(&held);
         if written.is_err() {
             held.unread.pop();
         }
-        written
+        written.map(|()| arrived)
     }
 
     pub fn kept(&self) -> Vec<Waiting> {
         self.held().kept.clone()
     }
 
-    fn keep(&self, texts: &[Waiting], read: Option<&str>) -> io::Result<()> {
+    fn keep(&self, texts: &[Waiting], read: Option<u64>) -> io::Result<()> {
         let mut held = self.held();
-        let at = read.and_then(|text| held.unread.iter().position(|unread| unread == text));
-        if let Some(at) = at {
-            held.unread.remove(at);
-        }
+        held.unread.retain(|unread| Some(unread.id) != read);
         held.kept = texts.to_vec();
         self.write(&held)
     }
 
     fn reload(&self) {
-        self.held().kept = read(&self.file).unwrap_or_default();
+        self.held().load(&self.file);
     }
 }
 
@@ -225,7 +241,7 @@ impl Home {
         self.queue.keep(texts, None)
     }
 
-    pub fn save_waiting_after_reading(&self, texts: &[Waiting], read: &str) -> io::Result<()> {
+    pub fn save_waiting_after_reading(&self, texts: &[Waiting], read: u64) -> io::Result<()> {
         self.queue.keep(texts, Some(read))
     }
 

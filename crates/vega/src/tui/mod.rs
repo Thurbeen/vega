@@ -99,11 +99,11 @@ pub enum Msg {
     Board(Result<Loaded, String>),
     Role(Role, String),
     AgentStarted(Box<dyn Agent>),
-    Told(String),
-    Untold(String, String),
+    Told(Option<u64>),
+    Untold(Option<u64>, String),
     AgentFailed(String),
     Agent(core::Event),
-    FleetMessage(String),
+    FleetMessage(Waiting),
     Trouble(String),
     Attached(Result<Vec<String>, String>),
     Viewed(Result<(), String>),
@@ -159,6 +159,7 @@ pub enum Effect {
         state: Signal,
         session: String,
         prompt: String,
+        receipt: Option<u64>,
     },
     Attach,
     View(Vec<String>),
@@ -380,14 +381,14 @@ impl Model {
                 self.held_until = None;
                 self.pump();
             }
-            Msg::Told(text) => self.on_told(&text),
-            Msg::Untold(text, why) => self.on_untold(&text, &why),
+            Msg::Told(receipt) => self.on_told(receipt),
+            Msg::Untold(receipt, why) => self.on_untold(receipt, &why),
             Msg::AgentFailed(why) => {
                 self.say(Who::Error, &format!("The agent did not start: {why}"));
                 self.agent_down();
             }
             Msg::Agent(event) => self.on_agent(event, now),
-            Msg::FleetMessage(text) => self.on_fleet_message(&text),
+            Msg::FleetMessage(arrived) => self.on_fleet_message(arrived),
             Msg::Trouble(why) => self.say(Who::Error, &why),
             Msg::Attached(argv) => self.on_attached(argv),
             Msg::Viewed(ended) => self.on_viewed(ended),
@@ -405,11 +406,6 @@ impl Model {
             Msg::Browser(opened) => self.on_browser(opened),
             Msg::Picture { path, cols, rows } => self.on_picture(path, cols, rows),
         }
-        std::mem::take(&mut self.out)
-    }
-
-    pub fn queue_fleet_message(&mut self, text: &str) -> Vec<Effect> {
-        self.on_fleet_message(text);
         std::mem::take(&mut self.out)
     }
 

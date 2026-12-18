@@ -213,7 +213,7 @@ impl Model {
         }
         self.input.clear();
         self.say(Who::You, &text);
-        self.turn(&text, &text);
+        self.turn(&text, &text, None);
     }
 
     fn edit(&mut self, key: KeyEvent) {

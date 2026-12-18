@@ -258,7 +258,11 @@ fn a_view_sends_a_paste_and_a_new_size_and_keeps_what_is_not_for_it() {
     for msg in [
         Msg::Paste("two\nlines".to_owned()),
         Msg::Resize(100, 40),
-        Msg::FleetMessage("an invented message".to_owned()),
+        Msg::FleetMessage(vega::home::Waiting {
+            id: 1,
+            text: "an invented message".to_owned(),
+            told: false,
+        }),
         Msg::Remote(0, vega::tui::Remote::End),
         typed(KeyCode::Up, KeyModifiers::NONE),
         Msg::Stop(String::new()),
@@ -270,7 +274,7 @@ fn a_view_sends_a_paste_and_a_new_size_and_keeps_what_is_not_for_it() {
     assert!(
         matches!(
             &pumped.kept[..],
-            [Msg::Resize(100, 40), Msg::FleetMessage(text), Msg::Stop(_)] if text == "an invented message"
+            [Msg::Resize(100, 40), Msg::FleetMessage(arrived), Msg::Stop(_)] if arrived.text == "an invented message"
         ),
         "{:?}",
         pumped.kept
