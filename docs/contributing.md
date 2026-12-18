@@ -36,4 +36,6 @@ gh release upload TAG demo-out/vega-demo.mp4 demo-out/vega-demo.gif
 `.github/workflows/cd.yml` builds `vega` for Linux and Windows, packs
 each binary with the licence and the harness profile, and publishes them with
 checksums. A 0.x version is marked as a pre-release. The first release is
-started by hand with a version; later ones follow the commit types.
+started by hand with a version; later ones follow the commit types. While the
+version is 0.x, a breaking change gives the next minor (0.1.0 to 0.2.0), never
+1.0.0: release 1.0.0 by hand with that version.
