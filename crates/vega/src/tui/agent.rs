@@ -106,7 +106,7 @@ impl Model {
             Ok(options) => {
                 self.down = false;
                 self.out.push(Effect::StartAgent { name, options });
-                self.signal(Signal::Idle, "");
+                self.signal(Signal::Idle);
             }
             Err(why) => {
                 self.say(
@@ -127,7 +127,15 @@ impl Model {
         );
     }
 
-    pub(super) fn signal(&mut self, state: Signal, prompt: &str) {
+    pub(super) fn signal(&mut self, state: Signal) {
+        self.tell(state, "", None);
+    }
+
+    fn prove(&mut self, prompt: &str, receipt: Option<u64>) {
+        self.tell(Signal::Prompt, prompt, receipt);
+    }
+
+    fn tell(&mut self, state: Signal, prompt: &str, receipt: Option<u64>) {
         if self.role != Some(Role::Task) {
             return;
         }
@@ -143,6 +151,7 @@ impl Model {
             state,
             session,
             prompt: prompt.to_owned(),
+            receipt,
         });
     }
 
@@ -180,7 +189,7 @@ impl Model {
                 self.heard = true;
                 self.mode = clean(&mode);
                 self.keep_session(session);
-                self.signal(Signal::Idle, "");
+                self.signal(Signal::Idle);
             }
             Event::Text(text) => {
                 self.heard = true;
@@ -199,7 +208,7 @@ impl Model {
                 self.say(Who::Tool, &text);
             }
             Event::Permission { id, tool, detail } => {
-                self.signal(Signal::Blocked, "");
+                self.signal(Signal::Blocked);
                 if self.perms.is_empty() {
                     self.quiet_since = now;
                 }
@@ -246,7 +255,7 @@ impl Model {
         }
         self.pump();
         if !self.busy {
-            self.signal(Signal::Idle, "");
+            self.signal(Signal::Idle);
         }
     }
 
@@ -281,7 +290,7 @@ impl Model {
         self.say(Who::Error, &text);
     }
 
-    pub(super) fn turn(&mut self, text: &str, proof: &str) -> bool {
+    pub(super) fn turn(&mut self, text: &str, proof: &str, receipt: Option<u64>) -> bool {
         let Some(agent) = &mut self.agent else {
             return false;
         };
@@ -293,9 +302,9 @@ impl Model {
             Ok(()) => {
                 self.busy = true;
                 if !proof.is_empty() {
-                    self.signal(Signal::Prompt, proof);
+                    self.prove(proof, receipt);
                 }
-                self.signal(Signal::Working, "");
+                self.signal(Signal::Working);
                 true
             }
             Err(why) => {
@@ -343,35 +352,38 @@ impl Model {
         };
         let wrapped = format!("{MESSAGE_OPEN}{}\n</fleet-message>", quote(&next.text));
         let proof = if next.told { "" } else { next.text.as_str() };
-        if self.turn(&wrapped, proof) {
+        if self.turn(&wrapped, proof, Some(next.id)) {
             self.from_fleet.pop_front();
             self.reading = Some(next);
             self.retold = 0;
         }
     }
 
-    pub(super) fn on_told(&mut self, text: &str) {
-        let read = match self.reading.as_mut() {
-            Some(read) => Some(read),
-            None => self.from_fleet.front_mut(),
-        };
-        if let Some(read) = read.filter(|read| read.text == text && !read.told) {
+    fn waiting_mut(&mut self, receipt: Option<u64>) -> Option<&mut Waiting> {
+        let id = receipt?;
+        self.reading
+            .iter_mut()
+            .chain(self.from_fleet.iter_mut())
+            .find(|read| read.id == id && !read.told)
+    }
+
+    pub(super) fn on_told(&mut self, receipt: Option<u64>) {
+        if let Some(read) = self.waiting_mut(receipt) {
             read.told = true;
             self.keep_waiting();
         }
     }
 
-    pub(super) fn on_untold(&mut self, text: &str, why: &str) {
-        let waits = self
-            .reading
-            .as_ref()
-            .is_some_and(|read| read.text == text && !read.told);
-        if waits && self.retold < RETOLD {
+    pub(super) fn on_untold(&mut self, receipt: Option<u64>, why: &str) {
+        let waits = self.waiting_mut(receipt).map(|read| read.text.clone());
+        if let Some(text) = &waits
+            && self.retold < RETOLD
+        {
             self.retold += 1;
-            self.signal(Signal::Prompt, text);
+            self.prove(text, receipt);
             return;
         }
-        let said = if waits {
+        let said = if waits.is_some() {
             format!(
                 "Fleet was not told that VEGA read a message: {why}. Fleet may list it as unconfirmed; the model has it."
             )
@@ -385,7 +397,7 @@ impl Model {
         self.keep_waiting_after(None);
     }
 
-    fn keep_waiting_after(&mut self, read: Option<&str>) {
+    fn keep_waiting_after(&mut self, read: Option<u64>) {
         if self.role != Some(Role::Task) {
             return;
         }
@@ -406,16 +418,14 @@ impl Model {
         }
     }
 
-    pub(super) fn on_fleet_message(&mut self, text: &str) {
-        self.say(Who::Note, &format!("From Fleet:\n{text}"));
-        self.from_fleet.push_back(Waiting {
-            text: text.to_owned(),
-            told: false,
-        });
-        self.keep_waiting_after(Some(text));
+    pub(super) fn on_fleet_message(&mut self, arrived: Waiting) {
+        self.say(Who::Note, &format!("From Fleet:\n{}", arrived.text));
+        let id = arrived.id;
+        self.from_fleet.push_back(arrived);
+        self.keep_waiting_after(Some(id));
         self.pump();
         if !self.busy {
-            self.signal(Signal::Idle, "");
+            self.signal(Signal::Idle);
         }
     }
 }

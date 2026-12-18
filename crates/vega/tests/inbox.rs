@@ -50,6 +50,7 @@ fn signal(desk: &Desk, state: Signal, session: &str, prompt: &str) {
         state,
         session: session.to_owned(),
         prompt: prompt.to_owned(),
+        receipt: None,
     });
 }
 
@@ -84,7 +85,7 @@ fn vega_post(address: &str, text: &str) -> (Option<i32>, String, String) {
 fn message(desk: &Desk) -> String {
     loop {
         match desk.inbox.recv_timeout(PATIENCE).expect("a message") {
-            Msg::FleetMessage(text) => return text,
+            Msg::FleetMessage(arrived) => return arrived.text,
             Msg::Agent(_) | Msg::Told(_) => {}
             other => panic!("not a message from Fleet: {other:?}"),
         }
@@ -184,6 +185,7 @@ fn a_second_window_is_refused(desk: &Desk, home: &Path, address: &str) {
         state: Signal::Idle,
         session: String::new(),
         prompt: String::new(),
+        receipt: None,
     });
     let said = loop {
         match trouble
