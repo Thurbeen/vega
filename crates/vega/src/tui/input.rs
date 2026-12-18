@@ -129,7 +129,30 @@ impl Input {
         self.at = start;
     }
 
+    pub fn cut_after(&mut self) {
+        self.chars.truncate(self.at);
+    }
+
     pub fn cut_word(&mut self) {
+        let from = self.word_start();
+        self.chars.drain(from..self.at);
+        self.at = from;
+    }
+
+    pub fn cut_word_after(&mut self) {
+        let to = self.word_end();
+        self.chars.drain(self.at..to);
+    }
+
+    pub fn word_left(&mut self) {
+        self.at = self.word_start();
+    }
+
+    pub fn word_right(&mut self) {
+        self.at = self.word_end();
+    }
+
+    fn word_start(&self) -> usize {
         let mut from = self.at;
         while from > 0 && self.chars[from - 1].is_whitespace() {
             from -= 1;
@@ -137,8 +160,18 @@ impl Input {
         while from > 0 && !self.chars[from - 1].is_whitespace() {
             from -= 1;
         }
-        self.chars.drain(from..self.at);
-        self.at = from;
+        from
+    }
+
+    fn word_end(&self) -> usize {
+        let mut to = self.at;
+        while to < self.chars.len() && self.chars[to] == ' ' {
+            to += 1;
+        }
+        while to < self.chars.len() && self.chars[to] != ' ' {
+            to += 1;
+        }
+        to
     }
 
     pub fn place(&mut self, row: usize, col: usize, room: usize) {
