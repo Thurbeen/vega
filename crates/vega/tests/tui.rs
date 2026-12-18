@@ -1032,7 +1032,9 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         model
             .log()
             .iter()
-            .any(|line| line.text.contains("2 messages from Fleet wait")),
+            .any(|line| line.text.starts_with(
+                "2 messages from Fleet wait for a turn that works: VEGA tries again in 10 s, or after a turn you type that works."
+            )),
         "messages wait after a failed turn without a word"
     );
     let late = model.update(Msg::Told("kept by an older vega".to_owned()));
@@ -1174,9 +1176,10 @@ fn when_every_turn_fails_and_nobody_types_the_messages_behind_still_reach_the_ag
     );
     let kept =
         std::fs::read_to_string(desk.home("home").join("from-fleet.json")).expect("the queue file");
-    assert!(
-        !kept.contains("the bad one"),
-        "a message set aside is still in the queue: {kept}"
+    assert_eq!(
+        kept.trim(),
+        "[]",
+        "a message set aside is still in the queue"
     );
 }
 

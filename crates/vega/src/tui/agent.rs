@@ -234,7 +234,7 @@ impl Model {
         self.keep_session(session);
         if self.held_until.is_some() && !self.from_fleet.is_empty() {
             let said = format!(
-                "{} for a turn that works: VEGA tries again in {} s, or after a turn you type.",
+                "{} for a turn that works: VEGA tries again in {} s, or after a turn you type that works.",
                 count(
                     self.from_fleet.len(),
                     "message from Fleet waits",
