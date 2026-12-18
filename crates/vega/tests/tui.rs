@@ -629,7 +629,7 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
     );
     let view = show(&mut model, 120, 34);
     assert!(
-        view.contains("That key did not count: wait, then press y or n."),
+        view.contains("Not counted: wait, then press y or n."),
         "{view}"
     );
     assert!(!view.contains("Keys count after a short pause"), "{view}");
@@ -637,7 +637,7 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
     let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
     model.update_at(read, shown + 9 * HOUR);
     let view = show(&mut model, 120, 34);
-    assert!(!view.contains("too soon"), "{view}");
+    assert!(!view.contains("Not counted"), "{view}");
     model.update_at(Msg::Tick, shown + 9 * HOUR);
     assert_eq!(agent.decided(), [true]);
 }
@@ -2021,7 +2021,7 @@ fn a_refused_key_on_a_permission_card_never_steers_you_to_allow() {
     model.update(Msg::Tick);
     let view = show(&mut model, 120, 34);
     assert!(
-        view.contains("That key did not count: wait, then press y or n."),
+        view.contains("Not counted: wait, then press y or n."),
         "{view}"
     );
     assert!(!view.contains("press y again"), "{view}");
@@ -2060,4 +2060,32 @@ fn a_permission_card_at_44_by_14_keeps_the_input_and_cuts_its_lines_with_an_elli
         "{}",
         rows.join("\n")
     );
+}
+
+#[test]
+fn a_narrow_card_always_shows_how_to_deny_cancel_and_what_to_press() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    let long: String = (1..40).map(|n| format!("echo {n}\n")).collect();
+    model.update(asks("1", "Bash", &long));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    assert!(view.contains("n or esc deny"), "{view}");
+    draw(&mut model, 44, 14);
+    model.update(letter('x'));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    assert!(view.contains("press n to deny"), "{view}");
+
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    let tool = "mcp__github_enterprise_server__create_pull_request_review_comment";
+    model.update(asks("2", tool, "{}"));
+    draw(&mut model, 80, 24);
+    model.update(letter('x'));
+    let view = rows(&draw(&mut model, 44, 24)).join("\n");
+    assert!(view.contains("press y or n"), "{view}");
+    draw(&mut model, 80, 24);
+    model.update(letter('y'));
+    let view = rows(&draw(&mut model, 80, 24)).join("\n");
+    assert!(view.contains("any key cancels"), "{view}");
 }

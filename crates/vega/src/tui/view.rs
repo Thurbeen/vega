@@ -406,12 +406,12 @@ impl Model {
         let pause = if self.hint && whole {
             span(
                 tones.needs(),
-                cut("That key did not count: wait, then press y or n.", room),
+                cut("Not counted: wait, then press y or n.", room),
             )
         } else if self.hint {
             span(
                 tones.needs(),
-                cut("That key did not count: wait, then press n to deny.", room),
+                cut("Not counted: wait, then press n to deny.", room),
             )
         } else {
             span(
@@ -423,10 +423,12 @@ impl Model {
             )
         };
         let keys = if whole && self.allowing.is_some() {
-            vec![span(
-                tones.needs(),
-                format!("Allowing {tool}… any key cancels"),
-            )]
+            let cancels = "… any key cancels";
+            let named = cut(
+                &tool,
+                room.saturating_sub(width("Allowing ") + width(cancels)),
+            );
+            vec![span(tones.needs(), format!("Allowing {named}{cancels}"))]
         } else if whole {
             let mut keys = vec![
                 span(tones.needs(), "y"),
@@ -435,11 +437,17 @@ impl Model {
             keys.extend(deny);
             keys
         } else {
-            let mut keys = vec![span(
+            let mut keys = deny.to_vec();
+            keys.push(span(
                 tones.error(),
-                "Too long to show whole here, so it cannot be allowed.    ",
-            )];
-            keys.extend(deny);
+                format!(
+                    "    {}",
+                    cut(
+                        "Too long to show whole here, so it cannot be allowed.",
+                        room.saturating_sub(width("n or esc deny    ")),
+                    )
+                ),
+            ));
             keys
         };
         body.push(blank());
