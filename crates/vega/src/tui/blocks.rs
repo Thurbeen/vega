@@ -81,6 +81,12 @@ fn record_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'st
     let Some((names, records)) = rows.split_first() else {
         return Vec::new();
     };
+    if records.is_empty() {
+        return names
+            .iter()
+            .flat_map(|name| text_lines(tones.bold(), name, room))
+            .collect();
+    }
     let mut out = Vec::new();
     for (n, record) in records.iter().enumerate() {
         if n > 0 {
