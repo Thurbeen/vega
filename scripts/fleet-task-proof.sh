@@ -100,7 +100,7 @@ fi
 
 windows="vega-proof-windows-$$"
 for n in one two; do
-	scratch env VEGA_HOME="$root/home" tmux -L "$windows" new-session -d -s "$n" -x 110 -y 30 "vega open; sleep 600"
+	scratch env VEGA_HOME="$root/home" tmux -L "$windows" new-session -d -s "$n" -x 110 -y 30 "'$root/bin/vega' open; sleep 600"
 done
 sleep 6
 window() { scratch tmux -L "$windows" capture-pane -p -t "$1"; }
@@ -109,11 +109,28 @@ scratch tmux -L "$windows" send-keys -t one "typed in window one" Enter
 sleep 4
 check "what is typed in one window reaches VEGA and shows in the other" 'screen | grep -q "typed in window one" && window two | grep -q "typed in window one"'
 check "both are viewers of the one session, not a second VEGA" '[ "$(scratch tmux -L "$socket" list-panes -a -F "#{pane_current_command}" | grep -c "^vega$")" -eq 1 ]'
+mouse() { scratch tmux -L "$1" display -p -t "$2" '#{mouse_any_flag}'; }
+click() {
+	local line row before
+	line=$(window "$1" | grep -n -m1 -- "$2") || return 1
+	row=${line%%:*}
+	before=$(LC_ALL=C.UTF-8 bash -c 'text=${1#*:}; text=${text%%"$2"*}; printf %s "${#text}"' _ "$line" "$2")
+	scratch tmux -L "$windows" send-keys -t "$1" -l "$(printf '\033[<0;%d;%dM' "$((before + 1))" "$row")"
+}
+check "VEGA asks its own terminal for the mouse, and so does each window on it" \
+	'[ "$(mouse "$socket" "$(vega_pane | cut -d" " -f1)")" = 1 ] && [ "$(mouse "$windows" one)" = 1 ] && [ "$(mouse "$windows" two)" = 1 ]'
+click one "F1 help"
+sleep 3
+check "a click in one window reaches VEGA and the help says how to select text" 'screen | grep -q "Select and copy" && window two | grep -q "Shift and drag"'
+scratch tmux -L "$windows" send-keys -t one Escape
+sleep 2
+check "a key closes the help" '! screen | grep -q "Select and copy"'
 for n in one two; do
 	scratch tmux -L "$windows" send-keys -t "$n" C-]
 done
 sleep 3
 check "leaving both windows leaves VEGA running" 'window one | grep -q "VEGA keeps running" && window two | grep -q "VEGA keeps running" && [ -n "$(vega_pane)" ]'
+check "a window that left has its normal mouse back" '[ "$(mouse "$windows" one)" = 0 ] && [ "$(mouse "$windows" two)" = 0 ]'
 scratch tmux -L "$windows" kill-server 2>/dev/null || true
 
 talk=$(conversation)

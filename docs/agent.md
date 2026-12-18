@@ -111,6 +111,35 @@ paints no background. The page follows the system's light or dark setting.
 | `vega version` | the version |
 | `vega post ADDRESS TEXT` | hands one message to a running VEGA; Fleet calls it, you do not |
 
+## Mouse
+
+The mouse is on by default, and every click has a key.
+
+| With the mouse | It does |
+| --- | --- |
+| wheel | scrolls the conversation, moves through a plan, moves through the choices of the first run |
+| click on a worker that needs you | opens its plan |
+| click on an answer, a question (`Q1`), a part of the plan | picks it, shows it, moves the cursor there |
+| click on a key named on the screen (`s send`, `esc back`, `y allow once`, `F1 help`) | presses that key, with the same pause before an approval or a send |
+| click where you type | places the cursor |
+| pointer over something a click chooses | underlines it |
+
+To select and copy text, hold Shift and drag: the terminal then selects as
+usual. Or press `ctrl+t`, which turns the mouse off and gives the terminal
+its own selection back; `ctrl+t` again turns it on. The choice is kept as
+`"mouse": false` in `profile.json` in VEGA's home; a second window on the
+same home keeps it as it is. On the main screen and in a plan, F1 shows this
+on the screen, and so does `?` in a plan or in the list of needs; where you
+type, `?` is only a question mark.
+
+A click, the wheel, F1 and `ctrl+t` cancel an approval or a send that waits,
+as any key does. A card that comes while the help is open counts as seen only
+once the help is closed.
+
+Leaving, a crash and `ctrl+]` in `vega open` all give the terminal its normal
+mouse back. A window opened with `vega open` asks its terminal for the mouse
+only while the VEGA it shows does.
+
 ## Tests
 
 ```sh
@@ -134,6 +163,7 @@ real agent.
 - macOS is not supported yet: releases are for Linux and Windows, and the
   installers refuse `vega` as the harness there. Its checks run apart, by hand
   or weekly, in `.github/workflows/macos.yml`.
+- A process killed with `kill -9` cannot give the mouse back: `reset` does.
 - Codex is experimental: its turns run in a read-only sandbox and it cannot
   ask for a permission.
 - The first Task's worker is a stand-in that uses the real Fleet commands.

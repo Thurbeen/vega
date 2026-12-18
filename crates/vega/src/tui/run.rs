@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Instant;
 
 use crossterm::event::{
-    self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
-    Event, KeyEventKind,
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, Event, KeyEventKind,
 };
 use crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -246,7 +246,7 @@ impl Runner {
                     .msgs
                     .send(Msg::Viewed(Err("this needs a terminal".to_owned())));
             }
-            Effect::Quit => {}
+            Effect::Quit | Effect::Mouse(_) => {}
         }
     }
 
@@ -403,7 +403,16 @@ impl Drop for Screen {
     }
 }
 
+fn set_mouse(on: bool) {
+    let _ = if on {
+        execute!(io::stdout(), EnableMouseCapture)
+    } else {
+        execute!(io::stdout(), DisableMouseCapture)
+    };
+}
+
 fn restore() {
+    set_mouse(false);
     let _ = execute!(io::stdout(), DisableFocusChange);
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     let _ = execute!(io::stdout(), LeaveAlternateScreen, cursor::Show);
@@ -417,6 +426,7 @@ fn read_terminal(msgs: Sender<Msg>) {
             let at = Instant::now();
             let msg = match read {
                 Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => Msg::Key(key),
+                Ok(Event::Mouse(mouse)) => Msg::Mouse(mouse),
                 Ok(Event::Paste(text)) => Msg::Paste(text),
                 Ok(Event::Resize(w, h)) => Msg::Resize(w, h),
                 Ok(Event::FocusGained) => Msg::Focus(true),
@@ -485,10 +495,13 @@ pub fn run(mut config: Config) -> io::Result<String> {
         while let Some(effect) = effects.pop_front() {
             match effect {
                 Effect::Quit => return leave(&model, &runner),
+                Effect::Mouse(on) => set_mouse(on),
                 Effect::View(argv) => {
+                    set_mouse(false);
                     let pumped = attach::view(&argv, &msgs, &inbox);
                     execute!(io::stdout(), Clear(ClearType::All), cursor::Hide)?;
                     terminal = Terminal::new(Wire::new(io::stdout()))?;
+                    set_mouse(model.mouse());
                     effects.extend(model.update(Msg::Viewed(pumped.ended)));
                     for msg in pumped.kept {
                         effects.extend(model.update(msg));

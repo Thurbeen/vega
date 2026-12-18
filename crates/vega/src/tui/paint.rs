@@ -136,6 +136,19 @@ pub(super) fn wrap(text: &str, room: usize) -> Vec<String> {
     lines
 }
 
+pub(super) fn hints(parts: &[(&str, u8)], room: usize) -> String {
+    let mut kept: Vec<(&str, u8)> = parts.to_vec();
+    let wide = |kept: &[(&str, u8)]| {
+        kept.iter().map(|(part, _)| width(part)).sum::<usize>() + 3 * kept.len().saturating_sub(1)
+    };
+    while kept.len() > 1 && wide(&kept) > room {
+        let least = kept.iter().map(|(_, rank)| *rank).max().unwrap_or(0);
+        kept.retain(|(_, rank)| *rank != least);
+    }
+    let texts: Vec<&str> = kept.into_iter().map(|(part, _)| part).collect();
+    texts.join(" · ")
+}
+
 pub(super) fn clip(line: Line<'static>, room: usize) -> Line<'static> {
     if line.width() <= room {
         return line;

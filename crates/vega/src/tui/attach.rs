@@ -6,8 +6,13 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{
+    DisableMouseCapture, EnableMouseCapture, KeyCode, KeyEvent, KeyModifiers, MouseButton,
+    MouseEvent, MouseEventKind,
+};
+use crossterm::queue;
 use term_stream::{Down, Size, Snapshot, Up};
+use vt100::{MouseProtocolEncoding, MouseProtocolMode};
 
 use super::Msg;
 use crate::text::{clean, unsafe_to_show};
@@ -118,6 +123,59 @@ pub fn encode(key: &KeyEvent, application: bool) -> Option<Vec<u8>> {
     })
 }
 
+pub fn encode_mouse(
+    event: &MouseEvent,
+    mode: MouseProtocolMode,
+    encoding: MouseProtocolEncoding,
+) -> Option<Vec<u8>> {
+    let button = |button: MouseButton| match button {
+        MouseButton::Left => 0,
+        MouseButton::Middle => 1,
+        MouseButton::Right => 2,
+    };
+    let (code, released, moving) = match event.kind {
+        MouseEventKind::Down(pressed) => (button(pressed), false, false),
+        MouseEventKind::Up(lifted) => (button(lifted), true, false),
+        MouseEventKind::Drag(held) => (button(held) + 32, false, true),
+        MouseEventKind::Moved => (35, false, true),
+        MouseEventKind::ScrollUp => (64, false, false),
+        MouseEventKind::ScrollDown => (65, false, false),
+        MouseEventKind::ScrollLeft => (66, false, false),
+        MouseEventKind::ScrollRight => (67, false, false),
+    };
+    let wanted = match mode {
+        MouseProtocolMode::None => false,
+        MouseProtocolMode::Press => !released && !moving,
+        MouseProtocolMode::PressRelease => !moving,
+        MouseProtocolMode::ButtonMotion => event.kind != MouseEventKind::Moved,
+        MouseProtocolMode::AnyMotion => true,
+    };
+    if !wanted {
+        return None;
+    }
+    let code = code + 4 * (held(event.modifiers) - 1);
+    let (column, row) = (u32::from(event.column) + 1, u32::from(event.row) + 1);
+    match encoding {
+        MouseProtocolEncoding::Sgr => {
+            let end = if released { 'm' } else { 'M' };
+            Some(format!("\x1b[<{code};{column};{row}{end}").into_bytes())
+        }
+        MouseProtocolEncoding::Default => {
+            let code = if released { 3 + (code & !3) } else { code };
+            let byte = |value: u32| u8::try_from(value + 32).ok();
+            Some(vec![
+                0x1b,
+                b'[',
+                b'M',
+                byte(u32::from(code))?,
+                byte(column)?,
+                byte(row)?,
+            ])
+        }
+        MouseProtocolEncoding::Utf8 => None,
+    }
+}
+
 pub fn paint(snapshot: &Snapshot) -> String {
     let rows = match &snapshot.alternate {
         Some(rows) => rows.as_slice(),
@@ -154,6 +212,7 @@ struct Glass<'a, W: Write> {
     parser: vt100::Parser,
     last: vt100::Screen,
     screen: &'a mut W,
+    mouse: bool,
 }
 
 impl<'a, W: Write> Glass<'a, W> {
@@ -166,7 +225,29 @@ impl<'a, W: Write> Glass<'a, W> {
             parser,
             last,
             screen,
+            mouse: false,
         })
+    }
+
+    fn follow_mouse(&mut self) {
+        let wanted = self.parser.screen().mouse_protocol_mode() != MouseProtocolMode::None;
+        if wanted != self.mouse {
+            self.mouse = wanted;
+            let _ = if wanted {
+                queue!(self.screen, EnableMouseCapture)
+            } else {
+                queue!(self.screen, DisableMouseCapture)
+            };
+        }
+    }
+
+    fn mouse(&self, event: &MouseEvent) -> Option<Vec<u8>> {
+        let screen = self.parser.screen();
+        encode_mouse(
+            event,
+            screen.mouse_protocol_mode(),
+            screen.mouse_protocol_encoding(),
+        )
     }
 
     fn feed(&mut self, raw: &[u8]) -> io::Result<()> {
@@ -175,6 +256,7 @@ impl<'a, W: Write> Glass<'a, W> {
         let drawn = shown(&now.contents_diff(&self.last));
         self.last = now;
         self.screen.write_all(drawn.as_bytes())?;
+        self.follow_mouse();
         self.screen.flush()
     }
 
@@ -238,6 +320,11 @@ pub fn pump(
                 Msg::Key(key) => {
                     if let Some(typed) = encode(&key, glass.application()) {
                         term_stream::write(&mut up, &Up::Input(typed))?;
+                    }
+                }
+                Msg::Mouse(event) => {
+                    if let Some(moved) = glass.mouse(&event) {
+                        term_stream::write(&mut up, &Up::Input(moved))?;
                     }
                 }
                 Msg::Paste(text) => term_stream::write(&mut up, &Up::Paste(text))?,
@@ -317,6 +404,7 @@ pub(super) fn view(argv: &[String], msgs: &Sender<Msg>, inbox: &Receiver<Msg>) -
     let mut screen = io::stdout();
     let mut pumped = pump(up, down, msgs, inbox, &mut screen, rows, cols);
     let _ = screen.write_all(b"\x1b[0m");
+    let _ = queue!(screen, DisableMouseCapture);
     let _ = screen.flush();
     settle(child);
     if let Err(why) = &mut pumped.ended {

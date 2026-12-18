@@ -19,6 +19,7 @@ pub struct Profile {
     pub sound: bool,
     pub logo: String,
     pub look: String,
+    pub mouse: bool,
 }
 
 impl Default for Profile {
@@ -31,6 +32,7 @@ impl Default for Profile {
             sound: false,
             logo: String::new(),
             look: String::new(),
+            mouse: true,
         }
     }
 }
@@ -190,8 +192,21 @@ impl Home {
     }
 
     pub fn save(&self) -> io::Result<()> {
-        write(&self.dir.join("profile.json"), &self.profile)?;
+        let file = self.dir.join("profile.json");
+        let mut profile = self.profile.clone();
+        if let Some(stored) = read::<Profile>(&file) {
+            profile.mouse = stored.mouse;
+        }
+        write(&file, &profile)?;
         write(&self.dir.join("state.json"), &self.state)
+    }
+
+    pub fn save_mouse(&mut self, on: bool) -> io::Result<()> {
+        let file = self.dir.join("profile.json");
+        self.profile.mouse = on;
+        let mut stored = read::<Profile>(&file).unwrap_or_else(|| self.profile.clone());
+        stored.mouse = on;
+        write(&file, &stored)
     }
 
     pub fn lock(&mut self) -> bool {

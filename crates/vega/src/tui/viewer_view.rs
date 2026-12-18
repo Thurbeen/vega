@@ -1,15 +1,30 @@
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
+use crossterm::event::KeyCode;
+
 use super::Model;
 use super::blocks::{Pictures, block_lines};
-use super::paint::{blank, boxed, clip, cut, indent, span, wrap};
+use super::mouse::{Act, Drawn, Zone, buttons, press};
+use super::paint::{blank, boxed, clip, cut, hints, indent, span, wrap};
 use super::viewer::{Mode, PICTURES, Viewer};
 use crate::logo;
 use crate::plan::Kind;
 use crate::text::{clean, clean_lines};
 
-const KEYS: &str = "↑↓ move · v select · tab next · 1-9 pick · c comment · a ask back · x remove · s send · b browser · esc back";
+const KEYS: [(&str, u8); 11] = [
+    ("↑↓ move", 4),
+    ("1-9 pick", 0),
+    ("tab next", 5),
+    ("c comment", 6),
+    ("a ask back", 7),
+    ("x remove", 8),
+    ("s send", 1),
+    ("esc back", 2),
+    ("? help", 3),
+    ("v select", 9),
+    ("b browser", 10),
+];
 const WIDEST_CARD: usize = 100;
 
 struct Card {
@@ -28,7 +43,12 @@ impl Model {
         self.h.saturating_sub(5).max(6)
     }
 
-    fn plan_pane(&self, viewer: &Viewer, wide: usize, tall: usize) -> Vec<Line<'static>> {
+    fn plan_pane(
+        &self,
+        viewer: &Viewer,
+        wide: usize,
+        tall: usize,
+    ) -> (Vec<Line<'static>>, Vec<usize>) {
         let (tones, s) = (self.tones, &viewer.rs);
         let (lo, hi) = match s.sel_from {
             Some(from) => (from.min(s.cursor), from.max(s.cursor)),
@@ -42,10 +62,12 @@ impl Model {
         let mut images = 0;
         let current = s.items.get(s.current).and_then(|item| item.block);
         let mut lines = Vec::new();
+        let mut owners = Vec::new();
         let mut cursor_at = 0;
         for (i, block) in s.blocks.iter().enumerate() {
             if block.kind == Kind::Heading && i > 0 {
                 lines.push(blank());
+                owners.push(i);
             }
             if i == s.cursor {
                 cursor_at = lines.len();
@@ -85,6 +107,7 @@ impl Model {
                 row.push(Span::raw(" "));
                 row.extend(line.spans);
                 lines.push(Line::from(row));
+                owners.push(i);
             }
         }
         let start = if cursor_at > tall / 2 {
@@ -92,12 +115,16 @@ impl Model {
         } else {
             0
         };
-        lines.into_iter().skip(start).take(tall).collect()
+        (
+            lines.into_iter().skip(start).take(tall).collect(),
+            owners.into_iter().skip(start).take(tall).collect(),
+        )
     }
 
-    fn chips(&self, viewer: &Viewer) -> Line<'static> {
+    fn chips(&self, viewer: &Viewer) -> (Line<'static>, Vec<(usize, usize)>) {
         let (tones, s) = (self.tones, &viewer.rs);
         let mut line = Line::default();
+        let mut spots = Vec::new();
         for (n, item) in s.items.iter().enumerate() {
             let asked = s.ask_backs.iter().any(|a| a.item == item.id);
             let picked = s.picks.get(&item.id).filter(|key| !key.is_empty());
@@ -114,27 +141,36 @@ impl Model {
             if n > 0 {
                 line.spans.push(Span::raw("   "));
             }
-            line.spans.push(span(style, label));
+            let label = span(style, label);
+            spots.push((line.width(), label.width()));
+            line.spans.push(label);
         }
         if !s.comments.is_empty() {
             line.spans
                 .push(span(tones.accent(), format!("   ✎ {}", s.comments.len())));
         }
-        line
+        (line, spots)
     }
 
-    fn current_question(&self, viewer: &Viewer, wide: usize, tall: usize) -> Vec<Line<'static>> {
+    fn current_question(
+        &self,
+        viewer: &Viewer,
+        wide: usize,
+        tall: usize,
+    ) -> (Vec<Line<'static>>, Vec<Option<usize>>) {
         let (tones, s) = (self.tones, &viewer.rs);
         let Some(item) = s.items.get(s.current) else {
-            return vec![Line::from(span(
+            let none = Line::from(span(
                 tones.muted(),
                 "No options were offered: answer in the conversation.",
-            ))];
+            ));
+            return (vec![none], vec![None]);
         };
         let mut lines: Vec<Line<'static>> = wrap(&clean(&item.title), wide)
             .into_iter()
             .map(|line| Line::from(span(tones.bold(), line)))
             .collect();
+        let mut picks = vec![None; lines.len()];
         let roomy = tall >= 3 + 2 * item.options.len();
         for (i, option) in item.options.iter().enumerate() {
             let picked = s.picks.get(&item.id) == Some(&option.key);
@@ -153,7 +189,9 @@ impl Model {
                 head.push(span(tones.needs(), " ★"));
             }
             lines.push(Line::from(head));
+            picks.push(Some(i));
             if !option.changes.is_empty() && roomy {
+                picks.push(Some(i));
                 lines.push(Line::from(span(
                     tones.muted(),
                     format!(
@@ -178,19 +216,19 @@ impl Model {
             )));
         }
         lines.truncate(tall);
-        lines
+        picks.resize(lines.len(), None);
+        (lines, picks)
     }
 
     fn confirm_lines(&self, viewer: &Viewer, wide: usize) -> Vec<Line<'static>> {
         let (tones, s) = (self.tones, &viewer.rs);
         let task = clean(&s.task);
-        let mut lines = vec![
-            Line::from(span(
-                tones.text(),
-                format!("This goes to {task} through Fleet, in this order:"),
-            )),
-            blank(),
-        ];
+        let heading = format!("This goes to {task} through Fleet, in this order:");
+        let mut lines: Vec<Line<'static>> = wrap(&heading, wide)
+            .into_iter()
+            .map(|line| Line::from(span(tones.text(), line)))
+            .collect();
+        lines.push(blank());
         for send in s.sends() {
             let thread = send.args.first().is_some_and(|a| a.starts_with("--about"));
             let mut kind = if thread { "thread: " } else { "answer: " };
@@ -208,10 +246,8 @@ impl Model {
         }
         if !s.missing().is_empty() || !s.ask_backs.is_empty() {
             lines.push(blank());
-            for line in [
-                "The answer itself waits: Fleet keeps the first answer, so it goes once",
-                "every question is picked and nothing is asked back.",
-            ] {
+            let waits = "The answer itself waits: Fleet keeps the first answer, so it goes once every question is picked and nothing is asked back.";
+            for line in wrap(waits, wide.min(72)) {
                 lines.push(Line::from(span(tones.needs(), line)));
             }
         }
@@ -248,21 +284,21 @@ impl Model {
                 if viewer.hint {
                     span(tones.needs(), "Wait a moment, then press enter once.")
                 } else {
-                    span(tones.muted(), "Typed keys only.")
+                    span(tones.muted(), "A key or a click.")
                 },
             ])
         } else {
             Line::from(vec![
                 span(
                     tones.error(),
-                    "Too long to show whole here, so it cannot be sent.  ",
+                    "Too long to show whole here, so it cannot be sent.    ",
                 ),
                 span(tones.needs(), "esc"),
                 span(tones.text(), " keep editing"),
             ])
         });
         Card {
-            lines: boxed(tones, "send all", fit(lines, room), wide, tones.needs()),
+            lines: boxed(tones, "send all", lines, wide, tones.needs()),
             whole,
         }
     }
@@ -271,26 +307,56 @@ impl Model {
         self.confirm_card(viewer).whole
     }
 
-    fn sheet(&self, viewer: &Viewer) -> Vec<Line<'static>> {
+    fn sheet(&self, viewer: &Viewer) -> Drawn {
         let (w, tall) = (self.w, self.body_height());
-        let sheet = self.current_question(
+        let (sheet, picks) = self.current_question(
             viewer,
             w.saturating_sub(4),
             (tall / 2).saturating_sub(2).max(3),
         );
         let plan_tall = tall.saturating_sub(sheet.len() + 3).max(3);
-        let pane = self.plan_pane(viewer, w.saturating_sub(1), plan_tall);
+        let (pane, owners) = self.plan_pane(viewer, w.saturating_sub(1), plan_tall);
+        let mut zones: Vec<Zone> = owners
+            .into_iter()
+            .enumerate()
+            .map(|(y, block)| Zone {
+                y,
+                x: 0,
+                wide: w,
+                act: Act::Block(block),
+            })
+            .collect();
         let mut body = fit(pane, plan_tall);
         body.push(Line::from(span(self.tones.muted(), "─".repeat(w))));
-        body.push(indent("  ", clip(self.chips(viewer), w.saturating_sub(2))));
+        let (chips, spots) = self.chips(viewer);
+        for (item, (x, wide)) in spots.into_iter().enumerate() {
+            zones.push(Zone {
+                y: body.len(),
+                x: x + 2,
+                wide,
+                act: Act::Item(item),
+            });
+        }
+        body.push(indent("  ", clip(chips, w.saturating_sub(2))));
         body.push(blank());
+        for (row, pick) in picks.into_iter().enumerate() {
+            let digit = pick.and_then(|nth| u32::try_from(nth + 1).ok());
+            if let Some(key) = digit.and_then(|digit| char::from_digit(digit, 10)) {
+                zones.push(Zone {
+                    y: body.len() + row,
+                    x: 2,
+                    wide: w.saturating_sub(4),
+                    act: Act::Key(press(KeyCode::Char(key))),
+                });
+            }
+        }
         body.extend(sheet.into_iter().map(|line| indent("  ", line)));
-        body
+        (body, zones)
     }
 
-    pub(super) fn plan_view(&self) -> Vec<Line<'static>> {
+    pub(super) fn plan_frame(&self) -> Drawn {
         let Some(viewer) = &self.viewer else {
-            return self.main_view();
+            return self.main_frame();
         };
         let (tones, s, w) = (self.tones, &viewer.rs, self.w);
         let mut title = vec![Span::raw(" ")];
@@ -304,6 +370,9 @@ impl Model {
             tones.muted(),
             format!("  r{} · {}", s.revision, clean(&s.task)),
         ));
+        let tall = self.body_height();
+        let mut zones = Vec::new();
+        let typing = matches!(viewer.mode, Mode::Comment | Mode::Ask);
         let line = match viewer.mode {
             Mode::Comment | Mode::Ask => indent(
                 "  ",
@@ -318,12 +387,24 @@ impl Model {
             }
             _ => blank(),
         };
+        let keys: &[(&str, u8)] = match viewer.mode {
+            Mode::Comment | Mode::Ask => &[("enter keep it", 0), ("esc drop it", 1)],
+            Mode::Confirm | Mode::Sending | Mode::Sent => &[],
+            Mode::Browse => &KEYS,
+        };
         let status = Line::from(span(
             tones.muted(),
-            format!("  {}", cut(KEYS, w.saturating_sub(4))),
+            format!("  {}", hints(keys, w.saturating_sub(4))),
         ));
         let body = match viewer.mode {
-            Mode::Confirm | Mode::Sending => self.confirm_card(viewer).lines,
+            Mode::Confirm | Mode::Sending => {
+                let card = self.confirm_card(viewer).lines;
+                let y = card.len().saturating_sub(2);
+                if viewer.mode == Mode::Confirm && y < tall {
+                    buttons(&card[y], y, &mut zones);
+                }
+                card
+            }
             Mode::Sent => boxed(
                 tones,
                 "sent",
@@ -334,17 +415,42 @@ impl Model {
                         format!("✔ Sent to {} through Fleet.", clean(&s.task)),
                     )),
                     blank(),
-                    Line::from(span(tones.muted(), "Any key returns to the conversation.")),
+                    Line::from(span(
+                        tones.muted(),
+                        "Any key or a click returns to the conversation.",
+                    )),
                 ],
                 w.min(WIDEST_CARD),
                 tones.done(),
             ),
-            _ => self.sheet(viewer),
+            _ => {
+                let (sheet, found) = self.sheet(viewer);
+                if viewer.mode == Mode::Browse {
+                    zones = found;
+                }
+                sheet
+            }
         };
+        zones.retain(|zone| zone.y < tall);
+        for zone in &mut zones {
+            zone.y += 2;
+        }
         let mut out = vec![clip(Line::from(title), w), blank()];
-        out.extend(fit(body, self.body_height()));
+        out.extend(fit(body, tall));
+        if typing {
+            let x = 2 + viewer.input.prompt_width();
+            zones.push(Zone {
+                y: out.len(),
+                x,
+                wide: w.saturating_sub(x),
+                act: Act::Type,
+            });
+        }
         out.push(line);
+        if matches!(viewer.mode, Mode::Browse | Mode::Comment | Mode::Ask) {
+            buttons(&status, out.len(), &mut zones);
+        }
         out.push(status);
-        out
+        (out, zones)
     }
 }

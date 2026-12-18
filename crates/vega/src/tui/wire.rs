@@ -19,6 +19,7 @@ fn attributes(cell: &Cell) -> String {
     for (modifier, code) in [
         (Modifier::BOLD, "1"),
         (Modifier::DIM, "2"),
+        (Modifier::UNDERLINED, "4"),
         (Modifier::REVERSED, "7"),
     ] {
         if cell.modifier.contains(modifier) {
