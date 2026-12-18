@@ -2150,3 +2150,129 @@ fn a_narrow_fallback_title_keeps_the_waiting_count_whole() {
     model.update(Msg::Tick);
     assert_eq!(recorder.decided(), [true]);
 }
+
+fn held(code: KeyCode, modifiers: KeyModifiers) -> Msg {
+    Msg::Key(KeyEvent::new(code, modifiers))
+}
+
+#[test]
+fn the_input_moves_and_deletes_by_word_and_line_as_a_terminal_does() {
+    let (ctrl, alt) = (KeyModifiers::CONTROL, KeyModifiers::ALT);
+    let home = key(KeyCode::Home);
+    let cases: Vec<(&str, Vec<Msg>, &str)> = vec![
+        (
+            "ctrl+left",
+            vec![held(KeyCode::Left, ctrl), letter('X')],
+            "one two Xthree",
+        ),
+        (
+            "alt+b",
+            vec![
+                held(KeyCode::Char('b'), alt),
+                held(KeyCode::Char('b'), alt),
+                letter('X'),
+            ],
+            "one Xtwo three",
+        ),
+        (
+            "ctrl+right",
+            vec![home, held(KeyCode::Right, ctrl), letter('X')],
+            "oneX two three",
+        ),
+        (
+            "alt+f",
+            vec![
+                key(KeyCode::Home),
+                held(KeyCode::Char('f'), alt),
+                held(KeyCode::Char('f'), alt),
+                letter('X'),
+            ],
+            "one twoX three",
+        ),
+        (
+            "ctrl+backspace",
+            vec![held(KeyCode::Backspace, ctrl)],
+            "one two",
+        ),
+        (
+            "ctrl+backspace as ^H",
+            vec![held(KeyCode::Char('h'), ctrl)],
+            "one two",
+        ),
+        (
+            "alt+backspace",
+            vec![held(KeyCode::Backspace, alt)],
+            "one two",
+        ),
+        (
+            "ctrl+w",
+            vec![
+                held(KeyCode::Char('w'), ctrl),
+                held(KeyCode::Char('w'), ctrl),
+            ],
+            "one",
+        ),
+        (
+            "ctrl+delete",
+            vec![key(KeyCode::Home), held(KeyCode::Delete, ctrl)],
+            "two three",
+        ),
+        (
+            "alt+d",
+            vec![
+                key(KeyCode::Home),
+                held(KeyCode::Char('d'), alt),
+                held(KeyCode::Char('d'), alt),
+            ],
+            "three",
+        ),
+        (
+            "home",
+            vec![key(KeyCode::Home), letter('X')],
+            "Xone two three",
+        ),
+        (
+            "end",
+            vec![key(KeyCode::Home), key(KeyCode::End), letter('X')],
+            "one two threeX",
+        ),
+        (
+            "ctrl+a",
+            vec![held(KeyCode::Char('a'), ctrl), letter('X')],
+            "Xone two three",
+        ),
+        (
+            "ctrl+e",
+            vec![
+                key(KeyCode::Home),
+                held(KeyCode::Char('e'), ctrl),
+                letter('X'),
+            ],
+            "one two threeX",
+        ),
+        (
+            "ctrl+u",
+            vec![held(KeyCode::Left, ctrl), held(KeyCode::Char('u'), ctrl)],
+            "three",
+        ),
+        (
+            "ctrl+k",
+            vec![held(KeyCode::Left, ctrl), held(KeyCode::Char('k'), ctrl)],
+            "one two",
+        ),
+    ];
+    for (name, keys, want) in cases {
+        let desk = bare_desk();
+        let mut model = desk.model(|_| {});
+        Recorder::attach(&mut model);
+        for c in "one two three".chars() {
+            model.update(letter(c));
+        }
+        for pressed in keys {
+            model.update(pressed);
+        }
+        model.update(key(KeyCode::Enter));
+        let sent = model.log().iter().rev().find(|e| e.who == Who::You);
+        assert_eq!(sent.map(|e| e.text.as_str()), Some(want), "{name}");
+    }
+}
