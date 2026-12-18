@@ -111,6 +111,12 @@ impl Model {
             Screen::Plan => return self.plan_paste(text),
             Screen::Main => {}
         }
+        if let Some(form) = self.perms.front_mut().and_then(|asked| asked.form.as_mut()) {
+            if form.typing() {
+                form.type_text(text);
+            }
+            return;
+        }
         if !self.perms.is_empty() {
             self.hint = self.allowing.take().is_some();
             return;
@@ -157,6 +163,18 @@ impl Model {
             _ if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => Step::Stay,
             _ if !counts => {
                 form.wait();
+                Step::Stay
+            }
+            KeyCode::Char(c) if form.typing() => {
+                form.type_text(&c.to_string());
+                Step::Stay
+            }
+            KeyCode::Backspace if form.typing() => {
+                form.backspace();
+                Step::Stay
+            }
+            KeyCode::Esc if form.typing() => {
+                form.stop_typing();
                 Step::Stay
             }
             KeyCode::Up => {

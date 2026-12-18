@@ -203,7 +203,7 @@ fn several_questions_are_asked_one_after_the_other_and_ticks_show_without_colour
         "Pick any that apply.",
         "› [ ] 1. export-pipeline",
         "[ ] 2. docs-sweep",
-        "space or 1-3 tick",
+        "space or 1-4 tick",
         "enter answer (0 ticked)",
     ] {
         assert!(view.contains(want), "{want:?} is missing:\n{view}");
@@ -414,4 +414,82 @@ fn a_narrow_card_keeps_the_queue_count_and_cuts_a_long_label_with_an_ellipsis() 
     deliberate(&mut model, enter());
     let last = model.log().last().expect("a record");
     assert_eq!(last.text, format!("Pick one?\n→ {long}, short"));
+}
+
+#[test]
+fn something_else_takes_a_typed_answer_and_esc_goes_back_to_the_options() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let out = dir.path().join("answer.json");
+    let (mut model, events, _desk) = asked_model(dir.path(), &out);
+    let view = show(&mut model, 120, 34);
+    assert!(
+        view.contains("4. Something else: type your own answer"),
+        "{view}"
+    );
+    assert!(view.contains("1-4 choose"), "{view}");
+    deliberate(&mut model, letter('4'));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("› Your answer:"), "{view}");
+    assert!(
+        view.contains("type · enter answer · esc back to the options"),
+        "{view}"
+    );
+    for c in "YAML 1.2".chars() {
+        deliberate(&mut model, letter(c));
+    }
+    deliberate(&mut model, key(KeyCode::Backspace));
+    deliberate(&mut model, key(KeyCode::Esc));
+    assert_eq!(
+        model.asked().count(),
+        1,
+        "esc while typing declined the question"
+    );
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("› 4. Something else: “YAML 1.”"), "{view}");
+    deliberate(&mut model, enter());
+    deliberate(&mut model, letter('1'));
+    deliberate(&mut model, enter());
+    until(&mut model, &events, |_, event| {
+        matches!(event, Event::Done { .. })
+    });
+    let answer = fs::read_to_string(&out).expect("the scripted agent kept the answer");
+    assert!(
+        answer.contains(&format!(r#""answers":{{"{FORMAT}":"YAML 1.1"}}"#)),
+        "{answer}"
+    );
+    let last = model.log().iter().rev().find(|entry| entry.who == Who::You);
+    assert_eq!(
+        last.map(|entry| entry.text.as_str()),
+        Some(format!("Format: {FORMAT}\n→ YAML 1.1").as_str())
+    );
+}
+
+#[test]
+fn text_typed_then_left_does_not_join_an_option_picked_after() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    model.update(Msg::Agent(Event::Question {
+        id: "r-6".to_owned(),
+        asks: vec![Ask {
+            header: String::new(),
+            question: "Pick one?".to_owned(),
+            options: choices(&["JSON", "CSV"]),
+            several: false,
+        }],
+    }));
+    for msg in [
+        letter('3'),
+        letter('Y'),
+        key(KeyCode::Esc),
+        letter('2'),
+        enter(),
+    ] {
+        deliberate(&mut model, msg);
+    }
+    assert_eq!(
+        *answered.0.lock().expect("the record"),
+        [Some(vec![("Pick one?".to_owned(), "CSV".to_owned())])]
+    );
 }

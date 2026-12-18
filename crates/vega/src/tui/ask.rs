@@ -5,6 +5,7 @@ use crate::core::{Ask, Choice};
 use crate::text::clean;
 
 const RECOMMENDED: &str = "(recommended)";
+const SOMETHING_ELSE: &str = "Something else";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Form {
@@ -16,6 +17,8 @@ pub struct Form {
     said: Vec<String>,
     engaged: bool,
     hint: Option<&'static str>,
+    typed: String,
+    typing: bool,
 }
 
 pub(super) enum Step {
@@ -59,6 +62,8 @@ impl Form {
             said: Vec::new(),
             engaged: false,
             hint: None,
+            typed: String::new(),
+            typing: false,
         })
     }
 
@@ -97,9 +102,44 @@ impl Form {
         self.hint = None;
     }
 
+    fn other(&self) -> usize {
+        self.ask().options.len()
+    }
+
+    pub(super) fn typing(&self) -> bool {
+        self.typing
+    }
+
+    fn start_typing(&mut self) {
+        self.touch();
+        self.cursor = self.other();
+        self.typing = true;
+    }
+
+    pub(super) fn type_text(&mut self, text: &str) {
+        self.hint = None;
+        let line: String = text
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        self.typed.push_str(&line);
+    }
+
+    pub(super) fn backspace(&mut self) {
+        self.hint = None;
+        self.typed.pop();
+    }
+
+    pub(super) fn stop_typing(&mut self) {
+        (self.typing, self.hint) = (false, None);
+    }
+
     pub(super) fn digit(&mut self, n: usize) {
-        if n == 0 || n > self.ask().options.len() {
+        if n == 0 || n > self.other() + 1 {
             return self.unknown();
+        }
+        if n == self.other() + 1 {
+            return self.start_typing();
         }
         self.touch();
         self.cursor = n - 1;
@@ -110,13 +150,15 @@ impl Form {
 
     pub(super) fn step(&mut self, by: isize) {
         self.touch();
-        let last = self.ask().options.len() - 1;
-        self.cursor = self.cursor.saturating_add_signed(by).min(last);
+        self.cursor = self.cursor.saturating_add_signed(by).min(self.other());
     }
 
     pub(super) fn tick(&mut self) {
         if !self.ask().several {
             return self.unknown();
+        }
+        if self.cursor == self.other() {
+            return self.start_typing();
         }
         self.touch();
         self.ticked[self.cursor] = !self.ticked[self.cursor];
@@ -135,6 +177,15 @@ impl Form {
     }
 
     pub(super) fn confirm(&mut self) -> Step {
+        let typed = self.typed.trim().to_owned();
+        if self.cursor == self.other() && !self.typing {
+            self.start_typing();
+            return Step::Stay;
+        }
+        if self.typing && typed.is_empty() {
+            self.hint = Some("type an answer first, or esc for the options");
+            return Step::Stay;
+        }
         let ask = self.ask();
         let picked: Vec<&Choice> = if ask.several {
             ask.options
@@ -143,15 +194,21 @@ impl Form {
                 .filter(|(_, ticked)| **ticked)
                 .map(|(choice, _)| choice)
                 .collect()
+        } else if self.typing {
+            Vec::new()
         } else {
             vec![&ask.options[self.cursor]]
         };
-        if picked.is_empty() {
+        let mut labels: Vec<String> = picked.iter().map(|choice| choice.label.clone()).collect();
+        let mut said: Vec<String> = picked.iter().map(|choice| shown(choice).0).collect();
+        if !typed.is_empty() && (self.typing || ask.several) {
+            labels.push(typed.clone());
+            said.push(clean(&typed));
+        }
+        if labels.is_empty() {
             self.hint = Some("tick at least one with space first");
             return Step::Stay;
         }
-        let labels: Vec<&str> = picked.iter().map(|choice| choice.label.as_str()).collect();
-        let said: Vec<String> = picked.iter().map(|choice| shown(choice).0).collect();
         self.answers.push((ask.question.clone(), labels.join(", ")));
         self.said.push(said.join(", "));
         self.at += 1;
@@ -160,7 +217,8 @@ impl Form {
         }
         self.cursor = 0;
         self.ticked = vec![false; self.ask().options.len()];
-        (self.engaged, self.hint) = (false, None);
+        (self.engaged, self.hint, self.typing) = (false, None, false);
+        self.typed.clear();
         Step::Next
     }
 
@@ -220,7 +278,7 @@ impl Form {
             .position(|(index, _)| *index == self.cursor)
             .unwrap_or(0);
         let skip = (here + 1).saturating_sub(shown);
-        let total = self.ask().options.len();
+        let total = self.other() + 1;
         let kept: Vec<(usize, Line<'static>)> = rows.into_iter().skip(skip).take(shown).collect();
         let first = kept.first().map_or(0, |(index, _)| *index);
         let last = kept.last().map_or(0, |(index, _)| *index);
@@ -279,19 +337,60 @@ impl Form {
                 rows.push((index, line));
             }
         }
+        rows.push((self.other(), self.other_row(tones)));
         rows
     }
 
-    pub(super) fn keys(&self, tones: Tones, wide: usize) -> Line<'static> {
+    fn other_row(&self, tones: Tones) -> Line<'static> {
         let ask = self.ask();
-        let last = ask.options.len().min(9);
+        let here = self.cursor == self.other();
+        if self.typing {
+            return Line::from(vec![
+                span(tones.needs(), "› "),
+                span(tones.bold(), "Your answer: "),
+                span(tones.text(), self.typed.clone()),
+                span(tones.needs(), "▏"),
+            ]);
+        }
+        let tick = match (ask.several, self.typed.trim().is_empty()) {
+            (true, true) => "[ ] ",
+            (true, false) => "[x] ",
+            _ => "",
+        };
+        let said = if self.typed.trim().is_empty() {
+            ": type your own answer".to_owned()
+        } else {
+            format!(": “{}”", self.typed.trim())
+        };
+        let style = if here { tones.bold() } else { tones.text() };
+        Line::from(vec![
+            span(tones.needs(), if here { "› " } else { "  " }),
+            span(
+                style,
+                format!("{tick}{}. {SOMETHING_ELSE}{said}", self.other() + 1),
+            ),
+        ])
+    }
+
+    pub(super) fn keys(&self, tones: Tones, wide: usize) -> Line<'static> {
+        if self.typing {
+            let parts = [
+                ("type", 2),
+                ("enter answer", 0),
+                ("esc back to the options", 1),
+            ];
+            return Line::from(span(tones.text(), hints(&parts, wide)));
+        }
+        let ask = self.ask();
+        let last = (self.other() + 1).min(9);
         let range = if last > 1 {
             format!("1-{last}")
         } else {
             "1".to_owned()
         };
         let (choose, enter) = if ask.several {
-            let ticked = self.ticked.iter().filter(|ticked| **ticked).count();
+            let other = usize::from(!self.typed.trim().is_empty());
+            let ticked = self.ticked.iter().filter(|ticked| **ticked).count() + other;
             (
                 format!("space or {range} tick"),
                 format!("enter answer ({ticked} ticked)"),
