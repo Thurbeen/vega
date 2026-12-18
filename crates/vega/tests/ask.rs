@@ -301,12 +301,12 @@ fn a_quick_second_enter_does_not_answer_the_next_question_before_it_is_seen() {
     draw_at(&mut model, 120, 34, shown);
     model.update_at(letter('2'), at(1000));
     model.update_at(enter(), at(1500));
-    model.update_at(enter(), at(1530));
+    model.update_at(enter(), at(2500));
     assert!(answered.0.lock().expect("the record").is_empty());
-    let view = show_at(&mut model, at(1540));
+    let view = show_at(&mut model, at(2510));
     assert!(view.contains("Q2 of 2"), "{view}");
     assert!(view.contains("That key came too soon"), "{view}");
-    model.update_at(enter(), at(2500));
+    model.update_at(enter(), at(3500));
     assert_eq!(answered.0.lock().expect("the record").len(), 1);
 }
 
