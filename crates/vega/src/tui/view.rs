@@ -335,14 +335,14 @@ impl Model {
 
     fn perm_title(&self) -> Option<(String, bool)> {
         let asked = self.perms.front()?;
-        if let Some(form) = &asked.form {
-            return Some((form.title(), true));
-        }
         let count = if self.perms.len() > 1 {
             format!(" · 1 of {}", self.perms.len())
         } else {
             String::new()
         };
+        if let Some(form) = &asked.form {
+            return Some((format!("{}{count}", form.title()), true));
+        }
         let named = format!("VEGA asks to use {}{count}", clean(&asked.tool));
         if width(&named) <= self.w.max(6) - 5 {
             return Some((named, true));
@@ -355,7 +355,7 @@ impl Model {
         let tones = self.tones;
         let wide = self.w.saturating_sub(6);
         if let Some(form) = &asked.form {
-            let room = self.h.saturating_sub(12).max(3);
+            let room = self.h.saturating_sub(HEAD + FOOT + 5).max(2);
             return Some((form.body(tones, wide, room), true));
         }
         let mut lines: Vec<Line<'static>> = Vec::new();
@@ -386,9 +386,10 @@ impl Model {
         let (mut body, readable) = self.perm_body()?;
         if let Some(form) = self.perms.front().and_then(|asked| asked.form.as_ref()) {
             body.push(blank());
-            body.push(form.keys(tones));
+            body.push(form.keys(tones, self.w.saturating_sub(4)));
+            let (title, _) = self.perm_title()?;
             return Some(Card {
-                lines: boxed(tones, &form.title(), body, self.w, tones.needs()),
+                lines: boxed(tones, &title, body, self.w, tones.needs()),
                 whole: true,
             });
         }

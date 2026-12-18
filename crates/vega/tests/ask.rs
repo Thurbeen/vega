@@ -80,7 +80,7 @@ fn the_agent_asking_the_user_shows_its_question_not_a_permission_card() {
         "2. CSV",
         "3. Parquet",
         "↑↓ move",
-        "enter answer “JSON”",
+        "enter answer",
         "esc decline",
     ] {
         assert!(view.contains(want), "{want:?} is missing:\n{view}");
@@ -88,7 +88,7 @@ fn the_agent_asking_the_user_shows_its_question_not_a_permission_card() {
     deliberate(&mut model, letter('2'));
     let view = show(&mut model, 120, 34);
     assert!(view.contains("› 2. CSV"), "{view}");
-    assert!(view.contains("enter answer “CSV”"), "{view}");
+
     deliberate(&mut model, enter());
     assert_eq!(model.asked().count(), 0);
     until(&mut model, &events, |_, event| {
@@ -115,7 +115,7 @@ fn esc_declines_the_question_and_says_so() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let out = dir.path().join("answer.json");
     let (mut model, events, _desk) = asked_model(dir.path(), &out);
-    deliberate(&mut model, support::key(crossterm::event::KeyCode::Esc));
+    deliberate(&mut model, key(KeyCode::Esc));
     assert_eq!(model.asked().count(), 0);
     until(&mut model, &events, |_, event| {
         matches!(event, Event::Done { .. })
@@ -284,4 +284,82 @@ fn keys_typed_before_the_question_was_seen_do_not_answer_it() {
     model.update_at(enter(), at(1050));
     let view = show_at(&mut model, at(1060));
     assert!(view.contains("question 2 of 2"), "{view}");
+}
+
+#[test]
+fn a_quick_second_enter_does_not_answer_the_next_question_before_it_is_seen() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    let shown = Instant::now();
+    let at = |ms: u64| shown + Duration::from_millis(ms);
+    model.update_at(two_asks(), shown);
+    draw_at(&mut model, 120, 34, shown);
+    model.update_at(letter('2'), at(1000));
+    model.update_at(enter(), at(1030));
+    model.update_at(enter(), at(1060));
+    assert!(answered.0.lock().expect("the record").is_empty());
+    let view = show_at(&mut model, at(1070));
+    assert!(view.contains("question 2 of 2"), "{view}");
+    assert!(view.contains("wait a moment, then press enter"), "{view}");
+    model.update_at(enter(), at(2000));
+    assert_eq!(answered.0.lock().expect("the record").len(), 1);
+}
+
+#[test]
+fn a_key_the_card_does_not_use_says_which_keys_it_takes() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    model.update(Msg::AgentStarted(Box::<Answered>::default()));
+    model.update(two_asks());
+    deliberate(&mut model, letter('y'));
+    let view = show(&mut model, 120, 34);
+    assert!(!view.contains("wait a moment"), "{view}");
+    assert!(view.contains("press a number, space or enter"), "{view}");
+}
+
+#[test]
+fn a_small_window_keeps_the_keys_and_says_what_is_hidden() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    model.update(Msg::AgentStarted(Box::<Answered>::default()));
+    let long = "Which of these export formats should the pipeline write for every customer who asks for a large export of their data, today and later?";
+    model.update(Msg::Agent(Event::Question {
+        id: "r-3".to_owned(),
+        asks: vec![Ask {
+            header: "Format".to_owned(),
+            question: long.to_owned(),
+            options: choices(&["JSON (Recommended)", "CSV", "Parquet", "Avro"]),
+            several: false,
+        }],
+    }));
+    let card = support::draw(&mut model, 44, 14);
+    let rows = support::rows(&card);
+    let view = rows.join("\n");
+    assert!(view.contains("esc decline"), "{view}");
+    assert!(view.contains("enter answer"), "{view}");
+    assert!(view.contains("more"), "{view}");
+    assert!(rows.iter().any(|row| row.starts_with('╰')), "{view}");
+    assert!(view.contains('…'), "{view}");
+}
+
+#[test]
+fn a_question_with_no_options_is_declined_without_a_card() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    model.update(Msg::Agent(Event::Question {
+        id: "r-4".to_owned(),
+        asks: vec![Ask {
+            header: String::new(),
+            question: "Anything?".to_owned(),
+            options: Vec::new(),
+            several: false,
+        }],
+    }));
+    show(&mut model, 120, 34);
+    assert_eq!(model.asked().count(), 0);
+    assert_eq!(*answered.0.lock().expect("the record"), [None]);
 }

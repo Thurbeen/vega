@@ -220,6 +220,12 @@ impl Model {
                 });
             }
             Event::Question { id, asks } => {
+                let Some(form) = super::ask::Form::new(asks) else {
+                    if let Some(agent) = &mut self.agent {
+                        let _ = agent.answer(&id, None);
+                    }
+                    return;
+                };
                 self.signal(Signal::Blocked);
                 if self.perms.is_empty() {
                     self.quiet_since = now;
@@ -228,7 +234,7 @@ impl Model {
                     id,
                     tool: String::new(),
                     detail: String::new(),
-                    form: Some(super::ask::Form::new(asks)),
+                    form: Some(form),
                 });
             }
             Event::Done { session } => self.end_turn(None, session, now),

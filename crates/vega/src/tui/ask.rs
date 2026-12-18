@@ -1,6 +1,6 @@
 use ratatui::text::Line;
 
-use super::paint::{Tones, blank, span, wrap};
+use super::paint::{Tones, blank, cut, hints, span, width, wrap};
 use crate::core::{Ask, Choice};
 use crate::text::clean;
 
@@ -19,6 +19,7 @@ pub struct Form {
 
 pub(super) enum Step {
     Stay,
+    Next,
     Answered(Vec<(String, String)>),
     Declined,
 }
@@ -45,9 +46,10 @@ fn titled(ask: &Ask) -> String {
 }
 
 impl Form {
-    pub(super) fn new(asks: Vec<Ask>) -> Self {
+    pub(super) fn new(asks: Vec<Ask>) -> Option<Self> {
+        let answerable = !asks.is_empty() && asks.iter().all(|ask| !ask.options.is_empty());
         let ticked = vec![false; asks.first().map_or(0, |ask| ask.options.len())];
-        Self {
+        answerable.then_some(Self {
             asks,
             at: 0,
             cursor: 0,
@@ -55,7 +57,7 @@ impl Form {
             answers: Vec::new(),
             engaged: false,
             hint: None,
-        }
+        })
     }
 
     fn ask(&self) -> &Ask {
@@ -78,16 +80,9 @@ impl Form {
         self.asks
             .iter()
             .zip(&self.answers)
-            .map(|(ask, (_, answer))| format!("{}\n→ {}", titled(ask), self.plain(ask, answer)))
+            .map(|(ask, (_, answer))| format!("{}\n→ {}", titled(ask), plain(ask, answer)))
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    fn plain(&self, ask: &Ask, answer: &str) -> String {
-        ask.options
-            .iter()
-            .find(|choice| choice.label == answer)
-            .map_or_else(|| clean(answer), |choice| shown(choice).0)
     }
 
     pub(super) fn declined(&self) -> String {
@@ -95,30 +90,20 @@ impl Form {
         format!("You declined to answer: {}", questions.join(" · "))
     }
 
-    fn picked(&self) -> Vec<String> {
-        let ask = self.ask();
-        if ask.several {
-            ask.options
-                .iter()
-                .zip(&self.ticked)
-                .filter(|(_, ticked)| **ticked)
-                .map(|(choice, _)| shown(choice).0)
-                .collect()
-        } else {
-            vec![shown(&ask.options[self.cursor]).0]
-        }
-    }
-
     pub(super) fn engaged(&self) -> bool {
         self.engaged
     }
 
-    pub(super) fn digit(&mut self, n: usize) {
-        if n == 0 || n > self.ask().options.len() {
-            return;
-        }
+    fn touch(&mut self) {
         self.engaged = true;
         self.hint = None;
+    }
+
+    pub(super) fn digit(&mut self, n: usize) {
+        if n == 0 || n > self.ask().options.len() {
+            return self.unknown();
+        }
+        self.touch();
         self.cursor = n - 1;
         if self.ask().several {
             self.ticked[self.cursor] = !self.ticked[self.cursor];
@@ -126,22 +111,29 @@ impl Form {
     }
 
     pub(super) fn step(&mut self, by: isize) {
-        self.engaged = true;
-        self.hint = None;
+        self.touch();
         let last = self.ask().options.len() - 1;
         self.cursor = self.cursor.saturating_add_signed(by).min(last);
     }
 
     pub(super) fn tick(&mut self) {
-        self.engaged = true;
-        self.hint = None;
-        if self.ask().several {
-            self.ticked[self.cursor] = !self.ticked[self.cursor];
+        if !self.ask().several {
+            return self.unknown();
         }
+        self.touch();
+        self.ticked[self.cursor] = !self.ticked[self.cursor];
     }
 
     pub(super) fn wait(&mut self) {
         self.hint = Some("wait a moment, then press enter");
+    }
+
+    pub(super) fn unknown(&mut self) {
+        self.hint = Some(if self.ask().several {
+            "press a number, space or enter"
+        } else {
+            "press a number or enter"
+        });
     }
 
     pub(super) fn confirm(&mut self) -> Step {
@@ -164,45 +156,89 @@ impl Form {
         };
         self.answers.push((ask.question.clone(), answer));
         self.at += 1;
-        self.hint = None;
         if self.at == self.asks.len() {
             return Step::Answered(self.answers.clone());
         }
         self.cursor = 0;
         self.ticked = vec![false; self.ask().options.len()];
-        Step::Stay
+        (self.engaged, self.hint) = (false, None);
+        Step::Next
     }
 
     pub(super) fn body(&self, tones: Tones, wide: usize, room: usize) -> Vec<Line<'static>> {
         let ask = self.ask();
-        let mut lines: Vec<Line<'static>> = wrap(&titled(ask), wide)
-            .into_iter()
-            .map(|line| Line::from(span(tones.bold(), line)))
-            .collect();
-        if ask.several {
-            lines.push(Line::from(span(tones.muted(), "Pick any that apply.")));
+        let hint = usize::from(self.hint.is_some());
+        let mut head: Vec<Line<'static>> = Vec::new();
+        let title_room = room.saturating_sub(hint + 2).max(1);
+        let mut title = wrap(&titled(ask), wide);
+        if title.len() > title_room {
+            title.truncate(title_room);
+            if let Some(last) = title.last_mut() {
+                *last = format!(
+                    "{}…",
+                    cut(last, wide.saturating_sub(1)).trim_end_matches('…')
+                );
+            }
         }
-        lines.push(blank());
-        let every = self.options(tones, wide, None);
-        let options = if lines.len() + every.len() <= room {
-            every
-        } else {
-            self.options(tones, wide, Some(self.cursor))
-        };
-        let left = room.saturating_sub(lines.len()).max(1);
-        let cursor_row = options
+        head.extend(
+            title
+                .into_iter()
+                .map(|line| Line::from(span(tones.bold(), line))),
+        );
+        let mut left = room.saturating_sub(head.len() + hint).max(1);
+        if ask.several && left > 3 {
+            head.push(Line::from(span(tones.muted(), "Pick any that apply.")));
+            left -= 1;
+        }
+        if left > 2 {
+            head.push(blank());
+            left -= 1;
+        }
+        let mut rows = self.options(tones, wide, None);
+        if rows.len() > left {
+            rows = self.options(tones, wide, Some(self.cursor));
+        }
+        if rows.len() > left {
+            rows = self.window(tones, rows, left);
+        }
+        let mut lines = head;
+        lines.extend(rows.into_iter().map(|(_, line)| line));
+        if let Some(hint) = self.hint {
+            lines.push(Line::from(span(tones.needs(), hint)));
+        }
+        lines
+    }
+
+    fn window(
+        &self,
+        tones: Tones,
+        rows: Vec<(usize, Line<'static>)>,
+        left: usize,
+    ) -> Vec<(usize, Line<'static>)> {
+        let shown = left.saturating_sub(1).max(1);
+        let here = rows
             .iter()
             .position(|(index, _)| *index == self.cursor)
             .unwrap_or(0);
-        let skip = (cursor_row + 1).saturating_sub(left);
-        lines.extend(
-            options
-                .into_iter()
-                .skip(skip)
-                .take(left)
-                .map(|(_, line)| line),
-        );
-        lines
+        let skip = (here + 1).saturating_sub(shown);
+        let total = self.ask().options.len();
+        let kept: Vec<(usize, Line<'static>)> = rows.into_iter().skip(skip).take(shown).collect();
+        let first = kept.first().map_or(0, |(index, _)| *index);
+        let last = kept.last().map_or(0, |(index, _)| *index);
+        let (above, below) = (first, total - 1 - last);
+        let mut marks = Vec::new();
+        if above > 0 {
+            marks.push(format!("↑ {above} more"));
+        }
+        if below > 0 {
+            marks.push(format!("↓ {below} more"));
+        }
+        let mut out = kept;
+        if !marks.is_empty() {
+            let line = Line::from(span(tones.muted(), format!("  {}", marks.join(" · "))));
+            out.push((usize::MAX, line));
+        }
+        out
     }
 
     fn options(
@@ -235,7 +271,7 @@ impl Form {
             if description.is_empty() || described.is_some_and(|only| only != index) {
                 continue;
             }
-            let pad = 5 + tick.len();
+            let pad = 5 + width(tick);
             for part in wrap(&description, wide.saturating_sub(pad)) {
                 let line = Line::from(span(tones.muted(), format!("{}{part}", " ".repeat(pad))));
                 rows.push((index, line));
@@ -244,7 +280,7 @@ impl Form {
         rows
     }
 
-    pub(super) fn keys(&self, tones: Tones) -> Line<'static> {
+    pub(super) fn keys(&self, tones: Tones, wide: usize) -> Line<'static> {
         let ask = self.ask();
         let last = ask.options.len().min(9);
         let range = if last > 1 {
@@ -252,29 +288,28 @@ impl Form {
         } else {
             "1".to_owned()
         };
-        let picked = self.picked();
-        let enter = if ask.several {
-            format!("enter answer ({} ticked)", picked.len())
+        let (choose, enter) = if ask.several {
+            let ticked = self.ticked.iter().filter(|ticked| **ticked).count();
+            (
+                format!("space or {range} tick"),
+                format!("enter answer ({ticked} ticked)"),
+            )
         } else {
-            format!("enter answer “{}”", picked.join(""))
+            (format!("{range} choose"), "enter answer".to_owned())
         };
-        let choose = if ask.several {
-            format!("space or {range} tick")
-        } else {
-            format!("{range} choose")
-        };
-        let mut line = Line::from(vec![
-            span(tones.text(), "↑↓ move · "),
-            span(tones.text(), format!("{choose} · ")),
-            span(tones.needs(), "enter"),
-            span(tones.text(), enter.trim_start_matches("enter").to_owned()),
-            span(tones.text(), " · "),
-            span(tones.needs(), "esc"),
-            span(tones.text(), " decline"),
-        ]);
-        if let Some(hint) = self.hint {
-            line.spans.push(span(tones.needs(), format!("    {hint}")));
-        }
-        line
+        let parts = [
+            ("↑↓ move", 3),
+            (choose.as_str(), 2),
+            (enter.as_str(), 0),
+            ("esc decline", 1),
+        ];
+        Line::from(span(tones.text(), hints(&parts, wide)))
     }
+}
+
+fn plain(ask: &Ask, answer: &str) -> String {
+    ask.options
+        .iter()
+        .find(|choice| choice.label == answer)
+        .map_or_else(|| clean(answer), |choice| shown(choice).0)
 }

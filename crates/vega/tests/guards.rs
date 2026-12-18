@@ -82,7 +82,7 @@ fn the_plan_does_not_cover_a_tool_that_waits_for_an_answer() {
     assert!(
         view.contains("rm -rf build")
             && view.contains(
-                "A tool waits for your answer: allow or deny it first, then open the plan again."
+                "VEGA waits for your answer to the card below: answer it, then open the plan again."
             ),
         "{view}"
     );
@@ -102,9 +102,8 @@ fn the_first_run_does_not_cover_a_tool_that_waits_for_an_answer() {
     let view = show(&mut model, 120, 34);
     assert!(
         view.contains("rm -rf build")
-            && view.contains(
-                "A tool waits for your answer: allow or deny it first. Setup starts after that."
-            ),
+            && view
+                .contains("VEGA waits for your answer to the card below. Setup starts after that."),
         "{view}"
     );
     let effects = model.update(letter('n'));

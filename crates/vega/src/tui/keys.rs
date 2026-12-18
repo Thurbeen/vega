@@ -155,31 +155,36 @@ impl Model {
         let counts = seen && (paused || form.engaged());
         let step = match key.code {
             _ if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => Step::Stay,
-            KeyCode::Up if counts => {
+            _ if !counts => {
+                form.wait();
+                Step::Stay
+            }
+            KeyCode::Up => {
                 form.step(-1);
                 Step::Stay
             }
-            KeyCode::Down if counts => {
+            KeyCode::Down => {
                 form.step(1);
                 Step::Stay
             }
-            KeyCode::Char(' ') if counts => {
+            KeyCode::Char(' ') => {
                 form.tick();
                 Step::Stay
             }
-            KeyCode::Char(c) if counts && c.is_ascii_digit() => {
+            KeyCode::Char(c) if c.is_ascii_digit() => {
                 form.digit(c.to_digit(10).map_or(0, |n| n as usize));
                 Step::Stay
             }
-            KeyCode::Enter if counts => form.confirm(),
-            KeyCode::Esc if counts => Step::Declined,
+            KeyCode::Enter => form.confirm(),
+            KeyCode::Esc => Step::Declined,
             _ => {
-                form.wait();
+                form.unknown();
                 Step::Stay
             }
         };
         match step {
             Step::Stay => {}
+            Step::Next => self.unsee(now),
             Step::Answered(answers) => self.answer(Some(answers)),
             Step::Declined => self.answer(None),
         }
@@ -190,15 +195,19 @@ impl Model {
             self.drop_requests();
             return;
         };
-        let Some(asked) = self.perms.pop_front() else {
+        let Some(form) = self.perms.front().and_then(|asked| asked.form.as_ref()) else {
             return;
         };
-        let (who, record) = match (&asked.form, &answers) {
-            (Some(form), Some(_)) => (Who::You, form.record()),
-            (Some(form), None) => (Who::Note, form.declined()),
-            (None, _) => return,
+        let (who, record) = match &answers {
+            Some(_) => (Who::You, form.record()),
+            None => (Who::Note, form.declined()),
         };
-        let sent = agent.answer(&asked.id, answers);
+        let id = self
+            .perms
+            .pop_front()
+            .map(|asked| asked.id)
+            .unwrap_or_default();
+        let sent = agent.answer(&id, answers);
         self.next_request();
         if let Err(why) = sent {
             self.say(Who::Error, &why.to_string());
