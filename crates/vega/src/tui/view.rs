@@ -306,6 +306,9 @@ impl Model {
 
     fn worker_line(&self, wide: usize) -> Line<'static> {
         let tones = self.tones;
+        if !self.fleet_err.is_empty() {
+            return Line::from(span(tones.error(), "workers unknown: Fleet did not answer"));
+        }
         if self.board.workers.is_empty() {
             return Line::from(span(tones.muted(), "no workers in the field"));
         }
@@ -463,6 +466,13 @@ impl Model {
                 ("enter open", 0),
                 ("esc back to typing", 1),
                 ("? help", 3),
+            ]
+        } else if self.role == Some(Role::Reader) {
+            &[
+                ("tab needs", 2),
+                ("ctrl+p open plan", 3),
+                ("F1 help", 1),
+                ("ctrl+c leave", 4),
             ]
         } else {
             &[
