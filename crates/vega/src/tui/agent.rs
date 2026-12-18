@@ -212,7 +212,24 @@ impl Model {
                 if self.perms.is_empty() {
                     self.quiet_since = now;
                 }
-                self.perms.push_back(Asked { id, tool, detail });
+                self.perms.push_back(Asked {
+                    id,
+                    tool,
+                    detail,
+                    form: None,
+                });
+            }
+            Event::Question { id, asks } => {
+                self.signal(Signal::Blocked);
+                if self.perms.is_empty() {
+                    self.quiet_since = now;
+                }
+                self.perms.push_back(Asked {
+                    id,
+                    tool: String::new(),
+                    detail: String::new(),
+                    form: Some(super::ask::Form::new(asks)),
+                });
             }
             Event::Done { session } => self.end_turn(None, session, now),
             Event::Failed { text, session } => self.end_turn(Some(text), session, now),

@@ -26,6 +26,10 @@ pub enum Event {
         tool: String,
         detail: String,
     },
+    Question {
+        id: String,
+        asks: Vec<Ask>,
+    },
     Done {
         session: String,
     },
@@ -36,6 +40,20 @@ pub enum Event {
     Closed {
         why: String,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub header: String,
+    pub question: String,
+    pub options: Vec<Choice>,
+    pub several: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub description: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +76,10 @@ pub trait Agent: Send + std::fmt::Debug {
     fn name(&self) -> &'static str;
     fn send(&mut self, text: &str) -> Result<()>;
     fn decide(&mut self, id: &str, allow: bool) -> Result<()>;
+    fn answer(&mut self, id: &str, answers: Option<Vec<(String, String)>>) -> Result<()> {
+        let _ = (id, answers);
+        Err(Error::Unsupported("this agent asks no questions"))
+    }
     fn close(&mut self);
 }
 
