@@ -161,7 +161,7 @@ only while the VEGA it shows does.
 VEGA runs in a session pane of thurbox, which takes its global chords before
 the pane sees them. VEGA therefore uses `alt+letter` chords, which thurbox
 leaves to the pane, and works the same in Windows Terminal and in any
-terminal that sends Alt as Escape.
+terminal that sends Alt as Escape (on macOS Terminal.app, turn on "Use Option as Meta key").
 
 | Key | Does | Moved because thurbox takes the old key for |
 | --- | --- | --- |

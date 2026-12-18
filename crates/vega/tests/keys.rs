@@ -90,7 +90,36 @@ fn named_keys(text: &str) -> Vec<String> {
                     && lower[1..].chars().all(|c| c.is_ascii_digit()))
         })
         .map(str::to_lowercase)
+        .chain(tmux_names(text))
         .collect()
+}
+
+fn tmux_names(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .filter_map(|word| {
+            let (held, letter) = word.split_once('-')?;
+            let mut letters = letter.chars();
+            let (letter, None) = (letters.next()?, letters.next()) else {
+                return None;
+            };
+            match held {
+                "C" => Some(format!("ctrl+{}", letter.to_ascii_lowercase())),
+                "M" => Some(format!("alt+{}", letter.to_ascii_lowercase())),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+fn files_under(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in fs::read_dir(dir).expect("a folder") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            files_under(&path, found);
+        } else {
+            found.push(path);
+        }
+    }
 }
 
 fn assert_free(what: &str, text: &str) {
@@ -115,8 +144,13 @@ fn nothing_vega_shows_or_documents_names_a_key_thurbox_takes() {
     assert_free("the help", &show(&mut model, 170, 46));
     assert_free("the way back from the real VEGA", LEAVE_NAME);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for file in ["README.md", "docs/agent.md"] {
-        let text = fs::read_to_string(root.join(file)).expect("the doc");
-        assert_free(file, &text);
+    let mut files: Vec<_> = ["README.md", "docs/agent.md", "install.sh", "install.ps1"]
+        .iter()
+        .map(|file| root.join(file))
+        .collect();
+    files_under(&root.join("scripts"), &mut files);
+    for file in files {
+        let text = fs::read_to_string(&file).expect("a text file");
+        assert_free(&file.display().to_string(), &text);
     }
 }
