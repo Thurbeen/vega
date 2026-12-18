@@ -1047,17 +1047,23 @@ fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
         proofs(&started).is_empty() && agent.sent()[0].contains("kept by an older vega"),
         "a failed turn lost the message, or a proof that arrived late was not kept: {started:?}"
     );
-    model.update(failed());
-    for arrival in 1..=1 {
+    let failed_at = Instant::now();
+    model.update_at(failed(), failed_at);
+    for arrival in 1..=4 {
         model.update(Msg::FleetMessage(format!("arrival {arrival}")));
-        assert!(
-            agent.sent().len() == 1 + arrival
-                && agent.sent()[arrival].contains("kept by an older vega"),
-            "arrival {arrival}: a new message from Fleet did not offer the waiting one again: {:?}",
-            agent.sent()
-        );
-        model.update(failed());
     }
+    assert_eq!(
+        agent.sent().len(),
+        1,
+        "a burst of new messages from Fleet spent the waiting one's tries"
+    );
+    model.update_at(Msg::Tick, failed_at + Duration::from_secs(10));
+    assert!(
+        agent.sent().len() == 2 && agent.sent()[1].contains("kept by an older vega"),
+        "the waiting message was not tried again after 10 s: {:?}",
+        agent.sent()
+    );
+    model.update(failed());
     assert!(
         !model
             .log()
@@ -1152,8 +1158,8 @@ fn when_every_turn_fails_and_nobody_types_the_messages_behind_still_reach_the_ag
         offered("the next one")
     );
     assert!(
-        last_try - start < HOUR,
-        "the retries waited {:?} without anyone typing",
+        last_try - start == Duration::from_secs(70),
+        "the retries did not wait 10 s, then 20 s, then 10 s before the next message: the last try came after {:?}",
         last_try - start
     );
     let aside: Vec<&str> = model

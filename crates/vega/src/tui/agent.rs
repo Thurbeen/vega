@@ -234,7 +234,7 @@ impl Model {
         self.keep_session(session);
         if self.held_until.is_some() && !self.from_fleet.is_empty() {
             let said = format!(
-                "{} for a turn that works: VEGA tries again in {} s, or sooner with the next message from Fleet or yours.",
+                "{} for a turn that works: VEGA tries again in {} s, or after a turn you type.",
                 count(
                     self.from_fleet.len(),
                     "message from Fleet waits",
@@ -413,7 +413,6 @@ impl Model {
             told: false,
         });
         self.keep_waiting_after(Some(text));
-        self.held_until = None;
         self.pump();
         if !self.busy {
             self.signal(Signal::Idle, "");
