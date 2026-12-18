@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
 use serde_json::json;
 use support::{
-    Desk, bare_desk, board_of, ctrl, deliberate, desk, draw, draw_at, flat, in_scratch, key,
+    Desk, alt, bare_desk, board_of, ctrl, deliberate, desk, draw, draw_at, flat, in_scratch, key,
     letter, rows, show, worker, write,
 };
 use vega::core::{self, Agent, Event};
@@ -276,7 +276,7 @@ fn a_click_on_a_need_opens_its_plan_and_clicks_answer_it() {
 #[test]
 fn a_click_closes_the_plan() {
     let (desk, mut model) = seeded();
-    let effects = model.update(ctrl('p'));
+    let effects = model.update(alt('n'));
     desk.work(&mut model, effects, |model| model.review().is_some());
     let drawn = draw(&mut model, W, H);
     model.update(click(find(&drawn, "esc back")));
@@ -325,22 +325,22 @@ fn the_mouse_can_be_switched_off_and_the_help_says_how_to_select_text() {
         "the mouse is not asked for at the start: {started:?}"
     );
     let view = show(&mut model, W, H);
-    assert!(view.contains("F1 help"), "{view}");
+    assert!(view.contains("alt+h help"), "{view}");
     let drawn = draw(&mut model, W, H);
-    model.update(click(find(&drawn, "F1 help")));
+    model.update(click(find(&drawn, "alt+h help")));
     assert!(
         show(&mut model, W, H).contains("Shift"),
-        "a click on F1 help did not open it"
+        "a click on alt+h help did not open it"
     );
     model.update(key(crossterm::event::KeyCode::Esc));
-    model.update(key(crossterm::event::KeyCode::F(1)));
+    model.update(alt('h'));
     let help = show(&mut model, W, H);
-    for want in ["Shift", "drag", "ctrl+t", "wheel", "click"] {
+    for want in ["Shift", "drag", "alt+m", "wheel", "click"] {
         assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
     }
     for (wide, tall) in [(60, 20), (80, 24), (170, 46)] {
         let small = show(&mut model, wide, tall);
-        for want in ["Shift", "ctrl+t", "closes this", "esc back"] {
+        for want in ["Shift", "alt+m", "closes this", "esc back"] {
             assert!(
                 small.contains(want),
                 "at {wide}x{tall} the help lacks {want:?}:\n{small}"
@@ -358,10 +358,10 @@ fn the_mouse_can_be_switched_off_and_the_help_says_how_to_select_text() {
     for _ in 0..4 {
         model.update(key(crossterm::event::KeyCode::Backspace));
     }
-    let off = model.update(ctrl('t'));
+    let off = model.update(alt('m'));
     assert!(
         matches!(off[..], [Effect::Mouse(false)]),
-        "ctrl+t did {off:?}"
+        "alt+m did {off:?}"
     );
     assert!(!model.home().profile.mouse, "the choice is not kept");
     let before = show(&mut model, W, H);
@@ -382,7 +382,7 @@ fn the_mouse_can_be_switched_off_and_the_help_says_how_to_select_text() {
             .any(|e| matches!(e, Effect::Mouse(true))),
         "the mouse came back after a restart"
     );
-    let on = again.update(ctrl('t'));
+    let on = again.update(alt('m'));
     assert!(matches!(on[..], [Effect::Mouse(true)]), "{on:?}");
 }
 
@@ -505,10 +505,7 @@ fn allowed_then(model: &mut Model, start: Instant, then: impl FnOnce(&mut Model,
 
 #[test]
 fn the_help_and_the_mouse_switch_cancel_an_allow_that_waits() {
-    let openers: [(&str, Msg); 2] = [
-        ("F1", key(crossterm::event::KeyCode::F(1))),
-        ("ctrl+t", ctrl('t')),
-    ];
+    let openers: [(&str, Msg); 2] = [("alt+h", alt('h')), ("alt+m", alt('m'))];
     for (name, opener) in openers {
         let desk = bare_desk();
         let (mut model, agent) = guarded(&desk, "ls");
@@ -532,7 +529,7 @@ fn a_card_that_arrives_under_the_help_is_not_seen_until_the_help_closes() {
         let desk = bare_desk();
         let (mut model, agent) = guarded(&desk, "ls");
         let start = Instant::now();
-        at(&mut model, start, key(crossterm::event::KeyCode::F(1)));
+        at(&mut model, start, alt('h'));
         for step in 0..4 {
             draw_at(&mut model, W, H, start + GUARD * step);
         }
@@ -564,7 +561,7 @@ fn the_help_cancels_a_send_that_waits() {
     let effects = desk.refresh(&mut model);
     desk.perform(effects);
     let start = Instant::now();
-    let effects = at(&mut model, start, ctrl('p'));
+    let effects = at(&mut model, start, alt('n'));
     desk.work(&mut model, effects, |model| model.review().is_some());
     draw_at(&mut model, W, H, start + GUARD * 4);
     answer_all(&mut model);
@@ -573,15 +570,11 @@ fn the_help_cancels_a_send_that_waits() {
     assert!(card.contains("send all"), "{card}");
     let pressed = start + GUARD * 12;
     at(&mut model, pressed, key(crossterm::event::KeyCode::Enter));
-    at(
-        &mut model,
-        pressed + Duration::from_millis(1),
-        key(crossterm::event::KeyCode::F(1)),
-    );
+    at(&mut model, pressed + Duration::from_millis(1), alt('h'));
     let sent = at(&mut model, pressed + GUARD * 8, Msg::Tick);
     assert!(
         !sent.iter().any(|e| matches!(e, Effect::Send { .. })),
-        "F1 after enter let the send through: {sent:?}"
+        "alt+h after enter let the send through: {sent:?}"
     );
 }
 
@@ -713,7 +706,7 @@ fn a_card_too_long_to_show_can_still_be_denied_by_a_click() {
 #[test]
 fn a_send_too_long_to_show_can_still_be_left_by_a_click() {
     let (desk, mut model) = seeded();
-    let effects = model.update(ctrl('p'));
+    let effects = model.update(alt('n'));
     desk.work(&mut model, effects, |model| model.review().is_some());
     answer_all(&mut model);
     draw(&mut model, W, 12);
@@ -730,7 +723,7 @@ fn a_send_too_long_to_show_can_still_be_left_by_a_click() {
 #[test]
 fn with_the_mouse_off_a_click_and_the_pointer_do_nothing() {
     let (_desk, mut model) = seeded();
-    model.update(ctrl('t'));
+    model.update(alt('m'));
     let drawn = draw(&mut model, W, H);
     let need = model.board().needs[0].task.clone();
     let at = find(&drawn, &need);
@@ -773,11 +766,11 @@ fn very_small_windows_take_the_mouse_without_breaking() {
             }
         };
         poke(&mut model);
-        model.update(key(crossterm::event::KeyCode::F(1)));
+        model.update(alt('h'));
         poke(&mut model);
         model.update(key(crossterm::event::KeyCode::Esc));
         model.update(key(crossterm::event::KeyCode::Esc));
-        let effects = model.update(ctrl('p'));
+        let effects = model.update(alt('n'));
         desk.work(&mut model, effects, |model| model.review().is_some());
         poke(&mut model);
     }
@@ -799,7 +792,7 @@ fn one_window_saving_its_profile_keeps_the_mouse_choice_of_another() {
     let desk = bare_desk();
     let mut first = desk.model(|_| {});
     let mut second = desk.model(|_| {});
-    first.update(ctrl('t'));
+    first.update(alt('m'));
     assert!(!first.home().profile.mouse);
     second.update(ctrl('c'));
     drop((first, second));
@@ -863,7 +856,7 @@ fn a_paste_while_the_help_is_open_types_nothing_unseen() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});
     in_scratch(&mut model);
-    model.update(key(crossterm::event::KeyCode::F(1)));
+    model.update(alt('h'));
     model.update(Msg::Paste("hidden words".to_owned()));
     let view = show(&mut model, W, H);
     assert!(!view.contains("hidden words"), "{view}");
@@ -898,7 +891,7 @@ fn any_button_closes_the_help() {
         let desk = bare_desk();
         let mut model = desk.model(|_| {});
         in_scratch(&mut model);
-        model.update(key(crossterm::event::KeyCode::F(1)));
+        model.update(alt('h'));
         model.update(mouse(MouseEventKind::Down(button), 5, 5));
         assert!(
             !show(&mut model, W, H).contains("Select and copy"),

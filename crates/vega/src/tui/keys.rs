@@ -13,6 +13,12 @@ pub(super) fn chord(key: &KeyEvent, letter: char) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char(letter)
 }
 
+pub(super) fn alt(key: &KeyEvent, letter: char) -> bool {
+    key.modifiers.contains(KeyModifiers::ALT)
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&letter))
+}
+
 pub(super) fn typed(key: &KeyEvent) -> Option<char> {
     let held = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER;
     match key.code {
@@ -48,12 +54,12 @@ impl Model {
             self.close_help(now);
             return;
         }
-        if chord(&key, 't') {
+        if alt(&key, 'm') {
             self.unsee(now);
             self.toggle_mouse();
             return;
         }
-        if key.code == KeyCode::F(1) && matches!(self.screen, Screen::Main | Screen::Plan) {
+        if alt(&key, 'h') && matches!(self.screen, Screen::Main | Screen::Plan) {
             self.open_help(now);
             return;
         }
@@ -313,8 +319,8 @@ impl Model {
                     self.side_focus = !self.side_focus;
                 }
             }
-            _ if chord(&key, 'p') => self.open_need(self.side_idx),
-            _ if chord(&key, 'o') => self.open_real(),
+            _ if alt(&key, 'n') => self.open_need(self.side_idx),
+            _ if alt(&key, 'r') => self.open_real(),
             KeyCode::PageUp => self.scroll_by(true, 5),
             KeyCode::PageDown => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
@@ -351,7 +357,7 @@ impl Model {
         if self.agent.is_none() && self.role == Some(Role::Reader) && !text.is_empty() {
             self.say(
                 Who::Note,
-                "This window only reads Fleet. ctrl+o opens the real VEGA, where you can talk.",
+                "This window only reads Fleet. alt+r opens the real VEGA, where you can talk.",
             );
             self.input.clear();
             return;
@@ -385,7 +391,6 @@ pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
         KeyCode::Home => input.home(),
         KeyCode::End => input.end(),
         _ if chord(key, 'a') => input.home(),
-        _ if chord(key, 'e') => input.end(),
         _ if chord(key, 'u') => input.cut_before(),
         _ if chord(key, 'w') => input.cut_word(),
         _ => {

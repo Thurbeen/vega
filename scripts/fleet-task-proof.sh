@@ -119,7 +119,7 @@ click() {
 }
 check "VEGA asks its own terminal for the mouse, and so does each window on it" \
 	'[ "$(mouse "$socket" "$(vega_pane | cut -d" " -f1)")" = 1 ] && [ "$(mouse "$windows" one)" = 1 ] && [ "$(mouse "$windows" two)" = 1 ]'
-click one "F1 help"
+click one "alt+h help"
 sleep 3
 check "a click in one window reaches VEGA and the help says how to select text" 'screen | grep -q "Select and copy" && window two | grep -q "Shift and drag"'
 scratch tmux -L "$windows" send-keys -t one Escape
