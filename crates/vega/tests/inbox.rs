@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use support::{Desk, PATIENCE, desk};
 use vega::core::Options;
+use vega::home::Home;
 use vega::inbox::{self, Inbox};
 use vega::tui::{Effect, Msg, Signal};
 
@@ -25,7 +26,9 @@ fn listening(desk: Desk, home: &Path, signals: &Path) -> Desk {
         ("FLEET_HARNESS_DIR".to_owned(), harness_dir().into()),
     ];
     Desk {
-        runner: desk.runner.listening(home, env),
+        runner: desk
+            .runner
+            .listening(&Home::open(home).expect("a home"), env),
         ..desk
     }
 }
@@ -169,7 +172,7 @@ fn the_task_tells_fleet_its_state_and_its_inbox_and_fleets_messages_arrive_there
 fn a_second_window_is_refused(desk: &Desk, home: &Path, address: &str) {
     let (seen, trouble) = mpsc::channel();
     let second_runner = vega::tui::Runner::new(desk.client.clone(), "vega", Some("vega"), seen)
-        .listening(home, Vec::new());
+        .listening(&Home::open(home).expect("the same home"), Vec::new());
     second_runner.perform(Effect::StartAgent {
         name: "stand-in".to_owned(),
         options: Options {
@@ -222,6 +225,39 @@ fn a_signal_fleet_cannot_take_neither_blocks_nor_stops_the_inbox() {
 }
 
 #[test]
+fn a_message_vega_answered_ok_survives_vega_dying_right_after_the_answer() {
+    let desk = desk();
+    let (home, signals) = (desk.home("home"), desk.home("signals.jsonl"));
+    let desk = listening(desk, &home, &signals);
+    start_agent(&desk);
+    signal(&desk, Signal::Idle, "", "");
+    let address = reported(&signals, 1)[0]["inbox"]
+        .as_str()
+        .expect("an inbox")
+        .to_owned();
+    let Desk {
+        dir: _kept,
+        runner,
+        inbox: window,
+        ..
+    } = desk;
+    drop(window);
+
+    let text = "export-pipeline asks: may it drop the legacy export?";
+    let (code, out, err) = vega_post(&address, text);
+    assert_eq!((code, out.as_str(), err.as_str()), (Some(0), "", ""));
+    drop(runner);
+
+    let restarted = Home::open(&home).expect("the same home");
+    let waiting: Vec<String> = restarted.waiting().into_iter().map(|w| w.text).collect();
+    assert_eq!(
+        waiting,
+        [text],
+        "VEGA answered ok, died, and the message is gone"
+    );
+}
+
+#[test]
 fn outside_a_fleet_session_nothing_listens_and_nothing_is_signalled() {
     let desk = desk();
     start_agent(&desk);
@@ -232,10 +268,7 @@ fn outside_a_fleet_session_nothing_listens_and_nothing_is_signalled() {
 #[test]
 fn the_loopback_inbox_takes_only_a_post_that_knows_its_address() {
     let (got, arrived) = mpsc::channel();
-    let inbox = Inbox::open_loopback(move |text| {
-        let _ = got.send(text);
-    })
-    .expect("a loopback inbox");
+    let inbox = Inbox::open_loopback(move |text| got.send(text).is_ok()).expect("a loopback inbox");
     let address = inbox.address().to_owned();
     assert!(address.starts_with("tcp:127.0.0.1:"), "{address}");
     let (at, _token) = address.rsplit_once(':').expect("a token");
@@ -249,6 +282,13 @@ fn the_loopback_inbox_takes_only_a_post_that_knows_its_address() {
     );
     assert!(inbox::post("tcp:192.0.2.1:9:abc", "elsewhere").is_err());
     assert!(inbox::post("tcp:nonsense", "x").is_err());
+}
+
+#[test]
+fn an_inbox_that_cannot_keep_a_message_does_not_answer_ok() {
+    let inbox = Inbox::open_loopback(|_| false).expect("a loopback inbox");
+    let refused = inbox::post(inbox.address(), "nowhere to keep it");
+    assert!(refused.is_err(), "{refused:?}");
 }
 
 #[test]
@@ -276,10 +316,7 @@ fn a_silent_or_broken_client_neither_stalls_the_inbox_nor_is_believed() {
     use std::io::{Read, Write};
 
     let (got, arrived) = mpsc::channel();
-    let inbox = Inbox::open_loopback(move |text| {
-        let _ = got.send(text);
-    })
-    .expect("a loopback inbox");
+    let inbox = Inbox::open_loopback(move |text| got.send(text).is_ok()).expect("a loopback inbox");
     let address = inbox.address().to_owned();
 
     let silent: Vec<_> = (0..3).map(|_| dial(&address).0).collect();

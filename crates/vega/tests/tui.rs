@@ -981,6 +981,24 @@ fn proofs(effects: &[Effect]) -> Vec<String> {
 }
 
 #[test]
+fn what_the_window_keeps_never_drops_a_message_it_has_not_read_yet() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.in_task = Some("vega".to_owned()));
+    model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    let queue = model.home().queue();
+    queue.arrive("first").expect("kept");
+    queue.arrive("second").expect("kept");
+    model.update(Msg::FleetMessage("first".to_owned()));
+    let kept: Vec<String> = Home::open(&desk.home("home"))
+        .expect("the same home")
+        .waiting()
+        .into_iter()
+        .map(|waiting| waiting.text)
+        .collect();
+    assert_eq!(kept, ["first", "second"]);
+}
+
+#[test]
 fn a_message_whose_turn_failed_waits_and_is_set_aside_after_three_failures() {
     let desk = bare_desk();
     std::fs::create_dir_all(desk.home("home")).expect("a home");

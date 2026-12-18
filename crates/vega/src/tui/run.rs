@@ -24,6 +24,7 @@ use super::{
     picture, viewer,
 };
 use crate::fleet::{Board, Client};
+use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
 use crate::plan::Outgoing;
 use crate::{core, first_light, web};
@@ -41,6 +42,7 @@ struct Line {
 #[derive(Debug)]
 struct Link {
     home: PathBuf,
+    queue: Queue,
     env: Vec<(String, OsString)>,
     wanted: AtomicBool,
     line: Mutex<Option<Line>>,
@@ -68,9 +70,10 @@ impl Runner {
         }
     }
 
-    pub fn listening(mut self, home: &Path, env: Vec<(String, OsString)>) -> Self {
+    pub fn listening(mut self, home: &Home, env: Vec<(String, OsString)>) -> Self {
         self.link = Some(Arc::new(Link {
-            home: home.to_owned(),
+            home: home.dir.clone(),
+            queue: home.queue(),
             env,
             wanted: AtomicBool::new(false),
             line: Mutex::new(None),
@@ -89,8 +92,13 @@ impl Runner {
 
     fn listen(&self, link: &Link) -> Option<Line> {
         let msgs = self.msgs.clone();
+        let queue = link.queue.clone();
         let opened = Inbox::open(&link.home, move |text| {
-            let _ = msgs.send(Msg::FleetMessage(text));
+            let kept = queue.arrive(&text).is_ok();
+            if kept {
+                let _ = msgs.send(Msg::FleetMessage(text));
+            }
+            kept
         });
         let taken = matches!(opened, Err(inbox::Error::Taken));
         let inbox = opened
@@ -462,7 +470,7 @@ pub fn run(mut config: Config) -> io::Result<String> {
         msgs.clone(),
     );
     if let Some(file) = std::env::var_os(SIGNAL_FILE).filter(|file| !file.is_empty()) {
-        runner = runner.listening(&config.home.dir, vec![(SIGNAL_FILE.to_owned(), file)]);
+        runner = runner.listening(&config.home, vec![(SIGNAL_FILE.to_owned(), file)]);
     }
     let mut model = Model::new(config);
     let _screen = Screen::enter(msgs.clone())?;

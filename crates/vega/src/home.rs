@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,73 @@ pub struct Home {
     pub profile: Profile,
     pub state: State,
     lock: Option<File>,
+    queue: Queue,
+}
+
+#[derive(Debug, Clone)]
+pub struct Queue {
+    file: PathBuf,
+    held: Arc<Mutex<Held>>,
+}
+
+#[derive(Debug, Default)]
+struct Held {
+    kept: Vec<Waiting>,
+    unread: Vec<String>,
+}
+
+impl Queue {
+    fn open(file: PathBuf) -> Self {
+        let kept = read(&file).unwrap_or_default();
+        Self {
+            file,
+            held: Arc::new(Mutex::new(Held {
+                kept,
+                unread: Vec::new(),
+            })),
+        }
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn write(&self, held: &Held) -> io::Result<()> {
+        let unread = held.unread.iter().map(|text| Waiting {
+            text: text.clone(),
+            told: false,
+        });
+        let all: Vec<Waiting> = held.kept.iter().cloned().chain(unread).collect();
+        write(&self.file, &all)
+    }
+
+    pub fn arrive(&self, text: &str) -> io::Result<()> {
+        let mut held = self.held();
+        held.unread.push(text.to_owned());
+        let written = self.write(&held);
+        if written.is_err() {
+            held.unread.pop();
+        }
+        written
+    }
+
+    pub fn kept(&self) -> Vec<Waiting> {
+        self.held().kept.clone()
+    }
+
+    fn keep(&self, texts: &[Waiting], read: Option<&str>) -> io::Result<()> {
+        let mut held = self.held();
+        let at = read.and_then(|text| held.unread.iter().position(|unread| unread == text));
+        if let Some(at) = at {
+            held.unread.remove(at);
+        }
+        held.kept = texts.to_vec();
+        self.write(&held)
+    }
+
+    fn reload(&self) {
+        self.held().kept = read(&self.file).unwrap_or_default();
+    }
 }
 
 const KEPT_LINES: usize = 80;
@@ -101,6 +169,7 @@ impl Home {
             profile: read(&dir.join("profile.json")).unwrap_or_default(),
             state: read(&dir.join("state.json")).unwrap_or_default(),
             lock: None,
+            queue: Queue::open(dir.join("from-fleet.json")),
         })
     }
 
@@ -121,6 +190,7 @@ impl Home {
         match opened {
             Ok(file) if file.try_lock().is_ok() => {
                 self.lock = Some(file);
+                self.queue.reload();
                 true
             }
             _ => false,
@@ -143,12 +213,20 @@ impl Home {
         Ok(dir)
     }
 
+    pub fn queue(&self) -> Queue {
+        self.queue.clone()
+    }
+
     pub fn waiting(&self) -> Vec<Waiting> {
-        read(&self.dir.join("from-fleet.json")).unwrap_or_default()
+        self.queue.kept()
     }
 
     pub fn save_waiting(&self, texts: &[Waiting]) -> io::Result<()> {
-        write(&self.dir.join("from-fleet.json"), texts)
+        self.queue.keep(texts, None)
+    }
+
+    pub fn save_waiting_after_reading(&self, texts: &[Waiting], read: &str) -> io::Result<()> {
+        self.queue.keep(texts, Some(read))
     }
 
     pub fn transcript(&self) -> Vec<Line> {
