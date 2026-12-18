@@ -1233,3 +1233,41 @@ fn a_plan_that_arrives_late_does_not_replace_a_confirmation() {
         "the confirmation was replaced"
     );
 }
+
+#[test]
+fn a_table_too_wide_for_the_window_reads_as_one_record_per_row() {
+    let (desk, mut model) = seeded(|_| {});
+    desk.open_plan(&mut model);
+    let narrow = rows(&draw(&mut model, 60, 60)).join("\n");
+    for want in [
+        "Postgres table",
+        "Runs on: the database we have",
+        "Loses jobs on restart: only without persistence",
+    ] {
+        assert!(narrow.contains(want), "no {want:?} in:\n{narrow}");
+    }
+    assert!(!narrow.contains("Postgres …"), "a cell is cut:\n{narrow}");
+    let wide = rows(&draw(&mut model, 120, 60)).join("\n");
+    assert!(
+        wide.contains("│ Postgres table │ the database we have │"),
+        "a table that fits stays a table:\n{wide}"
+    );
+}
+
+#[test]
+fn a_header_only_table_too_wide_for_the_window_still_shows_its_names() {
+    let desk = bare_desk();
+    write_file(
+        &plan_folder(&desk, "builder").join("plan.md"),
+        b"# Plan\n\n## Cache\n\n| A very long column name | Another very long column name |\n| --- | --- |\n",
+    );
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    model.update(board_of(vec![asking("builder", Some("plan.md"), question)]));
+    desk.open_plan(&mut model);
+    let narrow = rows(&draw(&mut model, 44, 30)).join("\n");
+    for want in ["A very long column name", "Another very long column"] {
+        assert!(narrow.contains(want), "no {want:?} in:\n{narrow}");
+    }
+}
