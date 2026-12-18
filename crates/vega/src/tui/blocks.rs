@@ -77,6 +77,39 @@ pub(super) fn block_lines(
     }
 }
 
+fn record_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'static>> {
+    let Some((names, records)) = rows.split_first() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (n, record) in records.iter().enumerate() {
+        if n > 0 {
+            out.push(Line::default());
+        }
+        let mut cells = record.iter().zip(
+            names
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::repeat("")),
+        );
+        if let Some((first, _)) = cells.next() {
+            out.extend(text_lines(tones.bold(), first, room));
+        }
+        for (cell, name) in cells {
+            let said = if name.is_empty() {
+                cell.clone()
+            } else {
+                format!("{name}: {cell}")
+            };
+            for (index, line) in wrap(&said, room.saturating_sub(4)).into_iter().enumerate() {
+                let lead = if index == 0 { "  " } else { "    " };
+                out.push(Line::from(vec![Span::raw(lead), span(tones.text(), line)]));
+            }
+        }
+    }
+    out
+}
+
 fn table_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'static>> {
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     if cols == 0 {
@@ -85,20 +118,11 @@ fn table_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'sta
     let mut widths = vec![0usize; cols];
     for row in rows {
         for (at, cell) in row.iter().enumerate() {
-            widths[at] = widths[at].max(width(cell)).min(room.max(4));
+            widths[at] = widths[at].max(width(cell));
         }
     }
-    while widths.iter().sum::<usize>() + 3 * cols + 1 > room {
-        let mut widest = 0;
-        for at in 0..cols {
-            if widths[at] > widths[widest] {
-                widest = at;
-            }
-        }
-        if widths[widest] <= 4 {
-            break;
-        }
-        widths[widest] -= 1;
+    if widths.iter().sum::<usize>() + 3 * cols + 1 > room {
+        return record_lines(tones, rows, room);
     }
     let rule = |left: &str, mid: &str, right: &str| {
         let parts: Vec<String> = widths.iter().map(|wide| "─".repeat(wide + 2)).collect();

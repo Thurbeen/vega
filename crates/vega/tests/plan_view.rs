@@ -1233,3 +1233,23 @@ fn a_plan_that_arrives_late_does_not_replace_a_confirmation() {
         "the confirmation was replaced"
     );
 }
+
+#[test]
+fn a_table_too_wide_for_the_window_reads_as_one_record_per_row() {
+    let (desk, mut model) = seeded(|_| {});
+    desk.open_plan(&mut model);
+    let narrow = rows(&draw(&mut model, 60, 60)).join("\n");
+    for want in [
+        "Postgres table",
+        "Runs on: the database we have",
+        "Loses jobs on restart: only without persistence",
+    ] {
+        assert!(narrow.contains(want), "no {want:?} in:\n{narrow}");
+    }
+    assert!(!narrow.contains("Postgres …"), "a cell is cut:\n{narrow}");
+    let wide = rows(&draw(&mut model, 120, 60)).join("\n");
+    assert!(
+        wide.contains("│ Postgres table │ the database we have │"),
+        "a table that fits stays a table:\n{wide}"
+    );
+}
