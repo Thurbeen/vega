@@ -132,6 +132,7 @@ impl Desk {
 #[derive(Debug, Clone, Default)]
 struct Recorder {
     sent: Arc<Mutex<Vec<String>>>,
+    interrupted: Arc<Mutex<u32>>,
     decided: Arc<Mutex<Vec<bool>>>,
     broken: Arc<Mutex<bool>>,
 }
@@ -150,6 +151,10 @@ impl Recorder {
     fn decided(&self) -> Vec<bool> {
         self.decided.lock().expect("the record").clone()
     }
+
+    fn interrupted(&self) -> u32 {
+        *self.interrupted.lock().expect("the record")
+    }
 }
 
 impl Agent for Recorder {
@@ -162,6 +167,11 @@ impl Agent for Recorder {
             return Err(core::Error::Stopped);
         }
         self.sent.lock().expect("the record").push(text.to_owned());
+        Ok(())
+    }
+
+    fn interrupt(&mut self) -> core::Result<()> {
+        *self.interrupted.lock().expect("the record") += 1;
         Ok(())
     }
 
@@ -2475,4 +2485,152 @@ fn the_input_moves_and_deletes_by_word_and_line_as_a_terminal_does() {
         let sent = model.log().iter().rev().find(|e| e.who == Who::You);
         assert_eq!(sent.map(|e| e.text.as_str()), Some(want), "{name}");
     }
+}
+
+fn said_last(model: &Model) -> Option<String> {
+    model
+        .log()
+        .iter()
+        .rev()
+        .find(|e| e.who == Who::You)
+        .map(|e| e.text.clone())
+}
+
+fn send_and_finish(model: &mut Model, text: &str) {
+    for c in text.chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Enter));
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+}
+
+#[test]
+fn up_and_down_walk_the_messages_already_sent() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    send_and_finish(&mut model, "first");
+    send_and_finish(&mut model, "second");
+    for c in "draft".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("first"));
+
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Down));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("first"));
+
+    for c in "draft".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Down));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("draft"));
+}
+
+#[test]
+fn esc_stops_the_running_turn_and_says_so_without_an_error() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    model.update(key(KeyCode::Esc));
+    assert_eq!(
+        agent.interrupted(),
+        0,
+        "esc with no turn running stopped something"
+    );
+    for c in "go".chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Enter));
+    assert!(model.busy());
+    model.update(key(KeyCode::Esc));
+    assert_eq!(agent.interrupted(), 1);
+    model.update(Msg::Agent(Event::Failed {
+        text: "Request interrupted by user".to_owned(),
+        session: String::new(),
+    }));
+    assert!(!model.busy());
+    assert!(
+        model.log().iter().all(|e| e.who != Who::Error),
+        "{:?}",
+        model.log()
+    );
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("Stopped."), "{view}");
+    assert!(!view.contains("tries again"), "{view}");
+    model.update(key(KeyCode::F(1)));
+    let help = show(&mut model, 120, 40);
+    for want in [
+        "esc stop",
+        "↑↓ history",
+        "ctrl+←→",
+        "ctrl+c clears, then leaves",
+    ] {
+        assert!(help.contains(want), "no {want:?} in the help:\n{help}");
+    }
+}
+
+#[test]
+fn ctrl_c_clears_typed_text_before_it_leaves() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    for c in "half a thought".chars() {
+        model.update(letter(c));
+    }
+    let effects = model.update(ctrl('c'));
+    assert!(
+        !effects.iter().any(|e| matches!(e, Effect::Quit)),
+        "{effects:?}"
+    );
+    assert!(!show(&mut model, 120, 34).contains("half a thought"));
+    let effects = model.update(ctrl('c'));
+    assert!(
+        effects.iter().any(|e| matches!(e, Effect::Quit)),
+        "{effects:?}"
+    );
+}
+
+#[test]
+fn up_and_down_move_within_several_lines_before_they_walk_the_history() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    let new_line = || with(KeyCode::Enter, KeyModifiers::ALT);
+
+    type_text(&mut model, "a");
+    model.update(new_line());
+    type_text(&mut model, "b");
+    model.update(key(KeyCode::Up));
+    model.update(letter('X'));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("aX\nb"));
+
+    type_text(&mut model, "c");
+    model.update(new_line());
+    type_text(&mut model, "d");
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("aX\nb"));
+
+    type_text(&mut model, "e");
+    model.update(new_line());
+    type_text(&mut model, "f");
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Down));
+    model.update(key(KeyCode::Down));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("e\nf"));
 }

@@ -296,3 +296,32 @@ fn the_stand_in_holds_a_conversation_and_asks_before_it_acts() {
     }
     assert_eq!(said, "Understood: denied, nothing ran. ");
 }
+
+#[test]
+fn an_interrupt_reaches_claude_as_an_interrupt_request() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let out = dir.path().join("answer.json");
+    let (mut agent, events) = core::start(
+        "claude",
+        scripted(dir.path(), &[("VEGA_TEST_OUT", &out.to_string_lossy())]),
+    )
+    .expect("the agent starts");
+    agent.send("hi").expect("the message is sent");
+    loop {
+        match events.recv_timeout(PATIENCE) {
+            Ok(Event::Permission { .. }) => break,
+            Ok(_) => {}
+            Err(_) => panic!("no permission request"),
+        }
+    }
+    agent.interrupt().expect("the interrupt is sent");
+    while !matches!(
+        events.recv_timeout(PATIENCE),
+        Ok(Event::Done { .. }) | Err(_)
+    ) {}
+    let answer = fs::read_to_string(out).expect("the scripted agent kept the answer");
+    let first: serde_json::Value =
+        serde_json::from_str(answer.lines().next().unwrap_or_default()).expect("json");
+    assert_eq!(first["type"], "control_request", "{answer}");
+    assert_eq!(first["request"]["subtype"], "interrupt", "{answer}");
+}
