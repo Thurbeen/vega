@@ -55,6 +55,12 @@ the same conversation. Workers still run a coding agent: `claude` when it is
 installed, else the first one Fleet finds. The installer records it on the
 Task as `VEGA_WORKER_HARNESS`.
 
+VEGA gives its agent one worker message per turn, oldest first. When a turn
+fails, VEGA tries the same message again after 10 s, then after 20 s; a new
+message from Fleet or a turn you type tries sooner. The third failed turn of a
+message sets it aside: it leaves the queue, the conversation shows it as set
+aside unread, and the next message goes.
+
 The way back to a coding agent's own screen:
 
 ```sh
