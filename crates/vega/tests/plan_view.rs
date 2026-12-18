@@ -1372,3 +1372,35 @@ fn a_narrow_header_keeps_the_revision_and_cuts_a_long_worker_name() {
         assert!(top.contains('…'), "at {w}: {top}");
     }
 }
+
+#[test]
+fn a_very_narrow_header_still_names_the_worker() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(&mut model, &desk, "builder");
+    let top = support::rows(&support::draw(&mut model, 30, 30))[0].clone();
+    assert!(top.contains("bu"), "{top}");
+    assert!(top.contains("asks you"), "{top}");
+}
+
+#[test]
+fn a_question_without_a_plan_names_no_plan_and_no_revision() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    in_scratch(&mut model);
+    model.update(board_of(vec![asking("builder", None, question)]));
+    desk.open_plan(&mut model);
+    let top = support::rows(&support::draw(&mut model, 80, 30))[0].clone();
+    assert!(top.trim_end().ends_with("builder asks you"), "{top}");
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+    model.update(Msg::Sent {
+        count: 1,
+        error: None,
+    });
+    let last = model.log().last().expect("a record");
+    assert_eq!(last.text, "You answered builder:\n1. Cache: B disk");
+}

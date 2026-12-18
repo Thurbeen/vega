@@ -598,7 +598,11 @@ fn answered(rs: &State, count: usize) -> String {
             .iter()
             .any(|arg| arg.starts_with("--answers="))
         {
-            lines.push(format!("You answered {task} on “{title}”:"));
+            lines.push(if on_plan {
+                format!("You answered {task} on “{title}”:")
+            } else {
+                format!("You answered {task}:")
+            });
             lines.push(clean_lines(&outgoing.text));
         }
     }
