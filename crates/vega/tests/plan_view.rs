@@ -14,7 +14,7 @@ use support::{
     plan_folder, rows, show, show_at, write, write_file,
 };
 use vega::fleet::Role;
-use vega::tui::{Effect, GUARD, Model, Msg};
+use vega::tui::{Effect, GUARD, Model, Msg, Who};
 use vega::{demo, first_light};
 
 fn seeded(change: impl FnOnce(&mut vega::tui::Config)) -> (Desk, Model) {
@@ -101,13 +101,13 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
     desk.open_plan(&mut model);
     let view = show(&mut model, 120, 34);
     for want in [
-        "First light r1 · first-light",
+        "first-light asks you about “First light” r1",
         "Q1",
         "Tone of the greeting",
         "the file says: Welcome.",
         "┌",
         "Choice",
-        "★ it is exact",
+        "★ recommended: it is exact",
         "1 A Plain ★",
     ] {
         assert!(view.contains(want), "the plan view lacks {want:?}:\n{view}");
@@ -155,6 +155,13 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         "the draft was lost on leaving the viewer"
     );
 
+    let asked = show(&mut model, 120, 34);
+    for want in [
+        "first-light asks you about “First light” r1",
+        "★ recommended: it is exact",
+    ] {
+        assert!(asked.contains(want), "no {want:?} in:\n{asked}");
+    }
     model.update(letter('s'));
     let confirm = show(&mut model, 120, 34);
     for want in [
@@ -215,7 +222,9 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         model
             .log()
             .iter()
-            .any(|e| e.text == "Sent to first-light through Fleet: 2 messages."),
+            .any(|e| e.who == Who::You
+                && e.text
+                    == "You answered first-light on “First light”:\n1. Tone of the greeting: B Doom's lexicon\nWith 1 comment on the plan."),
         "{:?}",
         model.log()
     );
@@ -530,11 +539,11 @@ fn a_send_fleet_refuses_keeps_the_answers() {
     desk.open_plan(&mut model);
     let view = show(&mut model, 120, 34);
     for want in [
-        "An invented plan r3 · builder",
+        "builder asks you about “An invented plan” r3",
         "Cache",
         "1 A memory",
         "2 B disk ★",
-        "★ it survives",
+        "★ recommended: it survives",
     ] {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }

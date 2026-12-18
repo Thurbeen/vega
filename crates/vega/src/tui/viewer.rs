@@ -512,15 +512,11 @@ impl Model {
         match error {
             Some(why) => self.refused(&mut viewer, count, &why),
             None => {
+                let record = answered(&viewer.rs);
                 viewer.review.mark_sent();
                 viewer.rs = viewer.review.snapshot();
                 viewer.mode = Mode::Sent;
-                let text = format!(
-                    "Sent to {} through Fleet: {}.",
-                    viewer.rs.task,
-                    crate::text::count(count, "message", "messages")
-                );
-                self.say(Who::Note, &text);
+                self.say(Who::You, &record);
                 self.load_board();
             }
         }
@@ -564,4 +560,28 @@ impl Model {
 
 fn next(current: usize, by: i64) -> i64 {
     i64::try_from(current).unwrap_or(0) + by
+}
+
+fn answered(rs: &State) -> String {
+    let (task, title) = (clean(&rs.task), clean(&rs.title));
+    let mut lines = Vec::new();
+    for sent in rs.sends() {
+        if sent.args.iter().any(|arg| arg.starts_with("--answers=")) {
+            lines.push(format!("You answered {task} on “{title}”:"));
+            lines.push(clean_lines(&sent.text));
+        }
+    }
+    for asked in &rs.ask_backs {
+        lines.push(format!("You asked {task} back: {}", clean(&asked.text)));
+    }
+    if !rs.comments.is_empty() {
+        let comments = crate::text::count(rs.comments.len(), "comment", "comments");
+        let opener = if lines.is_empty() {
+            format!("You sent {task} ")
+        } else {
+            "With ".to_owned()
+        };
+        lines.push(format!("{opener}{comments} on the plan."));
+    }
+    lines.join("\n")
 }
