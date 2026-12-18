@@ -374,7 +374,7 @@ fn only_a_typed_key_approves_a_tool() {
     let view = flat(&card);
     assert!(view.contains("VEGA asks you: allow Bash?"), "{view}");
     assert!(view.contains("rm -rf x[2J"), "{view}");
-    assert!(view.contains("Keys count after a short pause. A paste never approves."));
+    assert!(view.contains("Keys need a pause; pastes never approve."));
     assert!(!rows(&card).join("").contains('\u{1b}'));
     for other in [
         letter('x'),
@@ -601,6 +601,7 @@ fn a_y_allows_only_when_nothing_follows_it() {
     model.update_at(letter('y'), at(11_000));
     let view = flat(&draw_at(&mut model, 120, 34, at(11_010)));
     assert!(view.contains("any key cancels"), "{view}");
+    assert!(!view.contains("……"), "{view}");
     model.update_at(Msg::Tick, at(11_300));
     assert!(agent.decided().is_empty(), "allowed before the wait ended");
     model.update_at(Msg::Tick, at(11_400));
@@ -632,7 +633,7 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
         view.contains("Not counted: wait, then press y or n."),
         "{view}"
     );
-    assert!(!view.contains("Keys count after a short pause"), "{view}");
+    assert!(!view.contains("Keys need a pause"), "{view}");
 
     let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
     model.update_at(read, shown + 9 * HOUR);
@@ -2043,7 +2044,7 @@ fn the_conversation_records_a_denial_and_says_when_more_lines_ran() {
 }
 
 #[test]
-fn a_permission_card_at_44_by_14_keeps_the_input_and_cuts_its_lines_with_an_ellipsis() {
+fn a_permission_card_at_44_by_14_keeps_the_input_and_its_whole_pause_line() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});
     Recorder::attach(&mut model);
@@ -2056,7 +2057,7 @@ fn a_permission_card_at_44_by_14_keeps_the_input_and_cuts_its_lines_with_an_elli
     );
     assert!(
         rows.iter()
-            .any(|row| row.contains("Keys count after a short pause. A paste …")),
+            .any(|row| row.contains("Keys need a pause; pastes never approve.")),
         "{}",
         rows.join("\n")
     );
@@ -2088,4 +2089,19 @@ fn a_narrow_card_always_shows_how_to_deny_cancel_and_what_to_press() {
     model.update(letter('y'));
     let view = rows(&draw(&mut model, 80, 24)).join("\n");
     assert!(view.contains("any key cancels"), "{view}");
+}
+
+#[test]
+fn a_two_line_command_can_still_be_allowed_at_44_by_14() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "cd /tmp\nls"));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    for want in ["cd /tmp", "ls", "y allow once", "pastes never approve"] {
+        assert!(view.contains(want), "{want:?} is missing:\n{view}");
+    }
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [true]);
 }

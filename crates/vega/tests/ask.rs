@@ -747,7 +747,7 @@ fn a_permission_card_reads_like_a_question_and_the_conversation_says_what_ran() 
         "VEGA asks you: allow Bash?",
         "touch x",
         "y allow once · n or esc deny",
-        "Keys count after a short pause. A paste never approves.",
+        "Keys need a pause; pastes never approve.",
     ] {
         assert!(view.contains(want), "{want:?} is missing:\n{view}");
     }

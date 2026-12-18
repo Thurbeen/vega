@@ -18,6 +18,7 @@ const FOOT: usize = 3;
 const WIDE_ENOUGH: usize = 44;
 const TALL_ENOUGH: usize = 14;
 const PERMISSION_FRAME: usize = 5;
+const CONVERSATION_KEPT: usize = 2;
 
 struct Card {
     lines: Vec<Line<'static>>,
@@ -369,7 +370,10 @@ impl Model {
                 .into_iter()
                 .map(|line| Line::from(span(tones.text(), line))),
         );
-        let room = self.h.saturating_sub(13).max(1);
+        let room = self
+            .h
+            .saturating_sub(HEAD + FOOT + PERMISSION_FRAME + CONVERSATION_KEPT)
+            .max(1);
         if lines.len() > room {
             let more = lines.len() - room + 1;
             lines.truncate(room - 1);
@@ -416,18 +420,18 @@ impl Model {
         } else {
             span(
                 tones.muted(),
-                cut(
-                    "Keys count after a short pause. A paste never approves.",
-                    room,
-                ),
+                cut("Keys need a pause; pastes never approve.", room),
             )
         };
         let keys = if whole && self.allowing.is_some() {
-            let cancels = "… any key cancels";
-            let named = cut(
+            let cancels = " any key cancels";
+            let mut named = cut(
                 &tool,
-                room.saturating_sub(width("Allowing ") + width(cancels)),
+                room.saturating_sub(width("Allowing …") + width(cancels)),
             );
+            if !named.ends_with('…') {
+                named.push('…');
+            }
             vec![span(tones.needs(), format!("Allowing {named}{cancels}"))]
         } else if whole {
             let mut keys = vec![
