@@ -188,8 +188,15 @@ if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts
 
 $workspaceDir = Join-Path $here 'workspace'
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $here 'tasks/vega.json') | ConvertFrom-Json
+function Set-Owner($Metadata) {
+    if (-not $Metadata.labels) {
+        $Metadata | Add-Member -NotePropertyName labels -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $Metadata.labels | Add-Member -NotePropertyName 'vega.fleet.dev/by' -NotePropertyValue $Name -Force
+}
+
 $manifest.metadata.name = $Name
-$manifest.metadata | Add-Member -NotePropertyName labels -NotePropertyValue ([ordered]@{ 'vega.fleet.dev/by' = $Name }) -Force
+Set-Owner $manifest.metadata
 $manifest.spec.harness = $Harness
 $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::Absolute).AbsoluteUri)
 $wanted = [ordered]@{ FLEET_CONFIG = $Config }
@@ -244,8 +251,9 @@ if ($vega) {
         Die "VEGA is already installed with another setup:`n$($differs -join "`n")`n  Run ./install.ps1 -Uninstall first to replace it."
     }
     Add-Profile
-    if (-not $vega.spec.dispatch) {
+    if (-not $vega.spec.dispatch -or $vega.metadata.labels.'vega.fleet.dev/by' -cne $Name) {
         $vega.spec.dispatch = $true
+        Set-Owner $vega.metadata
         $vega.PSObject.Properties.Remove('status')
         $r = Fleet @('--config', $Config, 'apply', '-f', '-') ($vega | ConvertTo-Json -Depth 20)
         if ($r.Code -ne 0) { Die $r.Err.Trim() }

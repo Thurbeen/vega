@@ -372,6 +372,17 @@ class Install(unittest.TestCase):
         self.assertIsNotNone(box.task(name='vega-next')['metadata'].get('deletionTimestamp'))
         self.assertIsNone(box.task()['metadata'].get('deletionTimestamp'))
 
+    def test_running_again_labels_a_vega_installed_before_the_label(self):
+        box = Sandbox(self)
+        box.run('--config', str(box.config), '--harness', 'codex')
+        box.fleet('label', 'task', 'vega', 'vega.fleet.dev/by=')
+        self.assertFalse((box.task()['metadata'].get('labels') or {}).get('vega.fleet.dev/by'))
+        spec = box.task()['spec']
+        out = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertIn('already installed', out)
+        self.assertEqual(box.task()['metadata']['labels']['vega.fleet.dev/by'], 'vega')
+        self.assertEqual(box.task()['spec'], spec)
+
     def test_a_name_fleet_would_refuse_is_refused_before_anything_is_written(self):
         box = Sandbox(self)
         before = box.config.read_text()

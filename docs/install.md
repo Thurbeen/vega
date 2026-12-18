@@ -43,7 +43,9 @@ again.
 
 Each VEGA follows only the workers it started: they carry its name in their
 `gateway.fleet.dev/parent` label, and the guidance reads that name from
-`FLEET_TASK`, which Fleet gives every session. Talk to it with
+`FLEET_TASK`, which Fleet gives every session. The installer labels each
+VEGA `vega.fleet.dev/by` with its own name, so no VEGA lists another as a
+worker; run it again once on a VEGA installed before that label existed. Talk to it with
 `fleet send vega-next "MESSAGE"`, or `vega --task vega-next open`.
 
 ## Checking a download of VEGA's program

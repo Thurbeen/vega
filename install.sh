@@ -262,8 +262,10 @@ if get_vega; then
 $differs
   Run ./install.sh --uninstall first to replace it."
 	add_profile
-	if ! printf '%s' "$vega" | jq -e '.spec.dispatch' >/dev/null; then
-		printf '%s' "$vega" | jq '.spec.dispatch = true | del(.status)' |
+	if ! printf '%s' "$vega" | jq -e --arg name "$name" \
+		'.spec.dispatch and .metadata.labels["vega.fleet.dev/by"] == $name' >/dev/null; then
+		printf '%s' "$vega" | jq --arg name "$name" \
+			'.spec.dispatch = true | .metadata.labels["vega.fleet.dev/by"] = $name | del(.status)' |
 			fleet --config "$config" apply -f - >/dev/null
 	fi
 	echo "VEGA is already installed in $config."
