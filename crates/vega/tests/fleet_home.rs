@@ -119,7 +119,7 @@ fn fleets_own_config_path_counts_as_guessed_even_when_named() {
         PathBuf::from("/cfg/fleet/config.toml")
     );
     assert_eq!(
-        paths::vega_home(&xdg, false),
+        paths::vega_home(&xdg, false, "vega"),
         Some(PathBuf::from("/cfg/vega"))
     );
 
@@ -137,7 +137,7 @@ fn fleets_own_config_path_counts_as_guessed_even_when_named() {
 
     assert_eq!(paths::fleet_config(&env_of(&[]), false), None);
     assert_eq!(
-        paths::vega_home(&env_of(&[("VEGA_HOME", "/tmp/h")]), false),
+        paths::vega_home(&env_of(&[("VEGA_HOME", "/tmp/h")]), false, "vega"),
         Some(PathBuf::from("/tmp/h"))
     );
 }
