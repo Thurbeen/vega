@@ -1968,3 +1968,41 @@ fn a_window_that_cannot_read_fleet_says_so_and_offers_no_send() {
         "a reading window offers a send:\n{view}"
     );
 }
+
+#[test]
+fn the_list_of_needs_takes_the_cursor_and_a_long_restore_line_ends_in_an_ellipsis() {
+    let desk = desk();
+    demo::seed(&desk.client, "vega").expect("the store is seeded");
+    let mut model = desk.model(|config| {
+        config.quiet = false;
+        config.home.state.opened = 1;
+    });
+    model.init();
+    desk.refresh(&mut model);
+    let splash = rows(&draw(&mut model, 100, 30));
+    let away = splash
+        .iter()
+        .find(|row| row.contains("fix-login-redirect finished"))
+        .unwrap_or_else(|| panic!("no restore line in:\n{}", splash.join("\n")));
+    assert!(
+        away.ends_with('…'),
+        "the line is cut without a mark: {away:?}"
+    );
+
+    model.update(letter(' '));
+    let typing = draw(&mut model, 100, 30);
+    let reversed = |buffer: &Buffer| {
+        buffer
+            .content()
+            .iter()
+            .any(|cell| cell.modifier.contains(Modifier::REVERSED))
+    };
+    assert!(reversed(&typing), "the input shows no cursor while typing");
+    model.update(key(KeyCode::Tab));
+    let choosing = draw(&mut model, 100, 30);
+    assert!(
+        !reversed(&choosing),
+        "the input keeps its cursor while the list of needs has focus:\n{}",
+        rows(&choosing).join("\n")
+    );
+}
