@@ -164,14 +164,12 @@ impl Model {
                 form.wait();
                 Step::Stay
             }
-            _ if form.typing() && written(&key).is_some() => {
-                form.type_text(&written(&key).map(String::from).unwrap_or_default());
+            _ if let (true, Some(c)) = (form.typing(), written(&key)) => {
+                form.type_text(&c.to_string());
                 Step::Stay
             }
             _ if !key.modifiers.difference(KeyModifiers::SHIFT).is_empty() => Step::Stay,
-            KeyCode::Enter | KeyCode::Esc
-                if !paused && (form.typing() || key.code == KeyCode::Esc) =>
-            {
+            KeyCode::Enter | KeyCode::Esc if !paused => {
                 form.wait();
                 Step::Stay
             }

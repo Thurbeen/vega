@@ -284,8 +284,8 @@ fn keys_typed_before_the_question_was_seen_do_not_answer_it() {
         "{view}"
     );
     model.update_at(letter('2'), at(1000));
-    model.update_at(enter(), at(1050));
-    let view = show_at(&mut model, at(1060));
+    model.update_at(enter(), at(1500));
+    let view = show_at(&mut model, at(1510));
     assert!(view.contains("Q2 of 2"), "{view}");
 }
 
@@ -300,13 +300,13 @@ fn a_quick_second_enter_does_not_answer_the_next_question_before_it_is_seen() {
     model.update_at(two_asks(), shown);
     draw_at(&mut model, 120, 34, shown);
     model.update_at(letter('2'), at(1000));
-    model.update_at(enter(), at(1030));
-    model.update_at(enter(), at(1060));
+    model.update_at(enter(), at(1500));
+    model.update_at(enter(), at(1530));
     assert!(answered.0.lock().expect("the record").is_empty());
-    let view = show_at(&mut model, at(1070));
+    let view = show_at(&mut model, at(1540));
     assert!(view.contains("Q2 of 2"), "{view}");
     assert!(view.contains("That key came too soon"), "{view}");
-    model.update_at(enter(), at(2000));
+    model.update_at(enter(), at(2500));
     assert_eq!(answered.0.lock().expect("the record").len(), 1);
 }
 
@@ -655,8 +655,8 @@ fn altgr_characters_type_into_the_answer_line() {
 }
 
 #[test]
-fn a_kept_long_answer_is_cut_with_an_ellipsis_and_enter_with_ticks_answers_from_an_empty_line() {
-    let (mut model, answered, _dir) = answered_model();
+fn a_kept_long_answer_is_cut_with_an_ellipsis() {
+    let (mut model, _answered, _dir) = answered_model();
     pick_one(&mut model, true);
     deliberate(&mut model, letter('3'));
     for c in "a very long kept answer that will not fit".chars() {
@@ -666,13 +666,34 @@ fn a_kept_long_answer_is_cut_with_an_ellipsis_and_enter_with_ticks_answers_from_
     let view = support::rows(&support::draw(&mut model, 44, 20)).join("\n");
     assert!(view.contains("Something else: “a very"), "{view}");
     assert!(view.contains("…”"), "{view}");
-    let (mut model, answered2, _dir2) = answered_model();
+}
+
+#[test]
+fn enter_with_ticks_answers_from_an_empty_typed_line() {
+    let (mut model, answered, _dir) = answered_model();
     pick_one(&mut model, true);
     for msg in [letter('1'), letter('3'), enter()] {
         deliberate(&mut model, msg);
     }
-    assert_eq!(sent(&answered2), one("A"));
-    assert!(sent(&answered).is_empty());
+    assert_eq!(sent(&answered), one("A"));
+}
+
+#[test]
+fn a_digit_and_enter_in_one_burst_never_answer() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    let shown = Instant::now();
+    let at = |ms: u64| shown + Duration::from_millis(ms);
+    pick_one(&mut model, false);
+    draw_at(&mut model, 120, 34, shown);
+    for (ms, msg) in [(1000, letter('1')), (1005, letter('.')), (1010, enter())] {
+        model.update_at(msg, at(ms));
+    }
+    assert!(sent(&answered).is_empty(), "a burst answered");
+    model.update_at(enter(), at(2000));
+    assert_eq!(sent(&answered), one("A"));
 }
 
 #[test]
