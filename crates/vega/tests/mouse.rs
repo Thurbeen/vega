@@ -706,7 +706,7 @@ fn a_card_too_long_to_show_can_still_be_denied_by_a_click() {
     let (mut model, agent) = asking(&desk, &detail);
     let drawn = draw(&mut model, W, H);
     assert!(flat(&drawn).contains("Too long"), "{}", flat(&drawn));
-    deliberate(&mut model, click(find(&drawn, "n deny")));
+    deliberate(&mut model, click(find(&drawn, "n or esc deny")));
     assert_eq!(agent.decided(), [false], "a click on n deny did nothing");
 }
 

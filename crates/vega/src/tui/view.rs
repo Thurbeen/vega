@@ -17,6 +17,8 @@ const HEAD: usize = 2;
 const FOOT: usize = 3;
 const WIDE_ENOUGH: usize = 44;
 const TALL_ENOUGH: usize = 14;
+const PERMISSION_FRAME: usize = 5;
+const CONVERSATION_KEPT: usize = 2;
 
 struct Card {
     lines: Vec<Line<'static>>,
@@ -343,11 +345,21 @@ impl Model {
         if let Some(form) = &asked.form {
             return Some((format!("{}{count}", form.title()), true));
         }
-        let named = format!("VEGA asks to use {}{count}", clean(&asked.tool));
-        if width(&named) <= self.w.max(6) - 5 {
+        let tool = clean(&asked.tool);
+        let fits = |title: &String| width(title) <= self.w.max(6) - 5;
+        let named = format!("VEGA asks you: allow {tool}?{count}");
+        if fits(&named) {
             return Some((named, true));
         }
-        Some((format!("VEGA asks to use this tool{count}"), false))
+        let short = format!("Allow {tool}?{count}");
+        if fits(&short) {
+            return Some((short, true));
+        }
+        let unnamed = format!("VEGA asks you: allow this tool?{count}");
+        if fits(&unnamed) {
+            return Some((unnamed, false));
+        }
+        Some((format!("Allow this tool?{count}"), false))
     }
 
     fn perm_body(&self) -> Option<(Vec<Line<'static>>, bool)> {
@@ -368,7 +380,10 @@ impl Model {
                 .into_iter()
                 .map(|line| Line::from(span(tones.text(), line))),
         );
-        let room = self.h.saturating_sub(12).max(1);
+        let room = self
+            .h
+            .saturating_sub(HEAD + FOOT + PERMISSION_FRAME + CONVERSATION_KEPT)
+            .max(1);
         if lines.len() > room {
             let more = lines.len() - room + 1;
             lines.truncate(room - 1);
@@ -393,37 +408,64 @@ impl Model {
                 whole: true,
             });
         }
-        let whole = readable && top + body.len() + 4 <= self.h;
-        let deny = [span(tones.needs(), "n"), span(tones.text(), " deny")];
+        let whole = readable && top + body.len() + PERMISSION_FRAME <= self.h;
+        let tool = clean(&self.perms.front()?.tool);
+        let deny = [
+            span(tones.needs(), "n"),
+            span(tones.text(), " or "),
+            span(tones.needs(), "esc"),
+            span(tones.text(), " deny"),
+        ];
+        let room = self.w.saturating_sub(3);
+        let pause = if self.hint && whole {
+            span(
+                tones.needs(),
+                cut("Not counted: wait, then press y or n.", room),
+            )
+        } else if self.hint {
+            span(
+                tones.needs(),
+                cut("Not counted: wait, then press n to deny.", room),
+            )
+        } else {
+            span(
+                tones.muted(),
+                cut("Keys need a pause; pastes never approve.", room),
+            )
+        };
         let keys = if whole && self.allowing.is_some() {
-            vec![span(tones.needs(), "allowing… any key cancels")]
+            let cancels = " any key cancels";
+            let mut named = cut(
+                &tool,
+                room.saturating_sub(width("Allowing …") + width(cancels)),
+            );
+            if !named.ends_with('…') {
+                named.push('…');
+            }
+            vec![span(tones.needs(), format!("Allowing {named}{cancels}"))]
         } else if whole {
             let mut keys = vec![
                 span(tones.needs(), "y"),
-                span(tones.text(), " allow once    "),
+                span(tones.text(), " allow once · "),
             ];
             keys.extend(deny);
-            keys.push(if self.hint {
-                span(tones.needs(), "    wait a moment, then press y once")
-            } else {
-                span(
-                    tones.muted(),
-                    "    A key or a click: pasted text never approves.",
-                )
-            });
             keys
         } else {
-            let mut keys = vec![span(
+            let mut keys = deny.to_vec();
+            keys.push(span(
                 tones.error(),
-                "Too long to show whole here, so it cannot be allowed.    ",
-            )];
-            keys.extend(deny);
-            if self.hint {
-                keys.push(span(tones.muted(), "    wait a moment, then press n once"));
-            }
+                format!(
+                    "    {}",
+                    cut(
+                        "Too long to show whole here, so it cannot be allowed.",
+                        room.saturating_sub(width("n or esc deny    ")),
+                    )
+                ),
+            ));
             keys
         };
         body.push(blank());
+        body.push(Line::from(pause));
         body.push(Line::from(keys));
         let (title, _) = self.perm_title()?;
         Some(Card {
@@ -463,7 +505,11 @@ impl Model {
 
     fn layout(&self) -> Layout {
         let mut status = self.status();
-        let asked = self.perm_body().map_or(0, |(body, _)| body.len() + 4);
+        let frame = match self.perms.front() {
+            Some(asked) if asked.form.is_none() => PERMISSION_FRAME,
+            _ => 4,
+        };
+        let asked = self.perm_body().map_or(0, |(body, _)| body.len() + frame);
         let fixed = HEAD + FOOT + asked;
         if asked > 0 && fixed + status.len() > self.h {
             status.clear();

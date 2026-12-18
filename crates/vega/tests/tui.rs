@@ -372,9 +372,9 @@ fn only_a_typed_key_approves_a_tool() {
     model.update(asks("p1", "Bash", "rm -rf x\u{1b}[2J"));
     let card = draw(&mut model, 120, 34);
     let view = flat(&card);
-    assert!(view.contains("VEGA asks to use Bash"), "{view}");
+    assert!(view.contains("VEGA asks you: allow Bash?"), "{view}");
     assert!(view.contains("rm -rf x[2J"), "{view}");
-    assert!(view.contains("A key or a click: pasted text never approves."));
+    assert!(view.contains("Keys need a pause; pastes never approve."));
     assert!(!rows(&card).join("").contains('\u{1b}'));
     for other in [
         letter('x'),
@@ -397,7 +397,7 @@ fn only_a_typed_key_approves_a_tool() {
     let last = model.log().last().expect("a line");
     assert_eq!(
         (last.who, last.text.as_str()),
-        (Who::Tool, "Bash allowed once by you")
+        (Who::Tool, "You allowed Bash once: rm -rf x[2J")
     );
 }
 
@@ -600,7 +600,8 @@ fn a_y_allows_only_when_nothing_follows_it() {
 
     model.update_at(letter('y'), at(11_000));
     let view = flat(&draw_at(&mut model, 120, 34, at(11_010)));
-    assert!(view.contains("allowing… any key cancels"), "{view}");
+    assert!(view.contains("any key cancels"), "{view}");
+    assert!(!view.contains("……"), "{view}");
     model.update_at(Msg::Tick, at(11_300));
     assert!(agent.decided().is_empty(), "allowed before the wait ended");
     model.update_at(Msg::Tick, at(11_400));
@@ -628,13 +629,16 @@ fn a_key_read_before_the_card_was_drawn_never_answers() {
         "a key read before the card was drawn answered it"
     );
     let view = show(&mut model, 120, 34);
-    assert!(view.contains("wait a moment, then press y once"), "{view}");
-    assert!(!view.contains("A key or a click"), "{view}");
+    assert!(
+        view.contains("Not counted: wait, then press y or n."),
+        "{view}"
+    );
+    assert!(!view.contains("Keys need a pause"), "{view}");
 
     let read = Msg::At(shown + 8 * HOUR, Box::new(letter('y')));
     model.update_at(read, shown + 9 * HOUR);
     let view = show(&mut model, 120, 34);
-    assert!(!view.contains("wait a moment"), "{view}");
+    assert!(!view.contains("Not counted"), "{view}");
     model.update_at(Msg::Tick, shown + 9 * HOUR);
     assert_eq!(agent.decided(), [true]);
 }
@@ -665,7 +669,7 @@ fn a_tool_name_is_shown_whole_or_the_tool_cannot_be_allowed() {
         model.update(asks("p1", tool, "bucket: backups"));
         let (title, body) = card(&draw(&mut model, w, h));
         assert!(
-            !title.contains('…') && body.contains(tool),
+            !title.contains('…') && (title.contains(tool) || body.contains(tool)),
             "at {w}x{h} the name of the tool is cut:\n{title}\n{body}"
         );
         model.update(letter('y'));
@@ -709,7 +713,7 @@ fn requests_end_with_the_agent_and_only_a_delivered_answer_is_logged() {
         model.update(Msg::Agent(end.clone()));
         assert_eq!(model.asked().count(), 0, "{end:?} left a request open");
         let view = show(&mut model, 120, 34);
-        assert!(!view.contains("VEGA asks to use"), "{view}");
+        assert!(!view.contains("VEGA asks you: allow"), "{view}");
         model.update(Msg::Tick);
         model.update(letter('y'));
         model.update(Msg::Tick);
@@ -1485,7 +1489,7 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         "❯ hi",
         "hello",
         "⚙ Bash: touch x",
-        "VEGA asks to use Bash",
+        "VEGA asks you: allow Bash?",
         "scratch store",
         "claude · default",
     ] {
@@ -1506,7 +1510,7 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         [
             (Who::You, "hi"),
             (Who::Tool, "Bash: touch x"),
-            (Who::Tool, "Bash allowed once by you"),
+            (Who::Tool, "You allowed Bash once: touch x"),
             (Who::Vega, "hello "),
         ],
         "{said:?}"
@@ -2005,4 +2009,136 @@ fn the_list_of_needs_takes_the_cursor_and_a_long_restore_line_ends_in_an_ellipsi
         "the input keeps its cursor while the list of needs has focus:\n{}",
         rows(&choosing).join("\n")
     );
+}
+
+#[test]
+fn a_refused_key_on_a_permission_card_never_steers_you_to_allow() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "touch x"));
+    draw(&mut model, 120, 34);
+    model.update(letter('x'));
+    model.update(Msg::Tick);
+    let view = show(&mut model, 120, 34);
+    assert!(
+        view.contains("Not counted: wait, then press y or n."),
+        "{view}"
+    );
+    assert!(!view.contains("press y again"), "{view}");
+    assert!(recorder.decided().is_empty());
+}
+
+#[test]
+fn the_conversation_records_a_denial_by_its_first_line_not_its_fields() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "\necho ok\ndescription: \"say ok\""));
+    draw(&mut model, 120, 34);
+    model.update(letter('n'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [false]);
+    let last = model.log().last().expect("a record");
+    assert_eq!(last.text, "You denied Bash: echo ok");
+}
+
+#[test]
+fn a_permission_card_at_44_by_14_keeps_the_input_and_its_whole_pause_line() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "touch x"));
+    let rows = rows(&draw(&mut model, 44, 14));
+    assert!(
+        rows.iter().any(|row| row.contains('❯')),
+        "{}",
+        rows.join("\n")
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("Keys need a pause; pastes never approve.")),
+        "{}",
+        rows.join("\n")
+    );
+}
+
+#[test]
+fn a_narrow_card_always_shows_how_to_deny_cancel_and_what_to_press() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    let long: String = (1..40).map(|n| format!("echo {n}\n")).collect();
+    model.update(asks("1", "Bash", &long));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    assert!(view.contains("n or esc deny"), "{view}");
+    draw(&mut model, 44, 14);
+    model.update(letter('x'));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    assert!(view.contains("press n to deny"), "{view}");
+
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    let tool = "mcp__github_enterprise_server__create_pull_request_review_comment";
+    model.update(asks("2", tool, "{}"));
+    draw(&mut model, 80, 24);
+    model.update(letter('x'));
+    let view = rows(&draw(&mut model, 44, 24)).join("\n");
+    assert!(view.contains("press y or n"), "{view}");
+    draw(&mut model, 80, 24);
+    model.update(letter('y'));
+    let view = rows(&draw(&mut model, 80, 24)).join("\n");
+    assert!(view.contains("any key cancels"), "{view}");
+}
+
+#[test]
+fn a_two_line_command_can_still_be_allowed_at_44_by_14() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "Bash", "cd /tmp\nls"));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    for want in ["cd /tmp", "ls", "y allow once", "pastes never approve"] {
+        assert!(view.contains(want), "{want:?} is missing:\n{view}");
+    }
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [true]);
+}
+
+#[test]
+fn a_mid_length_tool_name_stays_in_the_title_at_44_by_14() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    model.update(asks("1", "mcp__github__get_issue", "owner: a\nrepo: b"));
+    let view = rows(&draw(&mut model, 44, 14)).join("\n");
+    for want in [
+        "Allow mcp__github__get_issue?",
+        "owner: a",
+        "repo: b",
+        "y allow once",
+    ] {
+        assert!(view.contains(want), "{want:?} is missing:\n{view}");
+    }
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [true]);
+}
+
+#[test]
+fn a_narrow_fallback_title_keeps_the_waiting_count_whole() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    let tool = "mcp__storage__delete_everything_now";
+    model.update(asks("1", tool, "bucket: a"));
+    model.update(asks("2", "Bash", "ls"));
+    let (title, body) = card(&draw(&mut model, 44, 14));
+    assert!(!title.contains('…'), "{title}");
+    assert!(title.contains("+1 waiting"), "{title}");
+    assert!(body.contains(tool), "{body}");
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [true]);
 }

@@ -40,7 +40,7 @@ fn a_resize_makes_the_approval_card_count_as_not_yet_drawn() {
 
     model.update_at(letter('y'), shown + 5 * HOUR);
     let view = flat(&draw_at(&mut model, 100, 30, shown + 5 * HOUR));
-    assert!(view.contains("allowing… any key cancels"), "{view}");
+    assert!(view.contains("Allowing Bash… any key cancels"), "{view}");
     model.update_at(Msg::Resize(120, 34), shown + 5 * HOUR + GUARD / 2);
     model.update_at(Msg::Tick, shown + 6 * HOUR);
     assert_eq!(
@@ -49,7 +49,7 @@ fn a_resize_makes_the_approval_card_count_as_not_yet_drawn() {
         "an allow went through although the card changed size under it"
     );
     let view = show_at(&mut model, shown + 6 * HOUR);
-    assert!(!view.contains("allowing…"), "{view}");
+    assert!(!view.contains("any key cancels"), "{view}");
 
     model.update_at(letter('y'), shown + 7 * HOUR);
     model.update_at(Msg::Tick, shown + 8 * HOUR);

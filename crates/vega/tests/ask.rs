@@ -718,3 +718,50 @@ fn a_quick_second_esc_after_typing_does_not_decline() {
     model.update_at(key(KeyCode::Esc), at(3000));
     assert_eq!(sent(&answered), [None]);
 }
+
+#[test]
+fn a_permission_card_reads_like_a_question_and_the_conversation_says_what_ran() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let out = dir.path().join("answer.json");
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let mut options = Options {
+        dir: dir.path().to_owned(),
+        ..Options::default()
+    };
+    options.programs.insert("claude".to_owned(), test_agent());
+    options.env = vec![(
+        "VEGA_TEST_OUT".to_owned(),
+        out.to_string_lossy().into_owned(),
+    )];
+    let (agent, events) = core::start("claude", options).expect("the agent starts");
+    model.update(Msg::AgentStarted(agent));
+    write(&mut model, "make a file");
+    model.update(enter());
+    while model.asked().count() == 0 {
+        let event = events.recv_timeout(PATIENCE).expect("an event");
+        model.update(Msg::Agent(event));
+    }
+    let view = show(&mut model, 120, 34);
+    for want in [
+        "VEGA asks you: allow Bash?",
+        "touch x",
+        "y allow once · n or esc deny",
+        "Keys need a pause; pastes never approve.",
+    ] {
+        assert!(view.contains(want), "{want:?} is missing:\n{view}");
+    }
+    assert!(!view.contains("asks to use"), "{view}");
+    deliberate(&mut model, letter('y'));
+    until(&mut model, &events, |_, event| {
+        matches!(event, Event::Done { .. })
+    });
+    assert!(
+        model
+            .log()
+            .iter()
+            .any(|entry| entry.text == "You allowed Bash once: touch x"),
+        "{:?}",
+        model.log()
+    );
+}

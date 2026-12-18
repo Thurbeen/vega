@@ -4,9 +4,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::ask::Step;
 use super::input::Input;
+use super::paint::cut;
 use super::{Model, Screen, Who};
 use crate::fleet::Role;
-use crate::text::clean;
+use crate::text::{clean, clean_lines};
 
 pub(super) fn chord(key: &KeyEvent, letter: char) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char(letter)
@@ -287,8 +288,17 @@ impl Model {
             self.say(Who::Error, &why.to_string());
             return;
         }
-        let verdict = if allow { "allowed once" } else { "denied" };
-        let text = format!("{} {verdict} by you", clean(&asked.tool));
+        let tool = clean(&asked.tool);
+        let verdict = if allow {
+            format!("You allowed {tool} once")
+        } else {
+            format!("You denied {tool}")
+        };
+        let what = clean_lines(&asked.detail);
+        let text = match what.lines().map(str::trim).find(|line| !line.is_empty()) {
+            Some(line) => format!("{verdict}: {}", cut(line, 120)),
+            None => verdict,
+        };
         self.say(Who::Tool, &text);
     }
 
