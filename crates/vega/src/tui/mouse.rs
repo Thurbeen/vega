@@ -179,8 +179,11 @@ impl Model {
                 self.dirty = true;
                 self.pointer = Some(at);
                 self.copied = None;
+                let selects = !self.help;
                 self.click(at, now);
-                self.start_selection(at);
+                if selects {
+                    self.start_selection(at);
+                }
             }
             MouseEventKind::Down(_) if self.help => {
                 self.dirty = true;
@@ -296,7 +299,7 @@ impl Model {
     pub(super) fn toggle_mouse(&mut self) {
         let on = !self.mouse();
         let _ = self.cfg.home.save_mouse(on);
-        (self.pointer, self.hover) = (None, None);
+        (self.pointer, self.hover, self.selection) = (None, None, None);
         self.zones.clear();
         self.out.push(Effect::Mouse(on));
         let said = if on { MOUSE_ON } else { MOUSE_OFF };

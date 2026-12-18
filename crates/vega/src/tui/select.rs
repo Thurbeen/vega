@@ -60,8 +60,12 @@ fn row_text(buffer: &Buffer, y: usize, from: usize, to: usize) -> String {
 }
 
 impl Model {
+    fn selects(&self) -> bool {
+        self.screen == Screen::Main && !self.help
+    }
+
     pub(super) fn start_selection(&mut self, at: Cell) {
-        self.selection = (self.screen == Screen::Main && !self.help).then_some(Selection {
+        self.selection = self.selects().then_some(Selection {
             anchor: at,
             pointer: at,
         });
@@ -77,7 +81,7 @@ impl Model {
     }
 
     pub(super) fn end_selection(&mut self) {
-        let Some(selection) = self.selection.take() else {
+        let Some(selection) = self.selection.take().filter(|_| self.selects()) else {
             return;
         };
         let wide = usize::from(self.drawn.area.width);
@@ -104,7 +108,7 @@ impl Model {
 
     pub(super) fn paint_selection(&mut self, buffer: &mut Buffer, area: Rect) {
         self.drawn = buffer.clone();
-        let Some(selection) = self.selection.filter(|_| self.screen == Screen::Main) else {
+        let Some(selection) = self.selection.filter(|_| self.selects()) else {
             return;
         };
         for (y, from, to) in selection.rows(usize::from(area.width)) {

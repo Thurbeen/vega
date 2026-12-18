@@ -1052,3 +1052,48 @@ fn the_help_says_a_drag_selects_and_copies() {
 fn the_copy_reaches_the_terminal_as_osc_52() {
     assert_eq!(osc52("line ✖\n"), "\x1b]52;c;bGluZSDinJYK\x07");
 }
+
+#[test]
+fn a_drag_that_closes_the_help_or_leaves_the_screen_copies_nothing() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    model.update(key(crossterm::event::KeyCode::F(1)));
+    draw(&mut model, W, H);
+    for msg in drag((2, 4), (30, 8)) {
+        assert!(copied(&model.update(msg)).is_empty(), "the help was copied");
+    }
+    let drawn = draw(&mut model, W, H);
+    let from = find(&drawn, "line number 58");
+    let [down, moved, up] = drag(from, (from.0 + 5, from.1 + 2));
+    model.update(down);
+    model.update(moved);
+    model.update(key(crossterm::event::KeyCode::F(1)));
+    draw(&mut model, W, H);
+    assert!(
+        copied(&model.update(up)).is_empty(),
+        "a drag that outlived its screen copied the help"
+    );
+}
+
+#[test]
+fn turning_the_mouse_off_or_resizing_mid_drag_drops_the_highlight() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let drawn = draw(&mut model, W, H);
+    let from = find(&drawn, "line number 58");
+    let [down, moved, _] = drag(from, (from.0 + 5, from.1 + 2));
+    model.update(down);
+    model.update(moved);
+    model.update(ctrl('t'));
+    let off = draw(&mut model, W, H);
+    assert!(reversed(&off, from.1).is_empty(), "the highlight stuck");
+    model.update(ctrl('t'));
+    let [down, moved, up] = drag(from, (from.0 + 5, from.1 + 2));
+    model.update(down);
+    model.update(moved);
+    model.update(Msg::Resize(W, H));
+    assert!(
+        copied(&model.update(up)).is_empty(),
+        "a resized drag copied"
+    );
+}
