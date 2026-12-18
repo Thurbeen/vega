@@ -464,7 +464,7 @@ impl Model {
                 y: out.len(),
                 x,
                 wide: w.saturating_sub(x),
-                act: Act::Type,
+                act: Act::Type(0),
             });
         }
         out.push(line);

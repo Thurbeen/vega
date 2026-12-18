@@ -1,14 +1,15 @@
-use ratatui::text::Span;
-use unicode_width::UnicodeWidthChar;
+use ratatui::text::{Line, Span};
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::paint::{Tones, span};
-use crate::text::clean;
+use crate::text::{clean, clean_lines};
 
 #[derive(Debug)]
 pub(super) struct Input {
     prompt: &'static str,
     placeholder: String,
     most: usize,
+    tallest: usize,
     chars: Vec<char>,
     at: usize,
 }
@@ -19,9 +20,15 @@ impl Input {
             prompt,
             placeholder: clean(placeholder),
             most,
+            tallest: 1,
             chars: Vec::new(),
             at: 0,
         }
+    }
+
+    pub fn growing(mut self, tallest: usize) -> Self {
+        self.tallest = tallest.max(1);
+        self
     }
 
     pub fn ask(&mut self, placeholder: &str) {
@@ -38,13 +45,29 @@ impl Input {
     }
 
     pub fn insert(&mut self, text: &str) {
-        for c in clean(text).chars() {
+        let text = if self.tallest > 1 {
+            clean_lines(text)
+        } else {
+            clean(text)
+        };
+        for c in text.chars() {
             if self.chars.len() >= self.most {
                 return;
             }
             self.chars.insert(self.at, c);
             self.at += 1;
         }
+    }
+
+    pub fn break_line(&mut self) {
+        if self.chars.get(self.at.wrapping_sub(1)) == Some(&'\\') {
+            self.backspace();
+        }
+        self.insert("\n");
+    }
+
+    pub fn ends_in_backslash(&self) -> bool {
+        self.tallest > 1 && self.at > 0 && self.chars[self.at - 1] == '\\'
     }
 
     pub fn backspace(&mut self) {
@@ -69,36 +92,65 @@ impl Input {
     }
 
     pub fn home(&mut self) {
-        self.at = 0;
+        self.at = self.line_start(self.at);
     }
 
     pub fn end(&mut self) {
-        self.at = self.chars.len();
+        self.at = self.line_end(self.at);
+    }
+
+    pub fn up(&mut self) -> bool {
+        let start = self.line_start(self.at);
+        if start == 0 {
+            return false;
+        }
+        let col = self.at - start;
+        self.at = (self.line_start(start - 1) + col).min(start - 1);
+        true
+    }
+
+    pub fn down(&mut self) -> bool {
+        let end = self.line_end(self.at);
+        if end == self.chars.len() {
+            return false;
+        }
+        let col = self.at - self.line_start(self.at);
+        self.at = (end + 1 + col).min(self.line_end(end + 1));
+        true
     }
 
     pub fn cut_before(&mut self) {
-        self.chars.drain(..self.at);
-        self.at = 0;
+        let start = self.line_start(self.at);
+        self.chars.drain(start..self.at);
+        self.at = start;
     }
 
     pub fn cut_word(&mut self) {
         let mut from = self.at;
-        while from > 0 && self.chars[from - 1] == ' ' {
+        while from > 0 && self.chars[from - 1].is_whitespace() {
             from -= 1;
         }
-        while from > 0 && self.chars[from - 1] != ' ' {
+        while from > 0 && !self.chars[from - 1].is_whitespace() {
             from -= 1;
         }
         self.chars.drain(from..self.at);
         self.at = from;
     }
 
-    pub fn place(&mut self, col: usize, room: usize) {
-        let from = self.first_shown(room);
+    pub fn place(&mut self, row: usize, col: usize, room: usize) {
+        let Some(&(start, end)) = self.shown_lines().get(row) else {
+            self.at = self.chars.len();
+            return;
+        };
+        let from = if (start..=end).contains(&self.at) {
+            self.first_shown(start, room)
+        } else {
+            start
+        };
         let mut used = 0;
-        self.at = self.chars.len();
-        for (index, c) in self.chars.iter().enumerate().skip(from) {
-            used += UnicodeWidthChar::width(*c).unwrap_or(0);
+        self.at = end;
+        for index in from..end {
+            used += width(self.chars[index]);
             if used > col {
                 self.at = index;
                 return;
@@ -107,14 +159,55 @@ impl Input {
     }
 
     pub fn prompt_width(&self) -> usize {
-        unicode_width::UnicodeWidthStr::width(self.prompt)
+        UnicodeWidthStr::width(self.prompt)
     }
 
-    fn first_shown(&self, room: usize) -> usize {
+    pub fn rows(&self) -> usize {
+        self.shown_lines().len()
+    }
+
+    fn line_start(&self, at: usize) -> usize {
+        self.chars[..at]
+            .iter()
+            .rposition(|c| *c == '\n')
+            .map_or(0, |newline| newline + 1)
+    }
+
+    fn line_end(&self, at: usize) -> usize {
+        self.chars[at..]
+            .iter()
+            .position(|c| *c == '\n')
+            .map_or(self.chars.len(), |newline| at + newline)
+    }
+
+    fn lines(&self) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut start = 0;
+        loop {
+            let end = self.line_end(start);
+            out.push((start, end));
+            if end == self.chars.len() {
+                return out;
+            }
+            start = end + 1;
+        }
+    }
+
+    fn shown_lines(&self) -> Vec<(usize, usize)> {
+        let lines = self.lines();
+        let cursor_line = lines
+            .iter()
+            .position(|(start, end)| (start..=end).contains(&&self.at))
+            .unwrap_or(0);
+        let top = cursor_line.saturating_sub(self.tallest - 1);
+        lines.into_iter().skip(top).take(self.tallest).collect()
+    }
+
+    fn first_shown(&self, start: usize, room: usize) -> usize {
         let mut used = 1;
         let mut from = self.at;
-        while from > 0 {
-            used += UnicodeWidthChar::width(self.chars[from - 1]).unwrap_or(0);
+        while from > start {
+            used += width(self.chars[from - 1]);
             if used > room {
                 break;
             }
@@ -124,37 +217,79 @@ impl Input {
     }
 
     pub fn view(&self, tones: Tones, room: usize) -> Vec<Span<'static>> {
-        let mut out = vec![span(tones.text(), self.prompt)];
+        self.view_lines(tones, room)
+            .into_iter()
+            .next()
+            .map(|line| line.spans)
+            .unwrap_or_default()
+    }
+
+    pub fn view_lines(&self, tones: Tones, room: usize) -> Vec<Line<'static>> {
         if self.chars.is_empty() {
             let mut rest = self.placeholder.chars();
             let first = rest.next().unwrap_or(' ');
-            out.push(span(tones.selected(), first.to_string()));
-            out.push(span(tones.muted(), rest.collect::<String>()));
-            return out;
+            return vec![Line::from(vec![
+                span(tones.text(), self.prompt),
+                span(tones.selected(), first.to_string()),
+                span(tones.muted(), rest.collect::<String>()),
+            ])];
         }
-        let from = self.first_shown(room);
-        let mut used = 0;
+        let gap = " ".repeat(self.prompt_width());
+        self.shown_lines()
+            .into_iter()
+            .enumerate()
+            .map(|(row, (start, end))| {
+                let lead = if row == 0 {
+                    self.prompt.to_owned()
+                } else {
+                    gap.clone()
+                };
+                let mut out = vec![span(tones.text(), lead)];
+                out.extend(self.line_spans(tones, room, start, end));
+                Line::from(out)
+            })
+            .collect()
+    }
+
+    fn line_spans(
+        &self,
+        tones: Tones,
+        room: usize,
+        start: usize,
+        end: usize,
+    ) -> Vec<Span<'static>> {
+        let here = (start..=end).contains(&self.at);
+        let from = if here {
+            self.first_shown(start, room)
+        } else {
+            start
+        };
+        let mut before = String::new();
         let mut after = String::new();
-        for (index, c) in self.chars.iter().enumerate().skip(from) {
-            used += UnicodeWidthChar::width(*c).unwrap_or(0);
+        let mut cursor = None;
+        let mut used = 0;
+        for index in from..end {
+            let c = self.chars[index];
+            used += width(c);
             if used > room {
                 break;
             }
-            if index == self.at {
-                out.push(span(tones.selected(), c.to_string()));
-            } else if index < self.at {
-                match out.last_mut().filter(|_| index > from) {
-                    Some(before) => before.content.to_mut().push(*c),
-                    None => out.push(span(tones.text(), c.to_string())),
-                }
-            } else {
-                after.push(*c);
+            match (here, index.cmp(&self.at)) {
+                (true, std::cmp::Ordering::Less) => before.push(c),
+                (true, std::cmp::Ordering::Equal) => cursor = Some(c),
+                _ => after.push(c),
             }
         }
-        if self.at == self.chars.len() {
-            out.push(span(tones.selected(), " "));
+        let mut out = vec![span(tones.text(), before)];
+        if here {
+            let mark = cursor.unwrap_or(' ').to_string();
+            out.push(span(tones.selected(), mark));
         }
         out.push(span(tones.text(), after));
         out
     }
+}
+
+fn width(c: char) -> usize {
+    UnicodeWidthChar::width(c).unwrap_or(0)
 }
