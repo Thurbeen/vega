@@ -60,11 +60,11 @@ Write it to `dispatch/NAME.json`, apply it with
 results and Questions:
 
 ```sh
-fleet event subscribe vega --board fleet --type fleet.task.result --subject 'NAME-*'
+fleet event subscribe "$FLEET_TASK" --board fleet --type fleet.task.result --subject 'NAME-*'
 ```
 
 ```sh
-fleet event subscribe vega --board fleet --type fleet.task.declared --subject 'NAME-*'
+fleet event subscribe "$FLEET_TASK" --board fleet --type fleet.task.declared --subject 'NAME-*'
 ```
 
 Choose a name no other Task starts with, and never give a later Task a name

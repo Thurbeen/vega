@@ -44,7 +44,7 @@ result's outputs when a later node must use it.
     "parallelism": 2,
     "template": {
       "metadata": {"labels": {
-        "gateway.fleet.dev/parent": "vega",
+        "gateway.fleet.dev/parent": "FLEET_TASK",
         "gateway.fleet.dev/parent-uid": "VEGA_UID",
         "vega.fleet.dev/request": "add the field end to end"
       }},

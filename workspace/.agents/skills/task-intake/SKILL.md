@@ -71,13 +71,13 @@ Task keeps.
 Write the manifest with a JSON serializer to `dispatch/NAME.json` in this
 workspace, replacing every example value, and never echo the brief in a reply.
 
-- The two `gateway.fleet.dev/parent` labels make Fleet relay the worker's
-  Questions, Comments, Drafts, Artifacts and result into VEGA's inbox, so
-  Mission Control hears back without waiting. `VEGA_UID` is
-  `fleet get task vega | jq -r .metadata.uid`.
+- The two `gateway.fleet.dev/parent` labels, your `FLEET_TASK` and its uid,
+  relay the worker's Questions, Comments, Drafts, Artifacts and result into
+  your inbox without waiting. `VEGA_UID` is
+  `fleet get task "$FLEET_TASK" | jq -r .metadata.uid`.
 - `thurstack.dev/playbook` names the playbook the brief picks; leave it out
   when the router picks.
-- `harness` is Task `vega`'s `spec.harness`, or its
+- `harness` is your Task's `spec.harness`, or its
   `spec.env.VEGA_WORKER_HARNESS` when that harness is `vega` itself (workers
   never run `vega`), unless the user or the repository asks for another.
 - `env.FLEET_CONFIG` is the value of your own `FLEET_CONFIG`, so the worker's
@@ -92,7 +92,7 @@ workspace, replacing every example value, and never echo the brief in a reply.
   "metadata": {
     "name": "fix-login",
     "labels": {
-      "gateway.fleet.dev/parent": "vega",
+      "gateway.fleet.dev/parent": "FLEET_TASK",
       "gateway.fleet.dev/parent-uid": "VEGA_UID",
       "thurstack.dev/playbook": "bugfix",
       "vega.fleet.dev/request": "fix the login loop",
