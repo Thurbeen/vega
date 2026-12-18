@@ -2125,3 +2125,20 @@ fn a_mid_length_tool_name_stays_in_the_title_at_44_by_14() {
     model.update(Msg::Tick);
     assert_eq!(recorder.decided(), [true]);
 }
+
+#[test]
+fn a_narrow_fallback_title_keeps_the_waiting_count_whole() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let recorder = Recorder::attach(&mut model);
+    let tool = "mcp__storage__delete_everything_now";
+    model.update(asks("1", tool, "bucket: a"));
+    model.update(asks("2", "Bash", "ls"));
+    let (title, body) = card(&draw(&mut model, 44, 14));
+    assert!(!title.contains('…'), "{title}");
+    assert!(title.contains("+1 waiting"), "{title}");
+    assert!(body.contains(tool), "{body}");
+    model.update(letter('y'));
+    model.update(Msg::Tick);
+    assert_eq!(recorder.decided(), [true]);
+}

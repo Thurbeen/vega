@@ -355,7 +355,11 @@ impl Model {
         if fits(&short) {
             return Some((short, true));
         }
-        Some((format!("VEGA asks you: allow this tool?{count}"), false))
+        let unnamed = format!("VEGA asks you: allow this tool?{count}");
+        if fits(&unnamed) {
+            return Some((unnamed, false));
+        }
+        Some((format!("Allow this tool?{count}"), false))
     }
 
     fn perm_body(&self) -> Option<(Vec<Line<'static>>, bool)> {
