@@ -72,7 +72,6 @@ pub enum Who {
     Vega,
     Arriving,
     Note,
-    Tool,
     Error,
 }
 

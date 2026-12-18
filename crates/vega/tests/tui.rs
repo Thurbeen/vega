@@ -397,7 +397,7 @@ fn only_a_typed_key_approves_a_tool() {
     let last = model.log().last().expect("a line");
     assert_eq!(
         (last.who, last.text.as_str()),
-        (Who::Tool, "You allowed Bash once: rm -rf x[2J")
+        (Who::Note, "You allowed Bash once: rm -rf x[2J")
     );
 }
 
@@ -1487,13 +1487,13 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
     for want in [
         "❯ hi",
         "hello",
-        "⚙ Bash: touch x",
         "VEGA asks you: allow Bash?",
         "scratch store",
         "claude · default",
     ] {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }
+    assert!(!view.contains('⚙'), "a tool call is on the screen:\n{view}");
     let mut effects = model.update(letter('y'));
     effects.extend(model.update(Msg::Tick));
     desk.work(&mut model, effects, |model| {
@@ -1508,13 +1508,20 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         said[..4],
         [
             (Who::You, "hi"),
-            (Who::Tool, "Bash: touch x"),
-            (Who::Tool, "You allowed Bash once: touch x"),
             (Who::Vega, "hello "),
+            (Who::Note, "You allowed Bash once: touch x"),
+            (Who::Vega, "done"),
         ],
         "{said:?}"
     );
     assert!(said[4].1.starts_with("The agent stopped."), "{said:?}");
+    let view = show(&mut model, 120, 34);
+    for hidden in ["⚙", "Bash: touch x"] {
+        assert!(
+            !view.contains(hidden),
+            "{hidden:?} is on the screen:\n{view}"
+        );
+    }
     let effects = model.update(ctrl('c'));
     assert!(matches!(effects[..], [Effect::Quit]), "{effects:?}");
 
@@ -1532,13 +1539,14 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         lines,
         [
             ("you".to_owned(), "hi".to_owned()),
-            ("vega".to_owned(), "hello ".to_owned())
+            ("vega".to_owned(), "hello ".to_owned()),
+            ("vega".to_owned(), "done".to_owned())
         ]
     );
     drop(kept);
 
     let mut back = desk.model(scripted);
-    assert!(back.log().iter().all(|entry| entry.old) && back.log().len() == 2);
+    assert!(back.log().iter().all(|entry| entry.old) && back.log().len() == 3);
     let effects = back.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
     let options = starts_agent(&effects).expect("the agent starts again");
     assert_eq!(options.resume, "s-1", "the kept session is resumed");

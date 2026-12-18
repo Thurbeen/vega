@@ -203,10 +203,7 @@ impl Model {
                     }),
                 }
             }
-            Event::Tool { tool, detail } => {
-                let text = format!("{tool}: {}", cut(&clean(&detail), 200));
-                self.say(Who::Tool, &text);
-            }
+            Event::Tool { .. } => self.settle_arriving(),
             Event::Permission { id, tool, detail } => {
                 self.signal(Signal::Blocked);
                 if self.perms.is_empty() {
@@ -250,17 +247,21 @@ impl Model {
         }
     }
 
+    fn settle_arriving(&mut self) {
+        for entry in &mut self.log {
+            if entry.who == Who::Arriving {
+                entry.who = Who::Vega;
+            }
+        }
+    }
+
     fn end_turn(&mut self, failed: Option<String>, session: String, now: Instant) {
         self.busy = false;
         self.keep_read(failed.is_some());
         let wait = RETRY_WAIT * u32::from(self.refused.max(1));
         self.held_until = failed.is_some().then(|| now + wait);
         self.drop_requests();
-        for entry in &mut self.log {
-            if entry.who == Who::Arriving {
-                entry.who = Who::Vega;
-            }
-        }
+        self.settle_arriving();
         if let Some(text) = failed {
             let text = if text.is_empty() {
                 "The turn failed.".to_owned()

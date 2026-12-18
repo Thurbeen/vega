@@ -86,6 +86,7 @@ fn a_claude_turn_streams_text_tools_and_a_permission_request() {
                 tool: "Bash".to_owned(),
                 detail: "touch x".to_owned()
             },
+            Event::Text("done".to_owned()),
             Event::Done {
                 session: "s-1".to_owned()
             },

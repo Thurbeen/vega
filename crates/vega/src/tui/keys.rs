@@ -303,7 +303,7 @@ impl Model {
             Some(line) => format!("{verdict}: {}", cut(line, 120)),
             None => verdict,
         };
-        self.say(Who::Tool, &text);
+        self.say(Who::Note, &text);
     }
 
     fn main_key(&mut self, key: KeyEvent, now: Instant) {
