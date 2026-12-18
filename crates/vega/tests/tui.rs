@@ -2319,13 +2319,18 @@ fn a_tall_input_in_a_short_window_keeps_its_cursor_and_keys_on_screen() {
         }
         type_text(&mut model, &format!("line{n}"));
     }
-    for tall in [14, 12, 10] {
-        let shown = rows(&draw(&mut model, 100, tall));
-        assert!(
-            shown.iter().any(|row| row.contains("line6"))
-                && shown.last().is_some_and(|row| row.contains("enter send")),
-            "at 100x{tall} the cursor row or the keys are cut:\n{}",
-            shown.join("\n")
-        );
-    }
+    let check = |model: &mut Model, when: &str| {
+        for tall in [30, 16, 14, 12, 10] {
+            let shown = rows(&draw(model, 100, tall));
+            assert!(
+                shown.iter().any(|row| row.contains("line6"))
+                    && shown.last().is_some_and(|row| row.contains("enter send")),
+                "{when} at 100x{tall} the cursor row or the keys are cut:\n{}",
+                shown.join("\n")
+            );
+        }
+    };
+    check(&mut model, "typing");
+    model.update(asks("p1", "Bash", &"x".repeat(2000)));
+    check(&mut model, "with a long card");
 }

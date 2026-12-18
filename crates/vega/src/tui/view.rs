@@ -51,7 +51,12 @@ impl Model {
         }
         let area = frame.area();
         (self.w, self.h) = (usize::from(area.width), usize::from(area.height));
-        self.input.fit(self.h.saturating_sub(HEAD + 2 + LEAST_SAID));
+        let input_room = if self.perms.is_empty() {
+            self.h.saturating_sub(HEAD + 2 + LEAST_SAID)
+        } else {
+            1
+        };
+        self.input.fit(input_room);
         if self.screen == Screen::Plan {
             self.want_pictures();
         }

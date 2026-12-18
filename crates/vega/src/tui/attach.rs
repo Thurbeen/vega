@@ -96,7 +96,7 @@ pub fn encode(key: &KeyEvent, application: bool) -> Option<Vec<u8>> {
     let modifiers = key.modifiers;
     let alt = modifiers.contains(KeyModifiers::ALT);
     let ctrl = modifiers.contains(KeyModifiers::CONTROL);
-    if modifiers.contains(KeyModifiers::SUPER) {
+    if modifiers.intersects(KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META) {
         return None;
     }
     Some(match key.code {

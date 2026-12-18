@@ -341,11 +341,13 @@ fn keys_are_sent_as_a_terminal_would_send_them() {
         );
     }
     assert_eq!(encode(&key(KeyCode::CapsLock, none), false), None);
-    assert_eq!(
-        encode(&key(KeyCode::Char('k'), KeyModifiers::SUPER), false),
-        None,
-        "a super chord the terminal reports is not typed into the remote"
-    );
+    for held in [KeyModifiers::SUPER, KeyModifiers::HYPER, KeyModifiers::META] {
+        assert_eq!(
+            encode(&key(KeyCode::Char('k'), held), false),
+            None,
+            "a {held:?} chord the terminal reports is not typed into the remote"
+        );
+    }
 }
 
 #[test]
