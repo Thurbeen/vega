@@ -198,7 +198,7 @@ fn several_questions_are_asked_one_after_the_other_and_ticks_show_without_colour
     model.update(two_asks());
     let view = show(&mut model, 120, 34);
     for want in [
-        "VEGA asks you · question 1 of 2",
+        "VEGA asks you · Q1 of 2",
         "Workers: Which workers should get the new brief?",
         "Pick any that apply.",
         "› [ ] 1. export-pipeline",
@@ -232,7 +232,7 @@ fn several_questions_are_asked_one_after_the_other_and_ticks_show_without_colour
     }
     deliberate(&mut model, enter());
     let view = show(&mut model, 120, 34);
-    assert!(view.contains("question 2 of 2"), "{view}");
+    assert!(view.contains("Q2 of 2"), "{view}");
     assert!(view.contains("› 1. Now"), "{view}");
     deliberate(&mut model, key(KeyCode::Down));
     deliberate(&mut model, enter());
@@ -279,11 +279,14 @@ fn keys_typed_before_the_question_was_seen_do_not_answer_it() {
     assert!(answered.0.lock().expect("the record").is_empty());
     let view = show_at(&mut model, at(310));
     assert!(view.contains("› [ ] 1. export-pipeline"), "{view}");
-    assert!(view.contains("wait a moment, then press enter"), "{view}");
+    assert!(
+        view.contains("That key came too soon: wait, then press it again."),
+        "{view}"
+    );
     model.update_at(letter('2'), at(1000));
     model.update_at(enter(), at(1050));
     let view = show_at(&mut model, at(1060));
-    assert!(view.contains("question 2 of 2"), "{view}");
+    assert!(view.contains("Q2 of 2"), "{view}");
 }
 
 #[test]
@@ -301,8 +304,8 @@ fn a_quick_second_enter_does_not_answer_the_next_question_before_it_is_seen() {
     model.update_at(enter(), at(1060));
     assert!(answered.0.lock().expect("the record").is_empty());
     let view = show_at(&mut model, at(1070));
-    assert!(view.contains("question 2 of 2"), "{view}");
-    assert!(view.contains("wait a moment, then press enter"), "{view}");
+    assert!(view.contains("Q2 of 2"), "{view}");
+    assert!(view.contains("That key came too soon"), "{view}");
     model.update_at(enter(), at(2000));
     assert_eq!(answered.0.lock().expect("the record").len(), 1);
 }
@@ -362,4 +365,53 @@ fn a_question_with_no_options_is_declined_without_a_card() {
     show(&mut model, 120, 34);
     assert_eq!(model.asked().count(), 0);
     assert_eq!(*answered.0.lock().expect("the record"), [None]);
+    let last = model.log().last().expect("a note");
+    assert_eq!(
+        (last.who, last.text.as_str()),
+        (
+            Who::Note,
+            "VEGA asked a question with no options to pick, so it was declined: Anything?"
+        )
+    );
+}
+
+#[test]
+fn a_narrow_card_keeps_the_queue_count_and_cuts_a_long_label_with_an_ellipsis() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    model.update(two_asks());
+    model.update(Msg::Agent(Event::Permission {
+        id: "p-1".to_owned(),
+        tool: "Bash".to_owned(),
+        detail: "touch x".to_owned(),
+    }));
+    let view = support::rows(&support::draw(&mut model, 44, 20)).join("\n");
+    assert!(
+        view.contains("VEGA asks you · Q1 of 2 · +1 waiting"),
+        "{view}"
+    );
+    let long = "a label far too long to fit on one row of a narrow card in any terminal";
+    model.update(Msg::Agent(Event::Question {
+        id: "r-5".to_owned(),
+        asks: vec![Ask {
+            header: String::new(),
+            question: "Pick one?".to_owned(),
+            options: choices(&[long, "short (Recommended)"]),
+            several: true,
+        }],
+    }));
+    deliberate(&mut model, letter('1'));
+    deliberate(&mut model, enter());
+    deliberate(&mut model, key(KeyCode::Down));
+    deliberate(&mut model, enter());
+    deliberate(&mut model, letter('n'));
+    let view = support::rows(&support::draw(&mut model, 44, 20)).join("\n");
+    assert!(view.contains("1. a label far too long to fit …"), "{view}");
+    deliberate(&mut model, letter('1'));
+    deliberate(&mut model, letter('2'));
+    deliberate(&mut model, enter());
+    let last = model.log().last().expect("a record");
+    assert_eq!(last.text, format!("Pick one?\n→ {long}, short"));
 }

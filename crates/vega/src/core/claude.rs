@@ -210,7 +210,7 @@ fn asks(input: &Value) -> Option<Vec<Ask>> {
             .unwrap_or_default()
             .to_owned()
     };
-    let asks: Vec<Ask> = input
+    let asks = input
         .get("questions")?
         .as_array()?
         .iter()
@@ -230,11 +230,7 @@ fn asks(input: &Value) -> Option<Vec<Ask>> {
             several: ask.get("multiSelect").and_then(Value::as_bool) == Some(true),
         })
         .collect();
-    let answerable = !asks.is_empty()
-        && asks
-            .iter()
-            .all(|ask| !ask.question.is_empty() && !ask.options.is_empty());
-    answerable.then_some(asks)
+    Some(asks)
 }
 
 impl Claude {

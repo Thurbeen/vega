@@ -76,8 +76,7 @@ pub trait Agent: Send + std::fmt::Debug {
     fn name(&self) -> &'static str;
     fn send(&mut self, text: &str) -> Result<()>;
     fn decide(&mut self, id: &str, allow: bool) -> Result<()>;
-    fn answer(&mut self, id: &str, answers: Option<Vec<(String, String)>>) -> Result<()> {
-        let _ = (id, answers);
+    fn answer(&mut self, _id: &str, _answers: Option<Vec<(String, String)>>) -> Result<()> {
         Err(Error::Unsupported("this agent asks no questions"))
     }
     fn close(&mut self);

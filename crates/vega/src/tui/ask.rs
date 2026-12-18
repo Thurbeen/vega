@@ -13,6 +13,7 @@ pub struct Form {
     cursor: usize,
     ticked: Vec<bool>,
     answers: Vec<(String, String)>,
+    said: Vec<String>,
     engaged: bool,
     hint: Option<&'static str>,
 }
@@ -55,6 +56,7 @@ impl Form {
             cursor: 0,
             ticked,
             answers: Vec::new(),
+            said: Vec::new(),
             engaged: false,
             hint: None,
         })
@@ -66,11 +68,7 @@ impl Form {
 
     pub(super) fn title(&self) -> String {
         if self.asks.len() > 1 {
-            format!(
-                "VEGA asks you · question {} of {}",
-                self.at + 1,
-                self.asks.len()
-            )
+            format!("VEGA asks you · Q{} of {}", self.at + 1, self.asks.len())
         } else {
             "VEGA asks you".to_owned()
         }
@@ -79,8 +77,8 @@ impl Form {
     pub(super) fn record(&self) -> String {
         self.asks
             .iter()
-            .zip(&self.answers)
-            .map(|(ask, (_, answer))| format!("{}\n→ {}", titled(ask), plain(ask, answer)))
+            .zip(&self.said)
+            .map(|(ask, said)| format!("{}\n→ {said}", titled(ask)))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -125,7 +123,7 @@ impl Form {
     }
 
     pub(super) fn wait(&mut self) {
-        self.hint = Some("wait a moment, then press enter");
+        self.hint = Some("That key came too soon: wait, then press it again.");
     }
 
     pub(super) fn unknown(&mut self) {
@@ -138,23 +136,24 @@ impl Form {
 
     pub(super) fn confirm(&mut self) -> Step {
         let ask = self.ask();
-        let answer = if ask.several {
-            let labels: Vec<&str> = ask
-                .options
+        let picked: Vec<&Choice> = if ask.several {
+            ask.options
                 .iter()
                 .zip(&self.ticked)
                 .filter(|(_, ticked)| **ticked)
-                .map(|(choice, _)| choice.label.as_str())
-                .collect();
-            if labels.is_empty() {
-                self.hint = Some("tick at least one with space first");
-                return Step::Stay;
-            }
-            labels.join(", ")
+                .map(|(choice, _)| choice)
+                .collect()
         } else {
-            ask.options[self.cursor].label.clone()
+            vec![&ask.options[self.cursor]]
         };
-        self.answers.push((ask.question.clone(), answer));
+        if picked.is_empty() {
+            self.hint = Some("tick at least one with space first");
+            return Step::Stay;
+        }
+        let labels: Vec<&str> = picked.iter().map(|choice| choice.label.as_str()).collect();
+        let said: Vec<String> = picked.iter().map(|choice| shown(choice).0).collect();
+        self.answers.push((ask.question.clone(), labels.join(", ")));
+        self.said.push(said.join(", "));
         self.at += 1;
         if self.at == self.asks.len() {
             return Step::Answered(self.answers.clone());
@@ -259,9 +258,12 @@ impl Form {
                 _ => "",
             };
             let style = if here { tones.bold() } else { tones.text() };
+            let number = format!("{tick}{}. ", index + 1);
+            let star = if recommended { 15 } else { 0 };
+            let room = wide.saturating_sub(2 + width(&number) + star);
             let mut line = Line::from(vec![
                 span(tones.needs(), mark),
-                span(style, format!("{tick}{}. {label}", index + 1)),
+                span(style, format!("{number}{}", cut(&label, room))),
             ]);
             if recommended {
                 line.spans.push(span(tones.accent(), "  ★ recommended"));
@@ -305,11 +307,4 @@ impl Form {
         ];
         Line::from(span(tones.text(), hints(&parts, wide)))
     }
-}
-
-fn plain(ask: &Ask, answer: &str) -> String {
-    ask.options
-        .iter()
-        .find(|choice| choice.label == answer)
-        .map_or_else(|| clean(answer), |choice| shown(choice).0)
 }

@@ -336,7 +336,7 @@ impl Model {
     fn perm_title(&self) -> Option<(String, bool)> {
         let asked = self.perms.front()?;
         let count = if self.perms.len() > 1 {
-            format!(" · 1 of {}", self.perms.len())
+            format!(" · +{} waiting", self.perms.len() - 1)
         } else {
             String::new()
         };

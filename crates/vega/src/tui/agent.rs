@@ -220,9 +220,16 @@ impl Model {
                 });
             }
             Event::Question { id, asks } => {
+                let questions: Vec<String> = asks.iter().map(|ask| clean(&ask.question)).collect();
                 let Some(form) = super::ask::Form::new(asks) else {
-                    if let Some(agent) = &mut self.agent {
-                        let _ = agent.answer(&id, None);
+                    let said = format!(
+                        "VEGA asked a question with no options to pick, so it was declined: {}",
+                        questions.join(" · ")
+                    );
+                    self.say(Who::Note, &said);
+                    if let Some(Err(why)) = self.agent.as_mut().map(|agent| agent.answer(&id, None))
+                    {
+                        self.say(Who::Error, &why.to_string());
                     }
                     return;
                 };
