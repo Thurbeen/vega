@@ -83,8 +83,8 @@ impl Model {
         self.role_note = note;
         if role == Role::Reader {
             let text = format!(
-                "{} Worker messages do not arrive in this window and no agent runs here: it reads Fleet. ctrl+o opens the real VEGA.",
-                sentence(&self.role_note)
+                "{}\nWorker messages do not arrive in this window and no agent runs here: it reads Fleet. ctrl+o opens the real VEGA.",
+                self.role_note
             );
             self.say(Who::Note, &text);
             return;
@@ -427,14 +427,5 @@ impl Model {
         if !self.busy {
             self.signal(Signal::Idle);
         }
-    }
-}
-
-fn sentence(text: &str) -> String {
-    let text = text.trim_end();
-    if text.ends_with(['.', '!', '?']) {
-        text.to_owned()
-    } else {
-        format!("{text}.")
     }
 }

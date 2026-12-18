@@ -1955,9 +1955,13 @@ fn a_window_that_cannot_read_fleet_says_so_and_offers_no_send() {
         "an unread Fleet is shown as an empty one:\n{view}"
     );
     assert!(view.contains("workers unknown"), "{view}");
+    let screen = rows(&draw(&mut model, 120, 34));
     assert!(
-        view.contains("(os error 2). Worker messages"),
-        "the error runs into the next sentence:\n{view}"
+        screen.iter().any(|row| row
+            .trim_start()
+            .starts_with("Worker messages do not arrive")),
+        "the error runs into the guidance:\n{}",
+        screen.join("\n")
     );
     assert!(
         !view.contains("enter send"),
