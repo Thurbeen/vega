@@ -2333,4 +2333,12 @@ fn a_tall_input_in_a_short_window_keeps_its_cursor_and_keys_on_screen() {
     check(&mut model, "typing");
     model.update(asks("p1", "Bash", &"x".repeat(2000)));
     check(&mut model, "with a long card");
+    for tall in [30, 16, 14, 12, 10] {
+        let shown = rows(&draw(&mut model, 100, tall));
+        assert!(
+            shown.iter().any(|row| row.contains("deny")),
+            "at 100x{tall} the card lost its keys:\n{}",
+            shown.join("\n")
+        );
+    }
 }
