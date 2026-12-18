@@ -1894,3 +1894,48 @@ fn two_messages_with_the_same_text_are_each_told_once() {
         "a message Fleet already has its receipt for is told again: {started:?}"
     );
 }
+
+fn style_at(buffer: &Buffer, text: &str) -> (Color, Modifier) {
+    let wide = usize::from(buffer.area.width);
+    for (y, row) in rows(buffer).iter().enumerate() {
+        if let Some(at) = row.find(text) {
+            let x = row[..at].chars().count();
+            let cell = &buffer.content()[y * wide + x];
+            return (cell.fg, cell.modifier);
+        }
+    }
+    panic!("no {text:?} on the screen:\n{}", rows(buffer).join("\n"));
+}
+
+#[test]
+fn yellow_marks_only_what_needs_you_and_the_strip_names_it_plainly() {
+    let desk = desk();
+    demo::seed(&desk.client, "vega").expect("the store is seeded");
+    let mut model = desk.model(|config| {
+        config.quiet = false;
+        config.home.state.opened = 1;
+    });
+    model.init();
+    desk.refresh(&mut model);
+    model.update(letter(' '));
+    let screen = draw(&mut model, 120, 34);
+    let note = style_at(&screen, "fix-login-redirect finished: shipped");
+    assert_eq!(
+        note,
+        (Color::Reset, Modifier::empty()),
+        "a note is not plain"
+    );
+    let mark = style_at(&screen, "◆ While you were away");
+    assert_eq!(mark.0, Color::Cyan, "a note's mark is not cyan");
+    let asking = style_at(&screen, " export-pipeline   ");
+    assert_eq!(asking.1, Modifier::BOLD, "the worker that asks is not bold");
+    let running = style_at(&screen, " docs-refresh   ");
+    assert_eq!(running.1, Modifier::DIM, "a busy worker stands out");
+    let need = style_at(&screen, "? export-pipeline asks on its plan");
+    assert_eq!(need.0, Color::Yellow, "the need lost its colour");
+
+    demo::trouble(&desk.client).expect("a worker gets stuck");
+    desk.refresh(&mut model);
+    let stuck = style_at(&draw(&mut model, 120, 34), " docs-refresh   ");
+    assert_eq!(stuck.1, Modifier::BOLD, "a stuck worker is not bold");
+}

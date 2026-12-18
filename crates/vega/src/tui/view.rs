@@ -221,20 +221,24 @@ impl Model {
     fn entry_lines(&self, entry: &Entry, wide: usize) -> Vec<Line<'static>> {
         let tones = self.tones;
         let mut lines = Vec::new();
-        let (style, mark) = match entry.who {
-            Who::You => (tones.accent(), "❯ "),
-            Who::Note => (tones.needs(), "◆ "),
-            Who::Tool => (tones.muted(), "⚙ "),
-            Who::Error => (tones.error(), "✖ "),
-            Who::Vega | Who::Arriving => (tones.text(), "  "),
+        let (mark_style, style, mark) = match entry.who {
+            Who::You => (tones.accent(), tones.accent(), "❯ "),
+            Who::Note => (tones.accent(), tones.text(), "◆ "),
+            Who::Tool => (tones.muted(), tones.muted(), "⚙ "),
+            Who::Error => (tones.error(), tones.error(), "✖ "),
+            Who::Vega | Who::Arriving => (tones.text(), tones.text(), "  "),
         };
-        let style = if entry.old { tones.muted() } else { style };
+        let (mark_style, style) = if entry.old {
+            (tones.muted(), tones.muted())
+        } else {
+            (mark_style, style)
+        };
         for (index, line) in wrap(&entry.text, wide.saturating_sub(3))
             .into_iter()
             .enumerate()
         {
             let mark = if index == 0 { mark } else { "  " };
-            lines.push(Line::from(span(style, format!("{mark}{line}"))));
+            lines.push(Line::from(vec![span(mark_style, mark), span(style, line)]));
         }
         lines.push(blank());
         lines
@@ -316,8 +320,12 @@ impl Model {
             if index > 0 {
                 line.spans.push(Span::raw("   "));
             }
+            let name_style = match task.state().as_str() {
+                "asks" | "stuck" | "failed" => tones.bold(),
+                _ => tones.muted(),
+            };
             line.spans.push(self.glyph(task));
-            line.spans.push(span(tones.muted(), format!(" {name}")));
+            line.spans.push(span(name_style, format!(" {name}")));
         }
         line
     }
