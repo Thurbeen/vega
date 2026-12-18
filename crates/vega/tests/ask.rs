@@ -6,7 +6,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use support::{
     PATIENCE, bare_desk, deliberate, draw_at, enter, key, letter, show, show_at, test_agent, write,
 };
@@ -203,7 +203,7 @@ fn several_questions_are_asked_one_after_the_other_and_ticks_show_without_colour
         "Pick any that apply.",
         "› [ ] 1. export-pipeline",
         "[ ] 2. docs-sweep",
-        "space or 1-3 tick",
+        "space or 1-4 tick",
         "enter answer (0 ticked)",
     ] {
         assert!(view.contains(want), "{want:?} is missing:\n{view}");
@@ -284,8 +284,8 @@ fn keys_typed_before_the_question_was_seen_do_not_answer_it() {
         "{view}"
     );
     model.update_at(letter('2'), at(1000));
-    model.update_at(enter(), at(1050));
-    let view = show_at(&mut model, at(1060));
+    model.update_at(enter(), at(1500));
+    let view = show_at(&mut model, at(1510));
     assert!(view.contains("Q2 of 2"), "{view}");
 }
 
@@ -300,13 +300,13 @@ fn a_quick_second_enter_does_not_answer_the_next_question_before_it_is_seen() {
     model.update_at(two_asks(), shown);
     draw_at(&mut model, 120, 34, shown);
     model.update_at(letter('2'), at(1000));
-    model.update_at(enter(), at(1030));
-    model.update_at(enter(), at(1060));
+    model.update_at(enter(), at(1500));
+    model.update_at(enter(), at(2500));
     assert!(answered.0.lock().expect("the record").is_empty());
-    let view = show_at(&mut model, at(1070));
+    let view = show_at(&mut model, at(2510));
     assert!(view.contains("Q2 of 2"), "{view}");
     assert!(view.contains("That key came too soon"), "{view}");
-    model.update_at(enter(), at(2000));
+    model.update_at(enter(), at(3500));
     assert_eq!(answered.0.lock().expect("the record").len(), 1);
 }
 
@@ -414,4 +414,307 @@ fn a_narrow_card_keeps_the_queue_count_and_cuts_a_long_label_with_an_ellipsis() 
     deliberate(&mut model, enter());
     let last = model.log().last().expect("a record");
     assert_eq!(last.text, format!("Pick one?\n→ {long}, short"));
+}
+
+#[test]
+fn something_else_takes_a_typed_answer_and_esc_goes_back_to_the_options() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let out = dir.path().join("answer.json");
+    let (mut model, events, _desk) = asked_model(dir.path(), &out);
+    let view = show(&mut model, 120, 34);
+    assert!(
+        view.contains("4. Something else: type your own answer"),
+        "{view}"
+    );
+    assert!(view.contains("1-4 choose"), "{view}");
+    deliberate(&mut model, letter('4'));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("› Your answer:"), "{view}");
+    assert!(
+        view.contains("type · enter answer · esc back to the options"),
+        "{view}"
+    );
+    for c in "YAML 1.2".chars() {
+        deliberate(&mut model, letter(c));
+    }
+    deliberate(&mut model, key(KeyCode::Backspace));
+    deliberate(&mut model, key(KeyCode::Esc));
+    assert_eq!(
+        model.asked().count(),
+        1,
+        "esc while typing declined the question"
+    );
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("› 4. Something else: “YAML 1.”"), "{view}");
+    deliberate(&mut model, letter('4'));
+    deliberate(&mut model, letter('1'));
+    deliberate(&mut model, enter());
+    until(&mut model, &events, |_, event| {
+        matches!(event, Event::Done { .. })
+    });
+    let answer = fs::read_to_string(&out).expect("the scripted agent kept the answer");
+    assert!(
+        answer.contains(&format!(r#""answers":{{"{FORMAT}":"YAML 1.1"}}"#)),
+        "{answer}"
+    );
+    let last = model.log().iter().rev().find(|entry| entry.who == Who::You);
+    assert_eq!(
+        last.map(|entry| entry.text.as_str()),
+        Some(format!("Format: {FORMAT}\n→ YAML 1.1").as_str())
+    );
+}
+
+#[test]
+fn text_typed_then_left_does_not_join_an_option_picked_after() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    model.update(Msg::Agent(Event::Question {
+        id: "r-6".to_owned(),
+        asks: vec![Ask {
+            header: String::new(),
+            question: "Pick one?".to_owned(),
+            options: choices(&["JSON", "CSV"]),
+            several: false,
+        }],
+    }));
+    for msg in [
+        letter('3'),
+        letter('Y'),
+        key(KeyCode::Esc),
+        letter('2'),
+        enter(),
+    ] {
+        deliberate(&mut model, msg);
+    }
+    assert_eq!(
+        *answered.0.lock().expect("the record"),
+        [Some(vec![("Pick one?".to_owned(), "CSV".to_owned())])]
+    );
+}
+
+fn pick_one(model: &mut Model, several: bool) {
+    model.update(Msg::Agent(Event::Question {
+        id: "r-7".to_owned(),
+        asks: vec![Ask {
+            header: String::new(),
+            question: "Pick?".to_owned(),
+            options: choices(&["A", "B"]),
+            several,
+        }],
+    }));
+}
+
+fn answered_model() -> (Model, Answered, tempfile::TempDir) {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    (model, answered, desk.dir)
+}
+
+fn sent(answered: &Answered) -> Vec<Option<Vec<(String, String)>>> {
+    answered.0.lock().expect("the record").clone()
+}
+
+fn one(answer: &str) -> Vec<Option<Vec<(String, String)>>> {
+    vec![Some(vec![("Pick?".to_owned(), answer.to_owned())])]
+}
+
+#[test]
+fn arrows_while_typing_leave_one_cursor_on_the_typed_answer() {
+    let (mut model, answered, _dir) = answered_model();
+    pick_one(&mut model, false);
+    for msg in [letter('3'), letter('h'), letter('i'), key(KeyCode::Up)] {
+        deliberate(&mut model, msg);
+    }
+    let view = show(&mut model, 120, 34);
+    assert_eq!(view.matches('›').count(), 1, "two cursors:\n{view}");
+    deliberate(&mut model, enter());
+    assert_eq!(sent(&answered), one("hi"));
+}
+
+#[test]
+fn enter_on_something_else_answers_the_ticks_when_several_apply() {
+    let (mut model, answered, _dir) = answered_model();
+    pick_one(&mut model, true);
+    for msg in [letter('1'), key(KeyCode::Down), key(KeyCode::Down), enter()] {
+        deliberate(&mut model, msg);
+    }
+    assert_eq!(sent(&answered), one("A"));
+}
+
+#[test]
+fn typed_text_counts_as_a_tick_and_a_paste_types_but_never_answers() {
+    let (mut model, answered, _dir) = answered_model();
+    pick_one(&mut model, true);
+    deliberate(&mut model, Msg::Paste("2\n".to_owned()));
+    for msg in [letter('1'), letter('3')] {
+        deliberate(&mut model, msg);
+    }
+    deliberate(&mut model, Msg::Paste("x\u{202e}y\n".to_owned()));
+    assert!(sent(&answered).is_empty(), "a paste answered");
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("Your answer: xy"), "{view}");
+    deliberate(&mut model, key(KeyCode::Esc));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("enter answer (2 ticked)"), "{view}");
+    deliberate(&mut model, enter());
+    assert_eq!(sent(&answered), one("A, xy"));
+}
+
+#[test]
+fn kept_text_answers_with_one_enter_and_is_gone_on_the_next_question() {
+    let (mut model, answered, _dir) = answered_model();
+    model.update(two_asks());
+    for msg in [
+        letter('1'),
+        letter('4'),
+        letter('z'),
+        key(KeyCode::Esc),
+        enter(),
+    ] {
+        deliberate(&mut model, msg);
+    }
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("Q2 of 2"), "{view}");
+    assert!(
+        view.contains("3. Something else: type your own answer"),
+        "{view}"
+    );
+    for msg in [letter('3'), letter('w'), key(KeyCode::Esc), enter()] {
+        deliberate(&mut model, msg);
+    }
+    assert_eq!(
+        sent(&answered),
+        [Some(vec![
+            (
+                "Which workers should get the new brief?".to_owned(),
+                "export-pipeline, z".to_owned()
+            ),
+            ("When should they start?".to_owned(), "w".to_owned()),
+        ])]
+    );
+}
+
+#[test]
+fn a_long_typed_answer_shows_its_end_and_a_key_it_does_not_take_says_how_to_type() {
+    let (mut model, _answered, _dir) = answered_model();
+    pick_one(&mut model, false);
+    deliberate(&mut model, letter('3'));
+    for c in "a much longer answer than the narrow card can hold".chars() {
+        deliberate(&mut model, letter(c));
+    }
+    deliberate(&mut model, key(KeyCode::Tab));
+    let view = support::rows(&support::draw(&mut model, 44, 14)).join("\n");
+    assert!(view.contains("…"), "{view}");
+    assert!(view.contains("card can hold▏"), "{view}");
+    assert!(
+        view.contains("type your answer · enter sends it") && view.contains("esc goes back"),
+        "{view}"
+    );
+}
+
+#[test]
+fn a_burst_of_keys_into_the_answer_line_never_sends_it() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    let shown = Instant::now();
+    let at = |ms: u64| shown + Duration::from_millis(ms);
+    pick_one(&mut model, false);
+    draw_at(&mut model, 120, 34, shown);
+    model.update_at(letter('3'), at(1000));
+    for (ms, msg) in [
+        (1010, letter('f')),
+        (1020, letter('o')),
+        (1030, enter()),
+        (1040, letter('b')),
+    ] {
+        model.update_at(msg, at(ms));
+    }
+    assert!(sent(&answered).is_empty(), "a burst sent the answer");
+    model.update_at(enter(), at(2000));
+    assert_eq!(sent(&answered), one("fob"));
+}
+
+#[test]
+fn altgr_characters_type_into_the_answer_line() {
+    let (mut model, answered, _dir) = answered_model();
+    pick_one(&mut model, false);
+    deliberate(&mut model, letter('3'));
+    let alt_gr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    deliberate(
+        &mut model,
+        Msg::Key(KeyEvent::new(KeyCode::Char('@'), alt_gr)),
+    );
+    deliberate(&mut model, enter());
+    assert_eq!(sent(&answered), one("@"));
+}
+
+#[test]
+fn a_kept_long_answer_is_cut_with_an_ellipsis() {
+    let (mut model, _answered, _dir) = answered_model();
+    pick_one(&mut model, true);
+    deliberate(&mut model, letter('3'));
+    for c in "a very long kept answer that will not fit".chars() {
+        deliberate(&mut model, letter(c));
+    }
+    deliberate(&mut model, key(KeyCode::Esc));
+    let view = support::rows(&support::draw(&mut model, 44, 20)).join("\n");
+    assert!(view.contains("Something else: “a very"), "{view}");
+    assert!(view.contains("…”"), "{view}");
+}
+
+#[test]
+fn enter_with_ticks_answers_from_an_empty_typed_line() {
+    let (mut model, answered, _dir) = answered_model();
+    pick_one(&mut model, true);
+    for msg in [letter('1'), letter('3'), enter()] {
+        deliberate(&mut model, msg);
+    }
+    assert_eq!(sent(&answered), one("A"));
+}
+
+#[test]
+fn a_digit_and_enter_in_one_burst_never_answer() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    let shown = Instant::now();
+    let at = |ms: u64| shown + Duration::from_millis(ms);
+    pick_one(&mut model, false);
+    draw_at(&mut model, 120, 34, shown);
+    for (ms, msg) in [(1000, letter('1')), (1005, letter('.')), (1010, enter())] {
+        model.update_at(msg, at(ms));
+    }
+    assert!(sent(&answered).is_empty(), "a burst answered");
+    model.update_at(enter(), at(2000));
+    assert_eq!(sent(&answered), one("A"));
+}
+
+#[test]
+fn a_quick_second_esc_after_typing_does_not_decline() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let answered = Answered::default();
+    model.update(Msg::AgentStarted(Box::new(answered.clone())));
+    let shown = Instant::now();
+    let at = |ms: u64| shown + Duration::from_millis(ms);
+    pick_one(&mut model, false);
+    draw_at(&mut model, 120, 34, shown);
+    for (ms, msg) in [
+        (1000, letter('3')),
+        (1010, letter('x')),
+        (1500, key(KeyCode::Esc)),
+        (1550, key(KeyCode::Esc)),
+    ] {
+        model.update_at(msg, at(ms));
+    }
+    assert!(sent(&answered).is_empty(), "a double esc declined");
+    model.update_at(key(KeyCode::Esc), at(3000));
+    assert_eq!(sent(&answered), [None]);
 }
