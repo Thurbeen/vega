@@ -6,7 +6,7 @@ use crate::logo::{self, Size, State};
 use crate::text::clean;
 
 impl Model {
-    fn splash_lines(&self) -> Vec<Line<'static>> {
+    fn splash_lines(&self, room: usize) -> Vec<Line<'static>> {
         let tones = self.tones;
         if !self.cfg.home.state.setup_done {
             return vec![
@@ -54,7 +54,6 @@ impl Model {
         if !self.away.is_empty() && self.cfg.home.state.opened > 0 {
             lines.push(blank());
             lines.push(Line::from(span(tones.needs(), "While you were away")));
-            let room = self.w.saturating_sub(12).max(20);
             for change in &self.away {
                 lines.push(Line::from(span(
                     tones.text(),
@@ -111,13 +110,14 @@ impl Model {
             (logo::LINE_WIDTH, vec![Line::from(self.logo_line(state))])
         };
         out.push(blank());
-        let mut lines = self.splash_lines();
+        let left = self.w.saturating_sub(wide.max(60)) / 2;
+        let mut lines = self.splash_lines(self.w.saturating_sub(left + 2).max(20));
         if !self.cfg.still && !self.cfg.quiet {
             let shown = (self.frame as usize / 4).clamp(1, lines.len());
             lines.truncate(shown);
         }
         out.extend(lines);
-        let left = " ".repeat(self.w.saturating_sub(wide.max(60)) / 2);
+        let left = " ".repeat(left);
         let top = self.h.saturating_sub(out.len()) / 3;
         let mut view = vec![blank(); top];
         view.extend(out.into_iter().map(|line| indent(&left, line)));

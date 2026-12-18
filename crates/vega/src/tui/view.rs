@@ -498,9 +498,15 @@ impl Model {
             hints(keys, self.w.saturating_sub(used + 1)),
         ));
         let room = self.w.saturating_sub(8).max(10);
+        let mut typed = self.input.view(tones, room);
+        if self.side_focus {
+            for part in &mut typed {
+                part.style = part.style.remove_modifier(Modifier::REVERSED);
+            }
+        }
         [
             Line::from(span(tones.muted(), "─".repeat(self.w))),
-            indent("  ", Line::from(self.input.view(tones, room))),
+            indent("  ", Line::from(typed)),
             Line::from(last),
         ]
     }
