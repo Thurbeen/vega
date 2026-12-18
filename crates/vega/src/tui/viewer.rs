@@ -499,6 +499,10 @@ impl Model {
     }
 
     fn refused(&mut self, viewer: &mut Viewer, count: usize, why: &str) {
+        let record = answered(&viewer.rs, count);
+        if !record.is_empty() {
+            self.keep_record(&record);
+        }
         viewer.review.delivered(count);
         viewer.rs = viewer.review.snapshot();
         viewer.note = format!("Fleet refused after {count} sent: {}", clean(why));
@@ -512,15 +516,11 @@ impl Model {
         match error {
             Some(why) => self.refused(&mut viewer, count, &why),
             None => {
+                let record = answered(&viewer.rs, count);
                 viewer.review.mark_sent();
                 viewer.rs = viewer.review.snapshot();
                 viewer.mode = Mode::Sent;
-                let text = format!(
-                    "Sent to {} through Fleet: {}.",
-                    viewer.rs.task,
-                    crate::text::count(count, "message", "messages")
-                );
-                self.say(Who::Note, &text);
+                self.keep_record(&record);
                 self.load_board();
             }
         }
@@ -564,4 +564,59 @@ impl Model {
 
 fn next(current: usize, by: i64) -> i64 {
     i64::try_from(current).unwrap_or(0) + by
+}
+
+impl Model {
+    fn keep_record(&mut self, record: &str) {
+        self.say(Who::You, record);
+        let last = self.log.len().saturating_sub(1);
+        if last > 0 && self.log[last - 1].who == Who::Arriving {
+            self.log.swap(last - 1, last);
+        }
+    }
+}
+
+fn answered(rs: &State, count: usize) -> String {
+    let (task, title) = (clean(&rs.task), clean(&rs.title));
+    let sends = rs.sends();
+    let sent = &sends[..count.min(sends.len())];
+    let on_plan = !rs.artifact.is_empty();
+    let comments = if on_plan {
+        rs.comments.len().min(sent.len())
+    } else {
+        0
+    };
+    let asked = if on_plan {
+        rs.ask_backs.len().min(sent.len() - comments)
+    } else {
+        0
+    };
+    let mut lines = Vec::new();
+    for outgoing in sent {
+        if outgoing
+            .args
+            .iter()
+            .any(|arg| arg.starts_with("--answers="))
+        {
+            lines.push(if on_plan {
+                format!("You answered {task} on “{title}”:")
+            } else {
+                format!("You answered {task}:")
+            });
+            lines.push(clean_lines(&outgoing.text));
+        }
+    }
+    for back in &rs.ask_backs[..asked] {
+        lines.push(format!("You asked {task} back: {}", clean(&back.text)));
+    }
+    if comments > 0 {
+        let said = crate::text::count(comments, "comment", "comments");
+        let opener = if lines.is_empty() {
+            format!("You sent {task} ")
+        } else {
+            "With ".to_owned()
+        };
+        lines.push(format!("{opener}{said} on the plan."));
+    }
+    lines.join("\n")
 }

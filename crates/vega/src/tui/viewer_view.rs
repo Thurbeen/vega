@@ -6,7 +6,7 @@ use crossterm::event::KeyCode;
 use super::Model;
 use super::blocks::{Pictures, block_lines};
 use super::mouse::{Act, Drawn, Zone, buttons, press};
-use super::paint::{blank, boxed, clip, cut, hints, indent, span, wrap};
+use super::paint::{blank, boxed, clip, cut, hints, indent, span, width, wrap};
 use super::viewer::{Mode, PICTURES, Viewer};
 use crate::logo;
 use crate::plan::Kind;
@@ -202,7 +202,7 @@ impl Model {
             }
         }
         if !item.reason.is_empty() {
-            for line in wrap(&format!("★ {}", clean(&item.reason)), wide) {
+            for line in wrap(&format!("★ recommended: {}", clean(&item.reason)), wide) {
                 lines.push(Line::from(span(tones.muted(), line)));
             }
         }
@@ -362,14 +362,35 @@ impl Model {
         let mut title = vec![Span::raw(" ")];
         title.extend(self.logo_line(logo::State::Waiting));
         title.push(span(tones.muted(), "  ·  "));
-        title.push(span(
-            tones.bold(),
-            cut(&clean(&s.title), w.saturating_sub(46).max(8)),
-        ));
-        title.push(span(
-            tones.muted(),
-            format!("  r{} · {}", s.revision, clean(&s.task)),
-        ));
+        let mut used: usize = title.iter().map(|part| width(&part.content)).sum();
+        if w.saturating_sub(used + width(" asks you") + 1) < 6 {
+            title.truncate(1);
+            used = 1;
+        }
+        let task = clean(&s.task);
+        let plan = clean(&s.title);
+        let on_plan = !s.artifact.is_empty();
+        let revision = format!("” r{}", s.revision);
+        let room = w.saturating_sub(used + width(" asks you about “") + width(&revision) + 1);
+        if on_plan && room >= 16 {
+            let task = cut(&task, (room / 2).max(room.saturating_sub(width(&plan))));
+            let plan = cut(&plan, room.saturating_sub(width(&task)));
+            title.push(span(tones.bold(), format!("{task} asks you")));
+            title.push(span(tones.muted(), " about “"));
+            title.push(span(tones.bold(), plan));
+            title.push(span(tones.muted(), revision));
+        } else {
+            let room = w.saturating_sub(used + width(" asks you") + 1);
+            let revision = format!(" · r{}", s.revision);
+            let revision = if on_plan && room >= width(&revision) + 6 {
+                revision
+            } else {
+                String::new()
+            };
+            let task = cut(&task, room.saturating_sub(width(&revision)));
+            title.push(span(tones.bold(), format!("{task} asks you")));
+            title.push(span(tones.muted(), revision));
+        }
         let tall = self.body_height();
         let mut zones = Vec::new();
         let typing = matches!(viewer.mode, Mode::Comment | Mode::Ask);

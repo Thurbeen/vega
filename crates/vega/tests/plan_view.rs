@@ -14,7 +14,7 @@ use support::{
     plan_folder, rows, show, show_at, write, write_file,
 };
 use vega::fleet::Role;
-use vega::tui::{Effect, GUARD, Model, Msg};
+use vega::tui::{Effect, GUARD, Model, Msg, Who};
 use vega::{demo, first_light};
 
 fn seeded(change: impl FnOnce(&mut vega::tui::Config)) -> (Desk, Model) {
@@ -101,13 +101,13 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
     desk.open_plan(&mut model);
     let view = show(&mut model, 120, 34);
     for want in [
-        "First light r1 · first-light",
+        "first-light asks you about “First light” r1",
         "Q1",
         "Tone of the greeting",
         "the file says: Welcome.",
         "┌",
         "Choice",
-        "★ it is exact",
+        "★ recommended: it is exact",
         "1 A Plain ★",
     ] {
         assert!(view.contains(want), "the plan view lacks {want:?}:\n{view}");
@@ -155,6 +155,13 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         "the draft was lost on leaving the viewer"
     );
 
+    let asked = show(&mut model, 120, 34);
+    for want in [
+        "first-light asks you about “First light” r1",
+        "★ recommended: it is exact",
+    ] {
+        assert!(asked.contains(want), "no {want:?} in:\n{asked}");
+    }
     model.update(letter('s'));
     let confirm = show(&mut model, 120, 34);
     for want in [
@@ -215,7 +222,9 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         model
             .log()
             .iter()
-            .any(|e| e.text == "Sent to first-light through Fleet: 2 messages."),
+            .any(|e| e.who == Who::You
+                && e.text
+                    == "You answered first-light on “First light”:\n1. Tone of the greeting: B Doom's lexicon\nWith 1 comment on the plan."),
         "{:?}",
         model.log()
     );
@@ -530,11 +539,11 @@ fn a_send_fleet_refuses_keeps_the_answers() {
     desk.open_plan(&mut model);
     let view = show(&mut model, 120, 34);
     for want in [
-        "An invented plan r3 · builder",
+        "builder asks you about “An invented plan” r3",
         "Cache",
         "1 A memory",
         "2 B disk ★",
-        "★ it survives",
+        "★ recommended: it survives",
     ] {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }
@@ -1270,4 +1279,128 @@ fn a_header_only_table_too_wide_for_the_window_still_shows_its_names() {
     for want in ["A very long column name", "Another very long column"] {
         assert!(narrow.contains(want), "no {want:?} in:\n{narrow}");
     }
+}
+
+fn builder_asks(model: &mut Model, desk: &Desk, task: &str) {
+    write_file(
+        &plan_folder(desk, task).join("plan.md"),
+        b"# Plan\n\n## Cache\n\nKeep results for a day.\n",
+    );
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    in_scratch(model);
+    model.update(board_of(vec![asking(task, Some("plan.md"), question)]));
+    desk.open_plan(model);
+}
+
+#[test]
+fn the_record_of_an_answer_never_splits_a_reply_vega_is_writing() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(&mut model, &desk, "builder");
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+    model.update(Msg::Agent(vega::core::Event::Text("Half of a ".to_owned())));
+    model.update(Msg::Sent {
+        count: 1,
+        error: None,
+    });
+    model.update(Msg::Agent(vega::core::Event::Text("reply.".to_owned())));
+    let said: Vec<(Who, &str)> = model
+        .log()
+        .iter()
+        .rev()
+        .take(2)
+        .map(|e| (e.who, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (Who::Arriving, "Half of a reply."),
+            (
+                Who::You,
+                "You answered builder on “An invented plan”:\n1. Cache: B disk"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn what_went_through_before_fleet_refused_is_recorded() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(&mut model, &desk, "builder");
+    model.update(letter('c'));
+    write(&mut model, "first");
+    model.update(enter());
+    model.update(key(KeyCode::Down));
+    model.update(letter('c'));
+    write(&mut model, "second");
+    model.update(enter());
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+    model.update(Msg::Sent {
+        count: 1,
+        error: Some("no".to_owned()),
+    });
+    let last = model.log().last().expect("a record");
+    assert_eq!(
+        (last.who, last.text.as_str()),
+        (Who::You, "You sent builder 1 comment on the plan.")
+    );
+}
+
+#[test]
+fn a_narrow_header_keeps_the_revision_and_cuts_a_long_worker_name() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(
+        &mut model,
+        &desk,
+        "a-worker-with-a-really-long-name-for-its-task",
+    );
+    for w in [44, 80] {
+        let top = support::rows(&support::draw(&mut model, w, 30))[0].clone();
+        assert!(
+            top.contains("” r3") || top.ends_with(" r3"),
+            "at {w}: {top}"
+        );
+        assert!(top.contains("asks you"), "at {w}: {top}");
+        assert!(top.contains('…'), "at {w}: {top}");
+    }
+}
+
+#[test]
+fn a_very_narrow_header_still_names_the_worker() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(&mut model, &desk, "builder");
+    let top = support::rows(&support::draw(&mut model, 30, 30))[0].clone();
+    assert!(top.contains("bu"), "{top}");
+    assert!(top.contains("asks you"), "{top}");
+}
+
+#[test]
+fn a_question_without_a_plan_names_no_plan_and_no_revision() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    in_scratch(&mut model);
+    model.update(board_of(vec![asking("builder", None, question)]));
+    desk.open_plan(&mut model);
+    let top = support::rows(&support::draw(&mut model, 80, 30))[0].clone();
+    assert!(top.trim_end().ends_with("builder asks you"), "{top}");
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+    model.update(Msg::Sent {
+        count: 1,
+        error: None,
+    });
+    let last = model.log().last().expect("a record");
+    assert_eq!(last.text, "You answered builder:\n1. Cache: B disk");
 }
