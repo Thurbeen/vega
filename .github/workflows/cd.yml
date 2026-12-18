@@ -39,37 +39,7 @@ jobs:
         env:
           FORCED_VERSION: ${{ inputs.version }}
           EVENT: ${{ github.event_name }}
-        run: |
-          release() {
-            echo "should_release=$1" >> "$GITHUB_OUTPUT"
-            echo "version=$2" >> "$GITHUB_OUTPUT"
-          }
-          if [ -n "$FORCED_VERSION" ]; then
-            if ! printf '%s' "${FORCED_VERSION#v}" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-              echo "not a version: $FORCED_VERSION" >&2
-              exit 1
-            fi
-            if [ -n "$(git tag --list "v${FORCED_VERSION#v}")" ]; then
-              echo "v${FORCED_VERSION#v} is already released." >&2
-              exit 1
-            fi
-            release true "v${FORCED_VERSION#v}"
-            exit 0
-          fi
-          if [ "$EVENT" = "push" ] && [ -z "$(git tag --list 'v*')" ]; then
-            echo "No release exists yet: the first one is started by hand."
-            release false ""
-            exit 0
-          fi
-          RAW="$(cog bump --auto --disable-bump-commit --dry-run || true)"
-          echo "cog output: $RAW"
-          VERSION="$(printf '%s\n' "$RAW" | grep -oE '^v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)"
-          if [ -n "$VERSION" ]; then
-            release true "v${VERSION#v}"
-          else
-            echo "No commit since the last tag calls for a release."
-            release false ""
-          fi
+        run: scripts/ci/release-version.sh
 
   build:
     name: Build (${{ matrix.target }})
