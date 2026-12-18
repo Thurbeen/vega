@@ -1280,3 +1280,95 @@ fn a_header_only_table_too_wide_for_the_window_still_shows_its_names() {
         assert!(narrow.contains(want), "no {want:?} in:\n{narrow}");
     }
 }
+
+fn builder_asks(model: &mut Model, desk: &Desk, task: &str) {
+    write_file(
+        &plan_folder(desk, task).join("plan.md"),
+        b"# Plan\n\n## Cache\n\nKeep results for a day.\n",
+    );
+    let question = json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk. Recommend B: it survives."});
+    in_scratch(model);
+    model.update(board_of(vec![asking(task, Some("plan.md"), question)]));
+    desk.open_plan(model);
+}
+
+#[test]
+fn the_record_of_an_answer_never_splits_a_reply_vega_is_writing() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(&mut model, &desk, "builder");
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+    model.update(Msg::Agent(vega::core::Event::Text("Half of a ".to_owned())));
+    model.update(Msg::Sent {
+        count: 1,
+        error: None,
+    });
+    model.update(Msg::Agent(vega::core::Event::Text("reply.".to_owned())));
+    let said: Vec<(Who, &str)> = model
+        .log()
+        .iter()
+        .rev()
+        .take(2)
+        .map(|e| (e.who, e.text.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (Who::Arriving, "Half of a reply."),
+            (
+                Who::You,
+                "You answered builder on “An invented plan”:\n1. Cache: B disk"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn what_went_through_before_fleet_refused_is_recorded() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(&mut model, &desk, "builder");
+    model.update(letter('c'));
+    write(&mut model, "first");
+    model.update(enter());
+    model.update(key(KeyCode::Down));
+    model.update(letter('c'));
+    write(&mut model, "second");
+    model.update(enter());
+    model.update(letter('2'));
+    model.update(letter('s'));
+    let effects = deliberate(&mut model, enter());
+    assert!(matches!(effects[..], [Effect::Send { .. }]), "{effects:?}");
+    model.update(Msg::Sent {
+        count: 1,
+        error: Some("no".to_owned()),
+    });
+    let last = model.log().last().expect("a record");
+    assert_eq!(
+        (last.who, last.text.as_str()),
+        (Who::You, "You sent builder 1 comment on the plan.")
+    );
+}
+
+#[test]
+fn a_narrow_header_keeps_the_revision_and_cuts_a_long_worker_name() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    builder_asks(
+        &mut model,
+        &desk,
+        "a-worker-with-a-really-long-name-for-its-task",
+    );
+    for w in [44, 80] {
+        let top = support::rows(&support::draw(&mut model, w, 30))[0].clone();
+        assert!(
+            top.contains("” r3") || top.ends_with(" r3"),
+            "at {w}: {top}"
+        );
+        assert!(top.contains("asks you"), "at {w}: {top}");
+        assert!(top.contains('…'), "at {w}: {top}");
+    }
+}

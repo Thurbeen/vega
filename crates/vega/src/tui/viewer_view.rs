@@ -362,16 +362,24 @@ impl Model {
         let mut title = vec![Span::raw(" ")];
         title.extend(self.logo_line(logo::State::Waiting));
         title.push(span(tones.muted(), "  ·  "));
-        title.push(span(tones.bold(), format!("{} asks you", clean(&s.task))));
-        title.push(span(tones.muted(), " about “"));
-        title.push(span(
-            tones.bold(),
-            cut(
-                &clean(&s.title),
-                w.saturating_sub(46 + width(&s.task)).max(8),
-            ),
-        ));
-        title.push(span(tones.muted(), format!("” r{}", s.revision)));
+        let used: usize = title.iter().map(|part| width(&part.content)).sum();
+        let task = clean(&s.task);
+        let plan = clean(&s.title);
+        let revision = format!("” r{}", s.revision);
+        let room = w.saturating_sub(used + width(" asks you about “") + width(&revision) + 1);
+        if room >= 16 {
+            let task = cut(&task, (room / 2).max(room.saturating_sub(width(&plan))));
+            let plan = cut(&plan, room.saturating_sub(width(&task)));
+            title.push(span(tones.bold(), format!("{task} asks you")));
+            title.push(span(tones.muted(), " about “"));
+            title.push(span(tones.bold(), plan));
+            title.push(span(tones.muted(), revision));
+        } else {
+            let revision = format!(" · r{}", s.revision);
+            let room = w.saturating_sub(used + width(" asks you") + width(&revision) + 1);
+            title.push(span(tones.bold(), format!("{} asks you", cut(&task, room))));
+            title.push(span(tones.muted(), revision));
+        }
         let tall = self.body_height();
         let mut zones = Vec::new();
         let typing = matches!(viewer.mode, Mode::Comment | Mode::Ask);
