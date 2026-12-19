@@ -37,7 +37,7 @@ fn written(key: &KeyEvent) -> Option<char> {
 
 fn breaks_line(key: &KeyEvent) -> bool {
     let held = KeyModifiers::SHIFT | KeyModifiers::ALT;
-    key.code == KeyCode::Enter && key.modifiers.intersects(held) || chord(key, 'j')
+    key.code == KeyCode::Enter && key.modifiers.intersects(held)
 }
 
 fn ends_line(key: &KeyEvent, input: &Input) -> bool {

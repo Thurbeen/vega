@@ -318,7 +318,7 @@ impl Model {
             ),
             (
                 "Keys",
-                "enter send · shift/alt+enter, ctrl+j, \\+enter new line · PageUp PageDown scroll · tab needs · alt+n plan · alt+r the real VEGA · ctrl+c leave",
+                "enter send · shift/alt+enter, \\+enter new line · PageUp PageDown scroll · tab needs · alt+n plan · alt+r the real VEGA · ctrl+c leave",
             ),
             (
                 "In a plan",
