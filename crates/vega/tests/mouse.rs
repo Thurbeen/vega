@@ -13,7 +13,7 @@ use support::{
 };
 use vega::core::{self, Agent, Event};
 use vega::demo;
-use vega::tui::{Effect, GUARD, Model, Msg};
+use vega::tui::{Effect, GUARD, Model, Msg, osc52};
 
 const W: u16 = 120;
 const H: u16 = 34;
@@ -922,5 +922,183 @@ fn a_click_on_a_need_drawn_before_a_card_came_does_not_leave_the_card() {
     assert!(
         effects.is_empty() && model.review().is_none(),
         "a click from before the card opened a plan: {effects:?}"
+    );
+}
+
+fn drag(from: (u16, u16), to: (u16, u16)) -> [Msg; 3] {
+    [
+        mouse(MouseEventKind::Down(MouseButton::Left), from.0, from.1),
+        mouse(MouseEventKind::Drag(MouseButton::Left), to.0, to.1),
+        mouse(MouseEventKind::Up(MouseButton::Left), to.0, to.1),
+    ]
+}
+
+fn reversed(buffer: &Buffer, y: u16) -> Vec<u16> {
+    (0..buffer.area.width)
+        .filter(|&x| {
+            buffer
+                .cell((x, y))
+                .is_some_and(|cell| cell.modifier.contains(Modifier::REVERSED))
+        })
+        .collect()
+}
+
+fn copied(effects: &[Effect]) -> Vec<String> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Copy(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_drag_highlights_the_cells_between_press_and_pointer_and_the_release_copies_them() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let drawn = draw(&mut model, W, H);
+    let from = find(&drawn, "line number 57");
+    let last = find(&drawn, "line number 59");
+    let to = (last.0 + 13, last.1);
+    let [down, moved, up] = drag(from, to);
+    assert!(copied(&model.update(down)).is_empty());
+    assert!(copied(&model.update(moved)).is_empty());
+    assert!(model.dirty(), "the drag did not ask for a new frame");
+    let lit = draw(&mut model, W, H);
+    assert_eq!(
+        reversed(&lit, from.1),
+        (from.0..W).collect::<Vec<_>>(),
+        "the first row is not lit from the press to its end"
+    );
+    for y in from.1 + 1..to.1 {
+        assert_eq!(reversed(&lit, y), (0..W).collect::<Vec<_>>(), "row {y}");
+    }
+    assert_eq!(
+        reversed(&lit, to.1),
+        (0..=to.0).collect::<Vec<_>>(),
+        "the last row is not lit up to the pointer"
+    );
+    assert!(
+        reversed(&lit, from.1 - 1).is_empty() && reversed(&lit, to.1 + 1).is_empty(),
+        "cells outside the selection are lit"
+    );
+    let effects = model.update(up);
+    assert_eq!(
+        copied(&effects),
+        vec!["line number 57\n\n  ✖ line number 58\n\n  ✖ line number 59".to_owned()],
+        "{effects:?}"
+    );
+    let after = draw(&mut model, W, H);
+    assert!(
+        reversed(&after, from.1).is_empty(),
+        "the highlight stayed after the copy"
+    );
+    assert!(
+        flat(&after).contains("Copied 54 characters"),
+        "nothing says it was copied:\n{}",
+        rows(&after).join("\n")
+    );
+    model.update(letter('a'));
+    assert!(
+        !show(&mut model, W, H).contains("Copied"),
+        "the note stays after a key"
+    );
+}
+
+#[test]
+fn a_drag_upwards_copies_the_same_cells_in_reading_order() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let drawn = draw(&mut model, W, H);
+    let first = find(&drawn, "line number 58");
+    let last = find(&drawn, "line number 59");
+    let [down, moved, up] = drag((last.0 + 13, last.1), first);
+    model.update(down);
+    model.update(moved);
+    assert_eq!(
+        copied(&model.update(up)),
+        vec!["line number 58\n\n  ✖ line number 59".to_owned()]
+    );
+}
+
+#[test]
+fn a_click_without_a_drag_still_chooses_and_copies_nothing() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let drawn = draw(&mut model, W, H);
+    let at = find(&drawn, "F1 help");
+    let [down, _, up] = drag(at, at);
+    assert!(copied(&model.update(down)).is_empty());
+    assert!(copied(&model.update(up)).is_empty());
+    assert!(
+        show(&mut model, W, H).contains("Select and copy"),
+        "a click on F1 help did not open it"
+    );
+}
+
+#[test]
+fn the_help_says_a_drag_selects_and_copies() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    model.update(key(crossterm::event::KeyCode::F(1)));
+    let help = show(&mut model, W, H);
+    for want in ["Drag", "copies it", "Shift", "ctrl+t"] {
+        assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
+    }
+}
+
+#[test]
+fn the_copy_reaches_the_terminal_as_osc_52() {
+    assert_eq!(osc52("line ✖\n"), "\x1b]52;c;bGluZSDinJYK\x07");
+}
+
+#[test]
+fn a_drag_that_closes_the_help_or_leaves_the_screen_copies_nothing() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    model.update(key(crossterm::event::KeyCode::F(1)));
+    draw(&mut model, W, H);
+    for msg in drag((2, 4), (30, 8)) {
+        assert!(copied(&model.update(msg)).is_empty(), "the help was copied");
+    }
+    let drawn = draw(&mut model, W, H);
+    let from = find(&drawn, "line number 58");
+    let [down, moved, up] = drag(from, (from.0 + 5, from.1 + 2));
+    model.update(down);
+    model.update(moved);
+    model.update(key(crossterm::event::KeyCode::F(1)));
+    let help = draw(&mut model, W, H);
+    assert!(
+        (from.1..=from.1 + 2).all(|y| reversed(&help, y).is_empty()),
+        "the highlight shows over the help"
+    );
+    model.update(key(crossterm::event::KeyCode::Esc));
+    assert!(
+        copied(&model.update(up)).is_empty(),
+        "a drag that outlived its screen copied the help"
+    );
+}
+
+#[test]
+fn turning_the_mouse_off_or_resizing_mid_drag_drops_the_highlight() {
+    let desk = bare_desk();
+    let mut model = talkative(&desk);
+    let drawn = draw(&mut model, W, H);
+    let from = find(&drawn, "line number 58");
+    let [down, moved, _] = drag(from, (from.0 + 5, from.1 + 2));
+    model.update(down);
+    model.update(moved);
+    model.update(ctrl('t'));
+    let off = draw(&mut model, W, H);
+    assert!(reversed(&off, from.1).is_empty(), "the highlight stuck");
+    model.update(ctrl('t'));
+    let [down, moved, up] = drag(from, (from.0 + 5, from.1 + 2));
+    model.update(down);
+    model.update(moved);
+    model.update(Msg::Resize(W, H));
+    assert!(
+        copied(&model.update(up)).is_empty(),
+        "a resized drag copied"
     );
 }

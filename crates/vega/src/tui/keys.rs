@@ -79,6 +79,7 @@ impl Model {
 
     pub(super) fn on_resize(&mut self, w: u16, h: u16) {
         (self.w, self.h) = (usize::from(w), usize::from(h));
+        self.selection = None;
         self.forget_shown();
     }
 
