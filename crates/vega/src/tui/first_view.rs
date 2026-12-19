@@ -118,7 +118,7 @@ impl Model {
                 y: out.len(),
                 x,
                 wide: self.w.saturating_sub(x),
-                act: Act::Type,
+                act: Act::Type(0),
             });
             out.push(indent(" ", Line::from(setup.text.view(tones, room))));
             out.push(blank());

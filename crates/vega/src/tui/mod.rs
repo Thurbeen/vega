@@ -42,6 +42,7 @@ pub use wire::Wire;
 pub const GUARD: Duration = Duration::from_millis(400);
 pub const TICK: Duration = Duration::from_millis(80);
 pub const PACE: Duration = Duration::from_secs(1);
+const INPUT_ROWS: usize = 5;
 
 #[derive(Debug)]
 pub struct Config {
@@ -255,7 +256,6 @@ pub struct Model {
     retold: u8,
     refused: u8,
     held_until: Option<Instant>,
-    pasted: String,
     opening: bool,
     hidden: bool,
     role: Option<Role>,
@@ -325,7 +325,7 @@ impl Model {
             busy: false,
             mode: String::new(),
             log,
-            input: input::Input::new("❯ ", "Tell VEGA what you need", 16_000),
+            input: input::Input::new("❯ ", "Tell VEGA what you need", 16_000).growing(INPUT_ROWS),
             perms: VecDeque::new(),
             quiet_since: Instant::now(),
             shown: None,
@@ -339,7 +339,6 @@ impl Model {
             retold: 0,
             refused: 0,
             held_until: None,
-            pasted: String::new(),
             opening: false,
             hidden: false,
             role: None,

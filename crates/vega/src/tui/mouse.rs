@@ -19,7 +19,7 @@ const MOUSE_OFF: &str = "Mouse off: select text as your terminal does. ctrl+t tu
 pub(super) enum Act {
     Key(KeyEvent),
     Need(usize),
-    Type,
+    Type(usize),
     Block(usize),
     Item(usize),
     Choice(usize),
@@ -109,7 +109,7 @@ pub(super) fn buttons(line: &Line<'_>, y: usize, zones: &mut Vec<Zone>) {
 }
 
 fn hovers(zone: &Zone) -> bool {
-    !matches!(zone.act, Act::Type | Act::Block(_))
+    !matches!(zone.act, Act::Type(_) | Act::Block(_))
 }
 
 impl Model {
@@ -232,7 +232,9 @@ impl Model {
                 self.disarm(now);
                 self.scroll = 0;
             }
-            Act::Need(_) | Act::Type if self.screen == Screen::Main && !self.perms.is_empty() => {
+            Act::Need(_) | Act::Type(_)
+                if self.screen == Screen::Main && !self.perms.is_empty() =>
+            {
                 self.disarm(now);
             }
             Act::Need(index) => {
@@ -240,17 +242,17 @@ impl Model {
                 (self.side_focus, self.side_idx) = (true, index);
                 self.open_need(index);
             }
-            Act::Type => {
+            Act::Type(row) => {
                 self.disarm(now);
                 match self.screen {
                     Screen::Main => {
                         self.side_focus = false;
-                        self.input.place(col, room);
+                        self.input.place(row, col, room);
                     }
-                    Screen::Setup => self.setup.text.place(col, room),
+                    Screen::Setup => self.setup.text.place(row, col, room),
                     Screen::Plan => {
                         if let Some(viewer) = &mut self.viewer {
-                            viewer.input.place(col, room);
+                            viewer.input.place(row, col, room);
                         }
                     }
                     Screen::Splash => {}
@@ -316,7 +318,7 @@ impl Model {
             ),
             (
                 "Keys",
-                "enter send · PageUp PageDown scroll · tab needs · ctrl+p plan · ctrl+o the real VEGA · ctrl+c leave",
+                "enter send · shift/alt+enter, ctrl+j, \\+enter new line · PageUp PageDown scroll · tab needs · ctrl+p plan · ctrl+o the real VEGA · ctrl+c leave",
             ),
             (
                 "In a plan",

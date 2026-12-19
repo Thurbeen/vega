@@ -891,10 +891,9 @@ fn a_pasted_brief_keeps_its_lines() {
     let agent = Recorder::attach(&mut model);
     let brief = "Use the thurstack skill.\n\nSecond line.";
     model.update(Msg::Paste(brief.replace('\n', "\r\n")));
-    let view = show(&mut model, 120, 34);
-    assert!(
-        view.contains("❯ Use the thurstack skill. Second line."),
-        "{view}"
+    assert_eq!(
+        input_rows(&draw(&mut model, 120, 34)),
+        ["  ❯ Use the thurstack skill.", "", "    Second line."]
     );
     model.update(key(KeyCode::Enter));
     let sent = agent.sent();
@@ -913,7 +912,7 @@ fn a_pasted_brief_keeps_its_lines() {
     }
     model.update(key(KeyCode::Enter));
     assert!(
-        agent.sent()[1].ends_with("\n\none two three"),
+        agent.sent()[1].ends_with("\n\none\ntwo three"),
         "an edited paste is sent as typed: {:?}",
         agent.sent()
     );
@@ -2141,4 +2140,205 @@ fn a_narrow_fallback_title_keeps_the_waiting_count_whole() {
     model.update(letter('y'));
     model.update(Msg::Tick);
     assert_eq!(recorder.decided(), [true]);
+}
+
+fn with(code: KeyCode, held: KeyModifiers) -> Msg {
+    Msg::Key(KeyEvent::new(code, held))
+}
+
+fn type_text(model: &mut Model, text: &str) {
+    for c in text.chars() {
+        model.update(letter(c));
+    }
+}
+
+fn input_rows(buffer: &Buffer) -> Vec<String> {
+    let all = rows(buffer);
+    let first = all
+        .iter()
+        .position(|row| row.starts_with("  ❯ "))
+        .unwrap_or_else(|| panic!("no input row in:\n{}", all.join("\n")));
+    all[first..]
+        .iter()
+        .take_while(|row| !row.contains("enter send"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn each_newline_key_breaks_the_line_and_enter_alone_sends() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    type_text(&mut model, "a");
+    model.update(with(KeyCode::Enter, KeyModifiers::SHIFT));
+    type_text(&mut model, "b");
+    model.update(with(KeyCode::Enter, KeyModifiers::ALT));
+    type_text(&mut model, "c");
+    model.update(ctrl('j'));
+    type_text(&mut model, "d\\");
+    model.update(key(KeyCode::Enter));
+    type_text(&mut model, "e \\ f\\");
+    model.update(with(KeyCode::Enter, KeyModifiers::SHIFT));
+    type_text(&mut model, "g");
+    assert!(
+        agent.sent().is_empty(),
+        "a newline key sent: {:?}",
+        agent.sent()
+    );
+    model.update(key(KeyCode::Enter));
+    let sent = agent.sent();
+    assert_eq!(sent.len(), 1, "enter alone sends once: {sent:?}");
+    model.update(key(KeyCode::F(1)));
+    let help = show(&mut model, 120, 34);
+    for want in ["shift/alt+enter", "ctrl+j", "\\+enter", "new line"] {
+        assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
+    }
+    assert!(
+        sent[0].ends_with("\n\na\nb\nc\nd\ne \\ f\\\ng"),
+        "the agent received {sent:?}"
+    );
+}
+
+#[test]
+fn the_input_grows_to_five_rows_and_the_cursor_moves_within_the_text() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    let empty = draw(&mut model, 120, 34);
+    assert_eq!(input_rows(&empty).len(), 1, "an empty input is one row");
+
+    type_text(&mut model, "one");
+    model.update(ctrl('j'));
+    type_text(&mut model, "two");
+    assert_eq!(
+        input_rows(&draw(&mut model, 120, 34)),
+        ["  ❯ one", "    two"],
+        "two lines take two rows"
+    );
+    for word in ["three", "four", "five", "six", "seven"] {
+        model.update(ctrl('j'));
+        type_text(&mut model, word);
+    }
+    let tall = draw(&mut model, 120, 34);
+    assert_eq!(
+        input_rows(&tall),
+        ["  ❯ three", "    four", "    five", "    six", "    seven"],
+        "past five rows the input scrolls to the cursor"
+    );
+    assert_eq!(rows(&tall).len(), 34);
+
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Up));
+    type_text(&mut model, "!");
+    model.update(key(KeyCode::Home));
+    type_text(&mut model, "^");
+    model.update(key(KeyCode::End));
+    model.update(key(KeyCode::Right));
+    type_text(&mut model, ">");
+    model.update(key(KeyCode::Left));
+    model.update(key(KeyCode::Left));
+    type_text(&mut model, "<");
+    for _ in 0..9 {
+        model.update(key(KeyCode::Up));
+    }
+    type_text(&mut model, "+");
+    assert_eq!(
+        input_rows(&draw(&mut model, 120, 34)),
+        [
+            "  ❯ one+",
+            "    two",
+            "    three",
+            "    four",
+            "    ^fiv!e<"
+        ],
+        "up on the first row stays there and the window follows the cursor"
+    );
+    for _ in 0..9 {
+        model.update(key(KeyCode::Down));
+    }
+    model.update(key(KeyCode::Home));
+    type_text(&mut model, "_");
+    model.update(key(KeyCode::Enter));
+    let sent = agent.sent();
+    assert!(
+        sent.len() == 1 && sent[0].ends_with("\n\none+\ntwo\nthree\nfour\n^fiv!e<\n>six\n_seven"),
+        "the agent received {sent:?}"
+    );
+}
+
+#[test]
+fn a_sent_message_of_several_lines_shows_as_several_lines() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    type_text(&mut model, "first line");
+    model.update(with(KeyCode::Enter, KeyModifiers::SHIFT));
+    type_text(&mut model, "second line");
+    model.update(key(KeyCode::Enter));
+    let shown = rows(&draw(&mut model, 120, 34));
+    let at = shown
+        .iter()
+        .position(|row| row == "  ❯ first line")
+        .unwrap_or_else(|| panic!("no first line in:\n{}", shown.join("\n")));
+    assert_eq!(shown[at + 1], "    second line", "{}", shown.join("\n"));
+    assert_eq!(
+        model.log().last().map(|e| e.text.as_str()),
+        Some("first line\nsecond line")
+    );
+}
+
+#[test]
+fn a_pasted_tab_reaches_the_agent_and_shows_as_a_space() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    model.update(Msg::Paste("build:\n\tcargo build".to_owned()));
+    assert_eq!(
+        input_rows(&draw(&mut model, 120, 34)),
+        ["  ❯ build:", "     cargo build"]
+    );
+    model.update(key(KeyCode::Enter));
+    let sent = agent.sent();
+    assert!(
+        sent[0].ends_with("\n\nbuild:\n\tcargo build"),
+        "the agent received {sent:?}"
+    );
+}
+
+#[test]
+fn a_tall_input_in_a_short_window_keeps_its_cursor_and_keys_on_screen() {
+    let desk = desk();
+    demo::seed(&desk.client, "vega").expect("the store is seeded");
+    let mut model = desk.model(|_| {});
+    desk.refresh(&mut model);
+    Recorder::attach(&mut model);
+    for n in 1..=6 {
+        if n > 1 {
+            model.update(ctrl('j'));
+        }
+        type_text(&mut model, &format!("line{n}"));
+    }
+    let check = |model: &mut Model, when: &str, heights: &[u16]| {
+        for &tall in heights {
+            let shown = rows(&draw(model, 100, tall));
+            assert!(
+                shown.iter().any(|row| row.contains("line6"))
+                    && shown.last().is_some_and(|row| row.contains("enter send")),
+                "{when} at 100x{tall} the cursor row or the keys are cut:\n{}",
+                shown.join("\n")
+            );
+        }
+    };
+    check(&mut model, "typing", &[30, 16, 14, 12, 10]);
+    model.update(asks("p1", "Bash", &"x".repeat(2000)));
+    check(&mut model, "with a long card", &[30, 16, 14, 12]);
+    for tall in [30, 16, 14, 12] {
+        let shown = rows(&draw(&mut model, 100, tall));
+        assert!(
+            shown.iter().any(|row| row.contains("deny")),
+            "at 100x{tall} the card lost its keys:\n{}",
+            shown.join("\n")
+        );
+    }
 }
