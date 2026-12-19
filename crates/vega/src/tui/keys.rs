@@ -131,6 +131,7 @@ impl Model {
             return;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.recalled = None;
         self.input.insert(&text);
     }
 
@@ -437,6 +438,7 @@ impl Model {
     }
 
     fn edit(&mut self, key: KeyEvent) {
+        self.recalled = None;
         edit(&mut self.input, &key);
     }
 }

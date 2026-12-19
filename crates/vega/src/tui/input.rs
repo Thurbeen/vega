@@ -139,7 +139,8 @@ impl Input {
     }
 
     pub fn cut_after(&mut self) {
-        self.chars.truncate(self.at);
+        let end = self.line_end(self.at);
+        self.chars.drain(self.at..end);
     }
 
     pub fn cut_word(&mut self) {
@@ -174,10 +175,10 @@ impl Input {
 
     fn word_end(&self) -> usize {
         let mut to = self.at;
-        while to < self.chars.len() && self.chars[to] == ' ' {
+        while to < self.chars.len() && self.chars[to].is_whitespace() {
             to += 1;
         }
-        while to < self.chars.len() && self.chars[to] != ' ' {
+        while to < self.chars.len() && !self.chars[to].is_whitespace() {
             to += 1;
         }
         to

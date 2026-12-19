@@ -2656,3 +2656,76 @@ fn stopping_a_turn_on_a_fleet_message_says_the_message_went_unanswered() {
         "{view}"
     );
 }
+
+#[test]
+fn line_and_word_keys_stop_at_a_line_break() {
+    let ctrl = KeyModifiers::CONTROL;
+    let alt = KeyModifiers::ALT;
+    let new_line = || with(KeyCode::Enter, KeyModifiers::ALT);
+    let cases: Vec<(&str, Vec<Msg>, &str)> = vec![
+        (
+            "ctrl+k",
+            vec![
+                key(KeyCode::Up),
+                key(KeyCode::Home),
+                with(KeyCode::Char('k'), ctrl),
+            ],
+            "two",
+        ),
+        (
+            "alt+d",
+            vec![
+                key(KeyCode::Up),
+                key(KeyCode::Home),
+                with(KeyCode::Char('d'), alt),
+            ],
+            "two",
+        ),
+        (
+            "ctrl+right",
+            vec![
+                key(KeyCode::Up),
+                key(KeyCode::Home),
+                with(KeyCode::Right, ctrl),
+                letter('X'),
+            ],
+            "oneX\ntwo",
+        ),
+    ];
+    for (name, keys, want) in cases {
+        let desk = bare_desk();
+        let mut model = desk.model(|_| {});
+        Recorder::attach(&mut model);
+        type_text(&mut model, "one");
+        model.update(new_line());
+        type_text(&mut model, "two");
+        for pressed in keys {
+            model.update(pressed);
+        }
+        model.update(key(KeyCode::Enter));
+        assert_eq!(said_last(&model).as_deref(), Some(want), "{name}");
+    }
+}
+
+#[test]
+fn typing_over_a_recalled_message_keeps_what_you_typed() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    send_and_finish(&mut model, "a");
+    type_text(&mut model, "draft");
+    model.update(key(KeyCode::Up));
+    model.update(with(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    type_text(&mut model, "new idea");
+    model.update(key(KeyCode::Down));
+    model.update(key(KeyCode::Enter));
+    assert_eq!(said_last(&model).as_deref(), Some("new idea"));
+
+    send_and_finish(&mut model, "");
+    type_text(&mut model, "draft");
+    model.update(key(KeyCode::Up));
+    model.update(Msg::Paste(" pasted".to_owned()));
+    model.update(key(KeyCode::Down));
+    model.update(key(KeyCode::Enter));
+    assert_eq!(said_last(&model).as_deref(), Some("new idea pasted"));
+}
