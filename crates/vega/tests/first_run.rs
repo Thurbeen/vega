@@ -296,7 +296,7 @@ fn pressing_enter_at_every_step_ends_in_a_working_vega() {
         model
             .log()
             .iter()
-            .any(|e| e.who == Who::Arriving && e.text.contains("hello")),
+            .any(|e| e.who == Who::Vega && e.text.contains("hello")),
         "the agent chosen by default did not answer: {:?}",
         model.log()
     );

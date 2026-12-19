@@ -41,7 +41,7 @@ fn ends_line(key: &KeyEvent, input: &Input) -> bool {
 impl Model {
     pub(super) fn on_key(&mut self, key: KeyEvent, now: Instant) {
         if chord(&key, 'c') {
-            self.quit();
+            self.clear_or_quit();
             return;
         }
         if self.help {
@@ -131,6 +131,7 @@ impl Model {
             return;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.recalled = None;
         self.input.insert(&text);
     }
 
@@ -303,7 +304,7 @@ impl Model {
             Some(line) => format!("{verdict}: {}", cut(line, 120)),
             None => verdict,
         };
-        self.say(Who::Tool, &text);
+        self.say(Who::Note, &text);
     }
 
     fn main_key(&mut self, key: KeyEvent, now: Instant) {
@@ -319,6 +320,7 @@ impl Model {
             KeyCode::PageDown => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
+            KeyCode::Esc if self.busy => self.stop_turn(),
             _ if breaks_line(&key) => self.input.break_line(),
             _ if ends_line(&key, &self.input) => {
                 self.input.backspace();
@@ -326,12 +328,75 @@ impl Model {
             }
             KeyCode::Enter => self.send_typed(),
             KeyCode::Up => {
-                self.input.up();
+                if !self.input.up() {
+                    self.recall_older();
+                }
             }
             KeyCode::Down => {
-                self.input.down();
+                if !self.input.down() {
+                    self.recall_newer();
+                }
             }
             _ => self.edit(key),
+        }
+    }
+
+    fn clear_or_quit(&mut self) {
+        let typing = self.screen == Screen::Main && self.perms.is_empty() && !self.help;
+        if typing && !self.input.is_empty() {
+            self.input.clear();
+            self.recalled = None;
+        } else {
+            self.quit();
+        }
+    }
+
+    fn stop_turn(&mut self) {
+        let Some(agent) = &mut self.agent else {
+            return;
+        };
+        match agent.interrupt() {
+            Ok(()) => self.stopping = true,
+            Err(why) => self.say(Who::Error, &why.to_string()),
+        }
+    }
+
+    fn sent(&self) -> Vec<String> {
+        self.log
+            .iter()
+            .filter(|e| e.who == Who::You)
+            .map(|e| e.text.clone())
+            .collect()
+    }
+
+    fn recall_older(&mut self) {
+        let sent = self.sent();
+        let Some(last) = sent.len().checked_sub(1) else {
+            return;
+        };
+        let at = match self.recalled {
+            None => {
+                self.draft = self.input.value();
+                last
+            }
+            Some(at) => at.saturating_sub(1),
+        };
+        self.recalled = Some(at);
+        self.input.set(&sent[at]);
+    }
+
+    fn recall_newer(&mut self) {
+        let Some(at) = self.recalled else {
+            return;
+        };
+        let sent = self.sent();
+        if at + 1 < sent.len() {
+            self.recalled = Some(at + 1);
+            self.input.set(&sent[at + 1]);
+        } else {
+            self.recalled = None;
+            let draft = std::mem::take(&mut self.draft);
+            self.input.set(&draft);
         }
     }
 
@@ -367,17 +432,28 @@ impl Model {
             return;
         }
         self.input.clear();
+        self.recalled = None;
         self.say(Who::You, &text);
         self.turn(&text, &text, None);
     }
 
     fn edit(&mut self, key: KeyEvent) {
+        self.recalled = None;
         edit(&mut self.input, &key);
     }
 }
 
 pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
+    let by_word = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    let alt =
+        |letter: char| key.modifiers == KeyModifiers::ALT && key.code == KeyCode::Char(letter);
     match key.code {
+        KeyCode::Backspace if by_word => input.cut_word(),
+        KeyCode::Delete if by_word => input.cut_word_after(),
+        KeyCode::Left if by_word => input.word_left(),
+        KeyCode::Right if by_word => input.word_right(),
         KeyCode::Backspace => input.backspace(),
         KeyCode::Delete => input.delete(),
         KeyCode::Left => input.left(),
@@ -387,7 +463,11 @@ pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
         _ if chord(key, 'a') => input.home(),
         _ if chord(key, 'e') => input.end(),
         _ if chord(key, 'u') => input.cut_before(),
-        _ if chord(key, 'w') => input.cut_word(),
+        _ if chord(key, 'k') => input.cut_after(),
+        _ if chord(key, 'w') || chord(key, 'h') => input.cut_word(),
+        _ if alt('b') => input.word_left(),
+        _ if alt('f') => input.word_right(),
+        _ if alt('d') => input.cut_word_after(),
         _ => {
             if let Some(c) = written(key) {
                 input.insert(c.encode_utf8(&mut [0; 4]));

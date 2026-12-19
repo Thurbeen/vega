@@ -55,6 +55,9 @@ fn main() -> io::Result<()> {
             ),
         )?;
     }
+    say(
+        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"done"}}}"#,
+    )?;
     say(r#"{"type":"future_message_kind","anything":1}"#)?;
     say(r#"{"type":"result","subtype":"success","is_error":false,"session_id":"s-1"}"#)
 }
