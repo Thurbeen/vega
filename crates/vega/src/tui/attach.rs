@@ -17,7 +17,7 @@ use vt100::{MouseProtocolEncoding, MouseProtocolMode};
 use super::Msg;
 use crate::text::{clean, unsafe_to_show};
 
-pub const LEAVE_NAME: &str = "ctrl+] or alt+q";
+pub const LEAVE_NAME: &str = "alt+q or ctrl+]";
 
 const CLEAR: &str = "\x1b[0m\x1b[2J\x1b[H\x1b[?25h";
 const ENDED: &str = "the session ended";

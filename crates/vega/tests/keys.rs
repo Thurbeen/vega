@@ -12,7 +12,9 @@ use vega::fleet::Role;
 use vega::tui::{LEAVE_NAME, Model, Msg};
 
 const THURBOX_KEYS: &str = include_str!("thurbox_keys.txt");
-const TEXT: &str = "abc";
+const BEFORE: &str = "ab";
+const AFTER: &str = "cd";
+const TEXT: &str = "abcd";
 
 fn chord(name: &str) -> Msg {
     let mut modifiers = KeyModifiers::NONE;
@@ -63,7 +65,9 @@ fn a_key_thurbox_takes_does_nothing_in_vega() {
         for c in TEXT.chars() {
             model.update(letter(c));
         }
-        model.update(key(KeyCode::Home));
+        for _ in AFTER.chars() {
+            model.update(key(KeyCode::Left));
+        }
         let (mouse, log) = (model.mouse(), model.log().len());
         let effects = model.update(chord(name));
         assert!(effects.is_empty(), "{name} made VEGA do {effects:?}");
@@ -75,9 +79,22 @@ fn a_key_thurbox_takes_does_nothing_in_vega() {
         );
         assert!(!view.contains("Select and copy"), "{name} opened the help");
         assert!(
-            view.contains(&format!("X{TEXT}")),
-            "{name} moved the cursor:\n{view}"
+            view.contains(&format!("{BEFORE}X{AFTER}")),
+            "{name} changed the text or moved the cursor:\n{view}"
         );
+    }
+}
+
+#[test]
+fn a_key_thurbox_takes_does_nothing_in_a_plan() {
+    let desk = bare_desk();
+    for name in thurbox_keys() {
+        let mut model = asked_model(&desk);
+        desk.open_plan(&mut model);
+        let before = show(&mut model, 120, 34);
+        let effects = model.update(chord(name));
+        assert!(effects.is_empty(), "{name} made the plan do {effects:?}");
+        assert_eq!(show(&mut model, 120, 34), before, "{name} changed the plan");
     }
 }
 
@@ -186,6 +203,9 @@ fn nothing_vega_shows_or_documents_names_a_key_thurbox_takes() {
     let desk = bare_desk();
     let mut model = asked_model(&desk);
     assert_free("the footer", &show(&mut model, 170, 46));
+    desk.open_plan(&mut model);
+    assert_free("the plan", &show(&mut model, 170, 46));
+    model.update(key(KeyCode::Esc));
     model.update(Msg::Role(Role::Reader, String::new()));
     assert_free("the reading footer", &show(&mut model, 170, 46));
     model.update(key(KeyCode::Tab));

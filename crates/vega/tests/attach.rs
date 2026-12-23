@@ -179,7 +179,7 @@ fn a_view_sizes_first_paints_the_screen_types_and_leaves_without_stopping_the_se
     let shown = terminal.screen().contents();
     assert_eq!(shown, "line one\nlintyped", "{shown:?}");
     assert_eq!(terminal.screen().cursor_position(), (1, 8));
-    assert_eq!(LEAVE_NAME, "ctrl+] or alt+q");
+    assert_eq!(LEAVE_NAME, "alt+q or ctrl+]");
 }
 
 #[test]

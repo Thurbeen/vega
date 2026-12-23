@@ -1411,7 +1411,7 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     let last = model.log().last().expect("a note");
     assert!(
         last.text
-            .contains("Opening the real VEGA. ctrl+] or alt+q comes back here"),
+            .contains("Opening the real VEGA. alt+q or ctrl+] comes back here"),
         "{last:?}"
     );
     assert!(

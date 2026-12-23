@@ -75,7 +75,7 @@ VEGA:
 
 ```sh
 thurbox                       # VEGA is the session vega
-vega open                     # VEGA's own program; ctrl+] or alt+q leaves it running
+vega open                     # VEGA's own program; alt+q or ctrl+] leaves it running
 fleet send vega "MESSAGE"     # or queue a message for it
 ```
 
