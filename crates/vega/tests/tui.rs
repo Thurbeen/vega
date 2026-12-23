@@ -184,6 +184,10 @@ fn letter(c: char) -> Msg {
     key(KeyCode::Char(c))
 }
 
+fn alt(c: char) -> Msg {
+    Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT))
+}
+
 fn ctrl(c: char) -> Msg {
     Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
 }
@@ -817,7 +821,7 @@ fn a_hostile_artifact_label_cannot_write_lines_of_its_own() {
     model.update(board_of(vec![asking()]));
     assert_eq!(
         model.log().last().map(|e| e.text.as_str()),
-        Some("planner asks about its plan[2J ◆ every worker shipped “Plan”: ctrl+p opens it.")
+        Some("planner asks about its plan[2J ◆ every worker shipped “Plan”: alt+n opens it.")
     );
 
     let mut starting = desk.model(|config| {
@@ -1354,7 +1358,7 @@ fn as_the_fleet_task_the_agent_runs_in_the_tasks_folder_under_the_users_own_sett
         effects.iter().any(|e| matches!(e, Effect::Signal { .. })),
         "the Task tells Fleet its state: {effects:?}"
     );
-    inside.update(ctrl('p'));
+    inside.update(alt('n'));
     inside.update(ctrl('o'));
     assert_eq!(
         inside.log().last().map(|e| e.text.as_str()),
@@ -1407,7 +1411,7 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
     let last = model.log().last().expect("a note");
     assert!(
         last.text
-            .contains("Opening the real VEGA. ctrl+] or F12 comes back here"),
+            .contains("Opening the real VEGA. alt+q or ctrl+] comes back here"),
         "{last:?}"
     );
     assert!(
@@ -2175,7 +2179,10 @@ fn each_newline_key_breaks_the_line_and_enter_alone_sends() {
     type_text(&mut model, "b");
     model.update(with(KeyCode::Enter, KeyModifiers::ALT));
     type_text(&mut model, "c");
-    model.update(ctrl('j'));
+    model.update(with(
+        KeyCode::Enter,
+        KeyModifiers::SHIFT | KeyModifiers::ALT,
+    ));
     type_text(&mut model, "d\\");
     model.update(key(KeyCode::Enter));
     type_text(&mut model, "e \\ f\\");
@@ -2189,9 +2196,9 @@ fn each_newline_key_breaks_the_line_and_enter_alone_sends() {
     model.update(key(KeyCode::Enter));
     let sent = agent.sent();
     assert_eq!(sent.len(), 1, "enter alone sends once: {sent:?}");
-    model.update(key(KeyCode::F(1)));
+    model.update(alt('h'));
     let help = show(&mut model, 120, 34);
-    for want in ["shift/alt+enter", "ctrl+j", "\\+enter", "new line"] {
+    for want in ["shift/alt+enter", "\\+enter", "new line"] {
         assert!(help.contains(want), "the help lacks {want:?}:\n{help}");
     }
     assert!(
@@ -2209,7 +2216,10 @@ fn the_input_grows_to_five_rows_and_the_cursor_moves_within_the_text() {
     assert_eq!(input_rows(&empty).len(), 1, "an empty input is one row");
 
     type_text(&mut model, "one");
-    model.update(ctrl('j'));
+    model.update(with(
+        KeyCode::Enter,
+        KeyModifiers::SHIFT | KeyModifiers::ALT,
+    ));
     type_text(&mut model, "two");
     assert_eq!(
         input_rows(&draw(&mut model, 120, 34)),
@@ -2217,7 +2227,10 @@ fn the_input_grows_to_five_rows_and_the_cursor_moves_within_the_text() {
         "two lines take two rows"
     );
     for word in ["three", "four", "five", "six", "seven"] {
-        model.update(ctrl('j'));
+        model.update(with(
+            KeyCode::Enter,
+            KeyModifiers::SHIFT | KeyModifiers::ALT,
+        ));
         type_text(&mut model, word);
     }
     let tall = draw(&mut model, 120, 34);
@@ -2315,7 +2328,10 @@ fn a_tall_input_in_a_short_window_keeps_its_cursor_and_keys_on_screen() {
     Recorder::attach(&mut model);
     for n in 1..=6 {
         if n > 1 {
-            model.update(ctrl('j'));
+            model.update(with(
+                KeyCode::Enter,
+                KeyModifiers::SHIFT | KeyModifiers::ALT,
+            ));
         }
         type_text(&mut model, &format!("line{n}"));
     }

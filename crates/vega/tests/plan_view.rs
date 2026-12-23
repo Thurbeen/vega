@@ -9,7 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 use serde_json::json;
 use support::{
-    Desk, PACE, PATIENCE, allowed, asking, bare_desk, board_of, ctrl, deliberate, desk, draw,
+    Desk, PACE, PATIENCE, allowed, alt, asking, bare_desk, board_of, deliberate, desk, draw,
     draw_at, enter, flat, harmless, in_scratch, key, letter, on_the_wire, own_colours_only, page,
     plan_folder, rows, show, show_at, write, write_file,
 };
@@ -661,7 +661,7 @@ fn a_hostile_plan_stays_inside_its_workspace_and_its_cells() {
         Some("plan.md"),
         question.clone(),
     )]));
-    let effects = model.update(ctrl('p'));
+    let effects = model.update(alt('n'));
     assert!(matches!(effects[..], [Effect::OpenPlan(_)]), "{effects:?}");
     desk.work(&mut model, effects, |model| model.review().is_some());
     assert_eq!(

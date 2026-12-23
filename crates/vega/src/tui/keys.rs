@@ -13,6 +13,12 @@ pub(super) fn chord(key: &KeyEvent, letter: char) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char(letter)
 }
 
+pub(super) fn alt(key: &KeyEvent, letter: char) -> bool {
+    key.modifiers.contains(KeyModifiers::ALT)
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&letter))
+}
+
 pub(super) fn typed(key: &KeyEvent) -> Option<char> {
     let held = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER;
     match key.code {
@@ -31,7 +37,7 @@ fn written(key: &KeyEvent) -> Option<char> {
 
 fn breaks_line(key: &KeyEvent) -> bool {
     let held = KeyModifiers::SHIFT | KeyModifiers::ALT;
-    key.code == KeyCode::Enter && key.modifiers.intersects(held) || chord(key, 'j')
+    key.code == KeyCode::Enter && key.modifiers.intersects(held)
 }
 
 fn ends_line(key: &KeyEvent, input: &Input) -> bool {
@@ -48,12 +54,12 @@ impl Model {
             self.close_help(now);
             return;
         }
-        if chord(&key, 't') {
+        if alt(&key, 'm') {
             self.unsee(now);
             self.toggle_mouse();
             return;
         }
-        if key.code == KeyCode::F(1) && matches!(self.screen, Screen::Main | Screen::Plan) {
+        if alt(&key, 'h') && matches!(self.screen, Screen::Main | Screen::Plan) {
             self.open_help(now);
             return;
         }
@@ -313,10 +319,10 @@ impl Model {
                     self.side_focus = !self.side_focus;
                 }
             }
-            _ if chord(&key, 'p') => self.open_need(self.side_idx),
+            _ if alt(&key, 'n') => self.open_need(self.side_idx),
             _ if chord(&key, 'o') => self.open_real(),
-            KeyCode::PageUp => self.scroll_by(true, 5),
-            KeyCode::PageDown => self.scroll_by(false, 5),
+            KeyCode::PageUp if key.modifiers == KeyModifiers::ALT => self.scroll_by(true, 5),
+            KeyCode::PageDown if key.modifiers == KeyModifiers::ALT => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
             _ if breaks_line(&key) => self.input.break_line(),

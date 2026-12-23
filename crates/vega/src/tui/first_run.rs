@@ -442,7 +442,7 @@ impl Model {
         self.start_agent();
         if first {
             let text = format!(
-                "Your first Task, {}, is starting. When it asks, press ctrl+p.",
+                "Your first Task, {}, is starting. When it asks, press alt+n.",
                 first_light::NAME
             );
             self.say(Who::Note, &text);

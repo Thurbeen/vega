@@ -276,7 +276,7 @@ fn pressing_enter_at_every_step_ends_in_a_working_vega() {
     for want in [
         "Setup is done.",
         "Your first Task, first-light, is starting.",
-        "first-light asks about its plan “First light”: ctrl+p opens it.",
+        "first-light asks about its plan “First light”: alt+n opens it.",
         "? first-light asks on its plan",
         "scratch store",
         "Slayer",
