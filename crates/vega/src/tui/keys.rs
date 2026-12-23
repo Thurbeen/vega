@@ -320,9 +320,9 @@ impl Model {
                 }
             }
             _ if alt(&key, 'n') => self.open_need(self.side_idx),
-            _ if alt(&key, 'r') => self.open_real(),
-            KeyCode::PageUp => self.scroll_by(true, 5),
-            KeyCode::PageDown => self.scroll_by(false, 5),
+            _ if chord(&key, 'o') => self.open_real(),
+            KeyCode::PageUp if key.modifiers == KeyModifiers::ALT => self.scroll_by(true, 5),
+            KeyCode::PageDown if key.modifiers == KeyModifiers::ALT => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
             _ if breaks_line(&key) => self.input.break_line(),
@@ -357,7 +357,7 @@ impl Model {
         if self.agent.is_none() && self.role == Some(Role::Reader) && !text.is_empty() {
             self.say(
                 Who::Note,
-                "This window only reads Fleet. alt+r opens the real VEGA, where you can talk.",
+                "This window only reads Fleet. ctrl+o opens the real VEGA, where you can talk.",
             );
             self.input.clear();
             return;
@@ -391,6 +391,7 @@ pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
         KeyCode::Home => input.home(),
         KeyCode::End => input.end(),
         _ if chord(key, 'a') => input.home(),
+        _ if chord(key, 'e') => input.end(),
         _ if chord(key, 'u') => input.cut_before(),
         _ if chord(key, 'w') => input.cut_word(),
         _ => {

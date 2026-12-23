@@ -83,7 +83,7 @@ impl Model {
         self.role_note = note;
         if role == Role::Reader {
             let text = format!(
-                "{}\nWorker messages do not arrive in this window and no agent runs here: it reads Fleet. alt+r opens the real VEGA.",
+                "{}\nWorker messages do not arrive in this window and no agent runs here: it reads Fleet. ctrl+o opens the real VEGA.",
                 self.role_note
             );
             self.say(Who::Note, &text);

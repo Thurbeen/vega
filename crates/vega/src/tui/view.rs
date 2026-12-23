@@ -486,7 +486,7 @@ impl Model {
         let mut status = vec![if self.scroll > 0 {
             Line::from(span(
                 self.tones.muted(),
-                "  ↓ more below · PageDown, the wheel or a click",
+                "  ↓ more below · alt+PageDown, the wheel or a click",
             ))
         } else if self.busy && self.perms.is_empty() {
             let dots = if self.cfg.still {
@@ -556,7 +556,7 @@ impl Model {
         match self.role {
             Some(Role::Reader) => last.push(span(
                 tones.needs(),
-                "reading only · alt+r opens the real VEGA · ",
+                "reading only · ctrl+o opens the real VEGA · ",
             )),
             Some(Role::Scratch) => last.push(span(tones.muted(), "scratch store · ")),
             Some(Role::Task) | None => {}

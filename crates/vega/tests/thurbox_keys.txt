@@ -5,15 +5,12 @@ alt+o
 alt+v
 ctrl+,
 ctrl+/
-ctrl+d
-ctrl+e
 ctrl+g
 ctrl+h
 ctrl+j
 ctrl+k
 ctrl+l
 ctrl+n
-ctrl+o
 ctrl+p
 ctrl+q
 ctrl+t
@@ -30,3 +27,5 @@ f6
 f7
 f8
 f9
+pagedown
+pageup

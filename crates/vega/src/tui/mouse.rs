@@ -46,7 +46,7 @@ fn named(word: &str) -> Option<KeyEvent> {
         "esc" => press(KeyCode::Esc),
         "tab" => press(KeyCode::Tab),
         "alt+n" => KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT),
-        "alt+r" => KeyEvent::new(KeyCode::Char('r'), KeyModifiers::ALT),
+        "ctrl+o" => KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
         "alt+m" => KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT),
         "alt+h" => KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT),
         _ => {
@@ -318,7 +318,7 @@ impl Model {
             ),
             (
                 "Keys",
-                "enter send · shift/alt+enter, \\+enter new line · PageUp PageDown scroll · tab needs · alt+n plan · alt+r the real VEGA · ctrl+c leave",
+                "enter send · shift/alt+enter, \\+enter new line · alt+PageUp alt+PageDown scroll · tab needs · alt+n plan · ctrl+o the real VEGA · ctrl+c leave",
             ),
             (
                 "In a plan",

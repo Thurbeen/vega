@@ -872,7 +872,7 @@ fn a_note_does_not_split_a_reply_that_is_still_arriving() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});
     model.update(Msg::Agent(Event::Text("Three workers ".to_owned())));
-    model.update(alt('r'));
+    model.update(ctrl('o'));
     model.update(Msg::Agent(Event::Text("are in the field.".to_owned())));
     let log = model.log();
     assert_eq!(log.len(), 2, "{log:?}");
@@ -1359,7 +1359,7 @@ fn as_the_fleet_task_the_agent_runs_in_the_tasks_folder_under_the_users_own_sett
         "the Task tells Fleet its state: {effects:?}"
     );
     inside.update(alt('n'));
-    inside.update(alt('r'));
+    inside.update(ctrl('o'));
     assert_eq!(
         inside.log().last().map(|e| e.text.as_str()),
         Some("This already is the real VEGA.")
@@ -1403,10 +1403,10 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
         assert!(view.contains(want), "no {want:?} in:\n{view}");
     }
     assert!(!view.contains("dispatch something"), "{view}");
-    let effects = model.update(alt('r'));
+    let effects = model.update(ctrl('o'));
     assert!(
         matches!(effects[..], [Effect::Attach]),
-        "alt+r must ask Fleet for the session: {effects:?}"
+        "ctrl+o must ask Fleet for the session: {effects:?}"
     );
     let last = model.log().last().expect("a note");
     assert!(
@@ -1415,8 +1415,8 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
         "{last:?}"
     );
     assert!(
-        model.update(alt('r')).is_empty(),
-        "a second alt+r while the first one opens asks nothing more"
+        model.update(ctrl('o')).is_empty(),
+        "a second ctrl+o while the first one opens asks nothing more"
     );
     let notes = model.log().len();
     desk.work(&mut model, effects, |model| model.log().len() > notes);
@@ -1428,10 +1428,10 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
                 .starts_with("The real VEGA could not be opened from here. Fleet says: "),
         "on the fake runtime the reading window must repeat Fleet's refusal: {last:?}"
     );
-    let effects = model.update(alt('r'));
+    let effects = model.update(ctrl('o'));
     assert!(
         matches!(effects[..], [Effect::Attach]),
-        "after a refusal alt+r asks again: {effects:?}"
+        "after a refusal ctrl+o asks again: {effects:?}"
     );
     let effects = model.update(Msg::Attached(Ok(vec!["invented-stream".to_owned()])));
     assert!(
@@ -1445,7 +1445,7 @@ fn only_the_fleet_task_is_vega_and_no_second_agent_starts() {
         model.log().last().map(|e| e.text.as_str()),
         Some("The window on the real VEGA closed: the session ]0;xended")
     );
-    model.update(alt('r'));
+    model.update(ctrl('o'));
     model.update(Msg::Viewed(Ok(())));
     assert_eq!(
         model.log().last().map(|e| e.text.as_str()),

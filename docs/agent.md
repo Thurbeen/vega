@@ -48,7 +48,7 @@ It knows which window it is from `FLEET_TASK`:
 | --- | --- |
 | by Fleet, as the Task | the real VEGA |
 | by you, on a scratch store with the fake runtime | a stand-in for the Task, one window per home |
-| by you, anywhere else, or as a second window | a reading window: no agent starts, and it says so; `alt+r` opens the real one in this terminal |
+| by you, anywhere else, or as a second window | a reading window: no agent starts, and it says so; `ctrl+o` opens the real one in this terminal |
 
 `vega open` opens the real VEGA from any terminal: it asks Fleet for the
 session's terminal stream and shows it. `ctrl+]` or `alt+q` leaves, and VEGA keeps
@@ -158,36 +158,46 @@ only while the VEGA it shows does.
 
 ## Keys
 
-VEGA runs in a session pane of thurbox, which takes its global chords before
-the pane sees them. VEGA therefore uses `alt+letter` chords, which thurbox
-leaves to the pane, and works the same in Windows Terminal and in any
-terminal that sends Alt as Escape (on macOS Terminal.app, turn on "Use Option as Meta key").
+VEGA runs in a session pane of thurbox, which takes its global chords, and the
+pane's own page keys, before VEGA sees them. VEGA uses keys thurbox leaves to
+the pane. They work the same in Windows Terminal and in any terminal that sends
+Alt as Escape (on macOS Terminal.app, turn on "Use Option as Meta key").
 
 | Key | Does | Moved because thurbox takes the old key for |
 | --- | --- | --- |
 | `alt+n` | opens the plan of the worker that needs you | the command palette |
-| `alt+r` | opens the real VEGA from a reading window | open in editor |
 | `alt+m` | turns the mouse off and on | the shell pane |
 | `alt+h` | shows the help | its help |
+| `alt+PageUp`, `alt+PageDown` | scroll the conversation | its own scrollback |
 | `ctrl+]` or `alt+q` | leaves `vega open` | the performance HUD |
+| `shift+enter`, `alt+enter`, `\` then enter | new line | the next session |
+| `ctrl+o` | opens the real VEGA from a reading window | kept |
+| `ctrl+a`, `ctrl+e`, `ctrl+u`, `ctrl+w` | edit the line | kept |
 | `ctrl+c` | leaves | kept |
-| `ctrl+a`, `ctrl+u`, `ctrl+w` | edit the line | kept; the line-end alias went because thurbox renames a session with it, `End` stays |
 
-`ctrl+c` is thurbox's copy chord only when `copy_on_select` is off and text is
-selected; otherwise thurbox forwards it.
+Thurbox lists `ctrl+o` and `ctrl+e` as global too, but marks them `passthrough`:
+while a live session has the focus, it hands them over. `ctrl+c` is its copy
+chord only when `copy_on_select` is off and text is selected.
 
-Thurbox's default chords are rebindable (its help screen, or `bindings` in its
-`ui.json`), so check the ones in force:
+Thurbox's chords are rebindable (its help screen, or `bindings` in its
+`ui.json`), and a pane you install can add some. List the ones in force that
+can take a key from a session:
 
 ```sh
-thurbox-cli ui actions --json \
-  | jq -r '.actions[] | select(.scope=="global") | .chords[]' | sort -u
+thurbox-cli ui actions --json | jq -r '.actions[]
+  | . as $action | .chords[]
+  | select($action.scope == "global" or $action.owner == "agent" or startswith("ctrl+"))
+  | "\(.)\t\($action.name)"' | sort -u
 ```
 
-No line of that list may be a key in the table above. The test
-`crates/vega/tests/keys.rs` fails when VEGA answers, shows or documents a chord
-listed in `crates/vega/tests/thurbox_keys.txt` (thurbox 3.45.3 defaults); update
-that file from the command above when thurbox changes.
+A key of the table above in that list collides, except the three just named.
+The list also shows chords that count only in another pane: thurbox prints one
+scope per action, so its global next-session chord appears under a pane's scope.
+
+The test `crates/vega/tests/keys.rs` fails when VEGA answers, shows or
+documents a key in `crates/vega/tests/thurbox_keys.txt`: what thurbox 3.45.11
+takes from a session, so neither its `passthrough` chords nor `ctrl+c`. Update
+that file when thurbox changes.
 
 ## Tests
 

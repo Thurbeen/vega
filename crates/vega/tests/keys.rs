@@ -28,9 +28,12 @@ fn chord(name: &str) -> Msg {
             break;
         }
     }
-    let code = match rest.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()) {
-        Some(n) => KeyCode::F(n),
-        None => KeyCode::Char(rest.chars().next().expect("a key")),
+    let function = rest.strip_prefix('f').and_then(|n| n.parse::<u8>().ok());
+    let code = match (rest, function) {
+        ("pageup", _) => KeyCode::PageUp,
+        ("pagedown", _) => KeyCode::PageDown,
+        (_, Some(n)) => KeyCode::F(n),
+        _ => KeyCode::Char(rest.chars().next().expect("a key")),
     };
     Msg::Key(KeyEvent::new(code, modifiers))
 }
@@ -78,17 +81,63 @@ fn a_key_thurbox_takes_does_nothing_in_vega() {
     }
 }
 
+fn long_conversation(desk: &Desk) -> Model {
+    let mut model = desk.model(|_| {});
+    in_scratch(&mut model);
+    model.update(Msg::Role(Role::Reader, String::new()));
+    for n in 0..40 {
+        for c in format!("line {n}").chars() {
+            model.update(letter(c));
+        }
+        model.update(key(KeyCode::Enter));
+    }
+    model
+}
+
+#[test]
+fn a_key_thurbox_takes_does_not_scroll_and_the_alt_page_keys_do() {
+    let desk = bare_desk();
+    let mut model = long_conversation(&desk);
+    let latest = show(&mut model, 120, 34);
+    for name in thurbox_keys() {
+        model.update(chord(name));
+        assert_eq!(
+            show(&mut model, 120, 34),
+            latest,
+            "{name} changed the screen"
+        );
+    }
+    model.update(chord("alt+pageup"));
+    let above = show(&mut model, 120, 34);
+    assert!(above.contains("alt+PageDown"), "no way back down:\n{above}");
+    model.update(chord("alt+pageup"));
+    model.update(chord("pagedown"));
+    assert!(
+        show(&mut model, 120, 34).contains("more below"),
+        "pagedown scrolled"
+    );
+    model.update(chord("alt+pagedown"));
+    model.update(chord("alt+pagedown"));
+    assert_eq!(show(&mut model, 120, 34), latest);
+}
+
+#[test]
+fn the_keys_thurbox_hands_to_the_session_still_work() {
+    let desk = bare_desk();
+    let mut model = asked_model(&desk);
+    for c in TEXT.chars() {
+        model.update(letter(c));
+    }
+    model.update(key(KeyCode::Home));
+    model.update(chord("ctrl+e"));
+    model.update(letter('X'));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains(&format!("{TEXT}X")), "ctrl+e:\n{view}");
+}
+
 fn named_keys(text: &str) -> Vec<String> {
     text.split_whitespace()
         .map(|word| word.trim_matches(|c: char| "`.,;:·()“”\"".contains(c)))
-        .filter(|word| {
-            let lower = word.to_lowercase();
-            lower.starts_with("ctrl+")
-                || lower.starts_with("alt+")
-                || (lower.starts_with('f')
-                    && lower.len() > 1
-                    && lower[1..].chars().all(|c| c.is_ascii_digit()))
-        })
         .map(str::to_lowercase)
         .chain(tmux_names(text))
         .collect()

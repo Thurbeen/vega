@@ -271,7 +271,7 @@ fn a_reading_window_sends_nothing() {
     let view = show(&mut model, 120, 34);
     assert!(
         view.contains(
-            "Fleet refused after 0 sent: this window only reads: answer in the real VEGA (alt+r)"
+            "Fleet refused after 0 sent: this window only reads: answer in the real VEGA (ctrl+o)"
         ),
         "{view}"
     );
