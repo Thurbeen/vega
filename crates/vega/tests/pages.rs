@@ -73,6 +73,13 @@ impl Pages {
     }
 
     fn keep(&self) -> Result<String, pages::Error> {
+        soon("a settled source", || match self.keep_now() {
+            Err(pages::Error::Unsettled) => None,
+            kept => Some(kept),
+        })
+    }
+
+    fn keep_now(&self) -> Result<String, pages::Error> {
         let worker = task(&self.scene, "exporter");
         let latest = worker.artifacts()[0].clone();
         let copy = self.store.keep(&self.scene.client, &worker, &latest)?;
@@ -304,7 +311,7 @@ fn a_file_written_after_its_declaration_is_shown_without_a_change_in_fleet() {
         .expect("told")
         .expect("Fleet answers");
     assert!(!plan_shown(&first).expect("the plan").missing.is_empty());
-    fs::write(pages.worker_folder().join("late.md"), "# Late\n").expect("the file");
+    write_settled(&pages.worker_folder().join("late.md"), "# Late\n");
     let next = told
         .recv_timeout(PATIENCE)
         .expect("told")
@@ -368,4 +375,35 @@ fn a_source_that_could_not_be_kept_is_tried_again_once_it_can_be() {
     assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
     write_settled(&file, "# Plan\n");
     pages.keep().expect("a copy");
+}
+
+#[test]
+fn a_folder_that_just_got_a_file_with_an_old_time_is_not_whole_yet() {
+    let pages = pages_of(&[("site/index.html", "<h1>one</h1>")], "site");
+    write_settled(&pages.worker_folder().join("site").join("app.js"), "1");
+    let early = pages.keep_now();
+    assert!(matches!(early, Err(pages::Error::Unsettled)), "{early:?}");
+    let kept = pages.keep().expect("a copy");
+    assert_eq!(get(&format!("{kept}app.js")).0, 200);
+}
+
+#[test]
+fn a_busy_fleet_does_not_put_off_a_page_that_is_whole() {
+    let pages = pages_of(&[], "late.md");
+    let (_following, told) = following(&pages);
+    told.recv_timeout(PATIENCE)
+        .expect("told")
+        .expect("Fleet answers");
+    write_settled(&pages.worker_folder().join("late.md"), "# Late\n");
+    let kept = (0..20).any(|turn| {
+        let other = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+            "metadata": {"name": format!("other-{turn}")},
+            "spec": {"harness": "claude", "brief": "Else.", "workspace": [], "dispatch": false}});
+        pages.scene.client.apply(&other).expect("another Task");
+        thread::sleep(Duration::from_millis(500));
+        told.try_iter()
+            .flatten()
+            .any(|loaded| plan_shown(&loaded).is_some_and(|plan| !plan.copies.is_empty()))
+    });
+    assert!(kept, "the page waited for a quiet Fleet");
 }

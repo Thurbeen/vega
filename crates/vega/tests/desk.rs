@@ -867,4 +867,13 @@ fn the_raw_agent_waits_for_answers_on_their_way_to_fleet() {
         done,
     });
     act(&mut desk, Action::Raw {}).expect("Claude's own screen opens");
+    desk.update(a_plan(2));
+    let (effects, waits) = send(&mut desk, &[]);
+    let refused = reply_in(&effects, &waits)
+        .expect("an answer")
+        .expect_err("the screen is open");
+    assert!(
+        format!("{refused:?}").contains("screen is open"),
+        "{refused:?}"
+    );
 }

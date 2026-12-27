@@ -15,6 +15,8 @@ pub(super) struct Visited {
     pub kept: Vec<Msg>,
 }
 
+pub(super) const OPEN: &str = "Claude's own screen is open: leave it, then try again";
+
 impl Desk {
     fn talked(&self) -> bool {
         self.log
@@ -130,9 +132,7 @@ pub(super) fn visit(command: &mut Command, inbox: &Receiver<Msg>) -> Visited {
                 return Visited { ended, kept };
             }
             Ok(Msg::Act(_, done)) => {
-                let _ = done.send(Err(conflict(
-                    "Claude's own screen is open: leave it, then try again",
-                )));
+                let _ = done.send(Err(conflict(OPEN)));
             }
             Ok(msg) => kept.push(msg),
             Err(_) => {}

@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::raw::OPEN;
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::follow::Loaded;
 use crate::plan::{Refused, Review, State};
@@ -57,6 +58,9 @@ impl Desk {
     }
 
     pub(super) fn send(&mut self, plan: String, shown: &BTreeMap<String, String>, done: Done) {
+        if self.raw {
+            return self.out.push(Effect::Reply(done, Err(conflict(OPEN))));
+        }
         let ready = self.review(&plan).and_then(|review| {
             let outgoing = review.send(shown)?;
             Ok((review.state().task.clone(), outgoing))

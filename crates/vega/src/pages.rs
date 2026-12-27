@@ -172,15 +172,25 @@ impl Store {
     }
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, Error> {
-    let info = fs::metadata(path)?;
-    if info.len() > FILE_LIMIT {
-        return Err(Error::TooLarge);
-    }
+fn settled(info: &fs::Metadata) -> Result<(), Error> {
     let age = info.modified()?.elapsed();
     if age.is_ok_and(|age| age < SETTLED_AFTER) {
-        return Err(Error::Unsettled);
+        Err(Error::Unsettled)
+    } else {
+        Ok(())
     }
+}
+
+fn fits(info: &fs::Metadata) -> Result<(), Error> {
+    if info.len() > FILE_LIMIT {
+        Err(Error::TooLarge)
+    } else {
+        settled(info)
+    }
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, Error> {
+    fits(&fs::metadata(path)?)?;
     web::plain_file(path, FILE_LIMIT)
         .ok_or_else(|| Error::Io(io::Error::other("it cannot be read")))
 }
@@ -213,34 +223,59 @@ fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-fn copy_folder(real: &Path, to: &Path) -> Result<(), Error> {
-    let (mut files, mut size) = (0, 0);
-    let mut left = vec![(real.to_owned(), to.to_owned())];
-    while let Some((from, to)) = left.pop() {
-        fs::create_dir_all(&to)?;
-        for entry in fs::read_dir(&from)? {
+struct Folder {
+    dirs: Vec<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+fn look_through(real: &Path) -> Result<Folder, Error> {
+    let mut found = Folder {
+        dirs: vec![PathBuf::new()],
+        files: Vec::new(),
+    };
+    let (mut entries, mut size, mut at) = (0, 0, 0);
+    let mut unsettled = false;
+    while let Some(dir) = found.dirs.get(at).cloned() {
+        at += 1;
+        unsettled |= settled(&fs::metadata(real.join(&dir))?).is_err();
+        for entry in fs::read_dir(real.join(&dir))? {
             let entry = entry?;
             let kind = entry.file_type()?;
             let name = entry.file_name();
-            let hidden = name.to_string_lossy().starts_with('.');
-            if hidden || kind.is_symlink() {
+            if name.to_string_lossy().starts_with('.') || kind.is_symlink() {
                 continue;
             }
-            files += 1;
-            if files > FILES {
+            entries += 1;
+            if kind.is_dir() {
+                found.dirs.push(dir.join(name));
+            } else if kind.is_file() {
+                let info = entry.metadata()?;
+                size += info.len();
+                match fits(&info) {
+                    Err(Error::Unsettled) => unsettled = true,
+                    fits => fits?,
+                }
+                found.files.push(dir.join(name));
+            }
+            if entries > FILES || size > FOLDER_LIMIT {
                 return Err(Error::TooLarge);
             }
-            if kind.is_dir() {
-                left.push((entry.path(), to.join(name)));
-            } else if kind.is_file() {
-                let raw = read(&entry.path())?;
-                size += raw.len() as u64;
-                if size > FOLDER_LIMIT {
-                    return Err(Error::TooLarge);
-                }
-                fs::write(to.join(name), raw)?;
-            }
         }
+    }
+    if unsettled {
+        Err(Error::Unsettled)
+    } else {
+        Ok(found)
+    }
+}
+
+fn copy_folder(real: &Path, to: &Path) -> Result<(), Error> {
+    let found = look_through(real)?;
+    for dir in &found.dirs {
+        fs::create_dir_all(to.join(dir))?;
+    }
+    for file in &found.files {
+        fs::write(to.join(file), read(&real.join(file))?)?;
     }
     Ok(())
 }

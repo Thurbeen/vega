@@ -3,7 +3,7 @@ use std::process::Child;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -269,10 +269,11 @@ fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> Str
 fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded, String>) -> bool) {
     let mut last: Option<Loaded> = None;
     let mut trouble: Option<String> = None;
+    let mut look_again = Instant::now();
     loop {
         let waits = last.as_ref().is_some_and(Loaded::waits_for_a_file);
         let next = if waits {
-            news.recv_timeout(AGAIN)
+            news.recv_timeout(look_again.saturating_duration_since(Instant::now()))
         } else {
             news.recv().map_err(RecvTimeoutError::from)
         };
@@ -290,10 +291,14 @@ fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded,
             }
             (Ok(News::Changed(board)), _) => board,
             (Err(RecvTimeoutError::Timeout), Some(last)) if trouble.is_none() => last.board.clone(),
-            (Err(RecvTimeoutError::Timeout), _) => continue,
+            (Err(RecvTimeoutError::Timeout), _) => {
+                look_again = Instant::now() + AGAIN;
+                continue;
+            }
             (Err(RecvTimeoutError::Disconnected), _) => return,
         };
         let loaded = reader.read(board);
+        look_again = Instant::now() + AGAIN;
         let news = trouble.take().is_some() || last.as_ref() != Some(&loaded);
         if news && !tell(Ok(loaded.clone())) {
             return;
