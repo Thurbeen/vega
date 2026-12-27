@@ -169,10 +169,10 @@ impl Desk {
     }
 
     pub fn open_plan(&self, model: &mut Model) {
-        let effects = model.update(ctrl('p'));
+        let effects = model.update(alt('n'));
         assert!(
             matches!(effects[..], [Effect::OpenPlan(_)]),
-            "ctrl+p asks for the plan: {effects:?}"
+            "alt+n asks for the plan: {effects:?}"
         );
         self.work(model, effects, |model| model.review().is_some());
     }
@@ -188,6 +188,10 @@ pub fn enter() -> Msg {
 
 pub fn letter(c: char) -> Msg {
     key(KeyCode::Char(c))
+}
+
+pub fn alt(c: char) -> Msg {
+    Msg::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT))
 }
 
 pub fn ctrl(c: char) -> Msg {

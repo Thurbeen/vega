@@ -155,7 +155,7 @@ play() {
 	until_screen "asks about its plan"
 	caption "The worker asks a question"
 	sleep 4
-	key C-p
+	key M-n
 
 	until_screen "Tone of the greeting"
 	caption "Read its plan, answer with a key"

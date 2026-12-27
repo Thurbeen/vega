@@ -12,7 +12,7 @@ What it does:
   runs), `codex exec` (`--agent codex`, experimental) or a scripted stand-in
   with no model (`--agent stand-in`);
 - the workers of its Task and what needs you, read from Fleet;
-- a plan viewer (`ctrl+p`): a worker's Question points at the part of its plan
+- a plan viewer (`alt+n`): a worker's Question points at the part of its plan
   it concerns; you move, pick, comment, ask back and send all together;
 - a browser page for the same plan (`b`), served on 127.0.0.1 only and linked
   live with the terminal;
@@ -51,7 +51,7 @@ It knows which window it is from `FLEET_TASK`:
 | by you, anywhere else, or as a second window | a reading window: no agent starts, and it says so; `ctrl+o` opens the real one in this terminal |
 
 `vega open` opens the real VEGA from any terminal: it asks Fleet for the
-session's terminal stream and shows it. `ctrl+]` or F12 leaves, and VEGA keeps
+session's terminal stream and shows it. `alt+q` or `ctrl+]` leaves, and VEGA keeps
 running. `vega where` prints which case applies, in one sentence.
 
 ## Run it as the Task
@@ -102,7 +102,7 @@ vega
 
 The first run offers to create the scratch store (Fleet's fake runtime: no
 agent starts) and its Task (`vega` by default) in it, asks a few choices, then runs a
-guided first Task. Press `ctrl+p` when `first-light` asks. `vega seed` adds
+guided first Task. Press `alt+n` when `first-light` asks. `vega seed` adds
 three invented workers, one with a plan and three questions. Remove
 everything with `rm -rf /tmp/vega-try`.
 
@@ -136,25 +136,70 @@ The mouse is on by default, and every click has a key.
 | wheel | scrolls the conversation, moves through a plan, moves through the choices of the first run |
 | click on a worker that needs you | opens its plan |
 | click on an answer, a question (`Q1`), a part of the plan | picks it, shows it, moves the cursor there |
-| click on a key named on the screen (`s send`, `esc back`, `y allow once`, `F1 help`) | presses that key, with the same pause before an approval or a send |
+| click on a key named on the screen (`s send`, `esc back`, `y allow once`, `alt+h help`) | presses that key, with the same pause before an approval or a send |
 | click where you type | places the cursor |
 | pointer over something a click chooses | underlines it |
 
 To select and copy text, hold Shift and drag: the terminal then selects as
-usual. Or press `ctrl+t`, which turns the mouse off and gives the terminal
-its own selection back; `ctrl+t` again turns it on. The choice is kept as
+usual. Or press `alt+m`, which turns the mouse off and gives the terminal
+its own selection back; `alt+m` again turns it on. The choice is kept as
 `"mouse": false` in `profile.json` in VEGA's home; a second window on the
-same home keeps it as it is. On the main screen and in a plan, F1 shows this
+same home keeps it as it is. On the main screen and in a plan, alt+h shows this
 on the screen, and so does `?` in a plan or in the list of needs; where you
 type, `?` is only a question mark.
 
-A click, the wheel, F1 and `ctrl+t` cancel an approval or a send that waits,
+A click, the wheel, alt+h and `alt+m` cancel an approval or a send that waits,
 as any key does. A card that comes while the help is open counts as seen only
 once the help is closed.
 
-Leaving, a crash and `ctrl+]` in `vega open` all give the terminal its normal
+Leaving, a crash and `alt+q` in `vega open` all give the terminal its normal
 mouse back. A window opened with `vega open` asks its terminal for the mouse
 only while the VEGA it shows does.
+
+## Keys
+
+VEGA runs in a session pane of thurbox, which takes its global chords, and the
+pane's own page keys, before VEGA sees them. VEGA uses keys thurbox leaves to
+the pane. They need a terminal that sends Alt as Escape, as Windows Terminal
+does (on macOS Terminal.app, turn on "Use Option as Meta key"). For a new line,
+`\` then enter works everywhere: Windows Terminal takes `alt+enter` for full
+screen, and some terminals send `shift+enter` as plain enter.
+
+| Key | Does | Moved because thurbox takes the old key for |
+| --- | --- | --- |
+| `alt+n` | opens the plan of the worker that needs you | the command palette |
+| `alt+m` | turns the mouse off and on | the shell pane |
+| `alt+h` | shows the help | its help |
+| `alt+PageUp`, `alt+PageDown` | scroll the conversation | its own scrollback |
+| `alt+q` | leaves `vega open`; `ctrl+]` does too, but not inside thurbox, which sends it as plain text | the performance HUD |
+| `shift+enter`, `alt+enter`, `\` then enter | new line | the next session |
+| `ctrl+o` | opens the real VEGA from a reading window | kept |
+| `ctrl+a`, `ctrl+e`, `ctrl+u`, `ctrl+w` | edit the line | kept |
+| `ctrl+c` | leaves | kept |
+
+Thurbox lists `ctrl+o` and `ctrl+e` as global too, but marks them `passthrough`:
+while a live session has the focus, it hands them over. `ctrl+c` is its copy
+chord only when `copy_on_select` is off and text is selected.
+
+Thurbox's chords are rebindable (its help screen, or `bindings` in its
+`ui.json`), and a pane you install can add some. List the ones in force:
+
+```sh
+thurbox-cli ui actions --json | jq -r '.actions[]
+  | . as $action | .chords[]
+  | "\(.)\t\($action.name)\t\($action.scope)"' | sort -u
+```
+
+A key of the table above collides when that list shows it with scope `global`,
+or on a `terminal.` action (the session pane's own), except the three just named.
+So does a chord with ctrl or alt on `sessions.next` or `sessions.previous`:
+thurbox prints one scope per action, `plugin` for these two, but takes those
+chords everywhere. Other `plugin` chords count only in their own pane.
+
+The test `crates/vega/tests/keys.rs` fails when VEGA answers, shows or
+documents a key in `crates/vega/tests/thurbox_keys.txt`: what thurbox 3.45.11
+takes from a session, so neither its `passthrough` chords nor `ctrl+c`. Update
+that file when thurbox changes.
 
 ## Tests
 

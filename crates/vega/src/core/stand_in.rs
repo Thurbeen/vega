@@ -71,7 +71,7 @@ impl Agent for StandIn {
                 detail: HELD.to_owned(),
             });
         } else if lower.contains("status") || lower.contains("running") {
-            self.say("Three workers are in the field. export-pipeline waits on you with questions on its plan: press ctrl+p to open it. ");
+            self.say("Three workers are in the field. export-pipeline waits on you with questions on its plan: press alt+n to open it. ");
         } else {
             self.say("Understood. I am a scripted stand-in with no model behind me: start VEGA with --agent claude for a real conversation. ");
         }

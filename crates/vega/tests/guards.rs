@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use support::{
-    asking, bare_desk, board_of, ctrl, draw, draw_at, flat, letter, plan_folder, show, show_at,
+    alt, asking, bare_desk, board_of, draw, draw_at, flat, letter, plan_folder, show, show_at,
     write_file,
 };
 use vega::core::Event;
@@ -67,7 +67,7 @@ fn the_plan_does_not_cover_a_tool_that_waits_for_an_answer() {
         json!({"kind": "Question", "id": "gate-1", "text": "1. Cache: A memory, B disk."});
     let mut model = desk.model(|_| {});
     model.update(board_of(vec![asking("builder", Some("plan.md"), question)]));
-    let effects = model.update(ctrl('p'));
+    let effects = model.update(alt('n'));
     assert!(matches!(effects[..], [Effect::OpenPlan(_)]), "{effects:?}");
     model.update(asks("p1", "rm -rf build"));
     draw(&mut model, 120, 34);

@@ -17,7 +17,7 @@ use vt100::{MouseProtocolEncoding, MouseProtocolMode};
 use super::Msg;
 use crate::text::{clean, unsafe_to_show};
 
-pub const LEAVE_NAME: &str = "ctrl+] or F12";
+pub const LEAVE_NAME: &str = "alt+q or ctrl+]";
 
 const CLEAR: &str = "\x1b[0m\x1b[2J\x1b[H\x1b[?25h";
 const ENDED: &str = "the session ended";
@@ -41,11 +41,17 @@ pub struct Pumped {
     pub kept: Vec<Msg>,
 }
 
+fn alt_q(key: &KeyEvent) -> bool {
+    key.modifiers.contains(KeyModifiers::ALT)
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('q' | 'Q'))
+}
+
 fn leaves(key: &KeyEvent) -> bool {
     let chord = key.modifiers.contains(KeyModifiers::CONTROL)
         && !key.modifiers.contains(KeyModifiers::ALT)
         && matches!(key.code, KeyCode::Char(']' | '5'));
-    chord || key.code == KeyCode::F(12)
+    chord || alt_q(key)
 }
 
 fn held(modifiers: KeyModifiers) -> u8 {
