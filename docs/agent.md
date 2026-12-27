@@ -115,7 +115,8 @@ config and applies the Task with that harness. Fleet then starts `vega`,
 delivers worker messages to its inbox, and after a crash starts it again on
 the same conversation. Workers still run a coding agent: `claude` when it is
 installed, else the first one Fleet finds. The installer records it on the
-Task as `VEGA_WORKER_HARNESS`.
+Task as `VEGA_WORKER_HARNESS`; `--workers NAME` names another. For
+several Claude accounts, see [install.md](install.md#several-claude-accounts).
 
 VEGA gives its agent one message from Fleet per turn, oldest first. When a
 turn fails, VEGA tries the same message again after 10 s, then after 20 s; a

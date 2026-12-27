@@ -5,7 +5,7 @@ set -eu
 
 usage() {
 	cat <<'EOF'
-Usage: ./install.sh [--config PATH] [--harness NAME] [--name NAME]
+Usage: ./install.sh [--config PATH] [--harness NAME] [--workers NAME] [--name NAME]
        ./install.sh --uninstall [--config PATH] [--name NAME]
 
   --config PATH   Fleet config to install into (else FLEET_CONFIG, then
@@ -15,12 +15,13 @@ Usage: ./install.sh [--config PATH] [--harness NAME] [--name NAME]
                   program, which must be on PATH; this adds its harness
                   profile beside the config, and workers run claude, or
                   else the first coding agent found
+  --workers NAME  The harness VEGA's workers run (default: as above)
   --name NAME     The Task VEGA runs as (default: vega). Another name
                   installs a second VEGA beside the first, on the same store
   --uninstall     Delete the Task; this checkout and its files stay
 
-To change the agent, or to go back from VEGA's own program to a coding
-agent: --uninstall, then install again with the --harness you want.
+To change the agent or the workers' harness, or to go back from VEGA's own
+program to a coding agent: --uninstall, then install again with the --harness you want.
 EOF
 }
 
@@ -32,6 +33,7 @@ die() {
 here=$(cd "$(dirname "$0")" && pwd -P)
 config=
 harness=
+workers=
 name=vega
 uninstall=
 while [ $# -gt 0 ]; do
@@ -52,6 +54,15 @@ while [ $# -gt 0 ]; do
 		;;
 	--harness=*)
 		harness=${1#*=}
+		shift
+		;;
+	--workers)
+		[ $# -ge 2 ] || die "--workers needs a name"
+		workers=$2
+		shift 2
+		;;
+	--workers=*)
+		workers=${1#*=}
 		shift
 		;;
 	--name)
@@ -161,17 +172,24 @@ if [ -z "$harness" ]; then
 	[ -n "$harness" ] ||
 		die "no coding agent found on PATH: install and log in to one, or pass --harness"
 fi
-[ "$harness" = vega ] || printf '%s' "$version" | jq -e --arg h "$harness" '.harnesses | index($h)' >/dev/null ||
-	die "Fleet has no harness '$harness'; it knows: $(printf '%s' "$version" | jq -r '.harnesses | join(", ")')"
-missing=$(printf '%s' "$doctor" | jq -r --arg h "$harness" 'first(.checks[]
-	| select(.area == "harness" and .name == $h and .level != "ok")
-	| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
-[ -z "$missing" ] || die "harness $harness: $missing"
-workers=$harness
+known=$(fleet --config "$config" version --json 2>/dev/null) || known=$version
+need_harness() {
+	[ "$1" = vega ] || printf '%s' "$known" | jq -e --arg h "$1" '.harnesses | index($h)' >/dev/null ||
+		die "Fleet has no harness '$1'; it knows: $(printf '%s' "$known" | jq -r '.harnesses | join(", ")')"
+	missing=$(printf '%s' "$doctor" | jq -r --arg h "$1" 'first(.checks[]
+		| select(.area == "harness" and .name == $h and .level != "ok")
+		| "\(.detail)\(if .hint then ": \(.hint)" else "" end)") // empty' 2>/dev/null) || true
+	[ -z "$missing" ] || die "harness $1: $missing"
+}
+need_harness "$harness"
+[ "$workers" != vega ] || die "workers never run vega: name a coding agent's harness"
+told=$workers
+[ -z "$told" ] || need_harness "$told"
+[ -n "$told" ] || workers=$harness
 profile=
 profiled=
 if [ "$harness" = vega ]; then
-	workers=$(printf '%s' "$doctor" | jq -r '[.checks[]
+	[ -n "$told" ] || workers=$(printf '%s' "$doctor" | jq -r '[.checks[]
 		| select(.area == "harness" and .level == "ok" and .name != "vega") | .name]
 		| if index("claude") then "claude" else (.[0] // empty) end' 2>/dev/null) || true
 	[ -n "$workers" ] ||
@@ -212,7 +230,7 @@ fi
 
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
 manifest=$(jq -c --arg name "$name" --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
-	--arg workers "$([ "$harness" != vega ] || printf '%s' "$workers")" \
+	--arg workers "$([ "$harness" = "$workers" ] || printf '%s' "$workers")" \
 	'.metadata.name = $name | .metadata.labels["vega.fleet.dev/by"] = $name | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
 	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end' \
 	"$here/tasks/vega.json")
