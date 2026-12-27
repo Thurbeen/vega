@@ -138,11 +138,6 @@ impl Input {
         self.at = start;
     }
 
-    pub fn cut_after(&mut self) {
-        let end = self.line_end(self.at);
-        self.chars.drain(self.at..end);
-    }
-
     pub fn cut_word(&mut self) {
         let from = self.word_start();
         self.chars.drain(from..self.at);

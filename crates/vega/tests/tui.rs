@@ -2421,11 +2421,6 @@ fn the_input_moves_and_deletes_by_word_and_line_as_a_terminal_does() {
             "one two",
         ),
         (
-            "ctrl+backspace as ^H",
-            vec![held(KeyCode::Char('h'), ctrl)],
-            "one two",
-        ),
-        (
             "alt+backspace",
             vec![held(KeyCode::Backspace, alt)],
             "one two",
@@ -2480,11 +2475,6 @@ fn the_input_moves_and_deletes_by_word_and_line_as_a_terminal_does() {
             "ctrl+u",
             vec![held(KeyCode::Left, ctrl), held(KeyCode::Char('u'), ctrl)],
             "three",
-        ),
-        (
-            "ctrl+k",
-            vec![held(KeyCode::Left, ctrl), held(KeyCode::Char('k'), ctrl)],
-            "one two",
         ),
     ];
     for (name, keys, want) in cases {
@@ -2584,7 +2574,7 @@ fn esc_stops_the_running_turn_and_says_so_without_an_error() {
     let view = show(&mut model, 120, 34);
     assert!(view.contains("Stopped."), "{view}");
     assert!(!view.contains("tries again"), "{view}");
-    model.update(key(KeyCode::F(1)));
+    model.update(alt('h'));
     let help = show(&mut model, 120, 40);
     for want in [
         "esc stop",
@@ -2679,15 +2669,6 @@ fn line_and_word_keys_stop_at_a_line_break() {
     let alt = KeyModifiers::ALT;
     let new_line = || with(KeyCode::Enter, KeyModifiers::ALT);
     let cases: Vec<(&str, Vec<Msg>, &str)> = vec![
-        (
-            "ctrl+k",
-            vec![
-                key(KeyCode::Up),
-                key(KeyCode::Home),
-                with(KeyCode::Char('k'), ctrl),
-            ],
-            "two",
-        ),
         (
             "alt+d",
             vec![

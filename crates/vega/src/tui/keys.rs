@@ -453,8 +453,6 @@ pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
     let by_word = key
         .modifiers
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
-    let alt =
-        |letter: char| key.modifiers == KeyModifiers::ALT && key.code == KeyCode::Char(letter);
     match key.code {
         KeyCode::Backspace if by_word => input.cut_word(),
         KeyCode::Delete if by_word => input.cut_word_after(),
@@ -469,11 +467,10 @@ pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
         _ if chord(key, 'a') => input.home(),
         _ if chord(key, 'e') => input.end(),
         _ if chord(key, 'u') => input.cut_before(),
-        _ if chord(key, 'k') => input.cut_after(),
-        _ if chord(key, 'w') || chord(key, 'h') => input.cut_word(),
-        _ if alt('b') => input.word_left(),
-        _ if alt('f') => input.word_right(),
-        _ if alt('d') => input.cut_word_after(),
+        _ if chord(key, 'w') => input.cut_word(),
+        _ if alt(key, 'b') => input.word_left(),
+        _ if alt(key, 'f') => input.word_right(),
+        _ if alt(key, 'd') => input.cut_word_after(),
         _ => {
             if let Some(c) = written(key) {
                 input.insert(c.encode_utf8(&mut [0; 4]));
