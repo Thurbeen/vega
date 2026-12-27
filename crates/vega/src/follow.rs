@@ -110,11 +110,13 @@ impl Reader {
             questions: latest.questions.clone(),
             links: links.filter(|url| a_link(url)).collect(),
             copies,
-            may_come: task.status.result.is_none()
-                && matches!(
-                    kept,
-                    Err(pages::Error::Source(_) | pages::Error::NoIndex | pages::Error::Io(_))
-                ),
+            may_come: match kept {
+                Err(pages::Error::Unsettled) => true,
+                Err(pages::Error::Source(_) | pages::Error::NoIndex | pages::Error::Io(_)) => {
+                    task.status.result.is_none()
+                }
+                _ => false,
+            },
             missing: match kept {
                 Err(why) if latest.source.is_some() => why.to_string(),
                 _ => String::new(),

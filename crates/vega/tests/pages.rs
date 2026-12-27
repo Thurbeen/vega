@@ -6,10 +6,11 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
-use support::{PATIENCE, Scene, plan_folder, scene, soon};
+use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
 use vega::fleet::Task;
 use vega::follow::{self, Loaded, Reader, Shown};
 use vega::pages::{self, Server, Store};
@@ -38,7 +39,7 @@ fn pages_of(files: &[(&str, &str)], source: &str) -> Pages {
     for (name, text) in files {
         let file = folder.join(name);
         fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
-        fs::write(file, text).expect("a file of the worker");
+        write_settled(&file, text);
     }
     let store = Store::new(scene.home("pages"));
     let server = pages::serve(scene.home("pages"), FRAME, Limits::default()).expect("a server");
@@ -119,7 +120,7 @@ fn a_page_is_served_as_declared_after_its_worker_changed_or_removed_it() {
     assert_eq!(get(&format!("{first}js/a.js")).0, 200);
 
     let folder = pages.worker_folder().join("site");
-    fs::write(folder.join("index.html"), "<h1>two</h1>").expect("a change");
+    write_settled(&folder.join("index.html"), "<h1>two</h1>");
     assert_eq!(get(&pages.keep().expect("kept")).2, "<h1>one</h1>");
     pages.declare(2, "site");
     let second = pages.keep().expect("kept");
@@ -332,4 +333,39 @@ fn a_store_fleet_cannot_read_is_named_until_it_can() {
     let why = refused.expect("told").expect_err("Fleet cannot read");
     assert!(why.contains("could not read the Tasks"), "{why}");
     soon("Fleet again", || told.recv_timeout(PATIENCE).ok()?.ok());
+}
+
+#[test]
+fn a_page_still_being_written_is_kept_only_once_it_is_whole() {
+    let pages = pages_of(&[], "site");
+    let folder = pages.worker_folder().join("site");
+    fs::create_dir(&folder).expect("a folder");
+    fs::write(folder.join("index.html"), "<h1>one</h1>").expect("a file");
+    let (_following, told) = following(&pages);
+    thread::sleep(Duration::from_secs(1));
+    fs::write(folder.join("app.js"), "1").expect("a second file");
+    let kept = soon("the page", || {
+        let loaded = told.recv_timeout(PATIENCE).ok()?.ok()?;
+        Some(plan_shown(&loaded)?.copies.first()?.url.clone())
+    });
+    assert_eq!(get(&format!("{kept}app.js")).0, 200);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_source_that_could_not_be_kept_is_tried_again_once_it_can_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let pages = pages_of(&[("plan.md", "# Plan\n")], "plan.md");
+    let file = pages.worker_folder().join("plan.md");
+    let allow = |mode| {
+        fs::set_permissions(&file, fs::Permissions::from_mode(mode)).expect("the mode changes");
+    };
+    allow(0o000);
+    let refused = pages.keep();
+    allow(0o600);
+    assert!(matches!(refused, Err(pages::Error::Io(_))), "{refused:?}");
+    write_settled(&file, &"x".repeat(17 << 20));
+    assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
+    write_settled(&file, "# Plan\n");
+    pages.keep().expect("a copy");
 }

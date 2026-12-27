@@ -69,8 +69,8 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   like: at its next start or the next change in Fleet, VEGA makes the copy of the
   current revision again while the worker's file is there. Older revisions do not
   come back.
-- A file that is not there yet when it is declared is looked for again until the
-  worker ends.
+- VEGA copies a file once nothing has written to it for two seconds. A file that
+  is not there yet when it is declared is looked for again until the worker ends.
 - `vega pages prune` removes the pages of Tasks that Fleet no longer knows,
   neither live nor archived.
 - A Markdown file brings the pictures beside it. A folder brings its files,

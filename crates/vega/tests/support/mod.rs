@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 use vega::checks::SCRATCH_STORE;
@@ -143,6 +143,13 @@ pub fn page(url: &str, method: &str, route: &str, body: &str) -> Option<Reply> {
         status: head.split(' ').nth(1)?.parse().ok()?,
         body: body.to_owned(),
     })
+}
+
+pub fn write_settled(file: &Path, text: &str) {
+    fs::write(file, text).expect("a file of the worker");
+    let before = SystemTime::now() - Duration::from_secs(60);
+    let file = File::options().write(true).open(file).expect("the file");
+    file.set_modified(before).expect("the file is older");
 }
 
 pub fn plan_folder(scene: &Scene, task: &str) -> PathBuf {

@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
-use support::{ADAPTER, PATIENCE, Scene, fleet_bin, plan_folder, scene, soon, stand_in_named};
+use support::{
+    ADAPTER, PATIENCE, Scene, fleet_bin, plan_folder, scene, soon, stand_in_named, write_settled,
+};
 
 const PLAN: &str = "# Export\n\n## Queue\n\nJobs wait in a table.\n";
 
@@ -116,7 +118,7 @@ fn asks_about_its_plan(scene: &Scene) {
             "spec": {"harness": "claude", "brief": "Invented.", "workspace": [], "dispatch": true}}))
         .expect("a worker");
     scene.client.reconcile().expect("the store reconciles");
-    fs::write(plan_folder(scene, "exporter").join("plan.md"), PLAN).expect("the plan");
+    write_settled(&plan_folder(scene, "exporter").join("plan.md"), PLAN);
     scene
         .client
         .declare(
@@ -199,6 +201,8 @@ fn the_answers_of_a_plan_reach_fleet_by_id_in_one_answer() {
 #[test]
 fn a_second_serve_on_one_home_and_one_outside_its_task_are_refused() {
     let scene = scene();
+    let torn = scene.home("home").join("pages").join(".taking-left");
+    fs::create_dir_all(&torn).expect("a copy cut short");
     let first = start(&scene, |_| {});
     first.url();
     let mut second = start(&scene, |command| {
@@ -217,6 +221,7 @@ fn a_second_serve_on_one_home_and_one_outside_its_task_are_refused() {
         .read_to_string(&mut why)
         .expect("text");
     assert!(why.contains("already runs on this home"), "{why}");
+    assert!(!torn.exists(), "the first serve swept it");
 }
 
 #[test]

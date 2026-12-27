@@ -2,7 +2,6 @@
 
 mod support;
 
-use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -12,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
-use support::{plan_folder, scene, soon};
+use support::{plan_folder, scene, soon, write_settled};
 use vega::pages::{self, Store};
 use vega::web::Limits;
 
@@ -125,7 +124,7 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let origin = format!("http://{}", listener.local_addr().expect("an address"));
     let hostile = HOSTILE.replace("OUT", &format!("{origin}/leak"));
-    fs::write(plan_folder(&scene, "vega").join("plan.html"), &hostile).expect("the page");
+    write_settled(&plan_folder(&scene, "vega").join("plan.html"), &hostile);
     let declared = json!({"kind": "Artifact", "id": "plan", "title": "Plan", "revision": 1,
         "source": {"path": "plan.html"}});
     scene.client.declare("vega", &declared).expect("declared");

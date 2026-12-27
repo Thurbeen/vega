@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -16,6 +16,7 @@ const FILE_LIMIT: u64 = 16 << 20;
 const FOLDER_LIMIT: u64 = 64 << 20;
 const FILES: usize = 512;
 const INDEX: &str = "index.html";
+const SETTLED_AFTER: Duration = Duration::from_secs(2);
 const TAKING: &str = ".taking-";
 
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +29,8 @@ pub enum Error {
     NoIndex,
     #[error("it is larger than VEGA keeps: {FILES} files, {} MB in all", FOLDER_LIMIT >> 20)]
     TooLarge,
+    #[error("its worker is still writing it")]
+    Unsettled,
     #[error("its worker runs on another host, and VEGA reads only this one")]
     Elsewhere,
     #[error(transparent)]
@@ -56,7 +59,6 @@ impl Copy {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
-    too_large: Arc<Mutex<BTreeSet<String>>>,
 }
 
 fn plain(name: &str) -> bool {
@@ -69,10 +71,7 @@ fn plain(name: &str) -> bool {
 
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
-        Self {
-            dir,
-            too_large: Arc::default(),
-        }
+        Self { dir }
     }
 
     fn folder(task: &Task, artifact: &str, revision: u64) -> Result<String, Error> {
@@ -102,21 +101,8 @@ impl Store {
             return Ok(kept);
         }
         let folder = Self::folder(task, &artifact.id, artifact.revision)?;
-        if self.refused().contains(&folder) {
-            return Err(Error::TooLarge);
-        }
-        let taken = self.take(client, task, artifact, &folder);
-        if matches!(taken, Err(Error::TooLarge)) {
-            self.refused().insert(folder);
-        }
-        taken?;
+        self.take(client, task, artifact, &folder)?;
         self.find(task, artifact)?.ok_or(Error::NoSource)
-    }
-
-    fn refused(&self) -> MutexGuard<'_, BTreeSet<String>> {
-        self.too_large
-            .lock()
-            .unwrap_or_else(|held| held.into_inner())
     }
 
     fn take(
@@ -187,7 +173,16 @@ impl Store {
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, Error> {
-    web::plain_file(path, FILE_LIMIT).ok_or(Error::TooLarge)
+    let info = fs::metadata(path)?;
+    if info.len() > FILE_LIMIT {
+        return Err(Error::TooLarge);
+    }
+    let age = info.modified()?.elapsed();
+    if age.is_ok_and(|age| age < SETTLED_AFTER) {
+        return Err(Error::Unsettled);
+    }
+    web::plain_file(path, FILE_LIMIT)
+        .ok_or_else(|| Error::Io(io::Error::other("it cannot be read")))
 }
 
 fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
@@ -205,11 +200,13 @@ fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
         let pictures = blocks.iter().filter(|block| block.kind == Kind::Image);
         for picture in pictures.take(FILES) {
             let named = picture.src.strip_prefix("./").unwrap_or(&picture.src);
-            if picture_kind(named).is_some()
-                && plain(named)
-                && let Some(raw) = web::plain_file(&beside.join(named), FILE_LIMIT)
-            {
-                fs::write(folder.join(named), raw)?;
+            if picture_kind(named).is_none() || !plain(named) {
+                continue;
+            }
+            match read(&beside.join(named)) {
+                Ok(raw) => fs::write(folder.join(named), raw)?,
+                Err(Error::Unsettled) => return Err(Error::Unsettled),
+                Err(_) => {}
             }
         }
     }

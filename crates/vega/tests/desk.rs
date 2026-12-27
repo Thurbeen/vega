@@ -839,3 +839,32 @@ fn a_fleet_that_does_not_answer_is_named_and_what_was_read_stays() {
         (&json!("fleet is away"), &json!(1), 1)
     );
 }
+
+#[test]
+fn the_raw_agent_waits_for_answers_on_their_way_to_fleet() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(desk_as(&scene, Role::Scratch, |config| {
+        config.agent = "claude".to_owned();
+    }));
+    desk.update(Msg::Agent(Event::Mode("auto".to_owned())));
+    say(&mut desk, "hello");
+    desk.update(done());
+    desk.update(a_plan(1));
+    pick(&mut desk, "queue", "A").expect("offered");
+    pick(&mut desk, "name", "B").expect("offered");
+    let (mut effects, _waits) = send(&mut desk, &[("queue", "A"), ("name", "B")]);
+    let Some(Effect::Send { done, .. }) = effects.pop() else {
+        panic!("nothing goes to Fleet: {effects:?}");
+    };
+    let refused = act(&mut desk, Action::Raw {}).expect_err("the answers are on their way");
+    assert!(
+        format!("{refused:?}").contains("on their way"),
+        "{refused:?}"
+    );
+    desk.update(Msg::Sent {
+        plan: "k".to_owned(),
+        error: None,
+        done,
+    });
+    act(&mut desk, Action::Raw {}).expect("Claude's own screen opens");
+}
