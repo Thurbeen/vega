@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 const ADAPTER: &str = "claude-agent-acp";
+const RENAMED_ADAPTER: &str = "renamed-claude-agent-acp";
 const OLD_ADAPTER: &str = "old-claude-agent-acp";
 const PACKAGE: &str = "node_modules/@agentclientprotocol/claude-agent-acp/dist";
 const SESSION: &str = "s-1";
@@ -67,6 +68,20 @@ impl Wire<'_> {
     }
 
     fn prompt(&mut self, request: &Value) -> io::Result<()> {
+        if set("VEGA_TEST_GONE") {
+            return refuse(request, -32002, "Resource not found");
+        }
+        if set("VEGA_TEST_UNASKED") {
+            reply(request, json!({"stopReason": "end_turn"}))?;
+            said("m-1", "the build ")?;
+            said("m-1", "ended")?;
+            update(
+                json!({"sessionUpdate": "agent_message_chunk", "messageId": "m-9",
+                "_meta": {"claudeCode": {"parentToolUseId": "t-1"}},
+                "content": {"type": "text", "text": "a helper talks"}}),
+            )?;
+            return said("m-2", "and passed");
+        }
         text("agent_message_chunk", "hello ")?;
         let answer = if set("VEGA_TEST_ASKS") {
             tool("AskUserQuestion", "Asking for your input", json!({}))?;
@@ -74,6 +89,9 @@ impl Wire<'_> {
         } else {
             let input = json!({"command": "touch x"});
             tool("Bash", "touch x", input.clone())?;
+            if set("VEGA_TEST_WITHDRAWS") {
+                return withdrawn(request);
+            }
             self.asked(
                 "session/request_permission",
                 json!({"sessionId": SESSION, "options": options(),
@@ -91,6 +109,23 @@ impl Wire<'_> {
         text("agent_message_chunk", "done")?;
         reply(request, json!({"stopReason": "end_turn"}))
     }
+}
+
+fn said(message: &str, words: &str) -> io::Result<()> {
+    update(
+        json!({"sessionUpdate": "agent_message_chunk", "messageId": message,
+        "content": {"type": "text", "text": words}}),
+    )
+}
+
+fn withdrawn(request: &Value) -> io::Result<()> {
+    say(
+        &json!({"jsonrpc": "2.0", "id": 0, "method": "session/request_permission",
+        "params": {"sessionId": SESSION, "options": options(),
+            "toolCall": {"toolCallId": "t-1", "name": "Bash", "title": "touch x"}}}),
+    )?;
+    say(&json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": 0}}))?;
+    reply(request, json!({"stopReason": "end_turn"}))
 }
 
 fn tool(name: &str, title: &str, input: Value) -> io::Result<()> {
@@ -123,6 +158,19 @@ fn question() -> Value {
             "question_0_custom": {"type": "string", "title": "Other"}}}})
 }
 
+fn greet(request: &Value) -> io::Result<()> {
+    let package = if called() == RENAMED_ADAPTER {
+        "@zed-industries/claude-agent-acp"
+    } else {
+        "@agentclientprotocol/claude-agent-acp"
+    };
+    reply(
+        request,
+        json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true},
+            "agentInfo": {"name": package, "version": adapter_version()}}),
+    )
+}
+
 fn opened() -> Value {
     json!({"sessionId": SESSION, "modes": {"currentModeId": "auto", "availableModes": []},
         "configOptions": [{"id": "model", "currentValue": "m"}]})
@@ -142,13 +190,16 @@ fn serve() -> io::Result<()> {
     };
     while let Some(message) = wire.next()? {
         match message["method"].as_str().unwrap_or_default() {
-            "initialize" => reply(
-                &message,
-                json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true},
-                    "agentInfo": {"name": "@agentclientprotocol/claude-agent-acp", "version": adapter_version()}}),
-            )?,
+            "initialize" if set("VEGA_TEST_SLOW_START") => {
+                std::thread::sleep(Duration::from_millis(400));
+                greet(&message)?;
+            }
+            "initialize" => greet(&message)?,
             "session/new" if set("VEGA_TEST_SIGNED_OUT") => {
                 refuse(&message, -32000, "Authentication required")?;
+            }
+            "session/load" if message["params"]["sessionId"] == "damaged" => {
+                refuse(&message, -32603, "Internal error")?;
             }
             "session/load" if message["params"]["sessionId"] != SESSION => {
                 refuse(&message, -32002, "Resource not found")?;
@@ -179,7 +230,7 @@ fn called() -> String {
 }
 
 fn adapter_version() -> &'static str {
-    if called() == OLD_ADAPTER {
+    if [OLD_ADAPTER, RENAMED_ADAPTER].contains(&called().as_str()) {
         "0.90.0"
     } else {
         "0.120.1"
@@ -198,6 +249,7 @@ fn main() -> io::Result<()> {
             fs::create_dir_all(&dist)?;
             fs::write(dist.join("index.js"), words.join(" "))?;
         }
+        ("hanging-node", ["--version"]) => std::thread::sleep(Duration::from_secs(60)),
         ("old-claude", ["--version"]) => println!("2.1.100 (Claude Code)"),
         ("node", [_, "--version"]) | (ADAPTER | OLD_ADAPTER, ["--version"]) => {
             println!("{}", adapter_version());

@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStdout, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+const VERSION_WAIT: Duration = Duration::from_secs(10);
+const VERSION_LENGTH: u64 = 200;
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -55,23 +58,32 @@ fn runs(path: &Path) -> bool {
 }
 
 pub fn answers_yes(command: &mut Command, wait: Duration) -> bool {
-    let started = command
+    finish(command.stdout(Stdio::null()), wait).is_some_and(|child| child.status.success())
+}
+
+struct Finished {
+    status: ExitStatus,
+    stdout: Option<ChildStdout>,
+}
+
+fn finish(command: &mut Command, wait: Duration) -> Option<Finished> {
+    let mut child = command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = started else {
-        return false;
-    };
+        .spawn()
+        .ok()?;
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
+            Ok(Some(status)) => {
+                let stdout = child.stdout.take();
+                return Some(Finished { status, stdout });
+            }
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return false;
+                return None;
             }
         }
     }
@@ -101,11 +113,10 @@ impl Version {
     }
 
     pub fn of(command: &mut Command) -> Option<Self> {
-        let told = command
-            .arg("--version")
-            .stdin(Stdio::null())
-            .output()
-            .ok()?;
-        Self::read(&String::from_utf8_lossy(&told.stdout))
+        let asked = command.arg("--version").stdout(Stdio::piped());
+        let mut told = String::new();
+        let mut stdout = finish(asked, VERSION_WAIT)?.stdout?.take(VERSION_LENGTH);
+        stdout.read_to_string(&mut told).ok()?;
+        Self::read(&told)
     }
 }

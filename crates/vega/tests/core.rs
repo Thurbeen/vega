@@ -192,11 +192,68 @@ fn a_denial_and_a_lasting_yes_pick_the_agents_own_options() {
 #[test]
 fn a_session_claude_no_longer_has_gives_way_to_a_new_one() {
     let talk = talk(&[], |options| options.resume = "gone".to_owned());
-    assert_eq!(talk.next(), Event::Lost);
+    assert!(matches!(talk.next(), Event::Lost { session, .. } if session == "gone"));
     assert!(matches!(talk.next(), Event::Ready { session, .. } if session == "s-1"));
     let heard = talk.end();
     assert_eq!(sent(&heard, "session/load")["sessionId"], "gone");
     assert!(sent(&heard, "session/new").get("sessionId").is_none());
+}
+
+#[test]
+fn a_session_claude_cannot_read_gives_way_too_and_is_named_with_the_reason() {
+    let talk = talk(&[], |options| options.resume = "damaged".to_owned());
+    match talk.next() {
+        Event::Lost { session, why } => {
+            assert_eq!(
+                (session.as_str(), why.as_str()),
+                ("damaged", "Internal error")
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(talk.next(), Event::Ready { .. }));
+}
+
+#[test]
+fn a_claude_that_died_under_its_adapter_ends_the_agent_not_the_turn() {
+    let mut talk = talk(&[("VEGA_TEST_GONE", "1")], |_| {});
+    talk.agent.send("hi").expect("sent");
+    let seen = talk.until(|event| matches!(event, Event::Closed { .. } | Event::Failed { .. }));
+    assert!(
+        matches!(seen.last(), Some(Event::Closed { why }) if why.contains("claude ended")),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn what_claude_says_between_turns_is_told_message_by_message() {
+    let mut talk = talk(&[("VEGA_TEST_UNASKED", "1")], |_| {});
+    talk.agent.send("build").expect("sent");
+    let last = Event::Text("and passed".to_owned());
+    let seen = talk.until(|event| *event == last);
+    let from = seen.iter().position(done).expect("the turn ended");
+    assert_eq!(
+        seen[from + 1..],
+        [
+            Event::Apart,
+            Event::Text("the build ".to_owned()),
+            Event::Text("ended".to_owned()),
+            Event::Apart,
+            last,
+        ]
+    );
+}
+
+#[test]
+fn a_request_claude_withdraws_is_taken_back() {
+    let mut talk = talk(&[("VEGA_TEST_WITHDRAWS", "1")], |_| {});
+    talk.agent.send("hi").expect("sent");
+    let seen = talk.until(done);
+    assert!(
+        seen.contains(&Event::Withdrawn { id: "0".to_owned() }),
+        "{seen:?}"
+    );
+    assert!(talk.agent.decide("0", Verdict::Once).is_err());
 }
 
 #[test]
@@ -219,18 +276,16 @@ fn an_interrupt_answers_what_is_open_and_the_next_turn_works() {
 
 #[test]
 fn an_interrupt_before_the_session_is_open_drops_the_waiting_message() {
-    let mut talk = talk(&[], |_| {});
+    let mut talk = talk(&[("VEGA_TEST_SLOW_START", "1")], |_| {});
     talk.agent.send("never mind").expect("the message waits");
     talk.agent.interrupt().expect("the message is dropped");
-    let ended = talk.until(|event| matches!(event, Event::Ready { .. }) || done(event));
-    if ended.iter().any(done) {
-        talk.until(|event| matches!(event, Event::Ready { .. }));
-        let heard = talk.end();
-        assert!(
-            heard.iter().all(|sent| sent["method"] != "session/prompt"),
-            "{heard:?}"
-        );
-    }
+    assert!(done(&talk.next()));
+    assert!(matches!(talk.next(), Event::Ready { .. }));
+    let heard = talk.end();
+    assert!(
+        heard.iter().all(|sent| sent["method"] != "session/prompt"),
+        "{heard:?}"
+    );
 }
 
 #[test]
@@ -254,16 +309,18 @@ fn an_agent_that_cannot_start_says_why_in_plain_words() {
     assert_eq!(heard.len(), 2, "VEGA went on without a sign-in: {heard:?}");
 
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let old = support::stand_in_named(dir.path(), "old-claude-agent-acp");
-    let too_old = talk(&[], |options| {
-        options.programs.named.insert(ADAPTER.to_owned(), old);
-    });
-    match too_old.next() {
-        Event::Unready { why } => assert!(
-            why.contains("0.90.0, is older than 0.120.1") && why.contains("vega setup"),
-            "{why}"
-        ),
-        other => panic!("{other:?}"),
+    for name in ["old-claude-agent-acp", "renamed-claude-agent-acp"] {
+        let old = support::stand_in_named(dir.path(), name);
+        let too_old = talk(&[], |options| {
+            options.programs.named.insert(ADAPTER.to_owned(), old);
+        });
+        match too_old.next() {
+            Event::Unready { why } => assert!(
+                why.contains("0.90.0, is older than 0.120.1") && why.contains("vega setup"),
+                "{why}"
+            ),
+            other => panic!("{name}: {other:?}"),
+        }
     }
 
     let mut missing = scripted(dir.path(), &[]);
@@ -291,6 +348,21 @@ fn vega_never_asks_the_agent_to_sign_in_or_out() {
             assert!(!text.contains(method), "{method} is in {}", path.display());
         }
     }
+}
+
+#[test]
+fn a_program_that_never_tells_its_version_is_given_up() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let hangs = support::stand_in_named(dir.path(), "hanging-node");
+    let asked = std::time::Instant::now();
+    assert_eq!(
+        core::Version::of(&mut std::process::Command::new(hangs)),
+        None
+    );
+    assert!(
+        asked.elapsed().as_secs() < 40,
+        "a hanging program held VEGA up"
+    );
 }
 
 #[test]

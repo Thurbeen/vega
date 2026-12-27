@@ -1618,6 +1618,76 @@ fn an_adapter_that_is_missing_or_too_old_gives_one_plain_line() {
 }
 
 #[test]
+fn a_conversation_nobody_spoke_in_is_not_resumed() {
+    let desk = bare_desk();
+    let ready = || {
+        Msg::Agent(Event::Ready {
+            session: "s-new".to_owned(),
+            model: "m".to_owned(),
+            mode: "default".to_owned(),
+        })
+    };
+    let mut model = desk.model(|_| {});
+    model.update(ready());
+    drop(model);
+    let kept = || {
+        Home::open(&desk.home("home"))
+            .expect("the home")
+            .state
+            .sessions
+    };
+    assert!(
+        kept().is_empty(),
+        "an empty conversation is kept: {:?}",
+        kept()
+    );
+
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    model.update(ready());
+    model.update(letter('x'));
+    model.update(key(KeyCode::Enter));
+    assert!(model.busy());
+    assert_eq!(
+        kept().values().collect::<Vec<_>>(),
+        ["s-new"],
+        "a conversation is kept only once its first turn ended"
+    );
+}
+
+#[test]
+fn a_withdrawn_request_takes_its_card_away_and_leaves_the_next_one() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    model.update(asks("p-1", "Bash", "touch x"));
+    model.update(asks("p-2", "Read", "notes.md"));
+    model.update(Msg::Agent(Event::Withdrawn {
+        id: "p-1".to_owned(),
+    }));
+    let view = show(&mut model, 120, 34);
+    assert!(
+        view.contains("allow Read?") && !view.contains("touch x"),
+        "{view}"
+    );
+}
+
+#[test]
+fn two_messages_said_between_turns_stay_two_paragraphs() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    for event in [
+        Event::Text("the build ended".to_owned()),
+        Event::Apart,
+        Event::Text("and passed".to_owned()),
+    ] {
+        model.update(Msg::Agent(event));
+    }
+    let said: Vec<&str> = model.log().iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(said, ["the build ended", "and passed"]);
+}
+
+#[test]
 fn tool_calls_fold_into_one_line_between_two_answers() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});
@@ -1700,13 +1770,16 @@ fn a_session_that_cannot_be_resumed_starts_a_new_conversation() {
         starts_agent(&effects).map(|o| o.resume.as_str()),
         Some("gone")
     );
-    let effects = model.update(Msg::Agent(Event::Lost));
+    let effects = model.update(Msg::Agent(Event::Lost {
+        session: "gone".to_owned(),
+        why: "Resource not found".to_owned(),
+    }));
     assert!(effects.is_empty(), "{effects:?}");
     assert!(
         model
             .log()
             .iter()
-            .any(|e| e.text.contains("could not be resumed"))
+            .any(|e| e.text.contains("could not be resumed") && e.text.contains("gone"))
     );
     model.update(Msg::Agent(Event::Ready {
         session: "s-9".to_owned(),

@@ -16,6 +16,8 @@ const TYPED: &str = "_custom";
 const NOT_FOUND: i64 = -32002;
 const SIGN_IN_NEEDED: i64 = -32000;
 const NO_SUCH_METHOD: i64 = -32601;
+const CANCELLED: i64 = -32800;
+const SESSION_ENDED: &str = "session has ended";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
@@ -57,6 +59,7 @@ struct Client {
     mode: String,
     open: bool,
     held: Option<String>,
+    message: String,
     asked: HashMap<String, Asked>,
     out: Vec<Value>,
 }
@@ -193,6 +196,7 @@ impl Client {
             mode: String::new(),
             open: false,
             held: None,
+            message: String::new(),
             asked: HashMap::new(),
             out: Vec::new(),
         }
@@ -231,7 +235,7 @@ impl Client {
             own.insert("tools".to_owned(), self.options.tools.clone().into());
             own.insert("strictMcpConfig".to_owned(), true.into());
         }
-        json!({"cwd": self.options.dir, "mcpServers": [],
+        json!({"cwd": self.options.dir.to_string_lossy(), "mcpServers": [],
             "_meta": {"claudeCode": {"options": own}, "systemPrompt": {"append": self.options.system}}})
     }
 
@@ -263,6 +267,9 @@ impl Client {
             }
             None if method == "session/update" => {
                 self.updated(message.get("params").unwrap_or(&Value::Null))
+            }
+            None if method == "$/cancel_request" => {
+                self.withdrawn(message.pointer("/params/requestId"))
             }
             None => Vec::new(),
         }
@@ -301,7 +308,7 @@ impl Client {
                 self.ready()
             }
             Call::Prompt => {
-                self.asked.clear();
+                self.cancel_asked();
                 let session = self.session.clone();
                 match text(result, "/stopReason").as_str() {
                     "refusal" => vec![Event::Failed {
@@ -329,17 +336,22 @@ impl Client {
             why(error)
         };
         match call {
+            Call::Prompt if code == Some(NOT_FOUND) || said.contains(SESSION_ENDED) => {
+                vec![Event::Closed {
+                    why: format!("{} ended while VEGA was running", self.adapter.agent),
+                }]
+            }
             Call::Prompt => {
-                self.asked.clear();
+                self.cancel_asked();
                 vec![Event::Failed {
                     text: said,
                     session: self.session.clone(),
                 }]
             }
-            Call::Load if code == Some(NOT_FOUND) => {
-                self.session.clear();
+            Call::Load if code != Some(SIGN_IN_NEEDED) => {
+                let session = std::mem::take(&mut self.session);
                 self.open_session();
-                vec![Event::Lost]
+                vec![Event::Lost { session, why: said }]
             }
             _ => vec![Event::Unready { why: said }],
         }
@@ -348,7 +360,7 @@ impl Client {
     fn met(&mut self, result: &Value) -> Vec<Event> {
         let spoken = result.get("protocolVersion").and_then(Value::as_u64);
         let version = text(result, "/agentInfo/version");
-        let known = text(result, "/agentInfo/name") == self.adapter.package;
+        let known = text(result, "/agentInfo/name").ends_with(&format!("/{}", self.adapter.name));
         let old = known && Version::read(&version).is_some_and(|found| found < self.adapter.tested);
         if old {
             return vec![Event::Unready {
@@ -389,12 +401,22 @@ impl Client {
             return Vec::new();
         }
         let update = params.get("update").unwrap_or(&Value::Null);
+        if !text(update, "/_meta/claudeCode/parentToolUseId").is_empty() {
+            return Vec::new();
+        }
         match text(update, "/sessionUpdate").as_str() {
             "agent_message_chunk" => {
                 let said = text(update, "/content/text");
-                (!said.is_empty())
-                    .then_some(Event::Text(said))
+                if said.is_empty() {
+                    return Vec::new();
+                }
+                let message = text(update, "/messageId");
+                let apart = message != self.message;
+                self.message = message;
+                apart
+                    .then_some(Event::Apart)
                     .into_iter()
+                    .chain([Event::Text(said)])
                     .collect()
             }
             "tool_call" if tool_name(update) != ASK_TOOL => vec![Event::Tool {
@@ -444,8 +466,7 @@ impl Client {
                 vec![Event::Question { id: key, asks }]
             }
             _ => {
-                self.out.push(json!({"jsonrpc": "2.0", "id": id,
-                    "error": {"code": NO_SUCH_METHOD, "message": format!("VEGA has no {method}")}}));
+                self.refuse(id, NO_SUCH_METHOD, &format!("VEGA has no {method}"));
                 Vec::new()
             }
         }
@@ -498,10 +519,7 @@ impl Client {
         Ok(())
     }
 
-    fn stop(&mut self) -> bool {
-        if !self.open {
-            return self.held.take().is_some();
-        }
+    fn cancel_asked(&mut self) {
         let open: Vec<Asked> = self.asked.drain().map(|(_, asked)| asked).collect();
         for asked in open {
             match asked {
@@ -511,6 +529,26 @@ impl Client {
                 Asked::Question(id, _) => self.respond(&id, &json!({"action": "cancel"})),
             }
         }
+    }
+
+    fn refuse(&mut self, id: &Value, code: i64, why: &str) {
+        self.out
+            .push(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": why}}));
+    }
+
+    fn withdrawn(&mut self, id: Option<&Value>) -> Vec<Event> {
+        let Some(id) = id.filter(|id| self.asked.remove(&id.to_string()).is_some()) else {
+            return Vec::new();
+        };
+        self.refuse(id, CANCELLED, "withdrawn");
+        vec![Event::Withdrawn { id: id.to_string() }]
+    }
+
+    fn stop(&mut self) -> bool {
+        if !self.open {
+            return self.held.take().is_some();
+        }
+        self.cancel_asked();
         self.out
             .push(json!({"jsonrpc": "2.0", "method": "session/cancel",
             "params": {"sessionId": self.session}}));

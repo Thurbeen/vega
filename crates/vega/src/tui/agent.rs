@@ -154,10 +154,11 @@ impl Model {
     }
 
     fn keep_session(&mut self, session: String) {
-        if session.is_empty() {
+        let name = self.agent_name();
+        let kept = self.cfg.home.state.sessions.get(&name);
+        if session.is_empty() || kept == Some(&session) {
             return;
         }
-        let name = self.agent_name();
         self.cfg.home.state.sessions.insert(name, session);
         let _ = self.cfg.home.save();
     }
@@ -186,8 +187,12 @@ impl Model {
         match event {
             Event::Ready { session, mode, .. } => {
                 self.mode = clean(&mode);
-                self.keep_session(session);
-                self.signal(Signal::Idle);
+                self.opened = session;
+                if self.busy {
+                    self.keep_session(self.opened.clone());
+                } else {
+                    self.signal(Signal::Idle);
+                }
             }
             Event::Text(text) => {
                 let text = clean_lines(&text);
@@ -201,9 +206,16 @@ impl Model {
                 }
             }
             Event::Mode(mode) => self.mode = clean(&mode),
-            Event::Lost => {
+            Event::Apart => self.settle_arriving(),
+            Event::Withdrawn { id } => self.withdraw(&id),
+            Event::Lost { session, why } => {
                 self.cfg.resume.clear();
-                self.say(Who::Note, "The earlier conversation could not be resumed, so a new one starts. Your Tasks are untouched: Fleet holds them.");
+                let said = format!(
+                    "The earlier conversation, {}, could not be resumed, so a new one starts. It said: {}. Your Tasks are untouched: Fleet holds them.",
+                    clean(&session),
+                    cut(&clean(&why), 300)
+                );
+                self.say(Who::Note, &said);
             }
             Event::Unready { why } => self.on_unready(&why),
             Event::Tool { tool, .. } => self.on_tool(&tool),
@@ -371,6 +383,8 @@ impl Model {
         match agent.send(&digest) {
             Ok(()) => {
                 self.busy = true;
+                self.settle_arriving();
+                self.keep_session(self.opened.clone());
                 if !proof.is_empty() {
                     self.prove(proof, receipt);
                 }

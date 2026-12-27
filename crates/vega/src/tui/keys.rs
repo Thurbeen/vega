@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::ask::Step;
 use super::input::Input;
 use super::paint::cut;
-use super::{Model, Screen, Who};
+use super::{Model, Screen, Signal, Who};
 use crate::core::{Answer, Verdict};
 use crate::fleet::Role;
 use crate::text::{clean, clean_lines};
@@ -282,6 +282,21 @@ impl Model {
             self.decide(verdict);
         } else {
             self.allowing = None;
+        }
+    }
+
+    pub(super) fn withdraw(&mut self, id: &str) {
+        let shown = self.perms.front().is_some_and(|asked| asked.id == id);
+        self.perms.retain(|asked| asked.id != id);
+        if shown {
+            self.next_request();
+        }
+        if self.perms.is_empty() {
+            self.signal(if self.busy {
+                Signal::Working
+            } else {
+                Signal::Idle
+            });
         }
     }
 

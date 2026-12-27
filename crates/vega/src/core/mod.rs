@@ -19,7 +19,14 @@ pub enum Event {
         mode: String,
     },
     Mode(String),
-    Lost,
+    Lost {
+        session: String,
+        why: String,
+    },
+    Withdrawn {
+        id: String,
+    },
+    Apart,
     Unready {
         why: String,
     },
