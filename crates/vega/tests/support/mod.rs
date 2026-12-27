@@ -34,6 +34,25 @@ pub fn test_agent() -> PathBuf {
     env!("CARGO_BIN_EXE_vega-test-agent").into()
 }
 
+pub const ADAPTER: &str = "claude-agent-acp";
+
+pub fn stand_in_named(dir: &std::path::Path, name: &str) -> PathBuf {
+    let copy = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    if !copy.exists() {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(test_agent(), &copy).expect("the stand-in is linked");
+        #[cfg(not(unix))]
+        fs::copy(test_agent(), &copy).expect("the stand-in is copied");
+    }
+    copy
+}
+
+pub fn scripted_claude(programs: &mut BTreeMap<String, PathBuf>) {
+    for name in ["claude", ADAPTER] {
+        programs.insert(name.to_owned(), test_agent());
+    }
+}
+
 pub struct Desk {
     pub dir: tempfile::TempDir,
     pub client: Arc<Client>,

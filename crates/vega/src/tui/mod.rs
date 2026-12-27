@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyEvent, MouseEvent};
 
-use crate::core::{self, Agent};
+use crate::core::{self, Agent, Programs, Verdict};
 use crate::fleet::{Board, Client, Role, Task};
 use crate::home::{Home, Waiting};
 use crate::plan::{Outgoing, Review};
@@ -33,7 +33,7 @@ use crate::text::{clean, clean_lines};
 use crate::{paths, web};
 
 pub use attach::{LEAVE_NAME, Pumped, Remote, encode, encode_mouse, paint, pump};
-pub use checks::{Check, Found, Gap, Programs, SCRATCH_STORE};
+pub use checks::{Check, Found, Gap, SCRATCH_STORE};
 pub use picture::Rows;
 pub use run::{Runner, open, run};
 pub use viewer::{Opened, PlanAsk};
@@ -71,6 +71,7 @@ pub enum Who {
     You,
     Answer,
     Vega,
+    Tools,
     Arriving,
     Note,
     Error,
@@ -175,6 +176,7 @@ pub enum Effect {
         gap: Gap,
         guessed: bool,
         harness: String,
+        programs: Programs,
     },
     FirstTask {
         again: bool,
@@ -206,6 +208,7 @@ pub struct Asked {
     pub id: String,
     pub tool: String,
     pub detail: String,
+    pub always: Option<String>,
     pub form: Option<ask::Form>,
 }
 
@@ -237,16 +240,16 @@ pub struct Model {
     setup: first_run::Setup,
     viewer: Option<viewer::Viewer>,
     agent: Option<Box<dyn Agent>>,
-    resumed: bool,
-    heard: bool,
     busy: bool,
     mode: String,
+    opened: String,
     log: Vec<Entry>,
     input: input::Input,
     perms: VecDeque<Asked>,
     quiet_since: Instant,
+    heard_at: Instant,
     shown: Option<Instant>,
-    allowing: Option<Instant>,
+    allowing: Option<(Verdict, Instant)>,
     card_closed: Option<Instant>,
     hint: bool,
     down: bool,
@@ -325,14 +328,14 @@ impl Model {
             setup,
             viewer: None,
             agent: None,
-            resumed: false,
-            heard: false,
             busy: false,
             mode: String::new(),
+            opened: String::new(),
             log,
             input: input::Input::new("❯ ", "Tell VEGA what you need", 16_000).growing(INPUT_ROWS),
             perms: VecDeque::new(),
             quiet_since: Instant::now(),
+            heard_at: Instant::now(),
             shown: None,
             allowing: None,
             card_closed: None,
@@ -411,10 +414,7 @@ impl Model {
             }
             Msg::Told(receipt) => self.on_told(receipt),
             Msg::Untold(receipt, why) => self.on_untold(receipt, &why),
-            Msg::AgentFailed(why) => {
-                self.say(Who::Error, &format!("The agent did not start: {why}"));
-                self.agent_down();
-            }
+            Msg::AgentFailed(why) => self.on_unready(&why),
             Msg::Agent(event) => self.on_agent(event, now),
             Msg::FleetMessage(arrived) => self.on_fleet_message(arrived),
             Msg::Trouble(why) => self.say(Who::Error, &why),
@@ -510,6 +510,7 @@ impl Model {
             Screen::Main => {}
         }
         self.settle_allow(now);
+        self.settle_quiet(now);
         self.retry_when_due(now);
         if self.moving() || self.screen != before {
             self.dirty = true;

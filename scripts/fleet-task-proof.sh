@@ -22,7 +22,7 @@ scratch() {
 cleanup() {
 	scratch tmux -L "$socket" kill-server 2>/dev/null || true
 	scratch tmux -L "vega-proof-windows-$$" kill-server 2>/dev/null || true
-	rm -rf "$root"
+	rm -rf "$root" 2>/dev/null || { sleep 3; rm -rf "$root"; }
 }
 trap cleanup EXIT
 if [ -z "$vega_bin" ]; then
@@ -30,6 +30,7 @@ if [ -z "$vega_bin" ]; then
 	vega_bin="$here/target/debug/vega"
 fi
 cp "$vega_bin" "$root/bin/vega"
+[ -z "${VEGA_ADAPTER:-}" ] || cp -R "$VEGA_ADAPTER" "$root/home/adapter"
 passes() {
 	for _ in 1 2 3 4; do
 		scratch fleet reconcile --max-passes 8 >/dev/null 2>&1 || true

@@ -5,7 +5,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::ask::Step;
 use super::input::Input;
 use super::paint::cut;
-use super::{Model, Screen, Who};
+use super::{Model, Screen, Signal, Who};
+use crate::core::{Answer, Verdict};
 use crate::fleet::Role;
 use crate::text::{clean, clean_lines};
 
@@ -150,23 +151,30 @@ impl Model {
             return self.question_key(key, now, paused);
         }
         let verdict = match (typed(&key), key.code) {
-            (Some('y'), _) => Some(true),
-            (Some('n'), _) | (_, KeyCode::Esc) => Some(false),
+            (Some('y'), _) => Some(Verdict::Once),
+            (Some('a'), _) if self.always_offered() => Some(Verdict::Always),
+            (Some('n'), _) | (_, KeyCode::Esc) => Some(Verdict::Deny),
             _ => None,
         };
         let seen = self.shown.is_some_and(|shown| shown <= now);
         let settled = seen && paused;
         let cancelled = self.allowing.take().is_some();
-        let (Some(allow), true, false) = (verdict, settled, cancelled) else {
+        let (Some(verdict), true, false) = (verdict, settled, cancelled) else {
             self.hint = true;
             return;
         };
         self.hint = false;
-        if !allow {
-            self.decide(false);
+        if verdict == Verdict::Deny {
+            self.decide(verdict);
         } else if self.request_shown_whole() {
-            self.allowing = Some(now);
+            self.allowing = Some((verdict, now));
         }
+    }
+
+    fn always_offered(&self) -> bool {
+        self.perms
+            .front()
+            .is_some_and(|asked| asked.always.is_some())
     }
 
     fn question_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
@@ -232,7 +240,7 @@ impl Model {
         }
     }
 
-    fn answer(&mut self, answers: Option<Vec<(String, String)>>) {
+    fn answer(&mut self, answers: Option<Vec<Answer>>) {
         let Some(agent) = &mut self.agent else {
             self.drop_requests();
             return;
@@ -259,7 +267,7 @@ impl Model {
     }
 
     pub(super) fn settle_allow(&mut self, now: Instant) {
-        let Some(pressed) = self.allowing else {
+        let Some((verdict, pressed)) = self.allowing else {
             return;
         };
         if self.screen != Screen::Main {
@@ -271,9 +279,24 @@ impl Model {
         }
         self.dirty = true;
         if self.request_shown_whole() {
-            self.decide(true);
+            self.decide(verdict);
         } else {
             self.allowing = None;
+        }
+    }
+
+    pub(super) fn withdraw(&mut self, id: &str) {
+        let shown = self.perms.front().is_some_and(|asked| asked.id == id);
+        self.perms.retain(|asked| asked.id != id);
+        if shown {
+            self.next_request();
+        }
+        if self.perms.is_empty() {
+            self.signal(if self.busy {
+                Signal::Working
+            } else {
+                Signal::Idle
+            });
         }
     }
 
@@ -289,7 +312,7 @@ impl Model {
         }
     }
 
-    fn decide(&mut self, allow: bool) {
+    fn decide(&mut self, verdict: Verdict) {
         let Some(agent) = &mut self.agent else {
             self.drop_requests();
             return;
@@ -297,17 +320,17 @@ impl Model {
         let Some(asked) = self.perms.pop_front() else {
             return;
         };
-        let decided = agent.decide(&asked.id, allow);
+        let decided = agent.decide(&asked.id, verdict);
         self.next_request();
         if let Err(why) = decided {
             self.say(Who::Error, &why.to_string());
             return;
         }
         let tool = clean(&asked.tool);
-        let verdict = if allow {
-            format!("You allowed {tool} once")
-        } else {
-            format!("You denied {tool}")
+        let verdict = match verdict {
+            Verdict::Once => format!("You allowed {tool} once"),
+            Verdict::Always => format!("You allowed {tool} always"),
+            Verdict::Deny => format!("You denied {tool}"),
         };
         let what = clean_lines(&asked.detail);
         let text = match what.lines().map(str::trim).find(|line| !line.is_empty()) {

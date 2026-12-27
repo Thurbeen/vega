@@ -209,6 +209,7 @@ fn screen(task: String, asked: Asked) -> Result<String, String> {
     let bin = std::env::var_os("FLEET_BIN");
     let fleet = Arc::new(Client::new(&named.path, bin).map_err(|why| why.to_string())?);
     let dir = paths::vega_home(&env, cfg!(windows), &task).unwrap_or_default();
+    let dir = std::path::absolute(&dir).unwrap_or(dir);
     let mut home = Home::open(&dir).map_err(|why| why.to_string())?;
     let again = asked.words.first().map(String::as_str) == Some("setup");
     let in_task = in_task();

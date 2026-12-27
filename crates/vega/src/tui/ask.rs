@@ -1,7 +1,7 @@
 use ratatui::text::Line;
 
 use super::paint::{Tones, blank, cut, hints, span, width, wrap};
-use crate::core::{Ask, Choice};
+use crate::core::{Answer, Ask, Choice};
 use crate::text::clean;
 
 const RECOMMENDED: &str = "(recommended)";
@@ -13,7 +13,7 @@ pub struct Form {
     at: usize,
     cursor: usize,
     ticked: Vec<bool>,
-    answers: Vec<(String, String)>,
+    answers: Vec<Answer>,
     said: Vec<String>,
     engaged: bool,
     hint: Option<&'static str>,
@@ -24,7 +24,7 @@ pub struct Form {
 pub(super) enum Step {
     Stay,
     Next,
-    Answered(Vec<(String, String)>),
+    Answered(Vec<Answer>),
     Declined,
 }
 
@@ -199,17 +199,21 @@ impl Form {
         } else {
             vec![&ask.options[self.cursor]]
         };
-        let mut labels: Vec<String> = picked.iter().map(|choice| choice.label.clone()).collect();
+        let labels: Vec<String> = picked.iter().map(|choice| choice.label.clone()).collect();
         let mut said: Vec<String> = picked.iter().map(|choice| shown(choice).0).collect();
+        let mut answer = Answer {
+            picked: labels,
+            typed: String::new(),
+        };
         if !typed.is_empty() && (self.typing || ask.several || self.cursor == self.other()) {
-            labels.push(typed.clone());
             said.push(clean(&typed));
+            answer.typed = typed;
         }
-        if labels.is_empty() {
+        if said.is_empty() {
             self.hint = Some("tick at least one with space first");
             return Step::Stay;
         }
-        self.answers.push((ask.question.clone(), labels.join(", ")));
+        self.answers.push(answer);
         self.said.push(said.join(", "));
         self.at += 1;
         if self.at == self.asks.len() {

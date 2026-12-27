@@ -38,8 +38,11 @@ impl Agent for Recorder {
         Ok(())
     }
 
-    fn decide(&mut self, _id: &str, allow: bool) -> core::Result<()> {
-        self.decided.lock().expect("the record").push(allow);
+    fn decide(&mut self, _id: &str, verdict: core::Verdict) -> core::Result<()> {
+        self.decided
+            .lock()
+            .expect("the record")
+            .push(verdict != core::Verdict::Deny);
         Ok(())
     }
 
@@ -297,6 +300,7 @@ fn a_click_allows_a_tool_only_as_a_deliberate_key_would() {
         id: "one".to_owned(),
         tool: "Bash".to_owned(),
         detail: "ls".to_owned(),
+        always: None,
     }));
     let start = Instant::now();
     let drawn = draw_at(&mut model, W, H, start);
@@ -479,6 +483,7 @@ fn asking_with(desk: &Desk, detail: &str, guard: Duration) -> (Model, Recorder) 
         id: "one".to_owned(),
         tool: "Bash".to_owned(),
         detail: detail.to_owned(),
+        always: None,
     }));
     (model, agent)
 }
@@ -751,6 +756,7 @@ fn very_small_windows_take_the_mouse_without_breaking() {
             id: "one".to_owned(),
             tool: "Bash".to_owned(),
             detail: "ls".to_owned(),
+            always: None,
         }));
         let poke = |model: &mut Model| {
             for msg in [
@@ -910,6 +916,7 @@ fn a_click_on_a_need_drawn_before_a_card_came_does_not_leave_the_card() {
         id: "one".to_owned(),
         tool: "Bash".to_owned(),
         detail: "ls".to_owned(),
+        always: None,
     }));
     let effects = model.update(click(need));
     assert!(

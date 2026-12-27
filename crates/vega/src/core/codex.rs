@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{Agent, Error, Event, Options, Result};
+use super::{Agent, Error, Event, Options, Result, Verdict};
 
 const MODEL: &str = "codex default";
 const MODE: &str = "sandbox read-only";
@@ -141,7 +141,7 @@ impl Agent for Codex {
         Ok(())
     }
 
-    fn decide(&mut self, _id: &str, _allow: bool) -> Result<()> {
+    fn decide(&mut self, _id: &str, _verdict: Verdict) -> Result<()> {
         Err(Error::Unsupported(
             "codex exec asks no approvals: its sandbox decides; approvals need codex app-server",
         ))

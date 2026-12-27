@@ -3,10 +3,11 @@ use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::checks::{Check, Found, Gap, Programs};
+use super::checks::{Check, Found, Gap};
 use super::input::Input;
 use super::keys::{edit, typed};
 use super::{Effect, Model, Screen, Who};
+use crate::core::Programs;
 use crate::first_light;
 use crate::text::clean;
 
@@ -195,14 +196,19 @@ impl Setup {
 }
 
 impl Model {
+    pub(super) fn programs(&self) -> Programs {
+        Programs {
+            named: self.cfg.programs.clone(),
+            on_path: self.cfg.on_path,
+            adapters: self.cfg.home.adapters(),
+        }
+    }
+
     fn run_checks(&mut self) {
         self.setup.busy = true;
         self.out.push(Effect::RunChecks {
             guessed: self.cfg.guessed,
-            programs: Programs {
-                named: self.cfg.programs.clone(),
-                on_path: self.cfg.on_path,
-            },
+            programs: self.programs(),
         });
     }
 
@@ -330,6 +336,7 @@ impl Model {
             gap,
             guessed: self.cfg.guessed,
             harness: self.agent_name(),
+            programs: self.programs(),
         });
     }
 
