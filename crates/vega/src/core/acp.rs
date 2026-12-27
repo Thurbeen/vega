@@ -9,7 +9,9 @@ use super::adapter::Adapter;
 use super::process::{Input, Process, spawn};
 use super::programs::Version;
 use super::replay::Replay;
-use super::{Agent, Answer, Ask, Choice, Error, Event, Options, Result, Verdict, tool_detail};
+use super::{
+    Agent, Answer, Ask, Choice, Command, Error, Event, Options, Result, Verdict, tool_detail,
+};
 
 const PROTOCOL: u64 = 1;
 pub(super) const ASK_TOOL: &str = "AskUserQuestion";
@@ -155,6 +157,15 @@ pub(super) fn tool_name(call: &Value) -> String {
         call,
         &["/name", "/_meta/claudeCode/toolName", "/kind", "/title"],
     )
+}
+
+fn commands(update: &Value) -> Vec<Command> {
+    let offered = update.get("availableCommands").and_then(Value::as_array);
+    let offered = offered.into_iter().flatten().map(|command| Command {
+        name: text(command, "/name"),
+        about: text(command, "/description"),
+    });
+    offered.filter(|command| !command.name.is_empty()).collect()
 }
 
 fn call_detail(call: &Value) -> String {
@@ -413,6 +424,9 @@ impl Client {
         let update = params.get("update").unwrap_or(&Value::Null);
         if !text(update, "/_meta/claudeCode/parentToolUseId").is_empty() {
             return Vec::new();
+        }
+        if text(update, "/sessionUpdate") == "available_commands_update" {
+            return vec![Event::Commands(commands(update))];
         }
         if !self.open {
             self.replay.take(update);

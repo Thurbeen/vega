@@ -182,6 +182,14 @@ impl Runner {
                 prompt,
                 receipt,
             } => self.signal(state, &session, &prompt, receipt),
+            Effect::Declare { task, fact } => {
+                let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());
+                thread::spawn(move || {
+                    if let Err(why) = fleet.declare(&task, &fact) {
+                        let _ = msgs.send(Msg::Trouble(why.to_string()));
+                    }
+                });
+            }
             Effect::Reply(done, answer) => drop(done.send(answer)),
             Effect::OwnScreen { .. } => {
                 let why = Err("this needs a terminal".to_owned());
@@ -248,6 +256,7 @@ pub fn serve(config: Config) -> Result<String, String> {
         .map_err(|why| plain(&why))?;
     let store = pages::Store::new(kept);
     store.sweep();
+    window.frame_pages_from(pages.origin());
     let reader = Reader {
         client: Arc::clone(&config.fleet),
         parent: config.parent.clone(),

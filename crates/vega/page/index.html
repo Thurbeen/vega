@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VEGA</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body data-mode="quiet">
+<header id="top">
+  <svg viewBox="0 0 64 64" role="img" aria-label="VEGA"><rect x=".75" y=".75" width="62.5" height="62.5" rx="13.25" fill="#1a080a"/><path d="M25 6L28.6 23.4L39 27L28.6 30.6L25 48L21.4 30.6L11 27L21.4 23.4Z" fill="#6eff6e"/><circle cx="50" cy="13" r="6.5" fill="#6eff6e"/><circle cx="52" cy="38" r="6.5" fill="#ffb627"/><circle cx="41" cy="54" r="6.5" fill="#ff5c54"/></svg>
+  <span class="space"></span>
+  <button type="button" class="link" id="workers"></button>
+</header>
+<div id="pop" hidden></div>
+<main id="review">
+  <div id="steps"></div>
+  <div id="done"></div>
+  <div id="document" tabindex="-1"></div>
+  <div id="page"></div>
+</main>
+<section id="conversation">
+  <div id="talk" role="log" aria-label="Conversation with VEGA" tabindex="-1"></div>
+  <div id="dock" aria-label="What waits for you"></div>
+  <button type="button" id="peek"></button>
+  <div id="compose">
+    <div id="slash" hidden></div>
+    <div id="notice" role="status" hidden></div>
+    <div id="chips"></div>
+    <textarea id="box" rows="1" placeholder="Message VEGA" aria-label="Message to VEGA"></textarea>
+    <div id="under" hidden><span id="working"></span><span class="space"></span><button type="button" id="stop">Stop · Esc</button></div>
+  </div>
+</section>
+</body>
+</html>

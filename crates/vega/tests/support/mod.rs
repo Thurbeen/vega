@@ -122,6 +122,7 @@ pub fn worker(name: &str, more: serde_json::Value) -> Task {
 
 pub struct Reply {
     pub status: u16,
+    pub head: String,
     pub body: String,
 }
 
@@ -141,6 +142,7 @@ pub fn page(url: &str, method: &str, route: &str, body: &str) -> Option<Reply> {
     let (head, body) = all.split_once("\r\n\r\n")?;
     Some(Reply {
         status: head.split(' ').nth(1)?.parse().ok()?,
+        head: head.to_owned(),
         body: body.to_owned(),
     })
 }

@@ -5,3 +5,6 @@ workspace/private/
 workspace/CUSTOM.md
 workspace/dispatch/
 target/
+crates/vega/page/node_modules/
+window/target/
+window/gen/

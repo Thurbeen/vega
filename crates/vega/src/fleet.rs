@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -100,6 +100,7 @@ pub struct Metadata {
 pub struct Spec {
     pub brief: String,
     pub harness: String,
+    pub workspace: Vec<Value>,
     pub dispatch: bool,
 }
 
@@ -137,6 +138,7 @@ pub struct Task {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Board {
     pub workers: Vec<Task>,
+    pub holds: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,6 +268,29 @@ impl Task {
         self.status.session_state.to_lowercase()
     }
 
+    pub fn repository(&self) -> String {
+        let first = self.spec.workspace.first().and_then(Value::as_str);
+        let path = first.unwrap_or_default().trim_end_matches('/');
+        let name = path.rsplit(['/', ':']).next().unwrap_or_default();
+        clean(name.strip_suffix(".git").unwrap_or(name))
+    }
+
+    pub fn merges(&self) -> &'static str {
+        let mut named = self.spec.brief.lines().filter_map(|line| {
+            let line = line.trim().trim_start_matches(['-', '*', ' ', '`']);
+            Some(
+                line.strip_prefix("merge.flow")?
+                    .trim_matches([':', '`', ' ']),
+            )
+        });
+        match named.next_back() {
+            Some("direct" | "auto-merge" | "queue") => "may merge",
+            Some("ask") => "asks before it merges",
+            Some("draft") => "leaves a draft",
+            _ => "",
+        }
+    }
+
     pub fn runs_elsewhere(&self) -> bool {
         let workspace = self.status.workspace.as_ref();
         workspace.is_some_and(|w| !w.host.is_empty() && w.host != "local")
@@ -304,15 +329,34 @@ impl Task {
     }
 }
 
+fn held_up(tasks: &[Task], name: &str) -> usize {
+    let mut held = BTreeSet::from([name]);
+    loop {
+        let before = held.len();
+        for task in tasks.iter().filter(|task| task.status.result.is_none()) {
+            let parent = task.metadata.labels.get(PARENT_LABEL);
+            if parent.is_some_and(|parent| held.contains(parent.as_str())) {
+                held.insert(task.name());
+            }
+        }
+        if held.len() == before {
+            return before;
+        }
+    }
+}
+
 impl Board {
     pub fn build(tasks: &[Task], parent: &str) -> Self {
         let ours = |task: &&Task| {
             let label = task.metadata.labels.get(PARENT_LABEL);
             task.name() != parent && label.is_some_and(|named| named == parent)
         };
-        Self {
-            workers: tasks.iter().filter(ours).cloned().collect(),
-        }
+        let workers: Vec<Task> = tasks.iter().filter(ours).cloned().collect();
+        let holds = workers
+            .iter()
+            .map(|task| (task.name().to_owned(), held_up(tasks, task.name())))
+            .collect();
+        Self { workers, holds }
     }
 
     pub fn at_work(&self) -> usize {

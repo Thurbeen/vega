@@ -1,17 +1,22 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Asked, Exchange, GUARDS, Limits, Listener, Result, Site, TICK, not_found, random_hex};
-use super::{refuse, reply, same};
+use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
 use crate::desk::{Action, Entry, View};
+use crate::markdown;
+use crate::text::clean_typed;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
+const INDEX: &str = include_str!("../../page/index.html");
+const STYLE: &str = include_str!("../../page/style.css");
+const SCRIPT: &str = include_str!("../../page/built/app.js");
 const ACT_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +72,7 @@ struct Desk {
     token: String,
     hub: Arc<Hub>,
     act: Act,
+    pages: OnceLock<String>,
 }
 
 #[derive(Debug)]
@@ -77,7 +83,12 @@ pub struct Window {
 
 pub fn open(hub: Arc<Hub>, act: Act, limits: Limits) -> Result<Window> {
     let token = random_hex(16)?;
-    let listener = Listener::open(limits, |_| Desk { token, hub, act })?;
+    let listener = Listener::open(limits, |_| Desk {
+        token,
+        hub,
+        act,
+        pages: OnceLock::new(),
+    })?;
     Ok(Window {
         listener,
         file: None,
@@ -91,6 +102,10 @@ impl Window {
 
     pub fn url(&self) -> String {
         format!("{}/s/{}/", self.origin(), self.listener.site().token)
+    }
+
+    pub fn frame_pages_from(&self, origin: String) {
+        let _ = self.listener.site().pages.set(origin);
     }
 
     pub fn publish(&mut self, file: &Path) -> io::Result<()> {
@@ -147,6 +162,9 @@ impl Site for Desk {
             return not_found(exchange);
         }
         match (route, asked.request.method.as_str()) {
+            ("", "GET") => self.asset(exchange, "text/html; charset=utf-8", INDEX),
+            ("style.css", "GET") => self.asset(exchange, "text/css; charset=utf-8", STYLE),
+            ("app.js", "GET") => self.asset(exchange, "text/javascript; charset=utf-8", SCRIPT),
             ("state", "GET") => {
                 let (view, _) = self.hub.now();
                 match change(&[], &view) {
@@ -156,9 +174,10 @@ impl Site for Desk {
             }
             ("events", "GET") => drop(self.events(exchange, asked)),
             ("act", "POST") => self.act(exchange, asked),
-            (route, "GET") => match route.strip_prefix("plan/") {
-                Some(key) => self.plan(exchange, key),
-                None => not_found(exchange),
+            (route, "GET") => match route.split_once('/') {
+                Some(("plan", key)) => self.plan(exchange, key),
+                Some(("document", key)) => self.document(exchange, key),
+                _ => not_found(exchange),
             },
             _ => not_found(exchange),
         }
@@ -170,6 +189,31 @@ fn json_reply(exchange: Exchange, body: &[u8]) {
 }
 
 impl Desk {
+    fn asset(&self, exchange: Exchange, kind: &str, body: &str) {
+        let pages = self.pages.get().map_or("'none'", String::as_str);
+        let policy = format!(
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pages}; frame-src {pages}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        );
+        let more = [("Content-Security-Policy", policy.as_str())];
+        reply(exchange, 200, kind, body.as_bytes(), &more);
+    }
+
+    fn document(&self, exchange: Exchange, key: &str) {
+        let (view, _) = self.hub.now();
+        let raw = view
+            .documents
+            .get(key)
+            .and_then(|file| plain_file(file, DOCUMENT_LIMIT));
+        match raw {
+            Some(raw) => {
+                let text = clean_typed(&String::from_utf8_lossy(&raw));
+                let blocks = markdown::parse(&text).blocks;
+                json_reply(exchange, json!({"blocks": blocks}).to_string().as_bytes());
+            }
+            None => not_found(exchange),
+        }
+    }
+
     fn plan(&self, exchange: Exchange, key: &str) {
         let (view, _) = self.hub.now();
         match view.plans.get(key) {

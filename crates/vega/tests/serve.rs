@@ -8,7 +8,8 @@ use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
 use support::{
-    ADAPTER, PATIENCE, Scene, fleet_bin, plan_folder, scene, soon, stand_in_named, write_settled,
+    ADAPTER, PATIENCE, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
+    write_settled,
 };
 
 const PLAN: &str = "# Export\n\n## Queue\n\nJobs wait in a table.\n";
@@ -132,9 +133,9 @@ fn asks_about_its_plan(scene: &Scene) {
         .declare(
             "exporter",
             &json!({"kind": "Question", "id": "gate-1", "text": "see the plan", "items": [
-                {"id": "queue", "title": "Queue", "anchor": "Queue", "options": [
+                {"id": "queue", "question": "Queue", "anchor": "Queue", "options": [
                     {"key": "A", "label": "Table"}, {"key": "B", "label": "Streams"}]},
-                {"id": "name", "title": "Queue", "options": []}]}),
+                {"id": "name", "question": "Queue", "options": []}]}),
         )
         .expect("the question is declared");
 }
@@ -162,6 +163,48 @@ fn a_conversation_runs_over_the_window_address_and_waits_its_turn() {
     let after = vega.until("the second turn", |state| says(state, "you", "second"));
     assert!(says(&after, "vega", "done"), "{after}");
     assert!(after["queued"].as_array().is_some_and(Vec::is_empty));
+}
+
+#[test]
+fn the_window_learns_the_commands_the_agent_offers() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let state = vega.until("the commands", |state| state["commands"][1].is_object());
+    assert_eq!(state["commands"][0]["name"], "status-digest");
+}
+
+#[test]
+fn a_decision_block_of_a_plan_is_answered_by_its_id() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let block = r#"{"id": "large-exports", "question": "Above 50,000 rows?", "options": [{"key": "A", "label": "Refuse"}, {"key": "B", "label": "A job"}]}"#;
+    let plan = format!("# Export\n\n```decision\n{block}\n```\n");
+    fs::write(plan_folder(&scene, "exporter").join("plan.md"), plan).expect("the plan");
+    for declared in [
+        json!({"kind": "Artifact", "id": "plan", "title": "Export", "revision": 2,
+            "source": {"path": "plan.md", "media": "text/markdown"}, "questions": ["gate-2"]}),
+        json!({"kind": "Question", "id": "gate-2", "text": "The plan holds one decision."}),
+    ] {
+        scene
+            .client
+            .declare("exporter", &declared)
+            .expect("declared");
+    }
+    let vega = start(&scene, |_| {});
+    let asked = |plan: &Value| plan["question"] == "gate-2";
+    let state = vega.until("the plan", |state| {
+        state["plans"]
+            .as_array()
+            .is_some_and(|plans| plans.iter().any(asked))
+    });
+    let plans = state["plans"].as_array().expect("plans");
+    let plan = plans.iter().find(|plan| asked(plan)).expect("the plan");
+    assert_eq!(plan["items"][0]["id"], "large-exports");
+    let key = &plan["key"];
+    vega.does(json!({"op": "pick", "plan": key, "item": "large-exports", "key": "B"}));
+    vega.does(json!({"op": "send", "plan": key, "answers": {"large-exports": "B"}}));
+    let told = scene.fleet(&["get", "task", "exporter"]);
+    assert!(told.contains("large-exports: B"), "{told}");
 }
 
 #[test]
@@ -276,4 +319,44 @@ fn vega_asks_fleet_nothing_while_nothing_changes() {
     let before = asked();
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert_eq!(asked(), before);
+}
+
+#[test]
+fn the_window_page_is_whole_and_takes_code_only_from_vega() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let url = vega.url();
+    let get = |route: &str| page(&url, "GET", route, "").expect("an answer");
+    let index = get("");
+    let policy = index
+        .head
+        .lines()
+        .find_map(|line| line.strip_prefix("Content-Security-Policy: "))
+        .expect("a policy");
+    assert!(policy.starts_with("default-src 'none'; script-src 'self'; style-src 'self'"));
+    let frames = policy.split("frame-src ").nth(1).expect("frames");
+    assert!(frames.starts_with("http://127.0.0.1:"), "{policy}");
+    assert!(!url.starts_with(frames.split(';').next().expect("an origin")));
+    for asset in ["style.css", "app.js"] {
+        assert!(index.body.contains(asset), "{asset}");
+        assert_eq!(get(asset).status, 200, "{asset}");
+    }
+}
+
+#[test]
+fn a_document_without_a_question_is_read_from_its_copy() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = start(&scene, |_| {});
+    vega.until("the copy", |state| {
+        !state["artifacts"][0]["copies"][0].is_null()
+    });
+    let (status, body) = vega
+        .ask("GET", "document/exporter/plan", "")
+        .expect("an answer");
+    assert_eq!(status, 200);
+    assert!(body.contains("Jobs wait in a table."), "{body}");
+    for wrong in ["document/exporter/other", "document/../plan"] {
+        assert_eq!(vega.ask("GET", wrong, "").expect("an answer").0, 404);
+    }
 }

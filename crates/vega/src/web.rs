@@ -15,6 +15,7 @@ pub(crate) use http::{Exchange, Request};
 pub use window::{Act, Hub, Refusal, Window, open as open_window};
 
 const BODY_LIMIT: usize = 1 << 20;
+pub(crate) const DOCUMENT_LIMIT: u64 = 4 << 20;
 const CONNECTIONS: usize = 32;
 const PATIENCE: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(100);

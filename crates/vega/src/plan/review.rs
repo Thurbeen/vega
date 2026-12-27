@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Block, QItem, resolve};
+use super::{QItem, named, place};
+use crate::markdown::Block;
 use crate::text::tidy_line;
 
 pub const WHOLE_QUESTION: &str = "answer";
@@ -63,7 +64,8 @@ pub struct Review {
 
 impl Review {
     pub fn new(mut state: State, draft: Option<&Path>) -> Self {
-        state.items = resolve(&state.blocks, std::mem::take(&mut state.items));
+        state.items = named(std::mem::take(&mut state.items));
+        state.blocks = place(std::mem::take(&mut state.blocks), &state.items);
         let mut review = Self {
             state: Arc::new(state),
             picks: BTreeMap::new(),

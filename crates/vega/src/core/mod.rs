@@ -10,7 +10,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +21,7 @@ pub enum Event {
         mode: String,
     },
     Mode(String),
+    Commands(Vec<Command>),
     Lost {
         session: String,
         why: String,
@@ -70,6 +71,12 @@ pub enum Past {
         question: String,
         answer: Option<String>,
     },
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Command {
+    pub name: String,
+    pub about: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

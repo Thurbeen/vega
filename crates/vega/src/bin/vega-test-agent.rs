@@ -253,7 +253,14 @@ fn serve() -> io::Result<()> {
                 }
                 reply(&message, opened())?;
             }
-            "session/new" => reply(&message, opened())?,
+            "session/new" => {
+                reply(&message, opened())?;
+                update(
+                    json!({"sessionUpdate": "available_commands_update", "availableCommands": [
+                    {"name": "status-digest", "description": "One line for each worker"},
+                    {"name": "compact", "description": "Shorten the conversation", "input": null}]}),
+                )?;
+            }
             "session/set_mode" => reply(&message, json!({}))?,
             "session/prompt" => wire.prompt(&message)?,
             _ => {}

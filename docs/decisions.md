@@ -1,0 +1,91 @@
+# Plans and decisions
+
+How a worker writes a plan and the decisions it needs, so that any agent can
+write them and any program can draw them. VEGA's window draws them as described
+here. Nothing in the format names VEGA.
+
+A plan is a file. A decision is a small JSON object. What they say is data; how
+they look belongs to the reader.
+
+## A plan
+
+Write a Markdown file in the workspace and declare it to Fleet as the `source`
+of an Artifact. Name the Question that it needs answered in `questions`.
+
+```sh
+fleet declare TASK --json '{"kind":"Artifact","id":"plan","title":"CSV export","revision":1,"source":{"path":"plan.md","media":"text/markdown"},"questions":["gate-1"]}'
+fleet declare TASK --json '{"kind":"Question","id":"gate-1","text":"The plan holds two decisions."}'
+```
+
+Declare the file even when a link to it exists too: a link opens in a browser,
+and only a file can be drawn in place.
+
+## A decision
+
+One object for each decision:
+
+```json
+{ "id": "large-exports",
+  "question": "What happens above 50,000 rows?",
+  "options": [
+    { "key": "A", "label": "Refuse with a message", "then": "Nothing to build; large shops ask support." },
+    { "key": "B", "label": "Background job, file kept one day", "then": "One more job; storage for a day." } ],
+  "recommend": "B",
+  "reason": "4 % of shops are above the limit." }
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Unique in the Question: letters, digits, `.`, `_` and `-`. A reader shows `large-exports` as "Large exports", so choose words. |
+| `question` | yes | What the person decides, as one question. |
+| `options` | no | The choices. Each has a `key`, a `label` and, in `then`, what follows from it. Without options, the person answers in their own words. |
+| `recommend` | no | The `key` of the option you recommend. |
+| `reason` | no | Why, in one sentence. |
+| `anchor` | no | A quote of the passage it concerns, or its heading. Only for a decision written in the Question. |
+
+## Where to write it
+
+| The plan is | Write the decision |
+| --- | --- |
+| Markdown | In a fenced block named `decision`, at the passage it concerns. One object in each block. |
+| An HTML page, a link, or nothing | In the `text` of the Question, in one fenced block named `decisions`: a JSON list of the same objects. |
+
+In a page, give the passage an element whose `id` is the decision's `id`: a
+click on the decision scrolls the page there.
+
+In a program that does not know the format, a block is a readable block of code.
+A reader that cannot read a block, because the JSON is wrong or an `id` is used
+twice, shows it as code.
+
+Do not write whether a decision is answered: Fleet records that.
+
+## The answer
+
+One answer to the Question, with one line for each decision, in the order of the
+plan:
+
+```text
+large-exports: B
+old-xls-export: keep it until March, then remove it
+```
+
+After the `id` comes the `key` of an option, or the person's own words.
+
+## Without the format
+
+A Question still works without it. VEGA looks for the decisions in this order:
+
+1. a `decisions` block in the text of the Question;
+2. the `decision` blocks of the Markdown file, for the first Question that the
+   Artifact names;
+3. numbered lines, such as `1. Queue: A one table, B a stream. Recommend A: less to run.`;
+4. the whole text as one decision, answered in the person's own words. That
+   answer is sent as written, without an `id`.
+
+## Pages
+
+An HTML file, or a folder with an `index.html`, is drawn as the worker made it,
+in a sandbox that reaches only its own folder. A Markdown plan can link to it: a
+link whose address is the `source.path` of another Artifact of the same Task
+opens that page in place. For a folder, `dialog`, `dialog/` and
+`dialog/index.html` are the same address.

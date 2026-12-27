@@ -1,0 +1,243 @@
+import { type Around, draw } from "./blocks.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, name, send, type Waiting } from "./cards.ts";
+import { button, h, part, redraw } from "./dom.ts";
+import { blocks } from "./server.ts";
+import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
+
+const CHIPS = 3;
+const ABOVE = 140;
+
+const read = new Map<string, Block[] | null>();
+let current: string | null = null;
+let revision: number | null = null;
+let asked: string | null = null;
+
+export interface Shell extends Desk {
+  show(open: Open): void;
+  close(): void;
+  pop(...children: Node[]): void;
+}
+
+export function forget(): void {
+  current = null;
+  revision = null;
+}
+
+function artifactOf(state: State, open: Open, plan: Plan | undefined): Artifact | undefined {
+  const [task, id] = open.what === "artifact" ? [open.task, open.id] : [plan?.task, plan?.artifact];
+  return state.artifacts.find((artifact) => artifact.task === task && artifact.id === id);
+}
+
+function next(plan: Plan): Decision | undefined {
+  return plan.items.find((item) => answer(plan, item) === null);
+}
+
+export function goTo(plan: Plan, id: string): void {
+  current = id;
+  const slot = part("document").querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
+  if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
+  const frame = part("page").querySelector("iframe");
+  if (frame && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+}
+
+function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
+  const now = next(plan);
+  const mark = (item: Decision) => (answer(plan, item) !== null ? "answered" : item === now ? "now" : "");
+  if (plan.items.length <= CHIPS) {
+    return plan.items.map((item, at) => {
+      const own = plan.own[item.id] !== undefined;
+      const done = answer(plan, item) !== null;
+      const before = done ? `✓ ${own ? "yours" : plan.picks[item.id]}` : String(at + 1);
+      return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
+    });
+  }
+  const done = plan.items.filter((item) => answer(plan, item) !== null).length;
+  const list = () =>
+    shell.pop(
+      h("b", {}, "In this plan"),
+      ...plan.items.map((item, at) => {
+        const said = answerInWords(plan, item);
+        return button(
+          "entry",
+          () => jump(item.id),
+          h("i", { class: said ? "dot" : "dot waits" }),
+          h("span", {}, h("b", {}, `${at + 1} · ${name(item)}`), " ", h("small", {}, said || "open")),
+          h("span", { class: "end" }, said ? "change" : "go"),
+        );
+      }),
+    );
+  const strip = plan.items.map((item, at) => {
+    const press = button(mark(item), () => jump(item.id));
+    press.title = `${at + 1} · ${name(item)}`;
+    press.setAttribute("aria-label", `Decision ${at + 1}, ${name(item)}`);
+    return press;
+  });
+  return [
+    h("span", { class: "marks" }, ...strip),
+    h("span", {}, `${done} of ${plan.items.length} answered`),
+    ...(now ? [button("step now", () => jump(now.id), `now ${plan.items.indexOf(now) + 1} · ${name(now)}`)] : []),
+    button("link", list, `all ${plan.items.length}`),
+  ];
+}
+
+function after(others: Waiting[], shell: Shell): Node | null {
+  const [first] = others;
+  if (!first) return null;
+  const list = () =>
+    shell.pop(
+      h("b", {}, "After this plan, in order"),
+      ...others.map((one, at) =>
+        h(
+          "div",
+          { class: "entry" },
+          h("i", { class: "dot waits" }),
+          h("span", {}, h("b", {}, one.who), " ", h("small", {}, one.about)),
+          h("span", { class: "end" }, [one.holds > 1 && Number.isFinite(one.holds) && `holds ${one.holds}`, at === 0 && "next"].filter(Boolean).join(" · ")),
+        ),
+      ),
+      h("small", { class: "dim" }, "Ordered by how many workers each holds up, then by age. They open in the conversation when this plan is sent or closed."),
+    );
+  return button(
+    "after",
+    list,
+    h("small", {}, "after this plan"),
+    h(
+      "span",
+      { class: "line" },
+      h("span", { class: "text" }, h("b", {}, first.who), ` · ${first.about}`),
+      others.length > 1 && h("u", {}, `and ${others.length - 1} more`),
+    ),
+  );
+}
+
+function pageCopy(artifact: Artifact | undefined): Copy | undefined {
+  const pages = artifact?.copies.filter((copy) => !copy.markdown) ?? [];
+  return pages.find((copy) => copy.revision === (revision ?? artifact?.revision)) ?? pages.at(-1);
+}
+
+function revisions(artifact: Artifact, shell: Shell): Node[] {
+  const pages = artifact.copies.filter((copy) => !copy.markdown);
+  const now = pageCopy(artifact);
+  if (pages.length < 2) return [];
+  return pages.map((copy) =>
+    button(`step ${copy === now ? "now" : ""}`, () => {
+      revision = copy.revision;
+      shell.redraw();
+    }, `r${copy.revision}`),
+  );
+}
+
+function plain(path: string): string {
+  return path.replace(/^\.\//, "").replace(/#.*$/, "").replace(/(^|\/)index\.html$/, "").replace(/\/$/, "");
+}
+
+function around(state: State, task: string, copy: Copy | undefined, shell: Shell): Around {
+  return {
+    ...(copy ? { base: copy.url } : {}),
+    open: (href) => {
+      const path = plain(href);
+      const found = path && state.artifacts.find((artifact) => artifact.task === task && plain(artifact.path) === path);
+      return found ? () => shell.show({ what: "artifact", task, id: found.id }) : null;
+    },
+  };
+}
+
+function nothingToDraw(artifact: Artifact | undefined): Node[] {
+  if (!artifact) return [];
+  const links = artifact.links.map((href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href)));
+  const nodes: Node[] = [h("h1", {}, artifact.title)];
+  if (artifact.missing) nodes.push(h("p", { class: "dim" }, `VEGA has no copy of it: ${artifact.missing}.`));
+  if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
+  return nodes;
+}
+
+function drawPage(copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, shell: Shell): void {
+  const place = part("page");
+  if (!copy) {
+    place.replaceChildren();
+    return;
+  }
+  let frame = place.querySelector("iframe");
+  if (frame?.dataset.copy !== copy.url) {
+    frame = h("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy.url });
+    frame.src = copy.url;
+    const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
+    place.replaceChildren(frame, h("div", { class: "over" }), about);
+  }
+  const over = place.querySelector<HTMLElement>(".over");
+  if (over) redraw(over, [plan, item], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell)] : []));
+}
+
+function placeOf(plan: Plan, item: Decision): string {
+  return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
+}
+
+function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null | undefined {
+  if (!read.has(key) && asked !== key) {
+    asked = key;
+    void blocks(route).then((found) => {
+      asked = null;
+      read.clear();
+      read.set(key, found);
+      shell.redraw();
+    });
+  }
+  return read.get(key);
+}
+
+export function drawReview(state: State, open: Open, others: Waiting[], shell: Shell): boolean {
+  const plan = open.what === "plan" ? state.plans.find((one) => one.key === open.key) : undefined;
+  const artifact = artifactOf(state, open, plan);
+  if (!plan && !(open.what === "artifact" && artifact)) return false;
+  const task = plan?.task ?? artifact?.task ?? "";
+  const copy = pageCopy(artifact);
+  const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
+  const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id);
+  const jump = (id: string) => {
+    if (!plan) return;
+    goTo(plan, id);
+    shell.redraw();
+  };
+
+  redraw(part("steps"), [plan, artifact, open, others.map(({ key, about }) => [key, about]), copy?.revision, from?.key], () => [
+    h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : (artifact?.title ?? "")),
+    ...(artifact ? revisions(artifact, shell) : []),
+    plan && h("span", { class: "group" }, ...steps(plan, shell, jump)),
+    h("span", { class: "space" }),
+    after(others, shell),
+    from && button("link", () => shell.show({ what: "plan", key: from.key }), "Back to the plan"),
+    button("link close", () => shell.close(), "Close"),
+  ]);
+
+  const done = plan && !next(plan) ? plan : undefined;
+  redraw(part("done"), [done, others[0]?.who], () => {
+    if (!done) return [];
+    const total = count(done.items.length, "answer");
+    const press = button("go-send", () => void send(done, shell).then((sent) => sent && shell.close()), done.sending ? "Sending" : `Send ${total}`);
+    press.disabled = done.sending;
+    const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
+    const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
+    return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
+  });
+
+  drawPage(copy, plan, item, shell);
+  const place = part("document");
+  place.hidden = !!copy;
+  if (copy) return true;
+
+  const markdown = artifact?.copies.find((one) => one.markdown && one.revision === artifact.revision);
+  const key = plan ? `${plan.key}/${plan.revision}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
+  const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
+  const content = fetchBlocks(key, route, shell);
+  const fresh = redraw(place, [key, content === undefined, content === null], () => {
+    if (content === undefined) return [];
+    const slots: Around = { ...around(state, task, markdown, shell), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
+    return content ? draw(content, slots) : nothingToDraw(artifact);
+  });
+  if (fresh) place.scrollTop = 0;
+  for (const one of plan?.items ?? []) {
+    const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
+    if (slot && plan) redraw(slot, [plan.sending, one, plan.picks[one.id], plan.own[one.id]], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
+  }
+  return true;
+}

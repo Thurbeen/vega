@@ -53,7 +53,12 @@ fn talk(env: &[(&str, &str)], change: impl FnOnce(&mut Options)) -> Talk {
 
 impl Talk {
     fn next(&self) -> Event {
-        self.events.recv_timeout(PATIENCE).expect("an event")
+        loop {
+            let event = self.events.recv_timeout(PATIENCE).expect("an event");
+            if !matches!(event, Event::Commands(_)) {
+                return event;
+            }
+        }
     }
 
     fn until(&self, last: impl Fn(&Event) -> bool) -> Vec<Event> {

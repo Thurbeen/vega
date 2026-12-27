@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::fleet::{self, Client, Decl, Task};
 use crate::home::make_private;
-use crate::plan::{self, Kind};
+use crate::markdown;
 use crate::web::{self, Asked, Exchange, Limits, Listener, Site};
 
 const FILE_LIMIT: u64 = 16 << 20;
@@ -206,10 +206,9 @@ fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
     };
     fs::write(&copied.main, &raw)?;
     if copied.markdown() {
-        let blocks = plan::parse(&String::from_utf8_lossy(&raw));
-        let pictures = blocks.iter().filter(|block| block.kind == Kind::Image);
-        for picture in pictures.take(FILES) {
-            let named = picture.src.strip_prefix("./").unwrap_or(&picture.src);
+        let pictures = markdown::pictures(&String::from_utf8_lossy(&raw));
+        for picture in pictures.iter().take(FILES) {
+            let named = picture.strip_prefix("./").unwrap_or(picture);
             if picture_kind(named).is_none() || !plain(named) {
                 continue;
             }

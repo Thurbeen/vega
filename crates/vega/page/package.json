@@ -1,0 +1,15 @@
+{
+  "name": "vega-window-page",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "esbuild src/app.ts --bundle --format=iife --target=safari16 --charset=utf8 --outfile=built/app.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,4 +1,5 @@
 use std::io;
+use std::path::PathBuf;
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -9,18 +10,19 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::fleet::{Board, Client, Decl, Task};
+use crate::markdown;
 use crate::pages::{self, Server, Store};
 use crate::plan::{self, QItem, State, WHOLE_QUESTION};
-use crate::text::{clean, clean_lines, cut};
+use crate::text::{clean, clean_lines, clean_typed, cut};
 
 const AGAIN: Duration = Duration::from_secs(2);
-const PLAN_LIMIT: u64 = 4 << 20;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Shown {
     pub task: String,
     pub id: String,
     pub title: String,
+    pub path: String,
     pub revision: u64,
     pub summary: String,
     pub questions: Vec<String>,
@@ -30,6 +32,8 @@ pub struct Shown {
     pub missing: String,
     #[serde(skip)]
     pub may_come: bool,
+    #[serde(skip)]
+    pub document: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -82,6 +86,24 @@ fn sendable(id: &str) -> bool {
     !id.starts_with('-') && clean(id) == id
 }
 
+fn decisions(question: &Decl, in_plan: Vec<QItem>) -> Vec<QItem> {
+    let whole = || QItem {
+        id: WHOLE_QUESTION.to_owned(),
+        question: clean_lines(&question.text),
+        ..QItem::default()
+    };
+    if let Some(listed) = plan::decisions(&question.text) {
+        return listed;
+    }
+    let found = [
+        in_plan,
+        question.items.clone(),
+        plan::items_from_text(&question.text),
+    ];
+    let first = found.into_iter().find(|items| !items.is_empty());
+    first.unwrap_or_else(|| vec![whole()])
+}
+
 impl Reader {
     fn shown(&self, task: &Task, latest: &Decl) -> Shown {
         let kept = self.store.keep(&self.client, task, latest);
@@ -105,6 +127,11 @@ impl Reader {
             task: task.name().to_owned(),
             id: latest.id.clone(),
             title: clean(&latest.title),
+            path: latest
+                .source
+                .as_ref()
+                .map(|s| clean(&s.path))
+                .unwrap_or_default(),
             revision: latest.revision,
             summary: clean(&latest.summary),
             questions: latest.questions.clone(),
@@ -117,6 +144,11 @@ impl Reader {
                 }
                 _ => false,
             },
+            document: kept
+                .as_ref()
+                .ok()
+                .filter(|copy| copy.markdown())
+                .map(|copy| copy.main.clone()),
             missing: match kept {
                 Err(why) if latest.source.is_some() => why.to_string(),
                 _ => String::new(),
@@ -132,34 +164,34 @@ impl Reader {
             task: task.name().to_owned(),
             question: question.id.clone(),
             title: format!("Question from {}", task.name()),
-            items: question.items.clone(),
             ..State::default()
         };
-        if state.items.is_empty() {
-            state.items = plan::items_from_text(&question.text);
-        }
-        if state.items.is_empty() {
-            state.items.push(QItem {
-                id: WHOLE_QUESTION.to_owned(),
-                title: clean_lines(&question.text),
-                ..QItem::default()
-            });
-        }
+        let mut own = Vec::new();
         if let Some(artifact) = task.artifact(&question.id) {
             state.artifact.clone_from(&artifact.id);
             state.title = clean(&artifact.title);
             state.revision = artifact.revision;
-            let copy = self.store.find(task, artifact).ok().flatten();
+            let copy = self.store.keep(&self.client, task, artifact);
+            if matches!(copy, Err(pages::Error::Unsettled)) {
+                return None;
+            }
             let raw = copy
+                .ok()
                 .filter(crate::pages::Copy::markdown)
-                .and_then(|copy| crate::web::plain_file(&copy.main, PLAN_LIMIT));
+                .and_then(|copy| crate::web::plain_file(&copy.main, crate::web::DOCUMENT_LIMIT));
             if let Some(raw) = raw {
-                state.blocks = plan::parse(&clean_lines(&String::from_utf8_lossy(&raw)));
+                let plan = markdown::parse(&clean_typed(&String::from_utf8_lossy(&raw)));
+                state.blocks = plan.blocks;
+                if artifact.questions.first() == Some(&question.id) {
+                    own = plan.decisions;
+                }
             }
         }
+        let asked = clean_typed(&question.text);
         if state.blocks.is_empty() {
-            state.blocks = plan::parse(&clean_lines(&question.text));
+            state.blocks = markdown::parse(&asked).blocks;
         }
+        state.items = decisions(question, own);
         Some(Opened {
             key: key(task, &question.id),
             state,

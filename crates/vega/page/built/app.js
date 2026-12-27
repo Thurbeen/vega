@@ -1,0 +1,964 @@
+"use strict";
+(() => {
+  // src/dom.ts
+  function h(tag, attributes = {}, ...children) {
+    const element = document.createElement(tag);
+    for (const [name2, value] of Object.entries(attributes)) {
+      if (typeof value === "function") element.addEventListener(name2, value);
+      else if (value === true) element.setAttribute(name2, "");
+      else if (typeof value === "string") element.setAttribute(name2, value);
+    }
+    element.append(...children.filter((child) => !!child));
+    return element;
+  }
+  function button(kind, act2, ...children) {
+    return h("button", { type: "button", class: kind, click: act2 }, ...children);
+  }
+  function part(id) {
+    const found = document.getElementById(id);
+    if (!found) throw new Error(`the page has no #${id}`);
+    return found;
+  }
+  var drawn = /* @__PURE__ */ new WeakMap();
+  function redraw(place, key, draw2) {
+    const now = JSON.stringify(key);
+    if (drawn.get(place) === now) return false;
+    drawn.set(place, now);
+    const active = document.activeElement;
+    const typing = active instanceof HTMLInputElement && place.contains(active) ? active : null;
+    const at = typing?.selectionStart ?? null;
+    place.replaceChildren(...draw2().filter((child) => !!child));
+    if (typing?.name) {
+      const again = place.querySelector(`input[name="${CSS.escape(typing.name)}"]`);
+      again?.focus({ preventScroll: true });
+      if (at !== null) again?.setSelectionRange(at, at);
+    }
+    return true;
+  }
+
+  // src/server.ts
+  async function act(action) {
+    try {
+      const answer2 = await fetch("act", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action)
+      });
+      return answer2.ok ? "" : (await answer2.text()).trim() || "VEGA refused this.";
+    } catch {
+      return "VEGA does not answer.";
+    }
+  }
+  async function blocks(route) {
+    try {
+      const answer2 = await fetch(route);
+      return answer2.ok ? (await answer2.json()).blocks : null;
+    } catch {
+      return null;
+    }
+  }
+  function follow(seen, lost) {
+    let state2 = null;
+    const events = new EventSource("events");
+    events.onmessage = (event) => {
+      const { from: from2, log, ...rest } = JSON.parse(event.data);
+      state2 = { ...rest, log: [...state2?.log.slice(0, from2) ?? [], ...log] };
+      seen(state2);
+    };
+    events.onerror = lost;
+  }
+
+  // src/cards.ts
+  var drafts = /* @__PURE__ */ new Map();
+  var chosen = /* @__PURE__ */ new Map();
+  var SHORT = 3;
+  function name(item) {
+    if (!/[a-z]/i.test(item.id) || item.id === "answer") {
+      return item.question.length > 32 ? `${item.question.slice(0, 31)}…` : item.question;
+    }
+    const said = item.id.replace(/[-_.]+/g, " ").trim();
+    return said.charAt(0).toUpperCase() + said.slice(1);
+  }
+  function answer(plan, item) {
+    return plan.own[item.id] ?? plan.picks[item.id] ?? null;
+  }
+  function answerInWords(plan, item) {
+    const own = plan.own[item.id];
+    if (own) return `“${own}”`;
+    const picked2 = item.options.find((option2) => option2.key === plan.picks[item.id]);
+    return picked2 ? `${picked2.key} · ${picked2.label}` : "";
+  }
+  function answers(plan) {
+    return { ...plan.picks, ...plan.own };
+  }
+  function whole(plan) {
+    return plan.items.every((item) => answer(plan, item) !== null);
+  }
+  function isReview(plan) {
+    return plan.artifact !== "" || plan.items.length > SHORT;
+  }
+  function ownWords(key, send2) {
+    const input = h("input", {
+      class: "own",
+      type: "text",
+      name: key,
+      autocomplete: "off",
+      placeholder: "Or answer in your own words, then Enter",
+      "aria-label": "Your own answer",
+      input: () => void drafts.set(key, input.value),
+      keydown: (event) => {
+        const { key: pressed, isComposing } = event;
+        if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
+        event.preventDefault();
+        send2(input.value);
+        drafts.delete(key);
+      }
+    });
+    input.value = drafts.get(key) ?? "";
+    return input;
+  }
+  function option(key, on, recommended, label, then, pick) {
+    return button(
+      `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
+      pick,
+      h("b", {}, key),
+      h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
+      then && h("span", { class: "then" }, then)
+    );
+  }
+  function head(who, holds) {
+    return h("div", { class: "who" }, h("span", {}, who), holds > 1 && h("span", { class: "holds" }, `holds ${holds} workers`));
+  }
+  function from(task, repository) {
+    return repository ? `${task} · ${repository}` : task;
+  }
+  async function send(plan, desk) {
+    const why = await act({ op: "send", plan: plan.key, answers: answers(plan) });
+    desk.tell(why);
+    return !why;
+  }
+  async function settle(plan, item, how, desk) {
+    const why = "key" in how ? await act({ op: "pick", plan: plan.key, item: item.id, key: how.key }) : await act({ op: "own", plan: plan.key, item: item.id, text: how.text });
+    desk.tell(why);
+    if (!why) desk.answered(plan, item);
+  }
+  function decisionCard(plan, item, place, desk) {
+    const picked2 = plan.picks[item.id];
+    const said = answerInWords(plan, item);
+    const card = h(
+      "div",
+      { class: `dec${said ? " answered" : ""}`, "data-decision": item.id },
+      head(place || from(plan.task, plan.repository), place ? 1 : plan.holds),
+      h("div", { class: "q" }, item.question),
+      ...item.options.map(
+        (o) => option(
+          o.key,
+          picked2 === o.key,
+          item.recommend === o.key,
+          o.label,
+          o.then ?? "",
+          () => void settle(plan, item, { key: o.key }, desk)
+        )
+      ),
+      item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
+      ownWords(`${plan.key}/${item.id}`, (text) => void settle(plan, item, { text }, desk)),
+      said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`)
+    );
+    if (plan.sending) card.querySelectorAll("button, input").forEach((e) => e.disabled = true);
+    return card;
+  }
+  function planCard(plan, desk) {
+    const done = plan.items.filter((item) => answer(plan, item) !== null).length;
+    const left = done ? `, ${done} answered, not sent` : "";
+    return h(
+      "div",
+      { class: "dec" },
+      head(from(plan.task, plan.repository), plan.holds),
+      h("div", { class: "q" }, `A plan to review: ${plan.title}`),
+      button("opt go", () => desk.open(plan), `Review the plan · ${count(plan.items.length, "decision")}${left}`)
+    );
+  }
+  function count(n, one) {
+    return `${n} ${one}${n === 1 ? "" : "s"}`;
+  }
+  function smallCard(plan, desk) {
+    const [only] = plan.items;
+    if (only && plan.items.length === 1) return decisionCard(plan, only, "", desk);
+    return h("div", {}, ...plan.items.map((item) => decisionCard(plan, item, `${from(plan.task, plan.repository)} · ${name(item)}`, desk)));
+  }
+  function permissionCard(ask, desk) {
+    const decide = (verdict) => () => void act({ op: "decide", id: ask.id, verdict }).then((why) => desk.tell(why));
+    return h(
+      "div",
+      { class: "dec" },
+      head("VEGA asks for a permission", 1),
+      h("div", { class: "q" }, `May VEGA use ${ask.tool}?`),
+      ask.detail && h("div", { class: "code" }, ask.detail),
+      option("A", false, false, "Allow it once", "", decide("once")),
+      ask.always && option("B", false, false, ask.always, "The agent keeps this rule.", decide("always")),
+      option(ask.always ? "C" : "B", false, false, "Deny", "VEGA is told no and goes on.", decide("deny"))
+    );
+  }
+  function questionCard(request, desk) {
+    const picks = chosen.get(request.id) ?? request.asks.map(() => []);
+    chosen.set(request.id, picks);
+    const typed = (at) => drafts.get(`${request.id}/${at}`)?.trim() ?? "";
+    const ready = () => request.asks.every((_, at) => picks[at]?.length || typed(at));
+    const simple = request.asks.length === 1 && !request.asks[0]?.several;
+    const reply = (declined) => {
+      if (!declined && !ready()) return desk.tell("A question has no answer yet.");
+      const all2 = request.asks.map((_, at) => ({ picked: picks[at] ?? [], typed: typed(at) }));
+      void act({ op: "answer", id: request.id, answers: declined ? null : all2 }).then((why) => desk.tell(why));
+    };
+    return h(
+      "div",
+      { class: "dec" },
+      head("VEGA asks you", 1),
+      ...request.asks.flatMap((ask, at) => [
+        h("div", { class: "q" }, ask.question),
+        ...ask.options.map(
+          (o, n) => option(String.fromCharCode(65 + n), !!picks[at]?.includes(o.label), o.recommended, o.name, o.description, () => {
+            const before = picks[at] ?? [];
+            const others = ask.several ? before.filter((label) => label !== o.label) : [];
+            picks[at] = before.includes(o.label) && ask.several ? others : [...others, o.label];
+            if (!ask.several) drafts.delete(`${request.id}/${at}`);
+            if (simple) reply(false);
+            else desk.redraw();
+          })
+        ),
+        ownWords(`${request.id}/${at}`, (text) => {
+          drafts.set(`${request.id}/${at}`, text);
+          if (!ask.several) picks[at] = [];
+          if (ready()) reply(false);
+        })
+      ]),
+      !simple && button("opt go", () => reply(false), "Answer"),
+      button("link", () => reply(true), "Do not answer")
+    );
+  }
+  function endedCard(ended, desk) {
+    const tell = (why) => desk.tell(why);
+    const text = `${ended.task} ended as ${ended.outcome}. Look at why and tell me what you suggest.`;
+    const aside = () => act({ op: "aside", ended: ended.key });
+    return h(
+      "div",
+      { class: "dec" },
+      head(from(ended.task, ended.repository), ended.holds),
+      h("div", { class: "q" }, `This worker ended as ${ended.outcome}.`),
+      ended.summary && h("div", {}, ended.summary),
+      option(
+        "A",
+        false,
+        false,
+        "Ask VEGA what to do",
+        "VEGA reads why and suggests a next step.",
+        () => void act({ op: "say", text }).then(async (why) => tell(why || await aside()))
+      ),
+      option("B", false, false, "Set it aside", "It leaves this list. Fleet keeps the Task.", () => void aside().then(tell))
+    );
+  }
+  function downCard(state2, desk) {
+    return h(
+      "div",
+      { class: "dec" },
+      head("VEGA", 1),
+      h("div", { class: "q" }, `The agent, ${state2.name}, does not run.`),
+      h("div", {}, "The conversation says why. Your workers are untouched."),
+      button("opt go", () => void act({ op: "start" }).then((why) => desk.tell(why)), "Start it again")
+    );
+  }
+  function waiting(state2, desk) {
+    const requests = state2.requests.map(
+      (ask) => ask.kind === "permission" ? { key: ask.id, holds: Infinity, who: "VEGA", about: `asks for a permission: ${ask.tool}`, card: () => permissionCard(ask, desk) } : { key: ask.id, holds: Infinity, who: "VEGA", about: ask.asks[0]?.question ?? "asks you", card: () => questionCard(ask, desk) }
+    );
+    const down = state2.agent === "down" ? [{ key: "down", holds: Infinity, who: "VEGA", about: "the agent does not run", card: () => downCard(state2, desk) }] : [];
+    const plans = state2.plans.map((plan) => ({
+      key: plan.key,
+      holds: plan.holds,
+      who: plan.task,
+      about: isReview(plan) ? `a plan to review, ${count(plan.items.length, "decision")}` : plan.items[0]?.question ?? "",
+      card: () => isReview(plan) ? planCard(plan, desk) : smallCard(plan, desk)
+    }));
+    const ended = state2.ended.map((one) => ({
+      key: one.key,
+      holds: one.holds,
+      who: one.task,
+      about: `ended as ${one.outcome}`,
+      card: () => endedCard(one, desk)
+    }));
+    return [...down, ...requests, ...[...plans, ...ended].sort((a, b) => b.holds - a.holds)];
+  }
+
+  // src/commands.ts
+  function commands(state2, own) {
+    const offered2 = state2?.commands ?? [];
+    return [...own, ...offered2.filter((command) => !own.some((ours) => ours.name === command.name))];
+  }
+  function matching(all2, typed) {
+    const asked2 = /^\/(\S*)$/.exec(typed);
+    return asked2 ? all2.filter((command) => command.name.startsWith(asked2[1] ?? "")) : [];
+  }
+
+  // src/blocks.ts
+  var HEADINGS = ["h1", "h2", "h3", "h4"];
+  function words(spans) {
+    return spans.map((span) => {
+      if ("text" in span) return span.text;
+      if ("spans" in span) return words(span.spans);
+      return span.kind === "image" ? span.alt : " ";
+    }).join("");
+  }
+  function picture(src, base) {
+    if (!base || !URL.canParse(src, base)) return null;
+    const found = new URL(src, base).href;
+    return found.startsWith(new URL(".", base).href) ? found : null;
+  }
+  function link(span, around2) {
+    const inside = inline(span.spans, around2);
+    if (/^https?:/i.test(span.href)) {
+      return h("a", { href: span.href, target: "_blank", rel: "noreferrer noopener", title: span.href }, ...inside);
+    }
+    const open2 = around2.open?.(span.href);
+    return open2 ? button("link", open2, ...inside) : h("span", { title: span.href }, ...inside);
+  }
+  function inline(spans, around2) {
+    return spans.map((span) => {
+      switch (span.kind) {
+        case "text":
+          return document.createTextNode(span.text);
+        case "code":
+          return h("code", {}, span.text);
+        case "strong":
+          return h("strong", {}, ...inline(span.spans, around2));
+        case "em":
+          return h("em", {}, ...inline(span.spans, around2));
+        case "struck":
+          return h("s", {}, ...inline(span.spans, around2));
+        case "link":
+          return link(span, around2);
+        case "image": {
+          const src = picture(span.src, around2.base);
+          return src ? h("img", { src, alt: span.alt }) : h("em", {}, span.alt || span.src);
+        }
+        case "break":
+          return h("br");
+      }
+    });
+  }
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const kept = h("textarea", { "aria-hidden": "true" });
+      kept.value = text;
+      document.body.append(kept);
+      kept.select();
+      const copied = document.execCommand("copy");
+      kept.remove();
+      return copied;
+    }
+  }
+  function code(text) {
+    const press = button(
+      "copy",
+      () => void copy(text).then((done) => press.textContent = done ? "Copied" : "Select and copy"),
+      "Copy"
+    );
+    return h("div", { class: "code" }, text, press);
+  }
+  var DRAWINGS = {
+    heading: ({ level, spans }, around2) => h(HEADINGS[Math.min(level, HEADINGS.length) - 1] ?? "h4", {}, ...inline(spans, around2)),
+    para: ({ spans }, around2) => {
+      const [only] = spans;
+      if (spans.length === 1 && only?.kind === "image" && picture(only.src, around2.base)) {
+        return h("figure", {}, ...inline(spans, around2), only.alt && h("figcaption", {}, only.alt));
+      }
+      return h("p", {}, ...inline(spans, around2));
+    },
+    list: ({ start, items }, around2) => {
+      const lines = items.map((item) => h("li", {}, ...draw(item, around2)));
+      return start === void 0 ? h("ul", {}, ...lines) : h("ol", { start: String(start) }, ...lines);
+    },
+    quote: ({ blocks: blocks2 }, around2) => h("blockquote", {}, ...draw(blocks2, around2)),
+    code: ({ text }) => code(text),
+    table: ({ rows }, around2) => {
+      const [head2 = [], ...body] = rows;
+      const row = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
+      const titled = head2.some((cell) => words(cell).trim());
+      const pictures = body.length > 0 && body.flat().every(([only, more]) => only?.kind === "image" && !more);
+      if (pictures) {
+        const cells = body.flatMap((r) => r.map((cell, at) => h("div", {}, words(head2[at] ?? []), ...inline(cell, around2))));
+        return h("div", { class: "pictures" }, ...cells);
+      }
+      return h("div", { class: "scroll" }, h("table", {}, titled && row(head2, "th"), ...body.map((r) => row(r, "td"))));
+    },
+    flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at) => [at > 0 && h("i", {}, "→"), h("span", {}, node)])),
+    rule: () => h("hr"),
+    decision: ({ id }, around2) => around2.decision?.(id) ?? document.createTextNode("")
+  };
+  function draw(blocks2, around2) {
+    return blocks2.map((block) => DRAWINGS[block.kind](block, around2));
+  }
+
+  // src/review.ts
+  var CHIPS = 3;
+  var ABOVE = 140;
+  var read = /* @__PURE__ */ new Map();
+  var current = null;
+  var revision = null;
+  var asked = null;
+  function forget() {
+    current = null;
+    revision = null;
+  }
+  function artifactOf(state2, open2, plan) {
+    const [task, id] = open2.what === "artifact" ? [open2.task, open2.id] : [plan?.task, plan?.artifact];
+    return state2.artifacts.find((artifact) => artifact.task === task && artifact.id === id);
+  }
+  function next(plan) {
+    return plan.items.find((item) => answer(plan, item) === null);
+  }
+  function goTo(plan, id) {
+    current = id;
+    const slot = part("document").querySelector(`[data-slot="${CSS.escape(id)}"]`);
+    if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
+    const frame = part("page").querySelector("iframe");
+    if (frame && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+  }
+  function steps(plan, shell2, jump) {
+    const now = next(plan);
+    const mark = (item) => answer(plan, item) !== null ? "answered" : item === now ? "now" : "";
+    if (plan.items.length <= CHIPS) {
+      return plan.items.map((item, at) => {
+        const own = plan.own[item.id] !== void 0;
+        const done2 = answer(plan, item) !== null;
+        const before = done2 ? `✓ ${own ? "yours" : plan.picks[item.id]}` : String(at + 1);
+        return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
+      });
+    }
+    const done = plan.items.filter((item) => answer(plan, item) !== null).length;
+    const list = () => shell2.pop(
+      h("b", {}, "In this plan"),
+      ...plan.items.map((item, at) => {
+        const said = answerInWords(plan, item);
+        return button(
+          "entry",
+          () => jump(item.id),
+          h("i", { class: said ? "dot" : "dot waits" }),
+          h("span", {}, h("b", {}, `${at + 1} · ${name(item)}`), " ", h("small", {}, said || "open")),
+          h("span", { class: "end" }, said ? "change" : "go")
+        );
+      })
+    );
+    const strip = plan.items.map((item, at) => {
+      const press = button(mark(item), () => jump(item.id));
+      press.title = `${at + 1} · ${name(item)}`;
+      press.setAttribute("aria-label", `Decision ${at + 1}, ${name(item)}`);
+      return press;
+    });
+    return [
+      h("span", { class: "marks" }, ...strip),
+      h("span", {}, `${done} of ${plan.items.length} answered`),
+      ...now ? [button("step now", () => jump(now.id), `now ${plan.items.indexOf(now) + 1} · ${name(now)}`)] : [],
+      button("link", list, `all ${plan.items.length}`)
+    ];
+  }
+  function after(others, shell2) {
+    const [first] = others;
+    if (!first) return null;
+    const list = () => shell2.pop(
+      h("b", {}, "After this plan, in order"),
+      ...others.map(
+        (one, at) => h(
+          "div",
+          { class: "entry" },
+          h("i", { class: "dot waits" }),
+          h("span", {}, h("b", {}, one.who), " ", h("small", {}, one.about)),
+          h("span", { class: "end" }, [one.holds > 1 && Number.isFinite(one.holds) && `holds ${one.holds}`, at === 0 && "next"].filter(Boolean).join(" · "))
+        )
+      ),
+      h("small", { class: "dim" }, "Ordered by how many workers each holds up, then by age. They open in the conversation when this plan is sent or closed.")
+    );
+    return button(
+      "after",
+      list,
+      h("small", {}, "after this plan"),
+      h(
+        "span",
+        { class: "line" },
+        h("span", { class: "text" }, h("b", {}, first.who), ` · ${first.about}`),
+        others.length > 1 && h("u", {}, `and ${others.length - 1} more`)
+      )
+    );
+  }
+  function pageCopy(artifact) {
+    const pages = artifact?.copies.filter((copy2) => !copy2.markdown) ?? [];
+    return pages.find((copy2) => copy2.revision === (revision ?? artifact?.revision)) ?? pages.at(-1);
+  }
+  function revisions(artifact, shell2) {
+    const pages = artifact.copies.filter((copy2) => !copy2.markdown);
+    const now = pageCopy(artifact);
+    if (pages.length < 2) return [];
+    return pages.map(
+      (copy2) => button(`step ${copy2 === now ? "now" : ""}`, () => {
+        revision = copy2.revision;
+        shell2.redraw();
+      }, `r${copy2.revision}`)
+    );
+  }
+  function plain(path) {
+    return path.replace(/^\.\//, "").replace(/#.*$/, "").replace(/(^|\/)index\.html$/, "").replace(/\/$/, "");
+  }
+  function around(state2, task, copy2, shell2) {
+    return {
+      ...copy2 ? { base: copy2.url } : {},
+      open: (href) => {
+        const path = plain(href);
+        const found = path && state2.artifacts.find((artifact) => artifact.task === task && plain(artifact.path) === path);
+        return found ? () => shell2.show({ what: "artifact", task, id: found.id }) : null;
+      }
+    };
+  }
+  function nothingToDraw(artifact) {
+    if (!artifact) return [];
+    const links = artifact.links.map((href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href)));
+    const nodes = [h("h1", {}, artifact.title)];
+    if (artifact.missing) nodes.push(h("p", { class: "dim" }, `VEGA has no copy of it: ${artifact.missing}.`));
+    if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
+    return nodes;
+  }
+  function drawPage(copy2, plan, item, shell2) {
+    const place = part("page");
+    if (!copy2) {
+      place.replaceChildren();
+      return;
+    }
+    let frame = place.querySelector("iframe");
+    if (frame?.dataset.copy !== copy2.url) {
+      frame = h("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
+      frame.src = copy2.url;
+      const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy2.summary && ` r${copy2.revision}: ${copy2.summary}`);
+      place.replaceChildren(frame, h("div", { class: "over" }), about);
+    }
+    const over = place.querySelector(".over");
+    if (over) redraw(over, [plan, item], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell2)] : []);
+  }
+  function placeOf(plan, item) {
+    return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
+  }
+  function fetchBlocks(key, route, shell2) {
+    if (!read.has(key) && asked !== key) {
+      asked = key;
+      void blocks(route).then((found) => {
+        asked = null;
+        read.clear();
+        read.set(key, found);
+        shell2.redraw();
+      });
+    }
+    return read.get(key);
+  }
+  function drawReview(state2, open2, others, shell2) {
+    const plan = open2.what === "plan" ? state2.plans.find((one) => one.key === open2.key) : void 0;
+    const artifact = artifactOf(state2, open2, plan);
+    if (!plan && !(open2.what === "artifact" && artifact)) return false;
+    const task = plan?.task ?? artifact?.task ?? "";
+    const copy2 = pageCopy(artifact);
+    const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
+    const from2 = plan ? void 0 : state2.plans.find((one) => one.task === task && one.artifact !== artifact?.id);
+    const jump = (id) => {
+      if (!plan) return;
+      goTo(plan, id);
+      shell2.redraw();
+    };
+    redraw(part("steps"), [plan, artifact, open2, others.map(({ key: key2, about }) => [key2, about]), copy2?.revision, from2?.key], () => [
+      h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
+      ...artifact ? revisions(artifact, shell2) : [],
+      plan && h("span", { class: "group" }, ...steps(plan, shell2, jump)),
+      h("span", { class: "space" }),
+      after(others, shell2),
+      from2 && button("link", () => shell2.show({ what: "plan", key: from2.key }), "Back to the plan"),
+      button("link close", () => shell2.close(), "Close")
+    ]);
+    const done = plan && !next(plan) ? plan : void 0;
+    redraw(part("done"), [done, others[0]?.who], () => {
+      if (!done) return [];
+      const total = count(done.items.length, "answer");
+      const press = button("go-send", () => void send(done, shell2).then((sent) => sent && shell2.close()), done.sending ? "Sending" : `Send ${total}`);
+      press.disabled = done.sending;
+      const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
+      const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
+      return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
+    });
+    drawPage(copy2, plan, item, shell2);
+    const place = part("document");
+    place.hidden = !!copy2;
+    if (copy2) return true;
+    const markdown = artifact?.copies.find((one) => one.markdown && one.revision === artifact.revision);
+    const key = plan ? `${plan.key}/${plan.revision}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
+    const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
+    const content = fetchBlocks(key, route, shell2);
+    const fresh = redraw(place, [key, content === void 0, content === null], () => {
+      if (content === void 0) return [];
+      const slots = { ...around(state2, task, markdown, shell2), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
+      return content ? draw(content, slots) : nothingToDraw(artifact);
+    });
+    if (fresh) place.scrollTop = 0;
+    for (const one of plan?.items ?? []) {
+      const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
+      if (slot && plan) redraw(slot, [plan.sending, one, plan.picks[one.id], plan.own[one.id]], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
+    }
+    return true;
+  }
+
+  // src/talk.ts
+  var SHORT2 = 160;
+  function folded(kind, first, rest) {
+    return h(
+      "div",
+      { class: `ev ${kind}` },
+      rest ? h("details", {}, h("summary", {}, first), h("pre", {}, rest)) : h("span", {}, first)
+    );
+  }
+  function split(text) {
+    const at = text.indexOf("\n");
+    return at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + 1)];
+  }
+  function fromFleet(text) {
+    const [title, message] = split(text);
+    const first = split(message)[0];
+    return first.length < message.length || first.length > SHORT2 ? folded("fleet", `${title} ${first.slice(0, SHORT2)}`, message) : folded("fleet", `${title} ${first}`, "");
+  }
+  function answered(text) {
+    const [title, answers2] = split(text);
+    const inline2 = `${title} ${answers2.replaceAll("\n", " · ")}`;
+    return inline2.length <= SHORT2 ? folded("you", inline2, "") : folded("you", title, answers2);
+  }
+  function drawEntry(entry) {
+    switch (entry.who) {
+      case "you":
+        return h("div", { class: "msg me" }, entry.text);
+      case "vega":
+      case "arriving":
+        return h("div", { class: "msg" }, ...draw(entry.blocks ?? [], {}));
+      case "answer":
+        return answered(entry.text);
+      case "tools": {
+        const tools = entry.text.split("\n");
+        const [only = ""] = tools;
+        return tools.length === 1 ? folded("", only, "") : folded("", `${tools.length} tool calls`, tools.join("\n"));
+      }
+      case "note":
+        return entry.text.startsWith("From Fleet:") ? fromFleet(entry.text) : folded("", ...split(entry.text));
+      case "error":
+        return folded("error", ...split(entry.text));
+    }
+  }
+  var shown = [];
+  function drawTalk(place, state2) {
+    const atEnd = place.scrollHeight - place.scrollTop - place.clientHeight < 60;
+    const wanted = state2.log.map((entry) => JSON.stringify(entry));
+    let same = 0;
+    while (same < shown.length && shown[same]?.entry === wanted[same]) same += 1;
+    for (const { node } of shown.slice(same)) node.remove();
+    place.querySelectorAll(".passing").forEach((node) => node.remove());
+    const fresh = state2.log.slice(same).map((entry, at) => ({ entry: wanted[same + at] ?? "", node: drawEntry(entry) }));
+    shown = [...shown.slice(0, same), ...fresh];
+    place.append(...fresh.map(({ node }) => node));
+    if (state2.busy) {
+      const working = state2.stopping ? "VEGA is stopping" : "VEGA is working";
+      place.append(h("div", { class: "work passing" }, h("i"), working));
+    }
+    const when = state2.agent === "ready" ? "goes when VEGA has finished" : "goes when VEGA is ready";
+    for (const { text } of state2.queued) {
+      place.append(h("div", { class: "msg me passing" }, h("small", {}, `queued · ${when}`), text));
+    }
+    if (atEnd) place.scrollTop = place.scrollHeight;
+  }
+  function lastWord(state2) {
+    const last = state2.log.findLast((entry) => entry.who !== "you" && entry.who !== "tools");
+    const said = last?.blocks?.map((block) => "spans" in block ? words(block.spans) : "").join(" ");
+    return (said?.trim() || (last?.text ?? "")).replace(/\s+/g, " ").slice(0, 300);
+  }
+
+  // src/app.ts
+  var LONG_PASTE = 600;
+  var ROWS = 3;
+  var box = part("box");
+  var state = null;
+  var open = { what: "nothing" };
+  var top = null;
+  var all = false;
+  var pasted = [];
+  var picked = 0;
+  var known = null;
+  var sendWhenWhole = null;
+  var OWN = [{ name: "raw", about: "open this conversation in Claude's own screen", run: askWhy }];
+  var shell = {
+    open: (plan) => shell.show({ what: "plan", key: plan.key }),
+    show(next2) {
+      open = next2;
+      forget();
+      closePop();
+      render();
+      const plan = planOpen();
+      const now = plan?.items.find((item) => answer(plan, item) === null);
+      if (plan && now && plan.items.some((item) => answer(plan, item) !== null)) goTo(plan, now.id);
+      part("document").focus({ preventScroll: true });
+    },
+    close() {
+      open = { what: "nothing" };
+      closePop();
+      render();
+      part("talk").scrollTop = part("talk").scrollHeight;
+      box.focus();
+    },
+    tell(why) {
+      const notice = part("notice");
+      notice.textContent = why;
+      notice.hidden = !why;
+    },
+    answered(plan, item) {
+      if (isReview(plan)) return moveOn(plan, item);
+      sendWhenWhole = plan.key;
+      sendIfWhole();
+    },
+    redraw: () => render(true),
+    pop(...children) {
+      const pop = part("pop");
+      pop.replaceChildren(...children);
+      pop.hidden = false;
+    }
+  };
+  function planOpen() {
+    const { what } = open;
+    return what === "plan" ? state?.plans.find((plan) => open.what === "plan" && plan.key === open.key) : void 0;
+  }
+  function moveOn(shown2, item) {
+    const plan = state?.plans.find((one) => one.key === shown2.key) ?? shown2;
+    const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
+    goTo(plan, left?.id ?? item.id);
+    render(true);
+  }
+  function sendIfWhole() {
+    const plan = state?.plans.find((one) => one.key === sendWhenWhole);
+    if (!plan || plan.sending || !whole(plan)) return;
+    sendWhenWhole = null;
+    void send(plan, shell);
+  }
+  function closePop() {
+    part("pop").hidden = true;
+  }
+  function askWhy() {
+    const go = (why) => () => {
+      closePop();
+      void act({ op: "raw", why }).then(shell.tell);
+    };
+    shell.pop(
+      h("b", {}, "What do you miss here?"),
+      h("small", { class: "dim" }, "The answer is kept in Fleet, on VEGA's own Task. Then Claude's own screen opens in its terminal."),
+      ...["typing", "reading", "something else"].map(
+        (why) => button("entry", go(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1)))
+      )
+    );
+  }
+  function showWorkers() {
+    const now = state;
+    if (!now) return;
+    const names = [.../* @__PURE__ */ new Set([...now.workers.map((worker) => worker.name), ...now.artifacts.map((artifact) => artifact.task)])];
+    const rows = names.flatMap((name2) => {
+      const worker = now.workers.find((one) => one.name === name2);
+      const about = worker ? [worker.repository, worker.state].filter(Boolean).join(" · ") : "ended";
+      const bad = now.ended.some((one) => one.task === name2);
+      return [
+        h(
+          "div",
+          { class: "entry" },
+          h("i", { class: `dot${bad ? " bad" : worker?.state === "asks" ? " waits" : ""}` }),
+          h("span", {}, h("b", {}, name2), " ", h("small", {}, about)),
+          h("span", { class: "end" }, worker?.merges ?? "")
+        ),
+        ...now.artifacts.filter((artifact) => artifact.task === name2).map(
+          (artifact) => button(
+            "entry",
+            () => shell.show({ what: "artifact", task: artifact.task, id: artifact.id }),
+            h("i"),
+            h("span", {}, artifact.title),
+            h("span", { class: "end" }, `r${artifact.revision} · open`)
+          )
+        )
+      ];
+    });
+    shell.pop(...rows);
+  }
+  function drawDock() {
+    if (!state) return;
+    const wait = waiting(state, shell);
+    const first = wait.find((one) => one.key === top) ?? wait[0];
+    const rest = wait.filter((one) => one !== first);
+    const shown2 = all ? rest : rest.slice(0, ROWS);
+    const before = known;
+    known = new Set(wait.map((one) => one.key));
+    redraw(part("dock"), [state.plans, state.ended, state.requests, state.agent === "down", first?.key, all, picked], () => {
+      const card = first?.card();
+      if (first && before && !before.has(first.key)) card?.classList.add("arrives");
+      return [
+        card,
+        ...shown2.map(
+          (one) => button("row", () => {
+            top = one.key;
+            render();
+          }, h("b", {}, one.who), ` · ${one.about}`)
+        ),
+        rest.length > shown2.length && button("row", () => {
+          all = true;
+          render();
+        }, `and ${rest.length - shown2.length} more wait`)
+      ];
+    });
+  }
+  function render(again = false) {
+    if (!state) return;
+    if (again) picked += 1;
+    const others = waiting(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
+    if (open.what !== "nothing" && !drawReview(state, open, others, shell)) open = { what: "nothing" };
+    const reviewing = open.what !== "nothing";
+    document.body.dataset.mode = reviewing ? "review" : "quiet";
+    const { workers } = state;
+    part("workers").textContent = count(workers.length, "worker");
+    drawTalk(part("talk"), state);
+    drawDock();
+    redraw(part("peek"), lastWord(state), () => [h("span", {}, state ? lastWord(state) : ""), h("b", {}, "Open the conversation")]);
+    drawUnder();
+  }
+  function drawUnder() {
+    if (!state) return;
+    const said = state.agent === "raw" ? `The conversation is open in Claude's own screen: fleet attach ${state.task}. It comes back here when you leave it.` : state.agent === "starting" ? "VEGA is starting. You can type already." : state.fleetError ? `Fleet does not answer: ${state.fleetError}` : state.busy ? "VEGA is working. You can keep typing." : "";
+    part("under").hidden = !said;
+    part("working").textContent = said;
+    part("stop").hidden = !state.busy;
+  }
+  function drawChips() {
+    part("chips").replaceChildren(
+      ...pasted.map(
+        (text, at) => button("", () => {
+          pasted = pasted.filter((_, one) => one !== at);
+          drawChips();
+        }, `pasted text · ${count(text.split("\n").length, "line")}, sent whole ×`)
+      )
+    );
+  }
+  function fit() {
+    box.style.height = "";
+    box.style.height = `${Math.min(168, box.scrollHeight + 2)}px`;
+  }
+  var marked = 0;
+  function offered() {
+    return matching(commands(state, OWN), box.value);
+  }
+  function drawSlash() {
+    const list = offered();
+    marked = Math.min(marked, Math.max(0, list.length - 1));
+    part("slash").hidden = !list.length;
+    part("slash").replaceChildren(
+      ...list.map(
+        (command, at) => button(at === marked ? "on" : "", () => run(command), h("b", {}, `/${command.name}`), h("span", {}, command.about))
+      )
+    );
+  }
+  function run(command) {
+    if (command.run) {
+      empty();
+      command.run();
+    } else {
+      void say(`/${command.name}`);
+    }
+  }
+  function empty() {
+    box.value = "";
+    pasted = [];
+    marked = 0;
+    fit();
+    drawChips();
+    drawSlash();
+  }
+  async function say(typed) {
+    const text = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
+    if (!text) return;
+    const kept = { typed, pasted };
+    empty();
+    if (open.what === "nothing") part("talk").scrollTop = part("talk").scrollHeight;
+    const why = await act({ op: "say", text });
+    shell.tell(why);
+    if (why && !box.value) {
+      box.value = kept.typed;
+      pasted = kept.pasted;
+      fit();
+      drawChips();
+    }
+  }
+  box.addEventListener("input", () => {
+    marked = 0;
+    fit();
+    drawSlash();
+  });
+  box.addEventListener("paste", (event) => {
+    const text = event.clipboardData?.getData("text") ?? "";
+    if (text.length <= LONG_PASTE) return;
+    event.preventDefault();
+    pasted.push(text);
+    drawChips();
+  });
+  box.addEventListener("keydown", (event) => {
+    const list = offered();
+    if (event.isComposing) return;
+    if (list.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      marked = (marked + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length;
+      drawSlash();
+    } else if (event.key === "ArrowUp" && !box.value) {
+      event.preventDefault();
+      box.value = state?.log.findLast((entry) => entry.who === "you")?.text ?? "";
+      fit();
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      const command = list[marked];
+      if (command) run(command);
+      else void say(box.value);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!part("pop").hidden) closePop();
+    else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
+    else if (open.what !== "nothing") shell.close();
+  });
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (event.target instanceof Node && !part("pop").contains(event.target)) closePop();
+    },
+    true
+  );
+  part("workers").addEventListener("click", showWorkers);
+  part("peek").addEventListener("click", () => shell.close());
+  part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell.tell));
+  follow(
+    (now) => {
+      const first = state === null;
+      state = now;
+      if (part("notice").dataset.lost) {
+        delete part("notice").dataset.lost;
+        shell.tell("");
+      }
+      render();
+      sendIfWhole();
+      if (first) box.focus();
+    },
+    () => {
+      part("notice").dataset.lost = "yes";
+      shell.tell("VEGA does not answer. This window waits for it.");
+    }
+  );
+})();

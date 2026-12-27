@@ -35,10 +35,7 @@ impl Reply {
 }
 
 fn said(who: Who, text: &str) -> Arc<Entry> {
-    Arc::new(Entry {
-        who,
-        text: text.to_owned(),
-    })
+    Arc::new(Entry::new(who, text.to_owned()))
 }
 
 fn showing(log: Vec<Arc<Entry>>, busy: bool) -> View {
