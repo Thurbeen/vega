@@ -1,4 +1,4 @@
-import type { Block, Change, State } from "./types.ts";
+import type { Block, Change, Plan, State } from "./types.ts";
 
 export type Action =
   | { op: "say"; text: string }
@@ -6,9 +6,9 @@ export type Action =
   | { op: "raw"; why: string }
   | { op: "decide"; id: string; verdict: "once" | "always" | "deny" }
   | { op: "answer"; id: string; answers: { picked: string[]; typed: string }[] | null }
-  | { op: "pick"; plan: string; item: string; key: string }
-  | { op: "own"; plan: string; item: string; text: string }
-  | { op: "send"; plan: string; answers: Record<string, string> }
+  | { op: "pick"; plan: string; version: string; item: string; key: string }
+  | { op: "own"; plan: string; version: string; item: string; text: string }
+  | { op: "send"; plan: string; version: string; answers: Record<string, string> }
   | { op: "aside"; ended: string };
 
 export async function act(action: Action): Promise<string> {
@@ -24,13 +24,21 @@ export async function act(action: Action): Promise<string> {
   }
 }
 
-export async function blocks(route: string): Promise<Block[] | null> {
+async function read<T>(route: string): Promise<T | null> {
   try {
     const answer = await fetch(route);
-    return answer.ok ? ((await answer.json()) as { blocks: Block[] }).blocks : null;
+    return answer.ok ? ((await answer.json()) as T) : null;
   } catch {
     return null;
   }
+}
+
+export async function blocks(route: string): Promise<Block[] | null> {
+  return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
+}
+
+export async function planNow(key: string): Promise<Plan | undefined> {
+  return (await read<State>("state"))?.plans.find((plan) => plan.key === key);
 }
 
 export function follow(seen: (state: State) => void, lost: () => void): void {

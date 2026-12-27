@@ -9,7 +9,7 @@ use vega::web::{self, Act, Hub, Limits, Refusal, Window};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const JSON: (&str, &str) = ("Content-Type", "application/json");
-const PICK: &str = r#"{"op":"pick","plan":"p","item":"i","key":"A"}"#;
+const PICK: &str = r#"{"op":"pick","plan":"p","version":"v","item":"i","key":"A"}"#;
 
 type Headers<'a> = Vec<(&'a str, &'a str)>;
 
@@ -478,7 +478,7 @@ fn a_refused_request_changes_nothing() {
     );
     s.ask("GET", &format!("{act}?op=pick&item=i&key=A"), &[], "");
     assert_eq!(
-        s.act(r#"{"op":"pick","plan":"p","item":"i","key":"Z"}"#)
+        s.act(r#"{"op":"pick","plan":"p","version":"v","item":"i","key":"Z"}"#)
             .status,
         409
     );

@@ -19,6 +19,8 @@ impl From<Refused> for Refusal {
     }
 }
 
+type Asked<'a> = (&'a str, &'a str);
+
 impl Desk {
     pub(super) fn on_board(&mut self, loaded: Result<Loaded, String>) {
         let loaded = match loaded {
@@ -53,26 +55,39 @@ impl Desk {
         }
     }
 
-    fn review(&mut self, plan: &str) -> Result<&mut Review, Refusal> {
-        self.reviews.get_mut(plan).ok_or_else(|| Refusal {
+    fn review(&mut self, (plan, version): Asked<'_>) -> Result<&mut Review, Refusal> {
+        let review = self.reviews.get_mut(plan).ok_or_else(|| Refusal {
             status: 404,
             why: "this question is no longer open".to_owned(),
-        })
+        })?;
+        review.shown_as(version)?;
+        Ok(review)
     }
 
-    pub(super) fn pick(&mut self, plan: &str, item: &str, key: &str) -> Result<(), Refusal> {
+    pub(super) fn pick(&mut self, plan: Asked<'_>, item: &str, key: &str) -> Result<(), Refusal> {
         Ok(self.review(plan)?.pick(item, key)?)
     }
 
-    pub(super) fn own_words(&mut self, plan: &str, item: &str, text: &str) -> Result<(), Refusal> {
+    pub(super) fn own_words(
+        &mut self,
+        plan: Asked<'_>,
+        item: &str,
+        text: &str,
+    ) -> Result<(), Refusal> {
         Ok(self.review(plan)?.answer_in_own_words(item, text)?)
     }
 
-    pub(super) fn send(&mut self, plan: String, shown: &BTreeMap<String, String>, done: Done) {
+    pub(super) fn send(
+        &mut self,
+        plan: String,
+        version: &str,
+        shown: &BTreeMap<String, String>,
+        done: Done,
+    ) {
         if self.raw {
             return self.out.push(Effect::Reply(done, Err(conflict(OPEN))));
         }
-        let ready = self.review(&plan).and_then(|review| {
+        let ready = self.review((&plan, version)).and_then(|review| {
             let outgoing = review.send(shown)?;
             Ok((review.state().task.clone(), outgoing))
         });
@@ -113,11 +128,13 @@ impl Desk {
         let view = |key: &String| {
             let review = self.reviews.get(key)?;
             let state = review.state();
-            Some(json!({"key": key, "holds": self.held_up_by(&state.task),
+            Some(
+                json!({"key": key, "version": state.version, "intro": state.intro, "holds": self.held_up_by(&state.task),
                 "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
                 "items": state.items, "picks": review.picks(), "own": review.own_words(),
-                "sending": review.sending()}))
+                "sending": review.sending()}),
+            )
         };
         let mut waiting: Vec<Value> = self.arrived.iter().filter_map(view).collect();
         waiting.sort_by_key(|plan| Reverse(plan["holds"].as_u64()));

@@ -59,14 +59,19 @@ a plan     it fills the window, each decision at its place in the text;
 ```
 
 - The question that holds up the most workers comes first: the worker that
-  asked, plus its own workers that have not ended. After that, the oldest.
+  asked, plus its own workers that have not ended. After that, the one that
+  reached VEGA first; Fleet's declarations carry no time. While
+  your pointer or your typing is on a card, it stays, and what arrives is a line
+  below it.
   Fleet has no link that says one Task waits for another.
 - Plans and decisions are read as [decisions.md](decisions.md) describes, so any
   worker, and any tool, can write them.
 - `/` lists the commands the agent offers. `/raw` opens
-  [Claude's own screen](#claudes-own-screen); a reason after it is kept in Fleet
-  as a Comment on VEGA's Task.
-- Text you have not sent is lost when VEGA restarts; answers you picked are too.
+  [Claude's own screen](#claudes-own-screen). A reason after it, as in
+  `/raw to paste a picture`, is kept in Fleet as a Comment on VEGA's Task.
+- Text you have not sent is lost when VEGA restarts. Answers you gave to a plan
+  and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
+  until the question changes.
 
 ## The window's address
 
@@ -252,7 +257,7 @@ so `cargo build` needs no Node; CI refuses a bundle that is not fresh. The
 desktop shell is a workspace of its own, tested on a virtual screen:
 
 ```sh
-(cd crates/vega/page && pnpm install && pnpm check && pnpm build)
+(cd crates/vega/page && pnpm install && pnpm check && pnpm build && pnpm test)
 (cd window && cargo clippy --all-targets -- -D warnings && xvfb-run -a cargo test)
 ```
 

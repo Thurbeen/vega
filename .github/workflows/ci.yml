@@ -47,6 +47,7 @@ jobs:
             window:
               - 'window/**'
               - 'crates/**'
+              - 'Cargo.toml'
               - 'rust-toolchain.toml'
               - '.github/workflows/ci.yml'
             package:
@@ -133,14 +134,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.14.0
-      - name: The page is checked, and its bundle is the one committed
+      - name: The page is checked and driven, and its bundle is the one committed
         working-directory: crates/vega/page
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
         run: |
           npm install --global pnpm@11.24.0
           pnpm install --frozen-lockfile
           pnpm check
           pnpm build
           git diff --exit-code -- built
+          pnpm test
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: window/Cargo.toml
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: 1.100.1

@@ -148,6 +148,7 @@ struct Reader<'a> {
     pictures: Vec<String>,
     decisions: Vec<QItem>,
     taken: BTreeSet<String>,
+    plan: bool,
 }
 
 impl Reader<'_> {
@@ -238,7 +239,7 @@ impl Reader<'_> {
                 nodes: flow_nodes(&text),
             };
         }
-        if lang == "decision" {
+        if self.plan && lang == "decision" {
             let item = plan::decision(&text)
                 .filter(|item| self.taken.insert(item.id.clone()))
                 .unwrap_or_else(|| self.unreadable(&text));
@@ -288,7 +289,7 @@ fn flow_nodes(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn read(markdown: &str) -> (Gathered, Reader<'_>) {
+fn read(markdown: &str, plan: bool) -> (Gathered, Reader<'_>) {
     let mut reader = Reader {
         events: Parser::new_ext(
             markdown,
@@ -297,19 +298,27 @@ fn read(markdown: &str) -> (Gathered, Reader<'_>) {
         pictures: Vec::new(),
         decisions: Vec::new(),
         taken: BTreeSet::new(),
+        plan,
     };
     let gathered = reader.gather(0);
     (gathered, reader)
 }
 
-pub fn parse(markdown: &str) -> Document {
-    let (gathered, reader) = read(markdown);
+fn document((gathered, reader): (Gathered, Reader<'_>)) -> Document {
     Document {
         blocks: gathered.whole(),
         decisions: reader.decisions,
     }
 }
 
+pub fn parse(markdown: &str) -> Document {
+    document(read(markdown, false))
+}
+
+pub fn parse_plan(markdown: &str) -> Document {
+    document(read(markdown, true))
+}
+
 pub fn pictures(markdown: &str) -> Vec<String> {
-    read(markdown).1.pictures
+    read(markdown, false).1.pictures
 }

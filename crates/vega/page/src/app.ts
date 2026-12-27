@@ -1,5 +1,5 @@
-import { answer, count, type Desk, isReview, send, waiting, whole } from "./cards.ts";
-import { type Command, commands, matching } from "./commands.ts";
+import { answer, count, type Desk, waiting } from "./cards.ts";
+import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { drawReview, forget, goTo, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
@@ -13,11 +13,11 @@ const box = part<HTMLTextAreaElement>("box");
 let state: State | null = null;
 let open: Open = { what: "nothing" };
 let top: string | null = null;
+let shownFirst: string | null = null;
 let all = false;
 let pasted: string[] = [];
 let picked = 0;
 let known: Set<string> | null = null;
-let sendWhenWhole: string | null = null;
 
 const OWN: Command[] = [{ name: "raw", about: "open this conversation in Claude's own screen", run: askWhy }];
 
@@ -45,11 +45,7 @@ const shell: Shell & Desk = {
     notice.textContent = why;
     notice.hidden = !why;
   },
-  answered(plan, item) {
-    if (isReview(plan)) return moveOn(plan, item);
-    sendWhenWhole = plan.key;
-    sendIfWhole();
-  },
+  next: moveOn,
   redraw: () => render(true),
   pop(...children) {
     const pop = part("pop");
@@ -70,27 +66,21 @@ function moveOn(shown: Plan, item: Decision): void {
   render(true);
 }
 
-function sendIfWhole(): void {
-  const plan = state?.plans.find((one) => one.key === sendWhenWhole);
-  if (!plan || plan.sending || !whole(plan)) return;
-  sendWhenWhole = null;
-  void send(plan, shell);
-}
-
 function closePop(): void {
   part("pop").hidden = true;
 }
 
-function askWhy(): void {
-  const go = (why: string) => () => {
+function askWhy(said: string): void {
+  const leave = (why: string) => {
     closePop();
     void act({ op: "raw", why }).then(shell.tell);
   };
+  if (said) return leave(said);
   shell.pop(
     h("b", {}, "What do you miss here?"),
     h("small", { class: "dim" }, "The answer is kept in Fleet, on VEGA's own Task. Then Claude's own screen opens in its terminal."),
     ...["typing", "reading", "something else"].map((why) =>
-      button("entry", go(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1))),
+      button("entry", () => leave(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1))),
     ),
   );
 }
@@ -130,7 +120,9 @@ function showWorkers(): void {
 function drawDock(): void {
   if (!state) return;
   const wait = waiting(state, shell);
-  const first = wait.find((one) => one.key === top) ?? wait[0];
+  const inUse = part("dock").matches(":hover, :focus-within");
+  const first = wait.find((one) => one.key === top) ?? (inUse ? wait.find((one) => one.key === shownFirst) : undefined) ?? wait[0];
+  shownFirst = first?.key ?? null;
   const rest = wait.filter((one) => one !== first);
   const shown = all ? rest : rest.slice(0, ROWS);
   const before = known;
@@ -185,6 +177,7 @@ function drawUnder(): void {
   part("under").hidden = !said;
   part("working").textContent = said;
   part("stop").hidden = !state.busy;
+  part("stop").textContent = open.what === "nothing" ? "Stop · Esc" : "Stop";
 }
 
 function drawChips(): void {
@@ -223,7 +216,7 @@ function drawSlash(): void {
 function run(command: Command): void {
   if (command.run) {
     empty();
-    command.run();
+    command.run("");
   } else {
     void say(`/${command.name}`);
   }
@@ -280,15 +273,20 @@ box.addEventListener("keydown", (event) => {
   } else if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     const command = list[marked];
+    const [ours, said] = ownCommand(OWN, box.value);
     if (command) run(command);
+    else if (ours) {
+      empty();
+      ours(said);
+    }
     else void say(box.value);
   }
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
-  else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
   else if (open.what !== "nothing") shell.close();
+  else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
 });
 document.addEventListener(
   "click",
@@ -310,7 +308,6 @@ follow(
       shell.tell("");
     }
     render();
-    sendIfWhole();
     if (first) box.focus();
   },
   () => {

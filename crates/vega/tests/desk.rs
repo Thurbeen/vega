@@ -738,25 +738,38 @@ fn a_plan(revision: u64) -> Msg {
                 revision,
                 blocks: markdown::parse("# Export plan\n").blocks,
                 items: vec![item("queue"), item("name")],
+                ..State::default()
             },
         }],
     }))
 }
 
+fn shown_version(desk: &Desk) -> String {
+    let view = desk.view().rest;
+    let version = view["plans"][0]["version"].as_str().unwrap_or_default();
+    version.to_owned()
+}
+
 fn pick(desk: &mut Desk, item: &str, key: &str) -> Answered {
-    let (plan, item, key) = ("k".to_owned(), item.to_owned(), key.to_owned());
-    act(desk, Action::Pick { plan, item, key })
+    let action = Action::Pick {
+        plan: "k".to_owned(),
+        version: shown_version(desk),
+        item: item.to_owned(),
+        key: key.to_owned(),
+    };
+    act(desk, action)
 }
 
 fn send(desk: &mut Desk, shown: &[(&str, &str)]) -> (Vec<Effect>, Receiver<Answered>) {
     let owned = |(k, v): &(&str, &str)| ((*k).to_owned(), (*v).to_owned());
     let answers: BTreeMap<String, String> = shown.iter().map(owned).collect();
     let (tx, waits) = mpsc::channel();
-    let plan = "k".to_owned();
-    (
-        desk.update(Msg::Act(Action::Send { plan, answers }, tx)),
-        waits,
-    )
+    let action = Action::Send {
+        plan: "k".to_owned(),
+        version: shown_version(desk),
+        answers,
+    };
+    (desk.update(Msg::Act(action, tx)), waits)
 }
 
 #[test]

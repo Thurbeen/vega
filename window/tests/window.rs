@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -19,7 +20,7 @@ struct Served {
     asked: Arc<Mutex<Vec<String>>>,
 }
 
-fn serve() -> Served {
+fn serve(status: &'static str) -> Served {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = listener.local_addr().expect("an address").port();
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -40,7 +41,7 @@ fn serve() -> Served {
             let body = PAGE.replace("PORT", &port.to_string());
             let _ = write!(
                 &stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             );
         }
@@ -94,17 +95,44 @@ fn the_window_follows_vega_and_leaves_it_for_nothing_else() {
     let home = tempfile::tempdir().expect("a home");
     let address = home.path().join("window-url");
     let mut window = open(home.path());
-    let first = serve();
+    let first = serve("200 OK");
     fs::write(&address, format!("{}\n", first.url)).expect("the address");
     first.until("/s/token/webrtc-undefined");
     thread::sleep(TIME_TO_ESCAPE);
     assert!(!first.asked().contains(&"/outside".to_owned()));
 
-    let second = serve();
+    let second = serve("200 OK");
     fs::write(&address, &second.url).expect("VEGA started again");
     second.until("/s/token/");
     let ended = window.0.try_wait().expect("the window is followed");
     assert!(ended.is_none(), "{ended:?}");
+}
+
+#[test]
+fn another_program_on_the_old_address_is_not_vega_and_vega_is_woken() {
+    let home = tempfile::tempdir().expect("a home");
+    let stranger = serve("404 Not Found");
+    fs::write(home.path().join("window-url"), &stranger.url).expect("the old address");
+    let woken = home.path().join("woken");
+    let fleet = home.path().join("no-fleet");
+    let script = format!("#!/bin/sh\necho \"$@\" > {}\n", woken.display());
+    fs::write(&fleet, script).expect("a stand-in for Fleet");
+    fs::set_permissions(&fleet, fs::Permissions::from_mode(0o700)).expect("it may run");
+    let _window = open(home.path());
+    let start = Instant::now();
+    while !fs::read_to_string(&woken).is_ok_and(|asked| asked.ends_with('\n')) {
+        assert!(start.elapsed() < PATIENCE, "Fleet was not asked");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let asked = fs::read_to_string(&woken).expect("what Fleet was asked");
+    assert_eq!(asked, "attach vega --wake --json\n");
+    thread::sleep(TIME_TO_ESCAPE);
+    let shown = |path: &String| path.contains("webrtc");
+    assert!(
+        !stranger.asked().iter().any(shown),
+        "{:?}",
+        stranger.asked()
+    );
 }
 
 #[test]

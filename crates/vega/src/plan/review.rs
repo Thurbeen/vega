@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use super::{QItem, named, place};
 use crate::markdown::Block;
@@ -15,9 +17,11 @@ pub const WHOLE_QUESTION: &str = "answer";
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
+    pub version: String,
     pub task: String,
     pub question: String,
     pub title: String,
+    pub intro: String,
     pub artifact: String,
     pub revision: u64,
     pub blocks: Vec<Block>,
@@ -40,6 +44,8 @@ pub enum Refused {
     StillOpen,
     #[error("the answers shown are not the answers kept: look again, then send")]
     NotAsShown,
+    #[error("the question has changed: look again, then answer")]
+    Changed,
     #[error("the answers are on their way to the worker")]
     Sending,
 }
@@ -47,10 +53,15 @@ pub enum Refused {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Draft {
-    question: String,
-    revision: u64,
+    version: String,
     picks: BTreeMap<String, String>,
     own: BTreeMap<String, String>,
+}
+
+fn version_of(state: &State) -> String {
+    let asked = json!([state.question, state.revision, state.intro, state.items]);
+    let sum = Sha256::digest(asked.to_string().as_bytes());
+    sum[..12].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[derive(Debug)]
@@ -66,6 +77,7 @@ impl Review {
     pub fn new(mut state: State, draft: Option<&Path>) -> Self {
         state.items = named(std::mem::take(&mut state.items));
         state.blocks = place(std::mem::take(&mut state.blocks), &state.items);
+        state.version = version_of(&state);
         let mut review = Self {
             state: Arc::new(state),
             picks: BTreeMap::new(),
@@ -80,7 +92,7 @@ impl Review {
     }
 
     fn restore(&mut self, saved: Draft) {
-        if saved.question != self.state.question || saved.revision != self.state.revision {
+        if saved.version != self.state.version {
             return;
         }
         for (item, key) in saved.picks {
@@ -88,6 +100,14 @@ impl Review {
         }
         for (item, text) in saved.own {
             let _ = self.say(&item, &text);
+        }
+    }
+
+    pub fn shown_as(&self, version: &str) -> Result<(), Refused> {
+        if self.state.version == version {
+            Ok(())
+        } else {
+            Err(Refused::Changed)
         }
     }
 
@@ -167,8 +187,7 @@ impl Review {
             let _ = save(
                 draft,
                 &Draft {
-                    question: self.state.question.clone(),
-                    revision: self.state.revision,
+                    version: self.state.version.clone(),
                     picks: self.picks.clone(),
                     own: self.own.clone(),
                 },
@@ -201,13 +220,16 @@ impl Review {
 
     fn lines(&self) -> String {
         let answers = self.answers();
+        let alone = self.state.items.len() == 1;
         let line = |item: &QItem| {
             let answer = answers.get(&item.id)?;
-            Some(if item.id == WHOLE_QUESTION && item.options.is_empty() {
-                answer.clone()
-            } else {
-                format!("{}: {answer}", item.id)
-            })
+            Some(
+                if alone && item.id == WHOLE_QUESTION && item.options.is_empty() {
+                    answer.clone()
+                } else {
+                    format!("{}: {answer}", item.id)
+                },
+            )
         };
         let lines: Vec<String> = self.state.items.iter().filter_map(line).collect();
         lines.join("\n")

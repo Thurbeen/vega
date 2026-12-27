@@ -1,15 +1,16 @@
 import { button, h } from "./dom.ts";
-import { act } from "./server.ts";
+import { act, planNow } from "./server.ts";
 import type { AgentQuestion, Decision, Ended, Permission, Plan, State } from "./types.ts";
 
 const drafts = new Map<string, string>();
 const chosen = new Map<string, string[][]>();
+const onTheirWay = new Set<string>();
 const SHORT = 3;
 
 export interface Desk {
   open(plan: Plan): void;
   tell(why: string): void;
-  answered(plan: Plan, item: Decision): void;
+  next(plan: Plan, item: Decision): void;
   redraw(): void;
 }
 
@@ -29,14 +30,26 @@ export function name(item: Decision): string {
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
+function given(answers: Record<string, string>, item: Decision): string | undefined {
+  return Object.hasOwn(answers, item.id) ? answers[item.id] : undefined;
+}
+
+export function ownWordsOf(plan: Plan, item: Decision): string | undefined {
+  return given(plan.own, item);
+}
+
+export function pickOf(plan: Plan, item: Decision): string | undefined {
+  return given(plan.picks, item);
+}
+
 export function answer(plan: Plan, item: Decision): string | null {
-  return plan.own[item.id] ?? plan.picks[item.id] ?? null;
+  return ownWordsOf(plan, item) ?? pickOf(plan, item) ?? null;
 }
 
 export function answerInWords(plan: Plan, item: Decision): string {
-  const own = plan.own[item.id];
+  const own = ownWordsOf(plan, item);
   if (own) return `“${own}”`;
-  const picked = item.options.find((option) => option.key === plan.picks[item.id]);
+  const picked = item.options.find((option) => option.key === pickOf(plan, item));
   return picked ? `${picked.key} · ${picked.label}` : "";
 }
 
@@ -52,7 +65,7 @@ export function isReview(plan: Plan): boolean {
   return plan.artifact !== "" || plan.items.length > SHORT;
 }
 
-function ownWords(key: string, send: (text: string) => void): HTMLInputElement {
+function ownWords(key: string, send: (text: string) => Promise<boolean>): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
     type: "text",
@@ -65,8 +78,11 @@ function ownWords(key: string, send: (text: string) => void): HTMLInputElement {
       const { key: pressed, isComposing } = event as KeyboardEvent;
       if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
       event.preventDefault();
-      send(input.value);
+      const text = input.value;
       drafts.delete(key);
+      void send(text).then((sent) => {
+        if (!sent) drafts.set(key, text);
+      });
     },
   });
   input.value = drafts.get(key) ?? "";
@@ -76,7 +92,9 @@ function ownWords(key: string, send: (text: string) => void): HTMLInputElement {
 function option(key: string, on: boolean, recommended: boolean, label: string, then: string, pick: () => void) {
   return button(
     `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
-    pick,
+    (event) => {
+      if (event.detail <= 1) pick();
+    },
     h("b", {}, key),
     h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
     then && h("span", { class: "then" }, then),
@@ -92,22 +110,30 @@ function from(task: string, repository: string): string {
 }
 
 export async function send(plan: Plan, desk: Desk): Promise<boolean> {
-  const why = await act({ op: "send", plan: plan.key, answers: answers(plan) });
+  const why = await act({ op: "send", plan: plan.key, version: plan.version, answers: answers(plan) });
   desk.tell(why);
   return !why;
 }
 
-async function settle(plan: Plan, item: Decision, how: { key: string } | { text: string }, desk: Desk): Promise<void> {
-  const why =
-    "key" in how
-      ? await act({ op: "pick", plan: plan.key, item: item.id, key: how.key })
-      : await act({ op: "own", plan: plan.key, item: item.id, text: how.text });
+async function sendIfWhole(plan: Plan, desk: Desk): Promise<void> {
+  const now = await planNow(plan.key);
+  if (now && whole(now) && !now.sending) await send(now, desk);
+}
+
+async function settle(plan: Plan, item: Decision, how: { key: string } | { text: string }, desk: Desk): Promise<boolean> {
+  const about = { plan: plan.key, version: plan.version, item: item.id };
+  onTheirWay.add(plan.key);
+  const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
   desk.tell(why);
-  if (!why) desk.answered(plan, item);
+  if (!why && isReview(plan)) desk.next(plan, item);
+  else if (!why) await sendIfWhole(plan, desk);
+  onTheirWay.delete(plan.key);
+  desk.redraw();
+  return !why;
 }
 
 export function decisionCard(plan: Plan, item: Decision, place: string, desk: Desk): HTMLElement {
-  const picked = plan.picks[item.id];
+  const picked = pickOf(plan, item);
   const said = answerInWords(plan, item);
   const card = h(
     "div",
@@ -120,7 +146,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
       ),
     ),
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-    ownWords(`${plan.key}/${item.id}`, (text) => void settle(plan, item, { text }, desk)),
+    ownWords(`${plan.key}/${item.id}`, (text) => settle(plan, item, { text }, desk)),
     said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
   );
   if (plan.sending) card.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input").forEach((e) => (e.disabled = true));
@@ -135,6 +161,7 @@ function planCard(plan: Plan, desk: Desk): HTMLElement {
     { class: "dec" },
     head(from(plan.task, plan.repository), plan.holds),
     h("div", { class: "q" }, `A plan to review: ${plan.title}`),
+    plan.intro && h("div", { class: "intro" }, plan.intro),
     button("opt go", () => desk.open(plan), `Review the plan · ${count(plan.items.length, "decision")}${left}`),
   );
 }
@@ -144,9 +171,16 @@ export function count(n: number, one: string): string {
 }
 
 function smallCard(plan: Plan, desk: Desk): HTMLElement {
-  const [only] = plan.items;
-  if (only && plan.items.length === 1) return decisionCard(plan, only, "", desk);
-  return h("div", {}, ...plan.items.map((item) => decisionCard(plan, item, `${from(plan.task, plan.repository)} · ${name(item)}`, desk)));
+  const alone = plan.items.length === 1;
+  const place = (item: Decision) => (alone ? "" : `${from(plan.task, plan.repository)} · ${name(item)}`);
+  const unsent = whole(plan) && !plan.sending && !onTheirWay.has(plan.key);
+  return h(
+    "div",
+    {},
+    plan.intro && h("div", { class: "intro" }, plan.intro),
+    ...plan.items.map((item) => decisionCard(plan, item, place(item), desk)),
+    unsent && button("opt go", () => void send(plan, desk), alone ? "Send the answer" : "Send the answers"),
+  );
 }
 
 function permissionCard(ask: Permission, desk: Desk): HTMLElement {
@@ -170,10 +204,12 @@ function questionCard(request: AgentQuestion, desk: Desk): HTMLElement {
   const typed = (at: number) => drafts.get(`${request.id}/${at}`)?.trim() ?? "";
   const ready = () => request.asks.every((_, at) => picks[at]?.length || typed(at));
   const simple = request.asks.length === 1 && !request.asks[0]?.several;
-  const reply = (declined: boolean) => {
-    if (!declined && !ready()) return desk.tell("A question has no answer yet.");
+  const reply = async (declined: boolean): Promise<boolean> => {
+    const open = !declined && !ready();
     const all = request.asks.map((_, at) => ({ picked: picks[at] ?? [], typed: typed(at) }));
-    void act({ op: "answer", id: request.id, answers: declined ? null : all }).then((why) => desk.tell(why));
+    const why = open ? "A question has no answer yet." : await act({ op: "answer", id: request.id, answers: declined ? null : all });
+    desk.tell(why);
+    return !why;
   };
   return h(
     "div",
@@ -187,18 +223,20 @@ function questionCard(request: AgentQuestion, desk: Desk): HTMLElement {
           const others = ask.several ? before.filter((label) => label !== o.label) : [];
           picks[at] = before.includes(o.label) && ask.several ? others : [...others, o.label];
           if (!ask.several) drafts.delete(`${request.id}/${at}`);
-          if (simple) reply(false);
+          if (simple) void reply(false);
           else desk.redraw();
         }),
       ),
-      ownWords(`${request.id}/${at}`, (text) => {
+      ownWords(`${request.id}/${at}`, async (text) => {
         drafts.set(`${request.id}/${at}`, text);
         if (!ask.several) picks[at] = [];
-        if (ready()) reply(false);
+        if (ready()) return reply(false);
+        desk.redraw();
+        return false;
       }),
     ]),
-    !simple && button("opt go", () => reply(false), "Answer"),
-    button("link", () => reply(true), "Do not answer"),
+    !simple && button("opt go", () => void reply(false), "Answer"),
+    button("link", () => void reply(true), "Do not answer"),
   );
 }
 

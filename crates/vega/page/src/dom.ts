@@ -16,8 +16,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
-export function button(kind: string, act: () => void, ...children: Child[]): HTMLButtonElement {
-  return h("button", { type: "button", class: kind, click: act }, ...children);
+export function button(kind: string, act: (event: UIEvent) => void, ...children: Child[]): HTMLButtonElement {
+  return h("button", { type: "button", class: kind, click: (event) => act(event as UIEvent) }, ...children);
 }
 
 export function part<T extends HTMLElement = HTMLElement>(id: string): T {

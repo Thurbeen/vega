@@ -156,10 +156,11 @@ impl Reader {
         }
     }
 
-    fn opened(&self, task: &Task, question: &Decl) -> Option<Opened> {
+    fn opened(&self, task: &Task, question: &Decl, before: &[Opened]) -> Option<Opened> {
         if task.altered || question.altered || !sendable(&question.id) {
             return None;
         }
+        let key = key(task, &question.id);
         let mut state = State {
             task: task.name().to_owned(),
             question: question.id.clone(),
@@ -173,18 +174,21 @@ impl Reader {
             state.revision = artifact.revision;
             let copy = self.store.keep(&self.client, task, artifact);
             if matches!(copy, Err(pages::Error::Unsettled)) {
-                return None;
+                return before.iter().find(|opened| opened.key == key).cloned();
             }
             let raw = copy
                 .ok()
                 .filter(crate::pages::Copy::markdown)
                 .and_then(|copy| crate::web::plain_file(&copy.main, crate::web::DOCUMENT_LIMIT));
             if let Some(raw) = raw {
-                let plan = markdown::parse(&clean_typed(&String::from_utf8_lossy(&raw)));
+                let raw = clean_typed(&String::from_utf8_lossy(&raw));
+                let plan = if artifact.questions.first() == Some(&question.id) {
+                    markdown::parse_plan(&raw)
+                } else {
+                    markdown::parse(&raw)
+                };
                 state.blocks = plan.blocks;
-                if artifact.questions.first() == Some(&question.id) {
-                    own = plan.decisions;
-                }
+                own = plan.decisions;
             }
         }
         let asked = clean_typed(&question.text);
@@ -192,13 +196,11 @@ impl Reader {
             state.blocks = markdown::parse(&asked).blocks;
         }
         state.items = decisions(question, own);
-        Some(Opened {
-            key: key(task, &question.id),
-            state,
-        })
+        state.intro = plan::around(&asked, &state.items);
+        Some(Opened { key, state })
     }
 
-    pub fn read(&self, board: Board) -> Loaded {
+    pub fn read(&self, board: Board, before: &[Opened]) -> Loaded {
         let mut artifacts = Vec::new();
         for task in &board.workers {
             let latest = task.artifacts().into_iter().filter(|d| !d.altered);
@@ -208,7 +210,7 @@ impl Reader {
             .workers
             .iter()
             .flat_map(|task| task.open_questions().into_iter().map(move |q| (task, q)))
-            .filter_map(|(task, question)| self.opened(task, question))
+            .filter_map(|(task, question)| self.opened(task, question, before))
             .collect();
         Loaded {
             board,
@@ -329,7 +331,7 @@ fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded,
             }
             (Err(RecvTimeoutError::Disconnected), _) => return,
         };
-        let loaded = reader.read(board);
+        let loaded = reader.read(board, last.as_ref().map_or(&[], |last| &last.plans));
         look_again = Instant::now() + AGAIN;
         let news = trouble.take().is_some() || last.as_ref() != Some(&loaded);
         if news && !tell(Ok(loaded.clone())) {

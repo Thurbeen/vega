@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -43,7 +44,7 @@ fn may_show(url: &Url) -> bool {
 }
 
 fn open_outside(url: &Url) {
-    if matches!(url.scheme(), "http" | "https") && !is_vega(url) {
+    if matches!(url.scheme(), "http" | "https") {
         let _ = Command::new(OPENER).arg(url.as_str()).spawn();
     }
 }
@@ -51,9 +52,26 @@ fn open_outside(url: &Url) {
 fn address(file: &Path) -> Option<Url> {
     let written = std::fs::read_to_string(file).ok()?;
     let url = Url::parse(written.trim()).ok().filter(is_vega)?;
-    let at = SocketAddr::from(([127, 0, 0, 1], url.port()?));
-    TcpStream::connect_timeout(&at, ANSWERS_WITHIN).ok()?;
-    Some(url)
+    serves(&url).then_some(url)
+}
+
+fn serves(url: &Url) -> bool {
+    let answer = || -> Option<[u8; 12]> {
+        let port = url.port()?;
+        let at = SocketAddr::from(([127, 0, 0, 1], port));
+        let mut stream = TcpStream::connect_timeout(&at, ANSWERS_WITHIN).ok()?;
+        stream.set_read_timeout(Some(ANSWERS_WITHIN)).ok()?;
+        let path = url.path();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .ok()?;
+        let mut status = [0; 12];
+        stream.read_exact(&mut status).ok()?;
+        Some(status)
+    };
+    answer().is_some_and(|status| &status == b"HTTP/1.1 200")
 }
 
 fn wake(task: &str) -> Result<(), String> {
@@ -81,7 +99,7 @@ fn explain(window: &WebviewWindow, why: &str) {
     if let Ok(mut page) = window.url()
         && !is_vega(&page)
     {
-        page.set_fragment(Some(why));
+        page.set_fragment(Some(&why.replace('%', "%25")));
         let _ = window.navigate(page);
     }
 }

@@ -38,10 +38,12 @@ export interface Decision {
 
 export interface Plan {
   key: string;
+  version: string;
   task: string;
   repository: string;
   holds: number;
   title: string;
+  intro: string;
   artifact: string;
   revision: number;
   items: Decision[];

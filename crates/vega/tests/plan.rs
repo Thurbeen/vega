@@ -188,7 +188,7 @@ After it.
 
 #[test]
 fn a_decision_block_is_a_decision_at_its_passage() {
-    let read = markdown::parse(DECIDED);
+    let read = markdown::parse_plan(DECIDED);
     assert_eq!(kinds(&read.blocks), "heading para decision para");
     let decision = &read.decisions[0];
     assert_eq!(decision.id, "large-exports");
@@ -200,7 +200,7 @@ fn a_decision_block_is_a_decision_at_its_passage() {
 #[test]
 fn a_block_that_cannot_be_read_is_still_asked_and_answered_in_words() {
     let twice = format!("{DECIDED}\n{DECIDED}");
-    let read = markdown::parse(&twice);
+    let read = markdown::parse_plan(&twice);
     let ids: Vec<&str> = read.decisions.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(ids, ["large-exports", "unreadable-2"]);
     assert_eq!(
@@ -214,7 +214,7 @@ fn a_block_that_cannot_be_read_is_still_asked_and_answered_in_words() {
         r#"{"id": "two words", "question": "Q?"}"#,
         r#"{"id": "q", "question": "Q?", "options": [{"key": "A", "label": "a"}, {"key": "A", "label": "b"}]}"#,
     ] {
-        let read = markdown::parse(&format!("```decision\n{bad}\n```\n"));
+        let read = markdown::parse_plan(&format!("```decision\n{bad}\n```\n"));
         assert_eq!(kinds(&read.blocks), "decision", "{bad}");
         assert_eq!(read.decisions[0].id, "unreadable-1");
         assert!(read.decisions[0].question.ends_with(bad), "{bad}");
@@ -255,7 +255,7 @@ fn a_decision_that_quotes_nothing_known_stands_at_the_end() {
 
 #[test]
 fn a_block_of_a_decision_nobody_asks_is_not_drawn() {
-    let blocks = markdown::parse(DECIDED).blocks;
+    let blocks = markdown::parse_plan(DECIDED).blocks;
     let placed = plan::place(blocks, &[item("other", "T", "", &[])]);
     assert_eq!(slots(&placed), [(3, "other")]);
 }
@@ -433,17 +433,53 @@ fn a_draft_of_another_revision_or_a_torn_one_is_ignored() {
         fs::write(&draft, saved).expect("the draft is written");
         review(Some(&draft)).answers()
     };
-    let saved = |question: &str, revision: u64, key: &str| {
-        json!({"question": question, "revision": revision, "picks": {"queue": key}}).to_string()
+    let saved =
+        |version: &str, key: &str| json!({"version": version, "picks": {"queue": key}}).to_string();
+    let version = review(None).state().version.clone();
+    assert_eq!(read(&saved(&version, "A")), shown(&[("queue", "A")]));
+    assert!(read(&saved("another", "A")).is_empty());
+    assert!(read(&saved(&version, "Z")).is_empty());
+    assert!(read("{\"version\": \"").is_empty());
+}
+
+#[test]
+fn a_question_whose_options_change_is_another_version() {
+    let asked = |keep: &str, drop: &str| {
+        let text = format!("1. Old table: A {keep}, B {drop}");
+        let items = plan::items_from_text(&text);
+        let state = State {
+            items,
+            ..State::default()
+        };
+        Review::new(state, None).state().version.clone()
     };
+    assert_eq!(asked("keep it", "drop it"), asked("keep it", "drop it"));
+    assert_ne!(asked("keep it", "drop it"), asked("drop it", "keep it"));
+}
+
+#[test]
+fn what_a_question_says_around_its_decisions_is_kept() {
+    let list = "40 of 200 tables moved.\n\n```decisions\n[{\"id\": \"go-on\", \"question\": \"Go on?\"}]\n```\nIt can wait.";
+    let items = plan::decisions(list).expect("a list");
     assert_eq!(
-        read(&saved("gate-approval-g1", 2, "A")),
-        shown(&[("queue", "A")])
+        plan::around(list, &items),
+        "40 of 200 tables moved.\n\nIt can wait."
     );
-    assert!(read(&saved("gate-approval-g1", 1, "A")).is_empty());
-    assert!(read(&saved("another", 2, "A")).is_empty());
-    assert!(read(&saved("gate-approval-g1", 2, "Z")).is_empty());
-    assert!(read("{\"question\": \"gate-approval-g1\", \"revi").is_empty());
+    let numbered = "It failed.\n1. Go on?: A yes, B no";
+    let items = plan::items_from_text(numbered);
+    assert_eq!(plan::around(numbered, &items), "It failed.");
+    let steps = "Done so far:\n1. copied\n2. checked";
+    let one = [item("go-on", "Go on?", "", &[])];
+    assert_eq!(plan::around(steps, &one), steps);
+    let whole = [item(plan::WHOLE_QUESTION, "What now?", "", &[])];
+    assert_eq!(plan::around("What now?", &whole), "");
+}
+
+#[test]
+fn a_decision_block_outside_a_plan_that_asks_stays_code() {
+    let read = markdown::parse(DECIDED);
+    assert_eq!(kinds(&read.blocks), "heading para code para");
+    assert!(read.decisions.is_empty());
 }
 
 #[test]

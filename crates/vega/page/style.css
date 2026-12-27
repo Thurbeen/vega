@@ -77,6 +77,7 @@ figcaption { font-size: 12px; color: var(--muted); }
 .dec .q { font-weight: 650; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dec .code { margin: 0; max-height: 180px; overflow-y: auto; }
 .dec .reason { font-size: 12.5px; color: var(--muted); }
+.intro { margin: 0 0 8px; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .opt { text-align: left; width: 100%; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 1px 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; }
 .opt:hover { border-color: var(--text); }
 .opt b { font-family: var(--display); font-size: 12px; padding-top: 1px; }

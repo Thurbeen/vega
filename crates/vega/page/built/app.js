@@ -12,7 +12,7 @@
     return element;
   }
   function button(kind, act2, ...children) {
-    return h("button", { type: "button", class: kind, click: act2 }, ...children);
+    return h("button", { type: "button", class: kind, click: (event) => act2(event) }, ...children);
   }
   function part(id) {
     const found = document.getElementById(id);
@@ -49,13 +49,19 @@
       return "VEGA does not answer.";
     }
   }
-  async function blocks(route) {
+  async function read(route) {
     try {
       const answer2 = await fetch(route);
-      return answer2.ok ? (await answer2.json()).blocks : null;
+      return answer2.ok ? await answer2.json() : null;
     } catch {
       return null;
     }
+  }
+  async function blocks(route) {
+    return (await read(route))?.blocks ?? null;
+  }
+  async function planNow(key) {
+    return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
   function follow(seen, lost) {
     let state2 = null;
@@ -71,6 +77,7 @@
   // src/cards.ts
   var drafts = /* @__PURE__ */ new Map();
   var chosen = /* @__PURE__ */ new Map();
+  var onTheirWay = /* @__PURE__ */ new Set();
   var SHORT = 3;
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
@@ -79,13 +86,22 @@
     const said = item.id.replace(/[-_.]+/g, " ").trim();
     return said.charAt(0).toUpperCase() + said.slice(1);
   }
+  function given(answers2, item) {
+    return Object.hasOwn(answers2, item.id) ? answers2[item.id] : void 0;
+  }
+  function ownWordsOf(plan, item) {
+    return given(plan.own, item);
+  }
+  function pickOf(plan, item) {
+    return given(plan.picks, item);
+  }
   function answer(plan, item) {
-    return plan.own[item.id] ?? plan.picks[item.id] ?? null;
+    return ownWordsOf(plan, item) ?? pickOf(plan, item) ?? null;
   }
   function answerInWords(plan, item) {
-    const own = plan.own[item.id];
+    const own = ownWordsOf(plan, item);
     if (own) return `“${own}”`;
-    const picked2 = item.options.find((option2) => option2.key === plan.picks[item.id]);
+    const picked2 = item.options.find((option2) => option2.key === pickOf(plan, item));
     return picked2 ? `${picked2.key} · ${picked2.label}` : "";
   }
   function answers(plan) {
@@ -110,8 +126,11 @@
         const { key: pressed, isComposing } = event;
         if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
         event.preventDefault();
-        send2(input.value);
+        const text = input.value;
         drafts.delete(key);
+        void send2(text).then((sent) => {
+          if (!sent) drafts.set(key, text);
+        });
       }
     });
     input.value = drafts.get(key) ?? "";
@@ -120,7 +139,9 @@
   function option(key, on, recommended, label, then, pick) {
     return button(
       `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
-      pick,
+      (event) => {
+        if (event.detail <= 1) pick();
+      },
       h("b", {}, key),
       h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
       then && h("span", { class: "then" }, then)
@@ -133,17 +154,27 @@
     return repository ? `${task} · ${repository}` : task;
   }
   async function send(plan, desk) {
-    const why = await act({ op: "send", plan: plan.key, answers: answers(plan) });
+    const why = await act({ op: "send", plan: plan.key, version: plan.version, answers: answers(plan) });
     desk.tell(why);
     return !why;
   }
+  async function sendIfWhole(plan, desk) {
+    const now = await planNow(plan.key);
+    if (now && whole(now) && !now.sending) await send(now, desk);
+  }
   async function settle(plan, item, how, desk) {
-    const why = "key" in how ? await act({ op: "pick", plan: plan.key, item: item.id, key: how.key }) : await act({ op: "own", plan: plan.key, item: item.id, text: how.text });
+    const about = { plan: plan.key, version: plan.version, item: item.id };
+    onTheirWay.add(plan.key);
+    const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
     desk.tell(why);
-    if (!why) desk.answered(plan, item);
+    if (!why && isReview(plan)) desk.next(plan, item);
+    else if (!why) await sendIfWhole(plan, desk);
+    onTheirWay.delete(plan.key);
+    desk.redraw();
+    return !why;
   }
   function decisionCard(plan, item, place, desk) {
-    const picked2 = plan.picks[item.id];
+    const picked2 = pickOf(plan, item);
     const said = answerInWords(plan, item);
     const card = h(
       "div",
@@ -161,7 +192,7 @@
         )
       ),
       item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-      ownWords(`${plan.key}/${item.id}`, (text) => void settle(plan, item, { text }, desk)),
+      ownWords(`${plan.key}/${item.id}`, (text) => settle(plan, item, { text }, desk)),
       said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`)
     );
     if (plan.sending) card.querySelectorAll("button, input").forEach((e) => e.disabled = true);
@@ -175,6 +206,7 @@
       { class: "dec" },
       head(from(plan.task, plan.repository), plan.holds),
       h("div", { class: "q" }, `A plan to review: ${plan.title}`),
+      plan.intro && h("div", { class: "intro" }, plan.intro),
       button("opt go", () => desk.open(plan), `Review the plan · ${count(plan.items.length, "decision")}${left}`)
     );
   }
@@ -182,9 +214,16 @@
     return `${n} ${one}${n === 1 ? "" : "s"}`;
   }
   function smallCard(plan, desk) {
-    const [only] = plan.items;
-    if (only && plan.items.length === 1) return decisionCard(plan, only, "", desk);
-    return h("div", {}, ...plan.items.map((item) => decisionCard(plan, item, `${from(plan.task, plan.repository)} · ${name(item)}`, desk)));
+    const alone = plan.items.length === 1;
+    const place = (item) => alone ? "" : `${from(plan.task, plan.repository)} · ${name(item)}`;
+    const unsent = whole(plan) && !plan.sending && !onTheirWay.has(plan.key);
+    return h(
+      "div",
+      {},
+      plan.intro && h("div", { class: "intro" }, plan.intro),
+      ...plan.items.map((item) => decisionCard(plan, item, place(item), desk)),
+      unsent && button("opt go", () => void send(plan, desk), alone ? "Send the answer" : "Send the answers")
+    );
   }
   function permissionCard(ask, desk) {
     const decide = (verdict) => () => void act({ op: "decide", id: ask.id, verdict }).then((why) => desk.tell(why));
@@ -205,10 +244,12 @@
     const typed = (at) => drafts.get(`${request.id}/${at}`)?.trim() ?? "";
     const ready = () => request.asks.every((_, at) => picks[at]?.length || typed(at));
     const simple = request.asks.length === 1 && !request.asks[0]?.several;
-    const reply = (declined) => {
-      if (!declined && !ready()) return desk.tell("A question has no answer yet.");
+    const reply = async (declined) => {
+      const open2 = !declined && !ready();
       const all2 = request.asks.map((_, at) => ({ picked: picks[at] ?? [], typed: typed(at) }));
-      void act({ op: "answer", id: request.id, answers: declined ? null : all2 }).then((why) => desk.tell(why));
+      const why = open2 ? "A question has no answer yet." : await act({ op: "answer", id: request.id, answers: declined ? null : all2 });
+      desk.tell(why);
+      return !why;
     };
     return h(
       "div",
@@ -222,18 +263,20 @@
             const others = ask.several ? before.filter((label) => label !== o.label) : [];
             picks[at] = before.includes(o.label) && ask.several ? others : [...others, o.label];
             if (!ask.several) drafts.delete(`${request.id}/${at}`);
-            if (simple) reply(false);
+            if (simple) void reply(false);
             else desk.redraw();
           })
         ),
-        ownWords(`${request.id}/${at}`, (text) => {
+        ownWords(`${request.id}/${at}`, async (text) => {
           drafts.set(`${request.id}/${at}`, text);
           if (!ask.several) picks[at] = [];
-          if (ready()) reply(false);
+          if (ready()) return reply(false);
+          desk.redraw();
+          return false;
         })
       ]),
-      !simple && button("opt go", () => reply(false), "Answer"),
-      button("link", () => reply(true), "Do not answer")
+      !simple && button("opt go", () => void reply(false), "Answer"),
+      button("link", () => void reply(true), "Do not answer")
     );
   }
   function endedCard(ended, desk) {
@@ -297,6 +340,10 @@
   function matching(all2, typed) {
     const asked2 = /^\/(\S*)$/.exec(typed);
     return asked2 ? all2.filter((command) => command.name.startsWith(asked2[1] ?? "")) : [];
+  }
+  function ownCommand(own, typed) {
+    const [, name2, said = ""] = /^\/(\S+)\s+(.*)$/s.exec(typed) ?? [];
+    return [own.find((command) => command.name === name2)?.run, said.trim()];
   }
 
   // src/blocks.ts
@@ -404,7 +451,7 @@
   // src/review.ts
   var CHIPS = 3;
   var ABOVE = 140;
-  var read = /* @__PURE__ */ new Map();
+  var read2 = /* @__PURE__ */ new Map();
   var current = null;
   var revision = null;
   var asked = null;
@@ -431,9 +478,9 @@
     const mark = (item) => answer(plan, item) !== null ? "answered" : item === now ? "now" : "";
     if (plan.items.length <= CHIPS) {
       return plan.items.map((item, at) => {
-        const own = plan.own[item.id] !== void 0;
+        const own = ownWordsOf(plan, item) !== void 0;
         const done2 = answer(plan, item) !== null;
-        const before = done2 ? `✓ ${own ? "yours" : plan.picks[item.id]}` : String(at + 1);
+        const before = done2 ? `✓ ${own ? "yours" : pickOf(plan, item)}` : String(at + 1);
         return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
       });
     }
@@ -478,7 +525,7 @@
           h("span", { class: "end" }, [one.holds > 1 && Number.isFinite(one.holds) && `holds ${one.holds}`, at === 0 && "next"].filter(Boolean).join(" · "))
         )
       ),
-      h("small", { class: "dim" }, "Ordered by how many workers each holds up, then by age. They open in the conversation when this plan is sent or closed.")
+      h("small", { class: "dim" }, "Ordered by how many workers each holds up, then as they reached VEGA. They open in the conversation when this plan is sent or closed.")
     );
     return button(
       "after",
@@ -492,14 +539,13 @@
       )
     );
   }
-  function pageCopy(artifact) {
-    const pages = artifact?.copies.filter((copy2) => !copy2.markdown) ?? [];
-    return pages.find((copy2) => copy2.revision === (revision ?? artifact?.revision)) ?? pages.at(-1);
+  function pageCopy(artifact, plan) {
+    const wanted = revision ?? plan?.revision ?? artifact?.revision;
+    return artifact?.copies.find((copy2) => !copy2.markdown && copy2.revision === wanted);
   }
-  function revisions(artifact, shell2) {
+  function revisions(artifact, now, shell2) {
     const pages = artifact.copies.filter((copy2) => !copy2.markdown);
-    const now = pageCopy(artifact);
-    if (pages.length < 2) return [];
+    if (pages.every((copy2) => copy2 === now)) return [];
     return pages.map(
       (copy2) => button(`step ${copy2 === now ? "now" : ""}`, () => {
         revision = copy2.revision;
@@ -548,23 +594,23 @@
     return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
   }
   function fetchBlocks(key, route, shell2) {
-    if (!read.has(key) && asked !== key) {
+    if (!read2.has(key) && asked !== key) {
       asked = key;
       void blocks(route).then((found) => {
         asked = null;
-        read.clear();
-        read.set(key, found);
+        read2.clear();
+        read2.set(key, found);
         shell2.redraw();
       });
     }
-    return read.get(key);
+    return read2.get(key);
   }
   function drawReview(state2, open2, others, shell2) {
     const plan = open2.what === "plan" ? state2.plans.find((one) => one.key === open2.key) : void 0;
     const artifact = artifactOf(state2, open2, plan);
     if (!plan && !(open2.what === "artifact" && artifact)) return false;
     const task = plan?.task ?? artifact?.task ?? "";
-    const copy2 = pageCopy(artifact);
+    const copy2 = pageCopy(artifact, plan);
     const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
     const from2 = plan ? void 0 : state2.plans.find((one) => one.task === task && one.artifact !== artifact?.id);
     const jump = (id) => {
@@ -574,7 +620,7 @@
     };
     redraw(part("steps"), [plan, artifact, open2, others.map(({ key: key2, about }) => [key2, about]), copy2?.revision, from2?.key], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
-      ...artifact ? revisions(artifact, shell2) : [],
+      ...artifact ? revisions(artifact, copy2, shell2) : [],
       plan && h("span", { class: "group" }, ...steps(plan, shell2, jump)),
       h("span", { class: "space" }),
       after(others, shell2),
@@ -595,19 +641,19 @@
     const place = part("document");
     place.hidden = !!copy2;
     if (copy2) return true;
-    const markdown = artifact?.copies.find((one) => one.markdown && one.revision === artifact.revision);
+    const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
     const key = plan ? `${plan.key}/${plan.revision}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
     const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
     const content = fetchBlocks(key, route, shell2);
-    const fresh = redraw(place, [key, content === void 0, content === null], () => {
+    const fresh = redraw(place, [key, content === void 0, content === null, markdown ? null : artifact], () => {
       if (content === void 0) return [];
       const slots = { ...around(state2, task, markdown, shell2), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
-      return content ? draw(content, slots) : nothingToDraw(artifact);
+      return [...markdown ? [] : nothingToDraw(artifact), ...draw(content ?? [], slots)];
     });
     if (fresh) place.scrollTop = 0;
     for (const one of plan?.items ?? []) {
       const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
-      if (slot && plan) redraw(slot, [plan.sending, one, plan.picks[one.id], plan.own[one.id]], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
+      if (slot && plan) redraw(slot, [plan.sending, one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
     }
     return true;
   }
@@ -689,11 +735,11 @@
   var state = null;
   var open = { what: "nothing" };
   var top = null;
+  var shownFirst = null;
   var all = false;
   var pasted = [];
   var picked = 0;
   var known = null;
-  var sendWhenWhole = null;
   var OWN = [{ name: "raw", about: "open this conversation in Claude's own screen", run: askWhy }];
   var shell = {
     open: (plan) => shell.show({ what: "plan", key: plan.key }),
@@ -719,11 +765,7 @@
       notice.textContent = why;
       notice.hidden = !why;
     },
-    answered(plan, item) {
-      if (isReview(plan)) return moveOn(plan, item);
-      sendWhenWhole = plan.key;
-      sendIfWhole();
-    },
+    next: moveOn,
     redraw: () => render(true),
     pop(...children) {
       const pop = part("pop");
@@ -741,25 +783,20 @@
     goTo(plan, left?.id ?? item.id);
     render(true);
   }
-  function sendIfWhole() {
-    const plan = state?.plans.find((one) => one.key === sendWhenWhole);
-    if (!plan || plan.sending || !whole(plan)) return;
-    sendWhenWhole = null;
-    void send(plan, shell);
-  }
   function closePop() {
     part("pop").hidden = true;
   }
-  function askWhy() {
-    const go = (why) => () => {
+  function askWhy(said) {
+    const leave = (why) => {
       closePop();
       void act({ op: "raw", why }).then(shell.tell);
     };
+    if (said) return leave(said);
     shell.pop(
       h("b", {}, "What do you miss here?"),
       h("small", { class: "dim" }, "The answer is kept in Fleet, on VEGA's own Task. Then Claude's own screen opens in its terminal."),
       ...["typing", "reading", "something else"].map(
-        (why) => button("entry", go(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1)))
+        (why) => button("entry", () => leave(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1)))
       )
     );
   }
@@ -795,7 +832,9 @@
   function drawDock() {
     if (!state) return;
     const wait = waiting(state, shell);
-    const first = wait.find((one) => one.key === top) ?? wait[0];
+    const inUse = part("dock").matches(":hover, :focus-within");
+    const first = wait.find((one) => one.key === top) ?? (inUse ? wait.find((one) => one.key === shownFirst) : void 0) ?? wait[0];
+    shownFirst = first?.key ?? null;
     const rest = wait.filter((one) => one !== first);
     const shown2 = all ? rest : rest.slice(0, ROWS);
     const before = known;
@@ -838,6 +877,7 @@
     part("under").hidden = !said;
     part("working").textContent = said;
     part("stop").hidden = !state.busy;
+    part("stop").textContent = open.what === "nothing" ? "Stop · Esc" : "Stop";
   }
   function drawChips() {
     part("chips").replaceChildren(
@@ -870,7 +910,7 @@
   function run(command) {
     if (command.run) {
       empty();
-      command.run();
+      command.run("");
     } else {
       void say(`/${command.name}`);
     }
@@ -924,15 +964,19 @@
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       const command = list[marked];
+      const [ours, said] = ownCommand(OWN, box.value);
       if (command) run(command);
-      else void say(box.value);
+      else if (ours) {
+        empty();
+        ours(said);
+      } else void say(box.value);
     }
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (!part("pop").hidden) closePop();
-    else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
     else if (open.what !== "nothing") shell.close();
+    else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
   });
   document.addEventListener(
     "click",
@@ -953,7 +997,6 @@
         shell.tell("");
       }
       render();
-      sendIfWhole();
       if (first) box.focus();
     },
     () => {

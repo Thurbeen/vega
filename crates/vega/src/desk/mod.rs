@@ -114,16 +114,19 @@ pub enum Action {
     },
     Pick {
         plan: String,
+        version: String,
         item: String,
         key: String,
     },
     Own {
         plan: String,
+        version: String,
         item: String,
         text: String,
     },
     Send {
         plan: String,
+        version: String,
         answers: BTreeMap<String, String>,
     },
     Aside {
@@ -330,10 +333,24 @@ impl Desk {
             Action::Raw { why } => self.open_own_screen(&why),
             Action::Decide { id, verdict } => self.decide(&id, verdict),
             Action::Answer { id, answers } => self.answer(&id, answers),
-            Action::Pick { plan, item, key } => self.pick(&plan, &item, &key),
-            Action::Own { plan, item, text } => self.own_words(&plan, &item, &text),
+            Action::Pick {
+                plan,
+                version,
+                item,
+                key,
+            } => self.pick((&plan, &version), &item, &key),
+            Action::Own {
+                plan,
+                version,
+                item,
+                text,
+            } => self.own_words((&plan, &version), &item, &text),
             Action::Aside { ended } => self.set_aside(&ended),
-            Action::Send { plan, answers } => return self.send(plan, &answers, done),
+            Action::Send {
+                plan,
+                version,
+                answers,
+            } => return self.send(plan, &version, &answers, done),
         };
         self.out.push(Effect::Reply(done, acted));
     }
