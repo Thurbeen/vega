@@ -4,6 +4,7 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag};
 use serde::Serialize;
 
 use crate::plan::{self, QItem};
+use crate::text::clean_lines;
 
 const DEEPEST: usize = 24;
 
@@ -237,15 +238,30 @@ impl Reader<'_> {
                 nodes: flow_nodes(&text),
             };
         }
-        if lang == "decision"
-            && let Some(item) = plan::decision(&text)
-            && self.taken.insert(item.id.clone())
-        {
+        if lang == "decision" {
+            let item = plan::decision(&text)
+                .filter(|item| self.taken.insert(item.id.clone()))
+                .unwrap_or_else(|| self.unreadable(&text));
             let id = item.id.clone();
             self.decisions.push(item);
             return Block::Decision { id };
         }
         Block::Code { lang, text }
+    }
+
+    fn unreadable(&mut self, block: &str) -> QItem {
+        let mut place = self.decisions.len() + 1;
+        while !self.taken.insert(format!("unreadable-{place}")) {
+            place += 1;
+        }
+        QItem {
+            id: format!("unreadable-{place}"),
+            question: format!(
+                "VEGA cannot read this decision. Answer it in your own words: {}",
+                clean_lines(block.trim())
+            ),
+            ..QItem::default()
+        }
     }
 }
 

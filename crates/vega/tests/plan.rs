@@ -198,13 +198,14 @@ fn a_decision_block_is_a_decision_at_its_passage() {
 }
 
 #[test]
-fn a_block_that_cannot_be_read_stays_code() {
+fn a_block_that_cannot_be_read_is_still_asked_and_answered_in_words() {
     let twice = format!("{DECIDED}\n{DECIDED}");
     let read = markdown::parse(&twice);
-    assert_eq!(read.decisions.len(), 1);
+    let ids: Vec<&str> = read.decisions.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(ids, ["large-exports", "unreadable-2"]);
     assert_eq!(
         kinds(&read.blocks),
-        "heading para decision para heading para code para"
+        "heading para decision para heading para decision para"
     );
     for bad in [
         "{ not json",
@@ -214,8 +215,10 @@ fn a_block_that_cannot_be_read_stays_code() {
         r#"{"id": "q", "question": "Q?", "options": [{"key": "A", "label": "a"}, {"key": "A", "label": "b"}]}"#,
     ] {
         let read = markdown::parse(&format!("```decision\n{bad}\n```\n"));
-        assert_eq!(kinds(&read.blocks), "code", "{bad}");
-        assert!(read.decisions.is_empty());
+        assert_eq!(kinds(&read.blocks), "decision", "{bad}");
+        assert_eq!(read.decisions[0].id, "unreadable-1");
+        assert!(read.decisions[0].question.ends_with(bad), "{bad}");
+        assert!(read.decisions[0].options.is_empty());
     }
 }
 

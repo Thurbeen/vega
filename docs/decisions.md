@@ -55,7 +55,9 @@ click on the decision scrolls the page there.
 
 In a program that does not know the format, a block is a readable block of code.
 A reader that cannot read a block, because the JSON is wrong or an `id` is used
-twice, shows it as code.
+twice, still asks it: it shows the text of the block, and the person answers in
+their own words. VEGA names such an answer `unreadable-2`, for the second block
+of the document.
 
 Do not write whether a decision is answered: Fleet records that.
 
