@@ -338,7 +338,7 @@ impl Client {
         match call {
             Call::Prompt if code == Some(NOT_FOUND) || said.contains(SESSION_ENDED) => {
                 vec![Event::Closed {
-                    why: format!("{} ended while VEGA was running", self.adapter.agent),
+                    why: format!("{} ended while VEGA was running.", self.adapter.agent),
                 }]
             }
             Call::Prompt => {
