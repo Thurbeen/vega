@@ -122,17 +122,21 @@ impl Store {
                 Error::Source(why)
             }
         })?;
+        let whole = if real.is_dir() {
+            if !real.join(INDEX).is_file() {
+                return Err(Error::NoIndex);
+            }
+            Some(look_through(&real)?)
+        } else {
+            None
+        };
         make_private(&self.dir)?;
         let taken = tempfile::Builder::new()
             .prefix(TAKING)
             .tempdir_in(&self.dir)?;
-        if real.is_dir() {
-            if !real.join(INDEX).is_file() {
-                return Err(Error::NoIndex);
-            }
-            copy_folder(&real, taken.path())?;
-        } else {
-            copy_file(&real, &taken.path().join(declared?))?;
+        match whole {
+            Some(found) => copy_folder(&found, &real, taken.path())?,
+            None => copy_file(&real, &taken.path().join(declared?))?,
         }
         let place = self.dir.join(folder);
         make_private(place.parent().unwrap_or(&self.dir))?;
@@ -254,6 +258,7 @@ fn look_through(real: &Path) -> Result<Folder, Error> {
                     Err(Error::Unsettled) => unsettled = true,
                     fits => fits?,
                 }
+                fs::File::open(entry.path())?;
                 found.files.push(dir.join(name));
             }
             if entries > FILES || size > FOLDER_LIMIT {
@@ -268,8 +273,7 @@ fn look_through(real: &Path) -> Result<Folder, Error> {
     }
 }
 
-fn copy_folder(real: &Path, to: &Path) -> Result<(), Error> {
-    let found = look_through(real)?;
+fn copy_folder(found: &Folder, real: &Path, to: &Path) -> Result<(), Error> {
     for dir in &found.dirs {
         fs::create_dir_all(to.join(dir))?;
     }
