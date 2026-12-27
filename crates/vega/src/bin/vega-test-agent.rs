@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, Lines, StdinLock, Write};
+use std::io::{self, BufRead, Lines, Read, StdinLock, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -176,6 +176,39 @@ fn opened() -> Value {
         "configOptions": [{"id": "model", "currentValue": "m"}]})
 }
 
+fn history() -> io::Result<Vec<Value>> {
+    let Some(path) = std::env::var_os("VEGA_TEST_HISTORY") else {
+        return Ok(Vec::new());
+    };
+    let kept = fs::read_to_string(path)?;
+    let read = kept.lines().map(serde_json::from_str);
+    read.collect::<Result<_, _>>().map_err(Into::into)
+}
+
+fn own_screen(session: &str) -> io::Result<()> {
+    println!("Two lines, to see where the second one starts:");
+    println!("CLAUDE ITSELF on {session}: type a line");
+    let mut typed = String::new();
+    for byte in io::stdin().lock().bytes() {
+        match byte? {
+            b'\r' | b'\n' => break,
+            byte if byte.is_ascii_control() => {}
+            byte => typed.push(char::from(byte)),
+        }
+    }
+    if typed == "crash" {
+        crossterm::terminal::enable_raw_mode()?;
+        std::process::abort();
+    }
+    let said = json!({"sessionUpdate": "user_message_chunk", "messageId": "own-screen",
+        "content": {"type": "text", "text": typed.trim()}});
+    if let Some(path) = std::env::var_os("VEGA_TEST_HISTORY") {
+        let mut kept = OpenOptions::new().create(true).append(true).open(path)?;
+        writeln!(kept, "{said}")?;
+    }
+    Ok(())
+}
+
 fn serve() -> io::Result<()> {
     if set("VEGA_TEST_DIES") {
         eprintln!("the adapter broke");
@@ -205,8 +238,9 @@ fn serve() -> io::Result<()> {
                 refuse(&message, -32002, "Resource not found")?;
             }
             "session/load" => {
-                text("user_message_chunk", "said before")?;
-                text("agent_message_chunk", "answered before")?;
+                for past in history()? {
+                    update(past)?;
+                }
                 reply(&message, opened())?;
             }
             "session/new" => reply(&message, opened())?,
@@ -256,6 +290,7 @@ fn main() -> io::Result<()> {
         }
         (_, ["--version"]) => println!("2.1.358 (Claude Code)"),
         (_, [_, "status"]) => std::process::exit(i32::from(name.starts_with("signed-out"))),
+        (_, ["--resume", session, ..]) => own_screen(session)?,
         (_, ["exec", ..]) => std::thread::sleep(Duration::from_secs(30)),
         _ => serve()?,
     }

@@ -48,12 +48,6 @@ pub struct State {
     pub opened: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Line {
-    pub who: String,
-    pub text: String,
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(from = "Kept")]
 pub struct Waiting {
@@ -172,8 +166,6 @@ impl Queue {
     }
 }
 
-const KEPT_LINES: usize = 80;
-
 impl Home {
     pub fn open(dir: &Path) -> io::Result<Self> {
         if dir.as_os_str().is_empty() {
@@ -262,15 +254,6 @@ impl Home {
 
     pub fn save_waiting_after_reading(&self, texts: &[Waiting], read: u64) -> io::Result<()> {
         self.queue.keep(texts, Some(read))
-    }
-
-    pub fn transcript(&self) -> Vec<Line> {
-        read(&self.dir.join("transcript.json")).unwrap_or_default()
-    }
-
-    pub fn save_transcript(&self, lines: &[Line]) -> io::Result<()> {
-        let from = lines.len().saturating_sub(KEPT_LINES);
-        write(&self.dir.join("transcript.json"), &lines[from..])
     }
 }
 

@@ -1,3 +1,7 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 use std::time::Instant;
 
 use crossterm::event::KeyCode;
@@ -6,12 +10,17 @@ use ratatui::Frame;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
+use super::markdown::markdown;
 use super::mouse::{Act, Drawn, Zone, buttons, press};
 use super::paint::{blank, boxed, cut, hints, indent, span, width, wrap};
 use super::{Entry, Model, Screen, Who};
 use crate::fleet::{Role, Task};
 use crate::text::{clean, clean_lines, count};
 
+pub(super) type Memo = RefCell<HashMap<u64, Rc<[Line<'static>]>>>;
+
+const DRAWN_PER_ENTRY: usize = 4;
+const DRAWN_LEAST: usize = 64;
 const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
 const HEAD: usize = 2;
 const FOOT_UNDER_CARD: usize = 3;
@@ -166,7 +175,7 @@ impl Model {
 
     fn keep_place(&mut self) {
         let wide = self.said_wide();
-        let total = self.said(wide).len();
+        let total = self.said_tall(wide);
         if self.scroll > 0 && wide != self.said_at {
             self.scroll = total.saturating_sub(self.rewrapped_bottom(wide));
         } else if self.scroll > 0 {
@@ -180,8 +189,8 @@ impl Model {
         let bottom = self.said_len.saturating_sub(self.scroll);
         let (mut before, mut after) = (0, 0);
         for entry in &self.log {
-            let was = self.entry_lines(entry, self.said_at).len();
-            let is = self.entry_lines(entry, wide).len();
+            let was = self.entry(entry, self.said_at).len();
+            let is = self.entry(entry, wide).len();
             if before + was >= bottom {
                 let into = bottom - before;
                 return after + (into * is).div_ceil(was.max(1)).min(is);
@@ -193,8 +202,7 @@ impl Model {
 
     pub(super) fn scroll_by(&mut self, up: bool, lines: usize) {
         let most = self
-            .said(self.said_wide())
-            .len()
+            .said_tall(self.said_wide())
             .saturating_sub(self.layout().body);
         self.scroll = if up {
             (self.scroll + lines).min(most)
@@ -204,27 +212,62 @@ impl Model {
     }
 
     fn conversation(&self, wide: usize, tall: usize) -> Vec<Line<'static>> {
-        let mut lines = self.said(wide);
-        let end = lines.len().saturating_sub(self.scroll);
-        let start = end.saturating_sub(tall);
-        lines.drain(end..);
-        lines.drain(..start);
+        if self.log.is_empty() {
+            let mut hint = self.nothing_said(wide);
+            hint.truncate(tall);
+            return hint;
+        }
+        let mut below = self.scroll;
+        let mut lines: Vec<Line<'static>> = Vec::new();
+        for entry in self.log.iter().rev() {
+            let drawn = self.entry(entry, wide);
+            let end = drawn.len().saturating_sub(below);
+            below = below.saturating_sub(drawn.len());
+            lines.extend(drawn[..end].iter().rev().cloned());
+            if lines.len() >= tall {
+                break;
+            }
+        }
+        lines.truncate(tall);
+        lines.reverse();
         lines
     }
 
-    fn said(&self, wide: usize) -> Vec<Line<'static>> {
-        let tones = self.tones;
-        let mut lines = Vec::new();
-        if self.log.is_empty() {
-            let hint = "Nothing said yet. Type below, or press alt+n when a worker needs you.";
-            for line in wrap(hint, wide.saturating_sub(1)) {
-                lines.push(Line::from(span(tones.muted(), line)));
-            }
+    fn nothing_said(&self, wide: usize) -> Vec<Line<'static>> {
+        if self.opening_past {
+            return Vec::new();
         }
-        for entry in &self.log {
-            lines.extend(self.entry_lines(entry, wide));
+        let hint = "Nothing said yet. Type below, or press alt+n when a worker needs you.";
+        wrap(hint, wide.saturating_sub(1))
+            .into_iter()
+            .map(|line| Line::from(span(self.tones.muted(), line)))
+            .collect()
+    }
+
+    fn said_tall(&self, wide: usize) -> usize {
+        self.log
+            .iter()
+            .map(|entry| self.entry(entry, wide).len())
+            .sum()
+    }
+
+    fn entry(&self, entry: &Entry, wide: usize) -> Rc<[Line<'static>]> {
+        if entry.who == Who::Arriving {
+            return self.entry_lines(entry, wide).into();
         }
-        lines
+        let key = {
+            let mut hasher = DefaultHasher::new();
+            (entry.who, &entry.text, wide).hash(&mut hasher);
+            hasher.finish()
+        };
+        let mut drawn = self.drawn.borrow_mut();
+        if drawn.len() > DRAWN_PER_ENTRY * self.log.len() + DRAWN_LEAST {
+            drawn.clear();
+        }
+        let lines = drawn
+            .entry(key)
+            .or_insert_with(|| self.entry_lines(entry, wide).into());
+        Rc::clone(lines)
     }
 
     fn entry_lines(&self, entry: &Entry, wide: usize) -> Vec<Line<'static>> {
@@ -237,11 +280,15 @@ impl Model {
             Who::Tools => (tones.muted(), tones.muted(), "▸ "),
             Who::Vega | Who::Arriving => (tones.text(), tones.text(), "  "),
         };
-        let (mark_style, style) = if entry.old {
-            (tones.muted(), tones.muted())
-        } else {
-            (mark_style, style)
-        };
+        if matches!(entry.who, Who::Vega | Who::Arriving) {
+            lines.extend(
+                markdown(tones, &entry.text, wide.saturating_sub(3))
+                    .into_iter()
+                    .map(|line| indent(mark, line)),
+            );
+            lines.push(blank());
+            return lines;
+        }
         let text = if entry.who == Who::Tools {
             tool_calls(&entry.text)
         } else {
@@ -500,6 +547,11 @@ impl Model {
             Line::from(span(
                 self.tones.muted(),
                 "  ↓ more below · alt+PageDown, the wheel or a click",
+            ))
+        } else if self.opening_past {
+            Line::from(span(
+                self.tones.muted(),
+                "  Opening the earlier conversation…",
             ))
         } else if self.busy && self.perms.is_empty() {
             let dots = if self.cfg.still {

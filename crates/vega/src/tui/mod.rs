@@ -8,8 +8,11 @@ mod first_run;
 mod first_view;
 mod input;
 mod keys;
+mod markdown;
 mod mouse;
+mod own_screen;
 mod paint;
+mod past;
 mod picture;
 mod run;
 mod splash;
@@ -66,7 +69,7 @@ pub struct Config {
     pub browser: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Who {
     You,
     Answer,
@@ -81,7 +84,6 @@ pub enum Who {
 pub struct Entry {
     pub who: Who,
     pub text: String,
-    pub old: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -111,6 +113,7 @@ pub enum Msg {
     Trouble(String),
     Attached(Result<Vec<String>, String>),
     Viewed(Result<(), String>),
+    Returned(Result<(), String>),
     Remote(u64, Remote),
     Checks(Found),
     Fixed(Result<(), String>),
@@ -167,6 +170,10 @@ pub enum Effect {
     },
     Attach,
     View(Vec<String>),
+    OwnScreen {
+        agent: Box<dyn Agent>,
+        options: core::Options,
+    },
     Bell,
     RunChecks {
         guessed: bool,
@@ -213,6 +220,14 @@ pub struct Asked {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trip {
+    Home,
+    Asked,
+    Leaving,
+    Out,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Splash,
     Setup,
@@ -233,6 +248,10 @@ pub struct Model {
     loaded: bool,
     loading: bool,
     fleet_err: String,
+    log_replaced: usize,
+    drawn: view::Memo,
+    opening_past: bool,
+    trip: Trip,
     away: Vec<String>,
     splash_at: u32,
     fresh: bool,
@@ -285,24 +304,6 @@ impl Model {
         if cfg.parent.is_empty() {
             cfg.parent = paths::DEFAULT_TASK.to_owned();
         }
-        let log = cfg
-            .home
-            .transcript()
-            .into_iter()
-            .filter_map(|line| {
-                let who = match line.who.as_str() {
-                    "you" => Who::You,
-                    "answer" => Who::Answer,
-                    "vega" => Who::Vega,
-                    _ => return None,
-                };
-                Some(Entry {
-                    who,
-                    text: clean_lines(&line.text),
-                    old: true,
-                })
-            })
-            .collect();
         let screen = if cfg.quiet && cfg.home.state.setup_done {
             Screen::Main
         } else {
@@ -331,7 +332,11 @@ impl Model {
             busy: false,
             mode: String::new(),
             opened: String::new(),
-            log,
+            log: Vec::new(),
+            log_replaced: 0,
+            drawn: view::Memo::default(),
+            opening_past: false,
+            trip: Trip::Home,
             input: input::Input::new("❯ ", "Tell VEGA what you need", 16_000).growing(INPUT_ROWS),
             perms: VecDeque::new(),
             quiet_since: Instant::now(),
@@ -420,6 +425,7 @@ impl Model {
             Msg::Trouble(why) => self.say(Who::Error, &why),
             Msg::Attached(argv) => self.on_attached(argv),
             Msg::Viewed(ended) => self.on_viewed(ended),
+            Msg::Returned(ended) => self.on_returned(ended),
             Msg::Remote(..) => {}
             Msg::Checks(found) => self.on_checks(found),
             Msg::Fixed(done) => self.on_fixed(done),
@@ -539,7 +545,6 @@ impl Model {
         let said = Entry {
             who,
             text: clean_lines(text),
-            old: false,
         };
         let arriving = self.log.last().is_some_and(|e| e.who == Who::Arriving);
         if arriving && !matches!(who, Who::You | Who::Answer) {

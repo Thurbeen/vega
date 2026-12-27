@@ -349,6 +349,7 @@ impl Model {
             }
             _ if alt(&key, 'n') => self.open_need(self.side_idx),
             _ if chord(&key, 'o') => self.open_real(),
+            _ if alt(&key, 'r') => self.open_own_screen(),
             KeyCode::PageUp if key.modifiers == KeyModifiers::ALT => self.scroll_by(true, 5),
             KeyCode::PageDown if key.modifiers == KeyModifiers::ALT => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
@@ -390,7 +391,7 @@ impl Model {
         }
     }
 
-    fn stop_turn(&mut self) {
+    pub(super) fn stop_turn(&mut self) {
         let Some(agent) = &mut self.agent else {
             return;
         };

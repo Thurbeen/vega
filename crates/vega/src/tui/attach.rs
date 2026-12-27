@@ -370,7 +370,7 @@ pub fn pump(
     }
 }
 
-fn settle(mut child: Child) {
+pub(super) fn settle(mut child: Child) {
     let deadline = Instant::now() + EXIT_GRACE;
     while Instant::now() < deadline {
         if !matches!(child.try_wait(), Ok(None)) {

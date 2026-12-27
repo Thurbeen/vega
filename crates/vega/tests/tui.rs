@@ -1550,23 +1550,10 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         kept.state.sessions.get("claude").map(String::as_str),
         Some("s-1")
     );
-    let lines: Vec<(String, String)> = kept
-        .transcript()
-        .into_iter()
-        .map(|line| (line.who, line.text))
-        .collect();
-    assert_eq!(
-        lines,
-        [
-            ("you".to_owned(), "hi".to_owned()),
-            ("vega".to_owned(), "hello ".to_owned()),
-            ("vega".to_owned(), "done".to_owned())
-        ]
-    );
     drop(kept);
 
     let mut back = desk.model(scripted);
-    assert!(back.log().iter().all(|entry| entry.old) && back.log().len() == 3);
+    assert!(back.log().is_empty(), "VEGA kept a copy of its own");
     let effects = back.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
     let options = starts_agent(&effects).expect("the agent starts again");
     assert_eq!(options.resume, "s-1", "the kept session is resumed");
@@ -2976,6 +2963,14 @@ fn the_history_holds_what_you_typed_and_not_the_records_of_your_answers() {
 
     let mut model = desk.model(|_| {});
     let agent = Recorder::attach(&mut model);
+    model.update(Msg::Agent(Event::Past(vec![
+        core::Past::Typed("export it".to_owned()),
+        core::Past::Answered {
+            header: "Format".to_owned(),
+            question: "Which format?".to_owned(),
+            answer: Some("JSON".to_owned()),
+        },
+    ])));
     model.update(key(KeyCode::Up));
     model.update(key(KeyCode::Enter));
     let sent = agent.sent();

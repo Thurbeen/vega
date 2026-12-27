@@ -8,10 +8,11 @@ use serde_json::{Map, Value, json};
 use super::adapter::Adapter;
 use super::process::{Input, Process, spawn};
 use super::programs::Version;
+use super::replay::Replay;
 use super::{Agent, Answer, Ask, Choice, Error, Event, Options, Result, Verdict, tool_detail};
 
 const PROTOCOL: u64 = 1;
-const ASK_TOOL: &str = "AskUserQuestion";
+pub(super) const ASK_TOOL: &str = "AskUserQuestion";
 const TYPED: &str = "_custom";
 const NOT_FOUND: i64 = -32002;
 const SIGN_IN_NEEDED: i64 = -32000;
@@ -58,6 +59,7 @@ struct Client {
     model: String,
     mode: String,
     open: bool,
+    replay: Replay,
     held: Option<String>,
     message: String,
     asked: HashMap<String, Asked>,
@@ -113,7 +115,9 @@ pub(super) fn start(
             drop(shared);
             heard.into_iter().all(|event| said.send(event).is_ok())
         });
-        let _ = said.send(Event::Closed { why });
+        if held(&reader).input.is_some() {
+            let _ = said.send(Event::Closed { why });
+        }
     });
     Ok((
         Box::new(Acp {
@@ -130,7 +134,7 @@ fn held(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|held| held.into_inner())
 }
 
-fn text(value: &Value, pointer: &str) -> String {
+pub(super) fn text(value: &Value, pointer: &str) -> String {
     value
         .pointer(pointer)
         .and_then(Value::as_str)
@@ -146,7 +150,7 @@ fn first_text(value: &Value, pointers: &[&str]) -> String {
         .unwrap_or_default()
 }
 
-fn tool_name(call: &Value) -> String {
+pub(super) fn tool_name(call: &Value) -> String {
     first_text(
         call,
         &["/name", "/_meta/claudeCode/toolName", "/kind", "/title"],
@@ -195,6 +199,7 @@ impl Client {
             model: String::new(),
             mode: String::new(),
             open: false,
+            replay: Replay::default(),
             held: None,
             message: String::new(),
             asked: HashMap::new(),
@@ -295,13 +300,18 @@ impl Client {
                     .find(|option| text(option, "/id") == "model")
                     .map(|option| text(option, "/currentValue"))
                     .unwrap_or_default();
+                let mut events = Vec::new();
+                if call == Call::Load {
+                    events.push(Event::Past(std::mem::take(&mut self.replay).told()));
+                }
                 let wanted = self.options.mode.clone();
                 if wanted.is_empty() || wanted == self.mode {
-                    return self.ready();
+                    events.extend(self.ready());
+                } else {
+                    let params = json!({"sessionId": self.session, "modeId": wanted});
+                    self.call(Call::Mode, "session/set_mode", &params);
                 }
-                let params = json!({"sessionId": self.session, "modeId": wanted});
-                self.call(Call::Mode, "session/set_mode", &params);
-                Vec::new()
+                events
             }
             Call::Mode => {
                 self.mode.clone_from(&self.options.mode);
@@ -397,11 +407,15 @@ impl Client {
     }
 
     fn updated(&mut self, params: &Value) -> Vec<Event> {
-        if !self.open || text(params, "/sessionId") != self.session {
+        if text(params, "/sessionId") != self.session {
             return Vec::new();
         }
         let update = params.get("update").unwrap_or(&Value::Null);
         if !text(update, "/_meta/claudeCode/parentToolUseId").is_empty() {
+            return Vec::new();
+        }
+        if !self.open {
+            self.replay.take(update);
             return Vec::new();
         }
         match text(update, "/sessionUpdate").as_str() {
