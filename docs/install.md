@@ -77,6 +77,7 @@ and to Claude's own screen.
    CLAUDE_CONFIG_DIR=~/.claude-second vega --task vega-next setup
    ./install.sh --harness vega-second --workers claude-second --name vega-next
    ```
+4. Open its [window](agent.md#the-window): `vega-window --task vega-next`.
 
 Without `--name` it replaces nothing: uninstall the VEGA you have first. Once you
 have profiles of your own, always give both `--harness` and `--workers`: the

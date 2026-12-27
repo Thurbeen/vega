@@ -10,7 +10,8 @@ never does the work itself.
 [![VEGA's first run: a first Task is dispatched, asks a question in its plan, and delivers](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.gif)](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4)
 
 The recording ([as a video](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4))
-shows release 0.1.0, whose terminal screen a desktop window now replaces.
+shows release 0.1.0, whose terminal screen
+[a desktop window](docs/agent.md#the-window) now replaces.
 [docs/agent.md](docs/agent.md#try-it-safely) has a try-out in scratch folders
 that touches nothing of yours.
 
