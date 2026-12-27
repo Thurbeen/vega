@@ -34,8 +34,8 @@ class Brand(unittest.TestCase):
             with self.subTest(name):
                 text = (BRAND / name).read_text(encoding='utf-8')
                 self.assertEqual(drawing(name).tag, SVG + 'svg')
-                self.assertNotIn('href', text)
-                self.assertNotIn('url(', text)
+                for loader in ('href', 'url(', '@import', '<script', '<foreignObject'):
+                    self.assertNotIn(loader, text)
 
     def test_an_animated_file_ends_on_its_still_file(self):
         for still, animated in PAIRS.items():
