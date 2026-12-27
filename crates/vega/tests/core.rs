@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{ADAPTER, PATIENCE};
@@ -354,15 +355,26 @@ fn vega_never_asks_the_agent_to_sign_in_or_out() {
 fn a_program_that_never_tells_its_version_is_given_up() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let hangs = support::stand_in_named(dir.path(), "hanging-node");
-    let asked = std::time::Instant::now();
+    let mut asked = std::process::Command::new(hangs);
+    let since = std::time::Instant::now();
     assert_eq!(
-        core::Version::of(&mut std::process::Command::new(hangs)),
+        core::Version::within(&mut asked, Duration::from_secs(1)),
         None
     );
-    assert!(
-        asked.elapsed().as_secs() < 40,
-        "a hanging program held VEGA up"
+    assert!(since.elapsed().as_secs() < 30, "it held VEGA up");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_version_is_read_though_a_child_keeps_the_pipe_open() {
+    let mut asked = std::process::Command::new("sh");
+    asked.args(["-c", "echo v22.1.0; sleep 20 & exit 0"]);
+    let since = std::time::Instant::now();
+    assert_eq!(
+        core::Version::within(&mut asked, Duration::from_secs(5)),
+        Some(core::Version(22, 1, 0))
     );
+    assert!(since.elapsed().as_secs() < 10, "it waited for the child");
 }
 
 #[test]

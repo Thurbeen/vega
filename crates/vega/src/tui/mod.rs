@@ -247,6 +247,7 @@ pub struct Model {
     input: input::Input,
     perms: VecDeque<Asked>,
     quiet_since: Instant,
+    heard_at: Instant,
     shown: Option<Instant>,
     allowing: Option<(Verdict, Instant)>,
     card_closed: Option<Instant>,
@@ -334,6 +335,7 @@ impl Model {
             input: input::Input::new("❯ ", "Tell VEGA what you need", 16_000).growing(INPUT_ROWS),
             perms: VecDeque::new(),
             quiet_since: Instant::now(),
+            heard_at: Instant::now(),
             shown: None,
             allowing: None,
             card_closed: None,
@@ -508,6 +510,7 @@ impl Model {
             Screen::Main => {}
         }
         self.settle_allow(now);
+        self.settle_quiet(now);
         self.retry_when_due(now);
         if self.moving() || self.screen != before {
             self.dirty = true;

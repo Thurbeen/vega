@@ -1651,7 +1651,7 @@ fn a_conversation_nobody_spoke_in_is_not_resumed() {
     assert_eq!(
         kept().values().collect::<Vec<_>>(),
         ["s-new"],
-        "a conversation is kept only once its first turn ended"
+        "a conversation is kept only once a turn starts in it"
     );
 }
 
@@ -1685,6 +1685,30 @@ fn two_messages_said_between_turns_stay_two_paragraphs() {
     }
     let said: Vec<&str> = model.log().iter().map(|e| e.text.as_str()).collect();
     assert_eq!(said, ["the build ended", "and passed"]);
+}
+
+#[test]
+fn what_is_said_between_turns_is_settled_once_it_goes_quiet() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let said = std::time::Instant::now();
+    let at = |seconds: u64, msg: Msg| {
+        Msg::At(
+            said + std::time::Duration::from_secs(seconds),
+            Box::new(msg),
+        )
+    };
+    model.update(at(0, Msg::Agent(Event::Text("the build ".to_owned()))));
+    model.update(at(1, Msg::Tick));
+    model.update(at(1, Msg::Agent(Event::Text("passed".to_owned()))));
+    model.update(at(2, Msg::Tick));
+    assert_eq!(model.log().last().map(|e| e.who), Some(Who::Arriving));
+    model.update(at(9, Msg::Tick));
+    let last = model.log().last().expect("a line");
+    assert_eq!(
+        (last.who, last.text.as_str()),
+        (Who::Vega, "the build passed")
+    );
 }
 
 #[test]

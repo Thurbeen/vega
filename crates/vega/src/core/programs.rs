@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -58,32 +59,23 @@ fn runs(path: &Path) -> bool {
 }
 
 pub fn answers_yes(command: &mut Command, wait: Duration) -> bool {
-    finish(command.stdout(Stdio::null()), wait).is_some_and(|child| child.status.success())
-}
-
-struct Finished {
-    status: ExitStatus,
-    stdout: Option<ChildStdout>,
-}
-
-fn finish(command: &mut Command, wait: Duration) -> Option<Finished> {
-    let mut child = command
+    let Ok(mut child) = command
         .stdin(Stdio::null())
+        .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
+    else {
+        return false;
+    };
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                let stdout = child.stdout.take();
-                return Some(Finished { status, stdout });
-            }
+            Ok(Some(status)) => return status.success(),
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return false;
             }
         }
     }
@@ -113,10 +105,28 @@ impl Version {
     }
 
     pub fn of(command: &mut Command) -> Option<Self> {
-        let asked = command.arg("--version").stdout(Stdio::piped());
-        let mut told = String::new();
-        let mut stdout = finish(asked, VERSION_WAIT)?.stdout?.take(VERSION_LENGTH);
-        stdout.read_to_string(&mut told).ok()?;
-        Self::read(&told)
+        Self::within(command, VERSION_WAIT)
+    }
+
+    pub fn within(command: &mut Command, wait: Duration) -> Option<Self> {
+        let mut child = command
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let (tell, told) = mpsc::channel();
+        if let Some(stdout) = child.stdout.take() {
+            thread::spawn(move || {
+                let mut line = String::new();
+                let _ = BufReader::new(stdout.take(VERSION_LENGTH)).read_line(&mut line);
+                let _ = tell.send(line);
+            });
+        }
+        let line = told.recv_timeout(wait).ok();
+        let _ = child.kill();
+        let _ = child.wait();
+        Self::read(&line?)
     }
 }
