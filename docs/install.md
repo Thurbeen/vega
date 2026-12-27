@@ -10,7 +10,7 @@ The installer:
    thurstack skills are in `~/.agents/skills` (and in `~/.claude/skills` for
    Claude Code);
 2. runs `fleet init` when there is no Fleet config yet; an existing one is kept;
-3. picks the agent: `--harness NAME`, else the first one `fleet doctor` finds
+3. picks the agent: `--harness NAME` (`--workers NAME` for the workers), else the first one `fleet doctor` finds
    on PATH. With `--harness vega` it also adds the harness profile of
    [VEGA's own program](agent.md) beside the config, and records the coding
    agent the workers run;
@@ -47,6 +47,30 @@ Each VEGA follows only the workers it started: they carry its name in their
 VEGA `vega.fleet.dev/by` with its own name, so no VEGA lists another as a
 worker; run it again once on a VEGA installed before that label existed. Talk to it with
 `fleet send vega-next "MESSAGE"`, or `vega --task vega-next open`.
+
+## Several Claude accounts
+
+Claude Code keeps an account in the folder `CLAUDE_CONFIG_DIR` names. A Fleet
+harness profile can set it, and VEGA hands it on to the adapter and to Claude's
+own screen (`alt+r`). Copy VEGA's profile beside the Fleet config under another
+name, set the folder in it, and name the profile the workers run:
+
+```toml
+# harnesses/vega-second.toml: crates/vega/harness/vega.toml, with these two lines
+name = "vega-second"
+
+[launch]
+env = { CLAUDE_CONFIG_DIR = "/home/you/.claude-second" }
+```
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-second vega setup
+./install.sh --harness vega-second --workers claude-second
+```
+
+`claude-second` is a profile of yours that runs `claude` with the same folder.
+Name both: with a profile of another name than `vega`, the installer cannot tell
+that it runs VEGA, so without `--workers` the workers would run it too.
 
 ## Checking a download of VEGA's program
 

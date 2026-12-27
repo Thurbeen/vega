@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['sh', 'bash', 'env', 'cat', 'grep', 'sed', 'mkdir', 'mv', 'cp', 'rm', 'dirname',
          'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'chmod', 'cmp', 'ls']
 PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall',
-            '--name': '-Name'}
+            '--name': '-Name', '--workers': '-Workers'}
 THURSTACK = ('thurstack', 'fleet-worker')
 
 
@@ -140,7 +140,7 @@ class Install(unittest.TestCase):
         self.assertEqual(spec['env']['VEGA_WORKER_HARNESS'], 'codex', 'a worker cannot run vega')
         self.assertIn('Its workers run codex.', out)
         intake = (ROOT / 'workspace/.agents/skills/task-intake/SKILL.md').read_text()
-        self.assertIn('`spec.env.VEGA_WORKER_HARNESS` when that harness is `vega`', intake)
+        self.assertIn('your Task\'s `spec.env.VEGA_WORKER_HARNESS`, else its `spec.harness`', intake)
         self.assertEqual(profile.read_text(), ours)
         self.assertIn(f'Added the harness profile {profile}.', out)
         self.assertIn('vega open', out)
@@ -157,6 +157,43 @@ class Install(unittest.TestCase):
         self.assertEqual(box.task()['spec']['harness'], 'codex', back)
         self.assertNotIn('vega open', back)
         self.assertNotIn('VEGA_WORKER_HARNESS', box.task()['spec']['env'])
+
+    def account_profiles(self, box):
+        folder = box.config.parent / 'harnesses'
+        folder.mkdir()
+        ours = (ROOT / 'crates' / 'vega' / 'harness' / 'vega.toml').read_text()
+        account = '[launch]\nenv = { CLAUDE_CONFIG_DIR = "/accounts/second" }\n'
+        for name, program in (('vega-second', 'vega'), ('coder-second', 'codex')):
+            text = ours.replace('name = "vega"', f'name = "{name}"')
+            text = text.replace('program = "vega"', f'program = "{program}"')
+            (folder / f'{name}.toml').write_text(text.replace('[launch]\n', account))
+
+    def test_vega_and_its_workers_can_each_run_a_profile_of_another_account(self):
+        box = Sandbox(self, agents=('codex', 'vega'))
+        self.account_profiles(box)
+        args = ('--config', str(box.config), '--harness', 'vega-second', '--workers', 'coder-second',
+                '--name', 'vega-next')
+        out = box.run(*args).stdout
+        spec = box.task(name='vega-next')['spec']
+        self.assertEqual(spec['harness'], 'vega-second')
+        self.assertEqual(spec['env']['VEGA_WORKER_HARNESS'], 'coder-second')
+        self.assertIn('Its workers run coder-second.', out)
+        self.assertIn('already installed', box.run(*args).stdout)
+
+    def test_vegas_own_program_takes_the_worker_harness_it_is_told(self):
+        box = Sandbox(self, agents=('codex', 'opencode', 'vega'))
+        box.run('--config', str(box.config), '--harness', 'vega', '--workers', 'opencode')
+        self.assertEqual(box.task()['spec']['env']['VEGA_WORKER_HARNESS'], 'opencode')
+
+    def test_a_worker_harness_that_cannot_work_is_refused(self):
+        for workers, said in (('nope', "Fleet has no harness 'nope'"), ('opencode', 'opencode'),
+                              ('vega', 'workers never run vega')):
+            box = Sandbox(self, agents=('codex', 'vega'))
+            result = box.run('--config', str(box.config), '--harness', 'vega', '--workers', workers,
+                             check=False)
+            self.assertNotEqual(result.returncode, 0, workers)
+            self.assertIn(said, result.stderr)
+            self.assertIsNone(box.task())
 
     def test_a_refused_switch_to_vegas_own_program_writes_no_profile(self):
         box = Sandbox(self, agents=('codex', 'vega'))

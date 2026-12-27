@@ -3,6 +3,7 @@
 param(
     [string]$Config,
     [string]$Harness,
+    [string]$Workers,
     [string]$Name = 'vega',
     [switch]$Uninstall,
     [switch]$Help
@@ -11,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 
 if ($Help) {
     @'
-Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Name NAME]
+Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Workers NAME] [-Name NAME]
        ./install.ps1 -Uninstall [-Config PATH] [-Name NAME]
 
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
@@ -21,6 +22,7 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Name NAME]
                  program, which must be on PATH; this adds its harness
                  profile beside the config, and workers run claude, or
                  else the first coding agent found
+  -Workers NAME  The harness VEGA's workers run (default: as above)
   -Name NAME     The Task VEGA runs as (default: vega). Another name
                  installs a second VEGA beside the first, on the same store
   -Uninstall     Delete the Task; this checkout and its files stay
@@ -140,21 +142,28 @@ if (-not $Harness) {
     $Harness = ($harnessChecks | Where-Object { $_.level -eq 'ok' } | Select-Object -First 1).name
     if (-not $Harness) { Die 'no coding agent found on PATH: install and log in to one, or pass -Harness' }
 }
-if ($Harness -cne 'vega' -and $version.harnesses -notcontains $Harness) {
-    Die "Fleet has no harness '$Harness'; it knows: $($version.harnesses -join ', ')"
+$known = $version
+try { $known = (Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json } catch {}
+function Assert-Harness([string]$Wanted) {
+    if ($Wanted -cne 'vega' -and $known.harnesses -cnotcontains $Wanted) {
+        Die "Fleet has no harness '$Wanted'; it knows: $($known.harnesses -join ', ')"
+    }
+    $missing = $harnessChecks | Where-Object { $_.name -eq $Wanted -and $_.level -ne 'ok' } | Select-Object -First 1
+    if ($missing) {
+        $hint = if ($missing.hint) { ": $($missing.hint)" } else { '' }
+        Die "harness ${Wanted}: $($missing.detail)$hint"
+    }
 }
-$missing = $harnessChecks | Where-Object { $_.name -eq $Harness -and $_.level -ne 'ok' } | Select-Object -First 1
-if ($missing) {
-    $hint = if ($missing.hint) { ": $($missing.hint)" } else { '' }
-    Die "harness ${Harness}: $($missing.detail)$hint"
-}
-$workers = $Harness
+Assert-Harness $Harness
+if ($Workers -ceq 'vega') { Die "workers never run vega: name a coding agent's harness" }
+$told = $Workers
+if ($told) { Assert-Harness $told } else { $Workers = $Harness }
 $ours = Join-Path $here 'crates/vega/harness/vega.toml'
 $profilePath = ''
 $profiled = ''
 if ($Harness -ceq 'vega') {
     $found = @($harnessChecks | Where-Object { $_.level -eq 'ok' -and $_.name -cne 'vega' } | ForEach-Object { $_.name })
-    $workers = if ($found -ccontains 'claude') { 'claude' } else { $found | Select-Object -First 1 }
+    if (-not $told) { $Workers = if ($found -ccontains 'claude') { 'claude' } else { $found | Select-Object -First 1 } }
     if (-not $workers) { Die "no coding agent found on PATH for VEGA's workers: install and log in to one" }
     $profilePath = Join-Path (Join-Path (Split-Path -Parent $Config) 'harnesses') 'vega.toml'
     if ((Test-Path -LiteralPath $profilePath -PathType Leaf) -and
@@ -200,7 +209,7 @@ Set-Owner $manifest.metadata
 $manifest.spec.harness = $Harness
 $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::Absolute).AbsoluteUri)
 $wanted = [ordered]@{ FLEET_CONFIG = $Config }
-if ($Harness -ceq 'vega') { $wanted.VEGA_WORKER_HARNESS = $workers }
+if ($Harness -cne $Workers) { $wanted.VEGA_WORKER_HARNESS = $Workers }
 $manifest.spec | Add-Member -NotePropertyName env -NotePropertyValue $wanted -Force
 
 function Add-Profile {
