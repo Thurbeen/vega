@@ -1,5 +1,5 @@
 import { type Around, draw } from "./blocks.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsOf, pickOf, send, type Waiting } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsOf, pickOf, refusalsOf, send, type Waiting } from "./cards.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { blocks } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -213,7 +213,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     if (!done) return [];
     const total = count(done.items.length, "answer");
     const press = button("go-send", () => void send(done, shell).then((sent) => sent && shell.close()), done.sending ? "Sending" : `Send ${total}`);
-    press.disabled = done.sending;
+    press.disabled = done.sending || done.changing;
     const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
     const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
     return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
@@ -225,7 +225,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   if (copy) return true;
 
   const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
-  const key = plan ? `${plan.key}/${plan.revision}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
+  const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
   const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
   const content = fetchBlocks(key, route, shell);
   const fresh = redraw(place, [key, content === undefined, content === null, markdown ? null : artifact], () => {
@@ -236,7 +236,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   if (fresh) place.scrollTop = 0;
   for (const one of plan?.items ?? []) {
     const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
-    if (slot && plan) redraw(slot, [plan.sending, one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
+    if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), refusalsOf(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
   }
   return true;
 }

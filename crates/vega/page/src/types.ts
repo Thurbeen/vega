@@ -50,6 +50,7 @@ export interface Plan {
   picks: Record<string, string>;
   own: Record<string, string>;
   sending: boolean;
+  changing: boolean;
 }
 
 export interface Ended {

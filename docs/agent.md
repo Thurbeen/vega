@@ -254,7 +254,9 @@ cargo deny check
 
 The window's page is TypeScript in `crates/vega/page`. Its bundle is committed,
 so `cargo build` needs no Node; CI refuses a bundle that is not fresh. The
-desktop shell is a workspace of its own, tested on a virtual screen:
+page's tests drive it in Chromium: `CHROME_BIN` names one that is not
+`/usr/bin/chromium`. The desktop shell is a workspace of its own, tested on a
+virtual screen:
 
 ```sh
 (cd crates/vega/page && pnpm install && pnpm check && pnpm build && pnpm test)

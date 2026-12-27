@@ -24,6 +24,7 @@ pub struct State {
     pub intro: String,
     pub artifact: String,
     pub revision: u64,
+    pub changing: bool,
     pub blocks: Vec<Block>,
     pub items: Vec<QItem>,
 }
@@ -46,6 +47,8 @@ pub enum Refused {
     NotAsShown,
     #[error("the question has changed: look again, then answer")]
     Changed,
+    #[error("the worker is changing this question: its new text comes in a moment")]
+    Changing,
     #[error("the answers are on their way to the worker")]
     Sending,
 }
@@ -70,6 +73,7 @@ pub struct Review {
     picks: BTreeMap<String, String>,
     own: BTreeMap<String, String>,
     sending: bool,
+    newer: Option<State>,
     draft: Option<PathBuf>,
 }
 
@@ -83,6 +87,7 @@ impl Review {
             picks: BTreeMap::new(),
             own: BTreeMap::new(),
             sending: false,
+            newer: None,
             draft: draft.map(Path::to_owned),
         };
         if let Some(saved) = draft.and_then(saved) {
@@ -177,6 +182,8 @@ impl Review {
     fn still_here(&self) -> Result<(), Refused> {
         if self.sending {
             Err(Refused::Sending)
+        } else if self.state.changing {
+            Err(Refused::Changing)
         } else {
             Ok(())
         }
@@ -235,8 +242,15 @@ impl Review {
         lines.join("\n")
     }
 
+    pub fn asked_anew(&mut self, state: State) {
+        self.newer = (state != *self.state).then_some(state);
+    }
+
     pub fn not_sent(&mut self) {
         self.sending = false;
+        if let Some(state) = self.newer.take() {
+            *self = Self::new(state, self.draft.take().as_deref());
+        }
     }
 
     pub fn sent(&self) {

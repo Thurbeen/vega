@@ -260,6 +260,13 @@ fn a_plan_being_read_stays_until_its_next_revision_is_whole() {
         .client
         .declare("exporter", &artifact)
         .expect("declared");
+    let state = vega.until("the plan being changed", |state| {
+        state["plans"][0]["changing"] == true
+    });
+    let (key, version) = (&state["plans"][0]["key"], &state["plans"][0]["version"]);
+    let pick = json!({"op": "pick", "plan": key, "version": version, "item": "queue", "key": "A"});
+    let (status, why) = vega.act(pick);
+    assert_eq!(status, 409, "{why}");
     vega.until("the next revision", |state| {
         let seen = revision(state);
         assert!(seen.is_some(), "the plan left the window");

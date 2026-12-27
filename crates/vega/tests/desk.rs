@@ -820,6 +820,29 @@ fn a_plan_is_sent_once_and_closes_only_when_fleet_took_the_answers() {
 }
 
 #[test]
+fn after_a_failed_send_the_question_asked_meanwhile_takes_over() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    desk.update(a_plan(1));
+    pick(&mut desk, "queue", "A").expect("offered");
+    pick(&mut desk, "name", "B").expect("offered");
+    let whole = [("queue", "A"), ("name", "B")];
+    let (_effects, _waits) = send(&mut desk, &whole);
+    desk.update(a_plan(2));
+    assert_eq!(desk.view().rest["plans"][0]["revision"], 1);
+    let (done, _answer) = mpsc::channel();
+    desk.update(Msg::Sent {
+        plan: "k".to_owned(),
+        error: Some("fleet is away".to_owned()),
+        done,
+    });
+    let now = &desk.view().rest["plans"][0];
+    assert_eq!((&now["revision"], &now["picks"]), (&json!(2), &json!({})));
+    let (effects, _waits) = send(&mut desk, &whole);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Send { .. })));
+}
+
+#[test]
 fn an_answer_given_outside_closes_the_plan_and_a_new_revision_asks_again() {
     let scene = bare_scene();
     let mut desk = scratch_desk(&scene);

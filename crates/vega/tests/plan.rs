@@ -459,20 +459,28 @@ fn a_question_whose_options_change_is_another_version() {
 
 #[test]
 fn what_a_question_says_around_its_decisions_is_kept() {
+    use plan::Source;
     let list = "40 of 200 tables moved.\n\n```decisions\n[{\"id\": \"go-on\", \"question\": \"Go on?\"}]\n```\nIt can wait.";
     let items = plan::decisions(list).expect("a list");
     assert_eq!(
-        plan::around(list, &items),
+        plan::around(list, &items, Source::List),
         "40 of 200 tables moved.\n\nIt can wait."
     );
     let numbered = "It failed.\n1. Go on?: A yes, B no";
     let items = plan::items_from_text(numbered);
-    assert_eq!(plan::around(numbered, &items), "It failed.");
-    let steps = "Done so far:\n1. copied\n2. checked";
-    let one = [item("go-on", "Go on?", "", &[])];
-    assert_eq!(plan::around(steps, &one), steps);
-    let whole = [item(plan::WHOLE_QUESTION, "What now?", "", &[])];
-    assert_eq!(plan::around("What now?", &whole), "");
+    assert_eq!(plan::around(numbered, &items, Source::Lines), "It failed.");
+    let asked = ["go-on", "old-table"].map(|id| item(id, "T", "", &[]));
+    let steps = "Done so far:\n1. copied 40 tables\n2. deleted the old ones";
+    assert_eq!(plan::around(steps, &asked, Source::Elsewhere), steps);
+    let repeated =
+        "See plan.md.\n1. Go on? (go-on): A yes\n2. Old table (old-table, delete): A keep";
+    assert_eq!(
+        plan::around(repeated, &asked, Source::Elsewhere),
+        "See plan.md."
+    );
+    let broken = "```decisions\n[{\"id\": \"x\",}]\n```";
+    assert_eq!(plan::around(broken, &asked, Source::Elsewhere), broken);
+    assert_eq!(plan::around("What now?", &asked, Source::Whole), "");
 }
 
 #[test]

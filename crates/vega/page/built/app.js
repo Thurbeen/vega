@@ -78,6 +78,7 @@
   var drafts = /* @__PURE__ */ new Map();
   var chosen = /* @__PURE__ */ new Map();
   var onTheirWay = /* @__PURE__ */ new Set();
+  var refusals = /* @__PURE__ */ new Map();
   var SHORT = 3;
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
@@ -113,7 +114,10 @@
   function isReview(plan) {
     return plan.artifact !== "" || plan.items.length > SHORT;
   }
-  function ownWords(key, send2) {
+  function refusalsOf(plan, item) {
+    return refusals.get(`${plan.key}/${item.id}`) ?? 0;
+  }
+  function ownWords(key, desk, send2) {
     const input = h("input", {
       class: "own",
       type: "text",
@@ -129,7 +133,9 @@
         const text = input.value;
         drafts.delete(key);
         void send2(text).then((sent) => {
-          if (!sent) drafts.set(key, text);
+          if (!sent && !drafts.has(key)) drafts.set(key, text);
+          if (!sent) refusals.set(key, (refusals.get(key) ?? 0) + 1);
+          desk.redraw();
         });
       }
     });
@@ -170,7 +176,6 @@
     if (!why && isReview(plan)) desk.next(plan, item);
     else if (!why) await sendIfWhole(plan, desk);
     onTheirWay.delete(plan.key);
-    desk.redraw();
     return !why;
   }
   function decisionCard(plan, item, place, desk) {
@@ -188,14 +193,15 @@
           item.recommend === o.key,
           o.label,
           o.then ?? "",
-          () => void settle(plan, item, { key: o.key }, desk)
+          () => void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw())
         )
       ),
       item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-      ownWords(`${plan.key}/${item.id}`, (text) => settle(plan, item, { text }, desk)),
+      ownWords(`${plan.key}/${item.id}`, desk, (text) => settle(plan, item, { text }, desk)),
       said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`)
     );
-    if (plan.sending) card.querySelectorAll("button, input").forEach((e) => e.disabled = true);
+    if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
+    if (plan.sending || plan.changing) card.querySelectorAll("button, input").forEach((e) => e.disabled = true);
     return card;
   }
   function planCard(plan, desk) {
@@ -216,7 +222,7 @@
   function smallCard(plan, desk) {
     const alone = plan.items.length === 1;
     const place = (item) => alone ? "" : `${from(plan.task, plan.repository)} · ${name(item)}`;
-    const unsent = whole(plan) && !plan.sending && !onTheirWay.has(plan.key);
+    const unsent = whole(plan) && !plan.sending && !plan.changing && !onTheirWay.has(plan.key);
     return h(
       "div",
       {},
@@ -267,12 +273,10 @@
             else desk.redraw();
           })
         ),
-        ownWords(`${request.id}/${at}`, async (text) => {
+        ownWords(`${request.id}/${at}`, desk, async (text) => {
           drafts.set(`${request.id}/${at}`, text);
           if (!ask.several) picks[at] = [];
-          if (ready()) return reply(false);
-          desk.redraw();
-          return false;
+          return ready() ? reply(false) : false;
         })
       ]),
       !simple && button("opt go", () => void reply(false), "Answer"),
@@ -632,7 +636,7 @@
       if (!done) return [];
       const total = count(done.items.length, "answer");
       const press = button("go-send", () => void send(done, shell2).then((sent) => sent && shell2.close()), done.sending ? "Sending" : `Send ${total}`);
-      press.disabled = done.sending;
+      press.disabled = done.sending || done.changing;
       const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
       const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
       return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
@@ -642,7 +646,7 @@
     place.hidden = !!copy2;
     if (copy2) return true;
     const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
-    const key = plan ? `${plan.key}/${plan.revision}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
+    const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
     const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
     const content = fetchBlocks(key, route, shell2);
     const fresh = redraw(place, [key, content === void 0, content === null, markdown ? null : artifact], () => {
@@ -653,7 +657,7 @@
     if (fresh) place.scrollTop = 0;
     for (const one of plan?.items ?? []) {
       const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
-      if (slot && plan) redraw(slot, [plan.sending, one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
+      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), refusalsOf(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
     }
     return true;
   }

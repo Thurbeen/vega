@@ -19,7 +19,7 @@ const quiet = {
 const option = (key, label = `label ${key}`) => ({ key, label });
 const plan = (key, items, more = {}) => ({
   key, version: "v1", task: key, repository: "", holds: 1, title: `Question from ${key}`, intro: "", artifact: "", revision: 0,
-  items, picks: {}, own: {}, sending: false, ...more,
+  items, picks: {}, own: {}, sending: false, changing: false, ...more,
 });
 const decision = (id, options = [option("A"), option("B")]) => ({ id, question: `What about ${id}?`, options });
 const permission = { id: "perm", kind: "permission", tool: "Bash", detail: "touch x", always: null };
@@ -138,12 +138,13 @@ test("an answer names the version of the question that was shown", async (t) => 
   assert.equal((await told("send")).version, "shown");
 });
 
-test("words VEGA refused are still in the box when the card is drawn again", async (t) => {
+test("words VEGA refused are still in the box, also when the card is drawn again", async (t) => {
   const { page, show, told, settled } = await vega(t, { plans: [plan("one", [decision("size")])] }, { refuses: () => "not now" });
   await page.locator("input.own").fill("a long answer");
   await page.keyboard.press("Enter");
   await told("own");
   await settled();
+  assert.equal(await page.locator("input.own").inputValue(), "a long answer");
   show({ plans: [plan("one", [decision("size")], { holds: 3 })] });
   await settled();
   assert.equal(await page.locator("input.own").inputValue(), "a long answer");
@@ -198,6 +199,42 @@ test("a plan VEGA has no copy of says so and links its views", async (t) => {
   await page.locator("[data-decision=size]").waitFor();
   assert.match(await page.locator("#document").innerText(), /it is on another host/);
   assert.equal(await page.locator("#document a").getAttribute("href"), "https://example.test/plan");
+});
+
+test("a review follows a question that changes while it is open", async (t) => {
+  const text = (said) => ({ kind: "para", spans: [{ kind: "text", text: said }] });
+  const slots = (ids) => ids.map((id) => ({ kind: "decision", id }));
+  const ids = ["a1", "b1", "c1", "d1"];
+  const documents = { "plan/one": [text("The old text"), ...slots(ids)] };
+  const { page, show, settled } = await vega(t, { plans: [plan("one", ids.map((id) => decision(id)))] }, { documents });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.locator("[data-decision=d1]").waitFor();
+  const more = [...ids, "e1"];
+  documents["plan/one"] = [text("The new text"), ...slots(more)];
+  show({ plans: [plan("one", more.map((id) => decision(id)), { version: "v2" })] });
+  await page.locator("[data-decision=e1]").waitFor();
+  await settled();
+  const shown = await page.locator("#document").innerText();
+  assert.match(shown, /The new text/);
+  assert.match(shown, /Decision 1 of 5/i);
+});
+
+test("a question being changed takes no answer", async (t) => {
+  const { page } = await vega(t, { plans: [plan("one", [decision("size")], { changing: true })] });
+  assert.equal(await page.getByRole("button", { name: "label A" }).isDisabled(), true);
+  assert.match(await page.locator("#dock").innerText(), /is changing this question/);
+});
+
+test("words that were taken leave the box in a review", async (t) => {
+  const ids = ["a1", "b1", "c1", "d1"];
+  const documents = { "plan/one": ids.map((id) => ({ kind: "decision", id })) };
+  const { page, told, settled } = await vega(t, { plans: [plan("one", ids.map((id) => decision(id)))] }, { documents });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.locator("[data-decision=a1] input").fill("mine");
+  await page.keyboard.press("Enter");
+  await told("own");
+  await settled();
+  assert.equal(await page.locator("[data-decision=a1] input").inputValue(), "");
 });
 
 test("a decision named like a part of the language is open until it is answered", async (t) => {

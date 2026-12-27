@@ -38,9 +38,14 @@ impl Desk {
         for opened in loaded.plans {
             let draft = self.cfg.home.draft(&opened.key);
             let fresh = Review::new(opened.state, Some(&draft));
-            let kept = before.remove(&opened.key);
-            let same = |kept: &Review| kept.sending() || kept.state() == fresh.state();
-            let review = kept.filter(same).unwrap_or(fresh);
+            let review = match before.remove(&opened.key) {
+                Some(mut kept) if kept.sending() => {
+                    kept.asked_anew(fresh.state().clone());
+                    kept
+                }
+                Some(kept) if kept.state() == fresh.state() => kept,
+                _ => fresh,
+            };
             self.reviews.insert(opened.key, review);
         }
         for closed in before.into_values() {
@@ -133,7 +138,7 @@ impl Desk {
                 "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
                 "items": state.items, "picks": review.picks(), "own": review.own_words(),
-                "sending": review.sending()}),
+                "sending": review.sending(), "changing": state.changing}),
             )
         };
         let mut waiting: Vec<Value> = self.arrived.iter().filter_map(view).collect();

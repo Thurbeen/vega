@@ -193,29 +193,38 @@ pub fn decisions(text: &str) -> Option<Vec<QItem>> {
     whole.then_some(items)
 }
 
-pub fn around(text: &str, asked: &[QItem]) -> String {
-    if asked.iter().any(|item| item.id == WHOLE_QUESTION) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    List,
+    Lines,
+    Elsewhere,
+    Whole,
+}
+
+pub fn around(text: &str, asked: &[QItem], source: Source) -> String {
+    let named = |line: &str| {
+        let has = |form: String| line.contains(&form);
+        let named = |item: &QItem| has(format!("({})", item.id)) || has(format!("({},", item.id));
+        asked.iter().any(named)
+    };
+    let decides = |line: &str| numbered(line).is_some() && (source == Source::Lines || named(line));
+    if source == Source::Whole {
         return String::new();
     }
     let mut in_list = false;
-    let said: Vec<&str> = text
-        .lines()
-        .filter(|line| {
-            let line = line.trim();
-            let was = in_list;
-            in_list = if was {
-                !line.starts_with("```")
-            } else {
-                line.trim_start_matches('`') == "decisions" && line.starts_with("```")
-            };
-            !was && !in_list
-        })
-        .collect();
-    let items = said.iter().filter(|line| numbered(line).is_some()).count();
-    let said = said
-        .into_iter()
-        .filter(|line| items != asked.len() || numbered(line).is_none());
-    said.collect::<Vec<_>>().join("\n").trim().to_owned()
+    let mut said = Vec::new();
+    for line in text.lines() {
+        let fence = line.trim().starts_with("```");
+        let opens = source == Source::List && line.trim().trim_start_matches('`') == "decisions";
+        if in_list {
+            in_list = !fence;
+        } else if fence && opens {
+            in_list = true;
+        } else if !decides(line) {
+            said.push(line);
+        }
+    }
+    said.join("\n").trim().to_owned()
 }
 
 pub fn named(items: Vec<QItem>) -> Vec<QItem> {

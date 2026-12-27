@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::fleet::{Board, Client, Decl, Task};
 use crate::markdown;
 use crate::pages::{self, Server, Store};
-use crate::plan::{self, QItem, State, WHOLE_QUESTION};
+use crate::plan::{self, QItem, Source, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
 const AGAIN: Duration = Duration::from_secs(2);
@@ -86,22 +86,22 @@ fn sendable(id: &str) -> bool {
     !id.starts_with('-') && clean(id) == id
 }
 
-fn decisions(question: &Decl, in_plan: Vec<QItem>) -> Vec<QItem> {
+fn decisions(question: &Decl, in_plan: Vec<QItem>) -> (Vec<QItem>, Source) {
     let whole = || QItem {
         id: WHOLE_QUESTION.to_owned(),
         question: clean_lines(&question.text),
         ..QItem::default()
     };
     if let Some(listed) = plan::decisions(&question.text) {
-        return listed;
+        return (listed, Source::List);
     }
     let found = [
-        in_plan,
-        question.items.clone(),
-        plan::items_from_text(&question.text),
+        (in_plan, Source::Elsewhere),
+        (question.items.clone(), Source::Elsewhere),
+        (plan::items_from_text(&question.text), Source::Lines),
     ];
-    let first = found.into_iter().find(|items| !items.is_empty());
-    first.unwrap_or_else(|| vec![whole()])
+    let first = found.into_iter().find(|(items, _)| !items.is_empty());
+    first.unwrap_or_else(|| (vec![whole()], Source::Whole))
 }
 
 impl Reader {
@@ -174,7 +174,9 @@ impl Reader {
             state.revision = artifact.revision;
             let copy = self.store.keep(&self.client, task, artifact);
             if matches!(copy, Err(pages::Error::Unsettled)) {
-                return before.iter().find(|opened| opened.key == key).cloned();
+                let mut shown = before.iter().find(|opened| opened.key == key)?.clone();
+                shown.state.changing = true;
+                return Some(shown);
             }
             let raw = copy
                 .ok()
@@ -195,8 +197,9 @@ impl Reader {
         if state.blocks.is_empty() {
             state.blocks = markdown::parse(&asked).blocks;
         }
-        state.items = decisions(question, own);
-        state.intro = plan::around(&asked, &state.items);
+        let (items, source) = decisions(question, own);
+        state.intro = plan::around(&asked, &items, source);
+        state.items = items;
         Some(Opened { key, state })
     }
 

@@ -5,6 +5,7 @@ import type { AgentQuestion, Decision, Ended, Permission, Plan, State } from "./
 const drafts = new Map<string, string>();
 const chosen = new Map<string, string[][]>();
 const onTheirWay = new Set<string>();
+const refusals = new Map<string, number>();
 const SHORT = 3;
 
 export interface Desk {
@@ -65,7 +66,11 @@ export function isReview(plan: Plan): boolean {
   return plan.artifact !== "" || plan.items.length > SHORT;
 }
 
-function ownWords(key: string, send: (text: string) => Promise<boolean>): HTMLInputElement {
+export function refusalsOf(plan: Plan, item: Decision): number {
+  return refusals.get(`${plan.key}/${item.id}`) ?? 0;
+}
+
+function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
     type: "text",
@@ -81,7 +86,9 @@ function ownWords(key: string, send: (text: string) => Promise<boolean>): HTMLIn
       const text = input.value;
       drafts.delete(key);
       void send(text).then((sent) => {
-        if (!sent) drafts.set(key, text);
+        if (!sent && !drafts.has(key)) drafts.set(key, text);
+        if (!sent) refusals.set(key, (refusals.get(key) ?? 0) + 1);
+        desk.redraw();
       });
     },
   });
@@ -128,7 +135,6 @@ async function settle(plan: Plan, item: Decision, how: { key: string } | { text:
   if (!why && isReview(plan)) desk.next(plan, item);
   else if (!why) await sendIfWhole(plan, desk);
   onTheirWay.delete(plan.key);
-  desk.redraw();
   return !why;
 }
 
@@ -142,14 +148,15 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     h("div", { class: "q" }, item.question),
     ...item.options.map((o) =>
       option(o.key, picked === o.key, item.recommend === o.key, o.label, o.then ?? "", () =>
-        void settle(plan, item, { key: o.key }, desk),
+        void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw()),
       ),
     ),
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-    ownWords(`${plan.key}/${item.id}`, (text) => settle(plan, item, { text }, desk)),
+    ownWords(`${plan.key}/${item.id}`, desk, (text) => settle(plan, item, { text }, desk)),
     said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
   );
-  if (plan.sending) card.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input").forEach((e) => (e.disabled = true));
+  if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
+  if (plan.sending || plan.changing) card.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input").forEach((e) => (e.disabled = true));
   return card;
 }
 
@@ -173,7 +180,7 @@ export function count(n: number, one: string): string {
 function smallCard(plan: Plan, desk: Desk): HTMLElement {
   const alone = plan.items.length === 1;
   const place = (item: Decision) => (alone ? "" : `${from(plan.task, plan.repository)} · ${name(item)}`);
-  const unsent = whole(plan) && !plan.sending && !onTheirWay.has(plan.key);
+  const unsent = whole(plan) && !plan.sending && !plan.changing && !onTheirWay.has(plan.key);
   return h(
     "div",
     {},
@@ -227,12 +234,10 @@ function questionCard(request: AgentQuestion, desk: Desk): HTMLElement {
           else desk.redraw();
         }),
       ),
-      ownWords(`${request.id}/${at}`, async (text) => {
+      ownWords(`${request.id}/${at}`, desk, async (text) => {
         drafts.set(`${request.id}/${at}`, text);
         if (!ask.several) picks[at] = [];
-        if (ready()) return reply(false);
-        desk.redraw();
-        return false;
+        return ready() ? reply(false) : false;
       }),
     ]),
     !simple && button("opt go", () => void reply(false), "Answer"),
