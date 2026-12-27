@@ -1,20 +1,17 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::Command;
 
 use serde_json::json;
 
+use crate::core::{CLAUDE, NODE, Programs, Version, status_says_yes};
 use crate::fleet::Client;
 use crate::text::clean;
 
 pub const SCRATCH_STORE: &str =
     "version = 1\n[data]\ndir = \"data\"\n[runtime]\nkind = \"fake\"\ndir = \"fake-host\"\n";
 const AGENTS: [&str; 2] = ["claude", "codex"];
-const STATUS_WAIT: Duration = Duration::from_secs(15);
 const INSTALL_FLEET: &str = if cfg!(windows) {
     "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.ps1))) -FleetOnly (run it yourself: VEGA installs nothing)"
 } else {
@@ -26,6 +23,7 @@ pub enum Gap {
     Fleet,
     Store,
     Agent,
+    Adapter,
     SignIn,
     Forge,
     Vega,
@@ -60,76 +58,6 @@ pub struct Found {
     pub checks: Vec<Check>,
     pub agents: Vec<String>,
     pub scratch: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Programs {
-    pub named: BTreeMap<String, PathBuf>,
-    pub on_path: bool,
-}
-
-impl Programs {
-    pub fn find(&self, name: &str) -> Option<PathBuf> {
-        if let Some(named) = self.named.get(name) {
-            return Some(named.clone());
-        }
-        if !self.on_path {
-            return None;
-        }
-        let path = std::env::var_os("PATH")?;
-        let endings: &[&str] = if cfg!(windows) {
-            &[".exe", ".cmd", ".bat", ""]
-        } else {
-            &[""]
-        };
-        std::env::split_paths(&path)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .flat_map(|dir| {
-                endings
-                    .iter()
-                    .map(move |end| dir.join(format!("{name}{end}")))
-            })
-            .find(|candidate| runs(candidate))
-    }
-}
-
-fn runs(path: &Path) -> bool {
-    let Ok(info) = fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        info.is_file() && info.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        info.is_file()
-    }
-}
-
-fn answers_yes(program: &Path, args: &[&str]) -> bool {
-    let started = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = started else {
-        return false;
-    };
-    let deadline = Instant::now() + STATUS_WAIT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-        }
-    }
 }
 
 fn check(gap: Gap, title: &str, ok: bool, detail: String, command: &str) -> Check {
@@ -220,6 +148,10 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
         "the agent's own installer (run it yourself: VEGA installs nothing)",
     ));
 
+    if let Some(claude) = programs.find(CLAUDE.agent) {
+        checks.push(adapter(programs, &claude));
+    }
+
     let mut sign_in = check(
         Gap::SignIn,
         "Its sign-in",
@@ -234,7 +166,7 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
             } else {
                 (&["auth", "status"], "claude auth login")
             };
-            if !answers_yes(program, status) {
+            if !status_says_yes(program, status) {
                 sign_in.ok = false;
                 sign_in.detail = format!(
                     "{name} is not signed in. Sign-in stays with its own command; VEGA never sees the secret."
@@ -252,7 +184,7 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
 
     let forge = programs
         .find("gh")
-        .is_some_and(|gh| answers_yes(&gh, &["auth", "status"]));
+        .is_some_and(|gh| status_says_yes(&gh, &["auth", "status"]));
     checks.push(check(
         Gap::Forge,
         "Forge access",
@@ -295,6 +227,58 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
     }
 }
 
+fn adapter(programs: &Programs, claude: &Path) -> Check {
+    let mut found = check(
+        Gap::Adapter,
+        "Its adapter",
+        false,
+        String::new(),
+        &format!("npm install {} into VEGA's own folder", CLAUDE.wanted()),
+    );
+    let node = programs
+        .find("node")
+        .and_then(|node| Version::of(&mut Command::new(node)));
+    if node.is_none_or(|node| node < NODE) {
+        let has = node.map_or_else(
+            || "It is not on PATH".to_owned(),
+            |node| format!("{node} is installed"),
+        );
+        found.detail = format!(
+            "VEGA talks to Claude through an adapter that runs on Node {} or newer. {has}.",
+            NODE.0
+        );
+        found.command =
+            "Node's own installer (run it yourself: VEGA does not install Node)".to_owned();
+        return found;
+    }
+    let runs = Version::of(&mut Command::new(claude));
+    if let Some(old) = runs.filter(|version| *version < CLAUDE.agent_from) {
+        found.detail = format!(
+            "VEGA needs claude {} or newer. {old} is installed.",
+            CLAUDE.agent_from
+        );
+        found.command = "claude update (run it yourself in another terminal)".to_owned();
+        return found;
+    }
+    let version = CLAUDE
+        .find(programs)
+        .and_then(|start| Version::of(&mut start.command()));
+    found.ok = version.is_some_and(|version| version >= CLAUDE.tested);
+    found.can_fix = !found.ok && programs.find("npm").is_some();
+    found.detail = match version {
+        Some(version) if found.ok => format!("{} {version}", CLAUDE.name),
+        Some(old) => format!(
+            "VEGA talks to Claude through {} {} or newer. {old} is installed.",
+            CLAUDE.name, CLAUDE.tested
+        ),
+        None => format!(
+            "VEGA talks to Claude through {}. It is not installed.",
+            CLAUDE.name
+        ),
+    };
+    found
+}
+
 fn write_store(config: &Path) -> io::Result<()> {
     if let Some(dir) = config.parent() {
         let mut private = fs::DirBuilder::new();
@@ -322,12 +306,14 @@ pub fn fix(
     gap: Gap,
     guessed: bool,
     harness: &str,
+    programs: &Programs,
 ) -> Result<(), String> {
     match gap {
         Gap::Store if guessed => {
             Err("VEGA does not write Fleet's own config: run fleet init".to_owned())
         }
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
+        Gap::Adapter => CLAUDE.install(programs),
         Gap::Vega if !client.fake() => {
             Err("VEGA creates its Task only in a scratch store on the fake runtime".to_owned())
         }

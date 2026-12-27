@@ -7,9 +7,9 @@ installed and signed in to; it holds no credentials.
 
 What it does:
 
-- a conversation with one agent: the installed `claude` over its headless
-  stream (`--agent claude`, what the first run proposes and what the Task
-  runs), `codex exec` (`--agent codex`, experimental) or a scripted stand-in
+- a conversation with one agent: the installed `claude` over the
+  [Agent Client Protocol](https://agentclientprotocol.com) (`--agent claude`,
+  what the first run proposes and what the Task runs), `codex exec` (`--agent codex`, experimental) or a scripted stand-in
   with no model (`--agent stand-in`);
 - the workers of its Task and what needs you, read from Fleet;
 - a plan viewer (`alt+n`): a worker's Question points at the part of its plan
@@ -17,11 +17,13 @@ What it does:
 - a browser page for the same plan (`b`), served on 127.0.0.1 only and linked
   live with the terminal;
 - a first run (`vega setup`) that checks Fleet, its store, an agent, its
-  sign-in and forge access, fixes a gap only after a yes, and resumes where it
+  adapter, its sign-in and forge access, fixes a gap only after a yes, and resumes where it
   stopped. Enter at every step ends in a working VEGA.
 
 A tool permission is granted only by a key you type, after a pause. A paste
-never approves. When the model asks you a question with choices (Claude's
+never approves. `y` allows it once and `n` or `esc` denies it. When the agent
+also offers a lasting yes, the card says what it covers and `a` picks it; the
+agent keeps that rule, not VEGA. When the model asks you a question with choices (Claude's
 `AskUserQuestion`), VEGA shows the question itself, never a permission card:
 numbered options with their descriptions, `★ recommended` on the one the model
 suggests and `›` on the current one. `↑↓` moves; a digit picks, or ticks when
@@ -32,6 +34,27 @@ or `esc` on a question waits for a pause, so a paste that arrives as keys
 never answers. The answer goes back to the model and stays in the
 conversation. What a worker or Fleet writes is shown and handed to the model
 as quoted data.
+
+Tool calls fold into one line that names the tools, such as
+`▸ 3 tool calls · Bash, Read`.
+
+## Claude and its adapter
+
+```text
+vega ──ACP, JSON lines──► claude-agent-acp ──► your claude, with your sign-in
+```
+
+VEGA speaks version 1 of the Agent Client Protocol to
+[`claude-agent-acp`](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp),
+which runs the `claude` already on your PATH. It needs Node 22 or newer and
+claude 2.1.327 or newer. `vega setup` checks all three and, after a yes, runs
+`npm install` for the adapter version VEGA was tested with, into the `adapter`
+folder of VEGA's home. An adapter there wins over one on PATH.
+
+A missing or older adapter is one line in the conversation when VEGA starts:
+run `vega setup`, then start VEGA again. VEGA never signs you in or out and
+reads no credential: when the agent says it is not signed in, VEGA repeats it
+and you sign in with `claude auth login`.
 
 ## One VEGA
 
@@ -57,7 +80,8 @@ running. `vega where` prints which case applies, in one sentence.
 ## Run it as the Task
 
 Put `vega` on PATH, from a [release](https://github.com/Thurbeen/vega/releases)
-or with `cargo build --release -p vega`, then:
+or with `cargo build --release -p vega`, run `vega setup` once for the
+[adapter](#claude-and-its-adapter), then:
 
 ```sh
 ./install.sh --harness vega
@@ -92,7 +116,9 @@ in Fleet and in `workspace/`.
 Set `VEGA_HOME` and `FLEET_CONFIG` to scratch paths to try it without touching
 anything of yours. Without them it uses the per-user `vega` folder and Fleet's
 per-user config, and there, outside the Fleet Task, it only reads: it starts
-no agent, sends no answer and never writes Fleet's config.
+no agent, sends no answer and never writes Fleet's config. The agent of a
+scratch store gets three tools: `Bash`, `Read` and the one that asks you a
+question.
 
 ```sh
 export VEGA_HOME=/tmp/vega-try/home
@@ -223,7 +249,7 @@ plain terminals show the one session, leaving them keeps it running, and
 after `kill -9` Fleet brings it back with the same conversation. It needs
 `fleet`, `runtime-mux`, `tmux` and `jq` on Linux, and `cargo` unless
 `VEGA_BIN` names a built `vega`. `VEGA_PROOF_AGENT=claude` runs it with the
-real agent.
+real agent, and `VEGA_ADAPTER` names an `adapter` folder `vega setup` filled.
 
 ## Limits
 

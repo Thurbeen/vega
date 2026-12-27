@@ -195,8 +195,10 @@ impl Runner {
                 gap,
                 guessed,
                 harness,
+                programs,
             } => self.off(move |this| {
-                let done = checks::fix(&this.fleet, &this.parent, gap, guessed, &harness);
+                let done =
+                    checks::fix(&this.fleet, &this.parent, gap, guessed, &harness, &programs);
                 Some(Msg::Fixed(done))
             }),
             Effect::FirstTask { again, pace } => self.off(move |this| {

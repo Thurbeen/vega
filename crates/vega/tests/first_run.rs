@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 use support::{
-    Desk, PACE, PATIENCE, REAL_STORE, allowed, ctrl, deliberate, desk, desk_on, draw, draw_at,
-    empty_desk, enter, flat, fleet_bin, harmless, in_scratch, key, letter, on_the_wire,
-    own_colours_only, show, show_at, test_agent, write,
+    ADAPTER, Desk, PACE, PATIENCE, REAL_STORE, allowed, ctrl, deliberate, desk, desk_on, draw,
+    draw_at, empty_desk, enter, flat, fleet_bin, harmless, in_scratch, key, letter, on_the_wire,
+    own_colours_only, show, show_at, stand_in_named, test_agent, write,
 };
+use vega::core::Programs;
 use vega::first_light;
 use vega::fleet::Role;
 use vega::home::Home;
@@ -19,6 +20,15 @@ fn tools(config: &mut Config) {
     for name in ["claude", "codex", "gh"] {
         config.programs.insert(name.to_owned(), test_agent());
     }
+    for name in ["node", "npm", ADAPTER] {
+        let program = stand_in_named(&config.cwd, name);
+        config.programs.insert(name.to_owned(), program);
+    }
+}
+
+fn tools_without_the_adapter(config: &mut Config) {
+    tools(config);
+    config.programs.remove(ADAPTER);
 }
 
 fn gap(model: &Model) -> Option<Gap> {
@@ -206,7 +216,7 @@ fn the_first_run_finds_what_is_missing_and_fixes_only_after_a_yes() {
 fn pressing_enter_at_every_step_ends_in_a_working_vega() {
     let desk = empty_desk(Some(fleet_bin()));
     let mut model = desk.newcomer(|config| {
-        tools(config);
+        tools_without_the_adapter(config);
         config.guard = GUARD;
     });
     let mut clock = Instant::now();
@@ -388,6 +398,7 @@ fn vega_does_not_write_fleets_own_config() {
         gap: Gap::Store,
         guessed: true,
         harness: "claude".to_owned(),
+        programs: Programs::default(),
     });
     let refused = desk.inbox.recv_timeout(PATIENCE).expect("an answer");
     assert!(
@@ -403,6 +414,7 @@ fn vega_does_not_write_fleets_own_config() {
         gap: Gap::Store,
         guessed: false,
         harness: "claude".to_owned(),
+        programs: Programs::default(),
     });
     let refused = desk.inbox.recv_timeout(PATIENCE).expect("an answer");
     assert!(matches!(refused, Msg::Fixed(Err(_))), "{refused:?}");
@@ -424,6 +436,7 @@ fn the_task_and_the_first_task_are_made_only_in_a_scratch_store() {
         gap: Gap::Vega,
         guessed: false,
         harness: "claude".to_owned(),
+        programs: Programs::default(),
     });
     let refused = desk.inbox.recv_timeout(PATIENCE).expect("an answer");
     assert!(
@@ -456,6 +469,73 @@ fn the_task_and_the_first_task_are_made_only_in_a_scratch_store() {
         fs::read_to_string(desk.client.config()).expect("the store"),
         REAL_STORE
     );
+}
+
+#[test]
+fn the_adapter_is_checked_and_installed_only_after_a_yes() {
+    let desk = desk_on(SCRATCH_STORE, Some(fleet_bin()));
+    let named = |name: &str| stand_in_named(desk.dir.path(), name);
+    let look = |changes: &[(&str, &str)]| {
+        let mut model = desk.newcomer(|config| {
+            tools_without_the_adapter(config);
+            for (program, stand_in) in changes {
+                config
+                    .programs
+                    .insert((*program).to_owned(), named(stand_in));
+            }
+        });
+        begin(&desk, &mut model);
+        let found = check(&model, Gap::Adapter);
+        (model, found)
+    };
+    for (changes, detail, command) in [
+        (
+            [("node", "old-node")],
+            "runs on Node 22 or newer. 18.20.8 is installed.",
+            "Node's own installer",
+        ),
+        (
+            [("claude", "old-claude")],
+            "VEGA needs claude 2.1.327 or newer. 2.1.100 is installed.",
+            "claude update (run it yourself",
+        ),
+    ] {
+        let (_, found) = look(&changes);
+        assert!(!found.ok && !found.can_fix, "{found:?}");
+        assert!(found.detail.contains(detail), "{found:?}");
+        assert!(found.command.starts_with(command), "{found:?}");
+    }
+    let (_, found) = look(&[("claude-agent-acp", "old-claude-agent-acp")]);
+    assert!(!found.ok && found.can_fix, "{found:?}");
+    assert!(found.detail.contains("0.90.0 is installed"), "{found:?}");
+
+    let (mut model, found) = look(&[]);
+    assert!(!found.ok && found.can_fix, "{found:?}");
+    assert_eq!(gap(&model), Some(Gap::Adapter));
+    let view = show(&mut model, 120, 34);
+    for want in [
+        "● Its adapter",
+        "VEGA talks to Claude through claude-agent-acp. It is not installed.",
+        "fix: npm install @agentclientprotocol/claude-agent-acp@0.120.1 into VEGA's own folder",
+    ] {
+        assert!(view.contains(want), "no {want:?} in:\n{view}");
+    }
+    let installed = desk.home("home").join("adapter");
+    assert!(!installed.exists(), "installed before a yes");
+    let effects = deliberate(&mut model, letter('y'));
+    settle(&desk, &mut model, effects);
+    let found = check(&model, Gap::Adapter);
+    assert!(
+        found.ok && found.detail == "claude-agent-acp 0.120.1",
+        "{found:?}"
+    );
+    let asked = fs::read_to_string(
+        installed.join("node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"),
+    )
+    .expect("npm was asked to install");
+    for flag in ["--omit=optional", "--ignore-scripts", "acp@0.120.1"] {
+        assert!(asked.contains(flag), "no {flag} in {asked}");
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@ use super::mouse::{Act, Drawn, Zone, buttons, press};
 use super::paint::{blank, boxed, cut, hints, indent, span, width, wrap};
 use super::{Entry, Model, Screen, Who};
 use crate::fleet::{Role, Task};
-use crate::text::{clean, clean_lines};
+use crate::text::{clean, clean_lines, count};
 
 const SPINNER: [&str; 4] = ["◐", "◓", "◑", "◒"];
 const HEAD: usize = 2;
@@ -234,6 +234,7 @@ impl Model {
             Who::You | Who::Answer => (tones.accent(), tones.accent(), "❯ "),
             Who::Note => (tones.accent(), tones.text(), "◆ "),
             Who::Error => (tones.error(), tones.error(), "✖ "),
+            Who::Tools => (tones.muted(), tones.muted(), "▸ "),
             Who::Vega | Who::Arriving => (tones.text(), tones.text(), "  "),
         };
         let (mark_style, style) = if entry.old {
@@ -241,10 +242,12 @@ impl Model {
         } else {
             (mark_style, style)
         };
-        for (index, line) in wrap(&entry.text, wide.saturating_sub(3))
-            .into_iter()
-            .enumerate()
-        {
+        let text = if entry.who == Who::Tools {
+            tool_calls(&entry.text)
+        } else {
+            entry.text.clone()
+        };
+        for (index, line) in wrap(&text, wide.saturating_sub(3)).into_iter().enumerate() {
             let mark = if index == 0 { mark } else { "  " };
             lines.push(Line::from(vec![span(mark_style, mark), span(style, line)]));
         }
@@ -386,6 +389,14 @@ impl Model {
                 .into_iter()
                 .map(|line| Line::from(span(tones.text(), line))),
         );
+        if let Some(always) = &asked.always {
+            let offered = format!("a stands for: {}", clean(always));
+            lines.extend(
+                wrap(&offered, wide)
+                    .into_iter()
+                    .map(|line| Line::from(span(tones.muted(), line))),
+            );
+        }
         let room = self
             .h
             .saturating_sub(HEAD + FOOT_UNDER_CARD + PERMISSION_FRAME + CONVERSATION_KEPT)
@@ -454,6 +465,9 @@ impl Model {
                 span(tones.needs(), "y"),
                 span(tones.text(), " allow once · "),
             ];
+            if self.perms.front()?.always.is_some() {
+                keys.extend([span(tones.needs(), "a"), span(tones.text(), " always · ")]);
+            }
             keys.extend(deny);
             keys
         } else {
@@ -627,4 +641,15 @@ impl Model {
         }
         (out, zones)
     }
+}
+
+fn tool_calls(names: &str) -> String {
+    let mut distinct: Vec<&str> = Vec::new();
+    for name in names.lines() {
+        if !distinct.contains(&name) {
+            distinct.push(name);
+        }
+    }
+    let calls = count(names.lines().count(), "tool call", "tool calls");
+    format!("{calls} · {}", distinct.join(", "))
 }

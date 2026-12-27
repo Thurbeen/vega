@@ -53,7 +53,7 @@ impl Model {
                 "FLEET_CONFIG".to_owned(),
                 self.cfg.fleet.config().to_string_lossy().into_owned(),
             )],
-            programs: self.cfg.programs.clone(),
+            programs: self.programs(),
             ..Options::default()
         };
         if role == Role::Task {
@@ -63,7 +63,7 @@ impl Model {
             options.dir = self.cfg.home.workspace()?;
             options.mode = "default".to_owned();
             options.system = self.system();
-            options.extra = ["--strict-mcp-config", "--tools", "Bash,Read"]
+            options.tools = ["Bash", "Read", "AskUserQuestion"]
                 .map(str::to_owned)
                 .to_vec();
         }
@@ -100,8 +100,6 @@ impl Model {
         } else {
             self.cfg.resume.clone()
         };
-        self.resumed = !resume.is_empty();
-        self.heard = false;
         match self.agent_options(role, resume) {
             Ok(options) => {
                 self.down = false;
@@ -187,13 +185,11 @@ impl Model {
     pub(super) fn on_agent(&mut self, event: Event, now: Instant) {
         match event {
             Event::Ready { session, mode, .. } => {
-                self.heard = true;
                 self.mode = clean(&mode);
                 self.keep_session(session);
                 self.signal(Signal::Idle);
             }
             Event::Text(text) => {
-                self.heard = true;
                 let text = clean_lines(&text);
                 match self.log.last_mut().filter(|e| e.who == Who::Arriving) {
                     Some(arriving) => arriving.text.push_str(&text),
@@ -204,8 +200,19 @@ impl Model {
                     }),
                 }
             }
-            Event::Tool { .. } => self.settle_arriving(),
-            Event::Permission { id, tool, detail } => {
+            Event::Mode(mode) => self.mode = clean(&mode),
+            Event::Lost => {
+                self.cfg.resume.clear();
+                self.say(Who::Note, "The earlier conversation could not be resumed, so a new one starts. Your Tasks are untouched: Fleet holds them.");
+            }
+            Event::Unready { why } => self.on_unready(&why),
+            Event::Tool { tool, .. } => self.on_tool(&tool),
+            Event::Permission {
+                id,
+                tool,
+                detail,
+                always,
+            } => {
                 self.signal(Signal::Blocked);
                 if self.perms.is_empty() {
                     self.quiet_since = now;
@@ -214,6 +221,7 @@ impl Model {
                     id,
                     tool,
                     detail,
+                    always,
                     form: None,
                 });
             }
@@ -239,12 +247,25 @@ impl Model {
                     id,
                     tool: String::new(),
                     detail: String::new(),
+                    always: None,
                     form: Some(form),
                 });
             }
             Event::Done { session } => self.end_turn(None, session, now),
             Event::Failed { text, session } => self.end_turn(Some(text), session, now),
             Event::Closed { why } => self.on_closed(&why),
+        }
+    }
+
+    fn on_tool(&mut self, tool: &str) {
+        self.settle_arriving();
+        let tool = clean(tool);
+        match self.log.last_mut().filter(|entry| entry.who == Who::Tools) {
+            Some(tools) => {
+                tools.text.push('\n');
+                tools.text.push_str(&tool);
+            }
+            None => self.say(Who::Tools, &tool),
         }
     }
 
@@ -302,26 +323,31 @@ impl Model {
         }
     }
 
-    fn on_closed(&mut self, why: &str) {
-        if self.quitting {
-            return;
-        }
+    fn let_go(&mut self) {
         self.agent = None;
-        self.stopping = false;
+        (self.busy, self.stopping) = (false, false);
         self.drop_requests();
         if let Some(unread) = self.reading.take() {
             self.from_fleet.push_front(unread);
             self.keep_waiting();
         }
-        if self.resumed && !self.heard {
-            let name = self.agent_name();
-            self.cfg.home.state.sessions.remove(&name);
-            self.cfg.resume.clear();
-            self.say(Who::Note, "The earlier conversation could not be resumed, so a new one starts. Your Tasks are untouched: Fleet holds them.");
-            self.start_agent();
+    }
+
+    pub(super) fn on_unready(&mut self, why: &str) {
+        if self.quitting {
             return;
         }
-        self.busy = false;
+        self.let_go();
+        let why = cut(&clean(why), 300);
+        self.say(Who::Error, &format!("The agent did not start: {why}"));
+        self.agent_down();
+    }
+
+    fn on_closed(&mut self, why: &str) {
+        if self.quitting || self.down {
+            return;
+        }
+        self.let_go();
         self.down = true;
         let said = if why.is_empty() {
             String::new()

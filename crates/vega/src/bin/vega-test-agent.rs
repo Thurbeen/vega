@@ -1,63 +1,211 @@
-use std::io::{self, BufRead, Write};
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufRead, Lines, StdinLock, Write};
+use std::path::Path;
+use std::time::Duration;
 
-fn main() -> io::Result<()> {
-    let stdin = io::stdin();
-    let mut lines = stdin.lock().lines();
-    let say = |line: &str| -> io::Result<()> {
-        let mut out = io::stdout().lock();
-        writeln!(out, "{line}")?;
-        out.flush()
-    };
-    if std::env::args().nth(2).as_deref() == Some("status") {
-        let out = std::env::current_exe()?
-            .file_stem()
-            .is_some_and(|name| name.to_string_lossy().starts_with("signed-out"));
-        std::process::exit(i32::from(out));
+use serde_json::{Value, json};
+
+const ADAPTER: &str = "claude-agent-acp";
+const OLD_ADAPTER: &str = "old-claude-agent-acp";
+const PACKAGE: &str = "node_modules/@agentclientprotocol/claude-agent-acp/dist";
+const SESSION: &str = "s-1";
+
+fn set(name: &str) -> bool {
+    std::env::var_os(name).is_some()
+}
+
+fn say(message: &Value) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    writeln!(out, "{message}")?;
+    out.flush()
+}
+
+fn update(update: Value) -> io::Result<()> {
+    say(&json!({"jsonrpc": "2.0", "method": "session/update",
+        "params": {"sessionId": SESSION, "update": update}}))
+}
+
+fn text(kind: &str, said: &str) -> io::Result<()> {
+    update(json!({"sessionUpdate": kind, "content": {"type": "text", "text": said}}))
+}
+
+fn reply(request: &Value, result: Value) -> io::Result<()> {
+    say(&json!({"jsonrpc": "2.0", "id": request["id"], "result": result}))
+}
+
+fn refuse(request: &Value, code: i64, why: &str) -> io::Result<()> {
+    say(&json!({"jsonrpc": "2.0", "id": request["id"], "error": {"code": code, "message": why}}))
+}
+
+struct Wire<'a> {
+    lines: Lines<StdinLock<'a>>,
+}
+
+impl Wire<'_> {
+    fn next(&mut self) -> io::Result<Option<Value>> {
+        let Some(line) = self.lines.next().transpose()? else {
+            return Ok(None);
+        };
+        if let Some(out) = std::env::var_os("VEGA_TEST_OUT") {
+            let mut kept = OpenOptions::new().create(true).append(true).open(out)?;
+            writeln!(kept, "{line}")?;
+        }
+        serde_json::from_str(&line).map(Some).map_err(Into::into)
     }
-    if std::env::args().nth(1).as_deref() == Some("exec") {
-        std::thread::sleep(std::time::Duration::from_secs(30));
-        return Ok(());
+
+    fn asked(&mut self, method: &str, params: Value) -> io::Result<Value> {
+        say(&json!({"jsonrpc": "2.0", "id": 0, "method": method, "params": params}))?;
+        while let Some(message) = self.next()? {
+            if message["method"] == "session/cancel" {
+                return Ok(Value::Null);
+            }
+            if message["id"] == 0 && message["method"].is_null() {
+                return Ok(message["result"].clone());
+            }
+        }
+        Ok(Value::Null)
     }
-    if std::env::var_os("VEGA_TEST_DIES").is_some() {
-        eprintln!("not signed in: run the agent's own login");
+
+    fn prompt(&mut self, request: &Value) -> io::Result<()> {
+        text("agent_message_chunk", "hello ")?;
+        let answer = if set("VEGA_TEST_ASKS") {
+            tool("AskUserQuestion", "Asking for your input", json!({}))?;
+            self.asked("elicitation/create", question())?
+        } else {
+            let input = json!({"command": "touch x"});
+            tool("Bash", "touch x", input.clone())?;
+            self.asked(
+                "session/request_permission",
+                json!({"sessionId": SESSION, "options": options(),
+                    "toolCall": {"toolCallId": "t-1", "name": "Bash", "title": "touch x", "rawInput": input}}),
+            )?
+        };
+        let stopped = answer.is_null() || answer["outcome"]["outcome"] == "cancelled";
+        if stopped {
+            return reply(request, json!({"stopReason": "cancelled"}));
+        }
+        update(
+            json!({"sessionUpdate": "tool_call_update", "toolCallId": "t-1", "status": "completed"}),
+        )?;
+        update(json!({"sessionUpdate": "a_future_kind", "anything": 1}))?;
+        text("agent_message_chunk", "done")?;
+        reply(request, json!({"stopReason": "end_turn"}))
+    }
+}
+
+fn tool(name: &str, title: &str, input: Value) -> io::Result<()> {
+    update(
+        json!({"sessionUpdate": "tool_call", "toolCallId": "t-1", "name": name,
+        "title": title, "rawInput": input, "status": "pending"}),
+    )
+}
+
+fn options() -> Value {
+    let mut options = vec![json!({"optionId": "yes-1", "name": "Yes", "kind": "allow_once"})];
+    if set("VEGA_TEST_ALWAYS") {
+        options.push(
+            json!({"optionId": "yes-2", "name": "Yes, and do not ask again for touch commands", "kind": "allow_always"}),
+        );
+    }
+    options.push(json!({"optionId": "no-1", "name": "No", "kind": "reject_once"}));
+    Value::Array(options)
+}
+
+fn question() -> Value {
+    let choice =
+        |label: &str, about: &str| json!({"const": label, "title": label, "description": about});
+    json!({"mode": "form", "sessionId": SESSION, "message": "Which format should the export write?",
+        "requestedSchema": {"type": "object", "properties": {
+            "question_0": {"type": "string", "title": "Format", "oneOf": [
+                choice("JSON (Recommended)", "One file, easy to diff"),
+                choice("CSV", "Opens in a spreadsheet"),
+                choice("Parquet", "Compact, for large tables")]},
+            "question_0_custom": {"type": "string", "title": "Other"}}}})
+}
+
+fn opened() -> Value {
+    json!({"sessionId": SESSION, "modes": {"currentModeId": "auto", "availableModes": []},
+        "configOptions": [{"id": "model", "currentValue": "m"}]})
+}
+
+fn serve() -> io::Result<()> {
+    if set("VEGA_TEST_DIES") {
+        eprintln!("the adapter broke");
         std::process::exit(3);
     }
-    let _first = lines.next().transpose()?;
-    say(
-        r#"{"type":"system","subtype":"init","session_id":"s-1","model":"m","permissionMode":"default"}"#,
-    )?;
-    say(
-        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello "}}}"#,
-    )?;
-    if std::env::var_os("VEGA_TEST_ASKS").is_some() {
-        let ask = r#"{"questions":[{"question":"Which format should the export write?","header":"Format","multiSelect":false,"options":[{"label":"JSON (Recommended)","description":"One file, easy to diff"},{"label":"CSV","description":"Opens in a spreadsheet"},{"label":"Parquet","description":"Compact, for large tables"}]}]}"#;
-        say(&format!(
-            r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","name":"AskUserQuestion","input":{ask}}}]}}}}"#
-        ))?;
-        say(&format!(
-            r#"{{"type":"control_request","request_id":"r-1","request":{{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{ask}}}}}"#
-        ))?;
+    if !set("CLAUDE_CODE_EXECUTABLE") {
+        eprintln!("the adapter was not told which claude to run");
+        std::process::exit(4);
+    }
+    let mut wire = Wire {
+        lines: io::stdin().lock().lines(),
+    };
+    while let Some(message) = wire.next()? {
+        match message["method"].as_str().unwrap_or_default() {
+            "initialize" => reply(
+                &message,
+                json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true},
+                    "agentInfo": {"name": "@agentclientprotocol/claude-agent-acp", "version": adapter_version()}}),
+            )?,
+            "session/new" if set("VEGA_TEST_SIGNED_OUT") => {
+                refuse(&message, -32000, "Authentication required")?;
+            }
+            "session/load" if message["params"]["sessionId"] != SESSION => {
+                refuse(&message, -32002, "Resource not found")?;
+            }
+            "session/load" => {
+                text("user_message_chunk", "said before")?;
+                text("agent_message_chunk", "answered before")?;
+                reply(&message, opened())?;
+            }
+            "session/new" => reply(&message, opened())?,
+            "session/set_mode" => reply(&message, json!({}))?,
+            "session/prompt" => wire.prompt(&message)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn called() -> String {
+    std::env::args_os()
+        .next()
+        .and_then(|path| {
+            Path::new(&path)
+                .file_stem()
+                .map(|n| n.to_string_lossy().into_owned())
+        })
+        .unwrap_or_default()
+}
+
+fn adapter_version() -> &'static str {
+    if called() == OLD_ADAPTER {
+        "0.90.0"
     } else {
-        say(
-            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"touch x"}}]}}"#,
-        )?;
-        say(
-            r#"{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch x"}}}"#,
-        )?;
+        "0.120.1"
     }
-    let answer = lines.next().transpose()?.unwrap_or_default();
-    if let Some(out) = std::env::var_os("VEGA_TEST_OUT") {
-        std::fs::write(
-            out,
-            format!(
-                "{answer}\n{}\n",
-                std::env::args().skip(1).collect::<Vec<_>>().join(" ")
-            ),
-        )?;
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let words: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+    let name = called();
+    match (name.as_str(), &words[..]) {
+        ("old-node", ["--version"]) => println!("v18.20.8"),
+        ("node", ["--version"]) => println!("v22.21.0"),
+        ("npm", ["install", "--prefix", dir, ..]) => {
+            let dist = Path::new(dir).join(PACKAGE);
+            fs::create_dir_all(&dist)?;
+            fs::write(dist.join("index.js"), words.join(" "))?;
+        }
+        ("old-claude", ["--version"]) => println!("2.1.100 (Claude Code)"),
+        ("node", [_, "--version"]) | (ADAPTER | OLD_ADAPTER, ["--version"]) => {
+            println!("{}", adapter_version());
+        }
+        (_, ["--version"]) => println!("2.1.358 (Claude Code)"),
+        (_, [_, "status"]) => std::process::exit(i32::from(name.starts_with("signed-out"))),
+        (_, ["exec", ..]) => std::thread::sleep(Duration::from_secs(30)),
+        _ => serve()?,
     }
-    say(
-        r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"done"}}}"#,
-    )?;
-    say(r#"{"type":"future_message_kind","anything":1}"#)?;
-    say(r#"{"type":"result","subtype":"success","is_error":false,"session_id":"s-1"}"#)
+    Ok(())
 }

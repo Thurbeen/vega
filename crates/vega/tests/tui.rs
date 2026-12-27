@@ -1,3 +1,5 @@
+mod support;
+
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -133,7 +135,7 @@ impl Desk {
 struct Recorder {
     sent: Arc<Mutex<Vec<String>>>,
     interrupted: Arc<Mutex<u32>>,
-    decided: Arc<Mutex<Vec<bool>>>,
+    decided: Arc<Mutex<Vec<core::Verdict>>>,
     broken: Arc<Mutex<bool>>,
 }
 
@@ -148,8 +150,13 @@ impl Recorder {
         self.sent.lock().expect("the record").clone()
     }
 
-    fn decided(&self) -> Vec<bool> {
+    fn verdicts(&self) -> Vec<core::Verdict> {
         self.decided.lock().expect("the record").clone()
+    }
+
+    fn decided(&self) -> Vec<bool> {
+        let allowed = |verdict| verdict != core::Verdict::Deny;
+        self.verdicts().into_iter().map(allowed).collect()
     }
 
     fn interrupted(&self) -> u32 {
@@ -170,7 +177,7 @@ impl Agent for Recorder {
         Ok(())
     }
 
-    fn answer(&mut self, _: &str, _: Option<Vec<(String, String)>>) -> core::Result<()> {
+    fn answer(&mut self, _: &str, _: Option<Vec<core::Answer>>) -> core::Result<()> {
         Ok(())
     }
 
@@ -179,11 +186,11 @@ impl Agent for Recorder {
         Ok(())
     }
 
-    fn decide(&mut self, _id: &str, allow: bool) -> core::Result<()> {
+    fn decide(&mut self, _id: &str, verdict: core::Verdict) -> core::Result<()> {
         if *self.broken.lock().expect("the switch") {
             return Err(core::Error::Stopped);
         }
-        self.decided.lock().expect("the record").push(allow);
+        self.decided.lock().expect("the record").push(verdict);
         Ok(())
     }
 
@@ -211,6 +218,7 @@ fn asks(id: &str, tool: &str, detail: &str) -> Msg {
         id: id.to_owned(),
         tool: tool.to_owned(),
         detail: detail.to_owned(),
+        always: None,
     })
 }
 
@@ -1329,10 +1337,7 @@ fn as_the_fleet_task_the_agent_runs_in_the_tasks_folder_under_the_users_own_sett
     let options = starts_agent(&effects).expect("an agent starts on a scratch store");
     assert_eq!(options.mode, "default");
     assert_eq!(options.dir, desk.home("home").join("workspace"));
-    assert_eq!(
-        options.extra,
-        ["--strict-mcp-config", "--tools", "Bash,Read"]
-    );
+    assert_eq!(options.tools, ["Bash", "Read", "AskUserQuestion"]);
     assert!(options.system.contains("cannot dispatch") && options.system.contains("\"Tester\""));
     assert_eq!(
         options.env,
@@ -1355,7 +1360,7 @@ fn as_the_fleet_task_the_agent_runs_in_the_tasks_folder_under_the_users_own_sett
     assert_eq!(
         (
             options.mode.as_str(),
-            options.extra.len(),
+            options.tools.len(),
             options.resume.as_str()
         ),
         ("", 0, "abc")
@@ -1481,10 +1486,7 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
     let desk = desk();
     let scripted = |config: &mut Config| {
         config.agent = "claude".to_owned();
-        config.programs.insert(
-            "claude".to_owned(),
-            env!("CARGO_BIN_EXE_vega-test-agent").into(),
-        );
+        support::scripted_claude(&mut config.programs);
     };
     let mut model = desk.model(scripted);
     for c in "hi".chars() {
@@ -1515,7 +1517,7 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
     let mut effects = model.update(letter('y'));
     effects.extend(model.update(Msg::Tick));
     desk.work(&mut model, effects, |model| {
-        !model.busy() && model.log().iter().any(|e| e.who == Who::Error)
+        !model.busy() && model.asked().count() == 0
     });
     let said: Vec<(Who, &str)> = model
         .log()
@@ -1523,16 +1525,16 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
         .map(|e| (e.who, e.text.as_str()))
         .collect();
     assert_eq!(
-        said[..4],
+        said,
         [
             (Who::You, "hi"),
             (Who::Vega, "hello "),
+            (Who::Tools, "Bash"),
             (Who::Note, "You allowed Bash once: touch x"),
             (Who::Vega, "done"),
         ],
         "{said:?}"
     );
-    assert!(said[4].1.starts_with("The agent stopped."), "{said:?}");
     let view = show(&mut model, 120, 34);
     for hidden in ["⚙", "Bash: touch x"] {
         assert!(
@@ -1571,6 +1573,125 @@ fn a_conversation_streams_asks_and_is_kept_in_the_home() {
 }
 
 #[test]
+fn an_adapter_that_is_missing_or_too_old_gives_one_plain_line() {
+    let desk = bare_desk();
+    let old = support::stand_in_named(desk.dir.path(), "old-claude-agent-acp");
+    for (adapter, said) in [
+        (
+            None,
+            "claude's adapter, claude-agent-acp, is not installed.",
+        ),
+        (
+            Some(old),
+            "claude's adapter, claude-agent-acp 0.90.0, is older than 0.120.1",
+        ),
+    ] {
+        let mut model = desk.model(|config| {
+            config.agent = "claude".to_owned();
+            support::scripted_claude(&mut config.programs);
+            config.programs.remove(support::ADAPTER);
+            if let Some(adapter) = adapter {
+                config.programs.insert(support::ADAPTER.to_owned(), adapter);
+            }
+        });
+        let effects = model.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
+        desk.work(&mut model, effects, |model| {
+            model.log().iter().any(|entry| entry.who == Who::Error)
+        });
+        let errors: Vec<&str> = model
+            .log()
+            .iter()
+            .filter(|entry| entry.who == Who::Error)
+            .map(|entry| entry.text.as_str())
+            .collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with(&format!("The agent did not start: {said}"))
+                && errors[0].contains("`vega setup`"),
+            "{errors:?}"
+        );
+        let notes = model.log().len();
+        model.update(Msg::Agent(Event::Closed { why: String::new() }));
+        assert_eq!(model.log().len(), notes, "the end was told twice");
+        assert!(!model.busy());
+    }
+}
+
+#[test]
+fn tool_calls_fold_into_one_line_between_two_answers() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let called = |tool: &str| {
+        Msg::Agent(Event::Tool {
+            tool: tool.to_owned(),
+            detail: "cat secret-plan.md".to_owned(),
+        })
+    };
+    let answered = |text: &str| Msg::Agent(Event::Text(text.to_owned()));
+    for msg in [
+        answered("First I look."),
+        called("Bash"),
+        called("Read"),
+        called("Bash"),
+        answered("Then I write."),
+        called("Edit"),
+    ] {
+        model.update(msg);
+    }
+    let view = show(&mut model, 120, 34);
+    for want in [
+        "First I look.",
+        "▸ 3 tool calls · Bash, Read",
+        "Then I write.",
+        "▸ 1 tool call · Edit",
+    ] {
+        assert!(view.contains(want), "no {want:?} in:\n{view}");
+    }
+    assert!(!view.contains("secret-plan"), "{view}");
+}
+
+#[test]
+fn a_lasting_yes_is_offered_only_when_the_agent_offers_it_and_says_what_it_stands_for() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    model.update(asks("p-1", "Bash", "touch x"));
+    let view = show(&mut model, 120, 34);
+    assert!(!view.contains("always"), "{view}");
+    model.update(letter('a'));
+    model.update(Msg::Tick);
+    assert!(
+        agent.verdicts().is_empty(),
+        "a key that is not offered counted"
+    );
+    model.update(letter('n'));
+
+    model.update(Msg::Agent(Event::Permission {
+        id: "p-2".to_owned(),
+        tool: "Bash".to_owned(),
+        detail: "touch y".to_owned(),
+        always: Some("Yes, and do not ask again for touch".to_owned()),
+    }));
+    let view = show(&mut model, 120, 34);
+    for want in [
+        "a stands for: Yes, and do not ask again for touch",
+        "y allow once · a always · n or esc deny",
+    ] {
+        assert!(view.contains(want), "no {want:?} in:\n{view}");
+    }
+    model.update(letter('a'));
+    model.update(Msg::Tick);
+    assert_eq!(
+        agent.verdicts(),
+        [core::Verdict::Deny, core::Verdict::Always]
+    );
+    assert_eq!(
+        model.log().last().map(|entry| entry.text.as_str()),
+        Some("You allowed Bash always: touch y")
+    );
+}
+
+#[test]
 fn a_session_that_cannot_be_resumed_starts_a_new_conversation() {
     let desk = bare_desk();
     let mut model = desk.model(|config| config.resume = "gone".to_owned());
@@ -1579,12 +1700,8 @@ fn a_session_that_cannot_be_resumed_starts_a_new_conversation() {
         starts_agent(&effects).map(|o| o.resume.as_str()),
         Some("gone")
     );
-    let effects = model.update(Msg::Agent(Event::Closed {
-        why: "no such session".to_owned(),
-    }));
-    assert!(matches!(effects[..], [Effect::FindRole]), "{effects:?}");
-    let effects = model.update(Msg::Role(Role::Scratch, "a scratch store".to_owned()));
-    assert_eq!(starts_agent(&effects).map(|o| o.resume.as_str()), Some(""));
+    let effects = model.update(Msg::Agent(Event::Lost));
+    assert!(effects.is_empty(), "{effects:?}");
     assert!(
         model
             .log()

@@ -17,6 +17,7 @@ fn asks(id: &str, detail: &str) -> Msg {
         id: id.to_owned(),
         tool: "Bash".to_owned(),
         detail: detail.to_owned(),
+        always: None,
     })
 }
 

@@ -1,8 +1,10 @@
-mod claude;
+mod acp;
+mod adapter;
 mod codex;
+mod process;
+mod programs;
 mod stand_in;
 
-use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -16,6 +18,11 @@ pub enum Event {
         model: String,
         mode: String,
     },
+    Mode(String),
+    Lost,
+    Unready {
+        why: String,
+    },
     Text(String),
     Tool {
         tool: String,
@@ -25,6 +32,7 @@ pub enum Event {
         id: String,
         tool: String,
         detail: String,
+        always: Option<String>,
     },
     Question {
         id: String,
@@ -56,6 +64,19 @@ pub struct Choice {
     pub description: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub picked: Vec<String>,
+    pub typed: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Once,
+    Always,
+    Deny,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("no adapter for agent {0:?} (have claude, codex, stand-in)")]
@@ -64,6 +85,8 @@ pub enum Error {
     NotAsked(String),
     #[error("{0}")]
     Unsupported(&'static str),
+    #[error("{0}")]
+    Unready(String),
     #[error("the agent is not running")]
     Stopped,
     #[error(transparent)]
@@ -75,8 +98,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub trait Agent: Send + std::fmt::Debug {
     fn name(&self) -> &'static str;
     fn send(&mut self, text: &str) -> Result<()>;
-    fn decide(&mut self, id: &str, allow: bool) -> Result<()>;
-    fn answer(&mut self, _id: &str, _answers: Option<Vec<(String, String)>>) -> Result<()> {
+    fn decide(&mut self, id: &str, verdict: Verdict) -> Result<()>;
+    fn answer(&mut self, _id: &str, _answers: Option<Vec<Answer>>) -> Result<()> {
         Err(Error::Unsupported("this agent asks no questions"))
     }
     fn interrupt(&mut self) -> Result<()> {
@@ -93,15 +116,14 @@ pub struct Options {
     pub mode: String,
     pub system: String,
     pub env: Vec<(String, String)>,
-    pub extra: Vec<String>,
-    pub programs: BTreeMap<String, PathBuf>,
+    pub tools: Vec<String>,
+    pub programs: Programs,
 }
 
 impl Options {
     fn program(&self, name: &str) -> PathBuf {
         self.programs
-            .get(name)
-            .cloned()
+            .find(name)
             .unwrap_or_else(|| PathBuf::from(name))
     }
 
@@ -117,15 +139,16 @@ impl Options {
 
 pub fn start(name: &str, options: Options) -> Result<(Box<dyn Agent>, Receiver<Event>)> {
     match name {
-        "claude" => claude::start(options),
+        "claude" => acp::start(&CLAUDE, options),
         "codex" => Ok(codex::start(options)),
         "stand-in" => Ok(stand_in::start(options)),
         other => Err(Error::Unknown(other.to_owned())),
     }
 }
 
-pub use claude::parse as parse_claude;
+pub use adapter::{CLAUDE, NODE};
 pub use codex::parse as parse_codex;
+pub use programs::{Programs, Version, status_says_yes};
 
 pub fn tool_detail(input: &Value) -> String {
     let Some(fields) = input.as_object() else {

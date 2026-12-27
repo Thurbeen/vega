@@ -244,6 +244,10 @@ impl Home {
         Ok(dir)
     }
 
+    pub fn adapters(&self) -> PathBuf {
+        self.dir.join("adapter")
+    }
+
     pub fn queue(&self) -> Queue {
         self.queue.clone()
     }

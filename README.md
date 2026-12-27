@@ -56,7 +56,9 @@ cd vega
 
 On Windows, in PowerShell 7: `./install.ps1`. That runs VEGA in your coding
 agent's own screen. To run it in VEGA's own screen, the one in the recording,
-put the downloaded `vega` on PATH and install with:
+put the downloaded `vega` on PATH, run `vega setup` once (it needs Node 22 or
+newer, and asks before it installs the adapter Claude is driven through) and
+install with:
 
 ```sh
 ./install.sh --harness vega

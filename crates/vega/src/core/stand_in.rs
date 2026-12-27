@@ -2,7 +2,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
-use super::{Agent, Event, Options, Result};
+use super::{Agent, Event, Options, Result, Verdict};
 
 const HELD: &str = "touch notes.txt";
 const WORD_PACE: Duration = Duration::from_millis(25);
@@ -69,6 +69,7 @@ impl Agent for StandIn {
                 id: format!("p{}", self.turn),
                 tool,
                 detail: HELD.to_owned(),
+                always: None,
             });
         } else if lower.contains("status") || lower.contains("running") {
             self.say("Three workers are in the field. export-pipeline waits on you with questions on its plan: press alt+n to open it. ");
@@ -78,8 +79,8 @@ impl Agent for StandIn {
         Ok(())
     }
 
-    fn decide(&mut self, _id: &str, allow: bool) -> Result<()> {
-        if allow {
+    fn decide(&mut self, _id: &str, verdict: Verdict) -> Result<()> {
+        if verdict != Verdict::Deny {
             self.say("Done: ran `touch notes.txt` once, as you allowed. ");
         } else {
             self.say("Understood: denied, nothing ran. ");

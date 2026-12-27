@@ -1,25 +1,25 @@
-use std::collections::HashMap;
+mod support;
+
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::mpsc::Receiver;
 
-use serde_json::json;
-use vega::core::{self, Event, Options};
+use serde_json::{Value, json};
+use support::{ADAPTER, PATIENCE};
+use vega::core::{self, Agent, Event, Options, Verdict};
 
-const PATIENCE: Duration = Duration::from_secs(20);
-
-fn scripted(dir: &std::path::Path, env: &[(&str, &str)]) -> Options {
+fn scripted(dir: &Path, env: &[(&str, &str)]) -> Options {
     let mut options = Options {
         dir: dir.to_owned(),
         model: "haiku".to_owned(),
-        resume: "s-0".to_owned(),
+        mode: "default".to_owned(),
+        system: "be brief".to_owned(),
+        tools: vec!["Bash".to_owned()],
+        resume: "s-1".to_owned(),
         ..Options::default()
     };
-    options.programs.insert(
-        "claude".to_owned(),
-        PathBuf::from(env!("CARGO_BIN_EXE_vega-test-agent")),
-    );
+    support::scripted_claude(&mut options.programs.named);
     options.env = env
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -27,47 +27,93 @@ fn scripted(dir: &std::path::Path, env: &[(&str, &str)]) -> Options {
     options
 }
 
-fn turn(allow: bool) -> (String, Vec<Event>) {
+struct Talk {
+    agent: Box<dyn Agent>,
+    events: Receiver<Event>,
+    out: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+fn talk(env: &[(&str, &str)], change: impl FnOnce(&mut Options)) -> Talk {
     let dir = tempfile::tempdir().expect("a temporary directory");
-    let out = dir.path().join("answer.json");
-    let (mut agent, events) = core::start(
-        "claude",
-        scripted(dir.path(), &[("VEGA_TEST_OUT", &out.to_string_lossy())]),
-    )
-    .expect("the agent starts");
-    assert_eq!(agent.name(), "claude");
-    agent.send("hi").expect("the message is sent");
-    let mut seen = Vec::new();
-    loop {
-        let event = events
-            .recv_timeout(PATIENCE)
-            .unwrap_or_else(|_| panic!("no result; saw {seen:?}"));
-        if let Event::Permission { id, .. } = &event {
-            agent.decide(id, allow).expect("the decision is sent");
-            assert!(
-                agent.decide(id, allow).is_err(),
-                "one request was answered twice"
-            );
-        }
-        let done = matches!(event, Event::Done { .. });
-        seen.push(event);
-        if done {
-            break;
-        }
+    let out = dir.path().join("heard.jsonl");
+    let mut options = scripted(dir.path(), env);
+    let kept = out.to_string_lossy().into_owned();
+    options.env.push(("VEGA_TEST_OUT".to_owned(), kept));
+    change(&mut options);
+    let (agent, events) = core::start("claude", options).expect("the agent starts");
+    Talk {
+        agent,
+        events,
+        out,
+        _dir: dir,
     }
-    assert_eq!(
-        events.recv_timeout(PATIENCE),
-        Ok(Event::Closed { why: String::new() })
+}
+
+impl Talk {
+    fn next(&self) -> Event {
+        self.events.recv_timeout(PATIENCE).expect("an event")
+    }
+
+    fn until(&self, last: impl Fn(&Event) -> bool) -> Vec<Event> {
+        let mut seen = Vec::new();
+        while !seen.last().is_some_and(&last) {
+            seen.push(self.next());
+        }
+        seen
+    }
+
+    fn end(mut self) -> Vec<Value> {
+        self.agent.close();
+        assert_eq!(self.next(), Event::Closed { why: String::new() });
+        fs::read_to_string(&self.out)
+            .expect("the scripted agent kept what it heard")
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("one JSON object per line"))
+            .collect()
+    }
+}
+
+fn asked(event: &Event) -> bool {
+    matches!(event, Event::Permission { .. })
+}
+
+fn done(event: &Event) -> bool {
+    matches!(event, Event::Done { .. })
+}
+
+fn sent<'a>(heard: &'a [Value], method: &str) -> &'a Value {
+    let found = heard.iter().find(|message| message["method"] == method);
+    &found.unwrap_or_else(|| panic!("no {method} in {heard:?}"))["params"]
+}
+
+fn decided(verdict: Verdict, env: &[(&str, &str)]) -> (Vec<Value>, Vec<Event>) {
+    let mut talk = talk(env, |_| {});
+    assert_eq!(talk.agent.name(), "claude");
+    talk.agent.send("hi").expect("the message is sent");
+    let mut seen = talk.until(asked);
+    let Some(Event::Permission { id, .. }) = seen.last().cloned() else {
+        panic!("{seen:?}");
+    };
+    talk.agent
+        .decide(&id, verdict)
+        .expect("the decision is sent");
+    assert!(
+        talk.agent.decide(&id, verdict).is_err(),
+        "one request was answered twice"
     );
-    (
-        fs::read_to_string(out).expect("the scripted agent kept the answer"),
-        seen,
-    )
+    seen.extend(talk.until(done));
+    (talk.end(), seen)
+}
+
+fn outcome(heard: &[Value]) -> &Value {
+    let answer = heard.iter().find(|message| message["id"] == 0);
+    &answer.expect("the request was answered")["result"]["outcome"]
 }
 
 #[test]
 fn a_claude_turn_streams_text_tools_and_a_permission_request() {
-    let (answer, seen) = turn(true);
+    let (heard, seen) = decided(Verdict::Once, &[]);
     assert_eq!(
         seen,
         [
@@ -82,9 +128,10 @@ fn a_claude_turn_streams_text_tools_and_a_permission_request() {
                 detail: "touch x".to_owned()
             },
             Event::Permission {
-                id: "r-1".to_owned(),
+                id: "0".to_owned(),
                 tool: "Bash".to_owned(),
-                detail: "touch x".to_owned()
+                detail: "touch x".to_owned(),
+                always: None,
             },
             Event::Text("done".to_owned()),
             Event::Done {
@@ -92,52 +139,142 @@ fn a_claude_turn_streams_text_tools_and_a_permission_request() {
             },
         ]
     );
-    for part in [
-        r#""behavior":"allow""#,
-        r#""request_id":"r-1""#,
-        r#""updatedInput":{"command":"touch x"}"#,
-    ] {
-        assert!(answer.contains(part), "{part} is missing from {answer}");
+    let hello = sent(&heard, "initialize");
+    assert_eq!(hello["protocolVersion"], 1);
+    assert_eq!(
+        hello["clientCapabilities"],
+        json!({"elicitation": {"form": {}},
+            "fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false})
+    );
+    let load = sent(&heard, "session/load");
+    assert_eq!(load["sessionId"], "s-1");
+    assert_eq!(
+        load["_meta"],
+        json!({"systemPrompt": {"append": "be brief"},
+            "claudeCode": {"options": {"model": "haiku", "tools": ["Bash"], "strictMcpConfig": true}}})
+    );
+    assert_eq!(sent(&heard, "session/set_mode")["modeId"], "default");
+    assert_eq!(
+        sent(&heard, "session/prompt")["prompt"],
+        json!([{"type": "text", "text": "hi"}])
+    );
+    assert_eq!(
+        outcome(&heard),
+        &json!({"outcome": "selected", "optionId": "yes-1"})
+    );
+}
+
+#[test]
+fn a_denial_and_a_lasting_yes_pick_the_agents_own_options() {
+    let (heard, _) = decided(Verdict::Deny, &[]);
+    assert_eq!(outcome(&heard)["optionId"], "no-1");
+
+    let (heard, seen) = decided(Verdict::Always, &[("VEGA_TEST_ALWAYS", "1")]);
+    assert_eq!(outcome(&heard)["optionId"], "yes-2");
+    assert!(
+        seen.iter().any(|event| matches!(event,
+            Event::Permission { always: Some(label), .. } if label.contains("touch commands"))),
+        "{seen:?}"
+    );
+
+    let mut talk = talk(&[], |_| {});
+    talk.agent.send("hi").expect("sent");
+    talk.until(asked);
+    assert!(
+        talk.agent.decide("0", Verdict::Always).is_err(),
+        "a lasting yes the agent never offered was sent"
+    );
+    talk.agent
+        .decide("0", Verdict::Deny)
+        .expect("the request is still open");
+}
+
+#[test]
+fn a_session_claude_no_longer_has_gives_way_to_a_new_one() {
+    let talk = talk(&[], |options| options.resume = "gone".to_owned());
+    assert_eq!(talk.next(), Event::Lost);
+    assert!(matches!(talk.next(), Event::Ready { session, .. } if session == "s-1"));
+    let heard = talk.end();
+    assert_eq!(sent(&heard, "session/load")["sessionId"], "gone");
+    assert!(sent(&heard, "session/new").get("sessionId").is_none());
+}
+
+#[test]
+fn an_interrupt_answers_what_is_open_and_the_next_turn_works() {
+    let mut talk = talk(&[], |_| {});
+    talk.agent.send("hi").expect("the message is sent");
+    talk.until(asked);
+    talk.agent.interrupt().expect("the interrupt is sent");
+    talk.until(done);
+    talk.agent.send("again").expect("the next message is sent");
+    talk.until(asked);
+    talk.agent
+        .decide("0", Verdict::Deny)
+        .expect("the next request is open");
+    talk.until(done);
+    let heard = talk.end();
+    assert_eq!(outcome(&heard), &json!({"outcome": "cancelled"}));
+    assert_eq!(sent(&heard, "session/cancel")["sessionId"], "s-1");
+}
+
+#[test]
+fn an_interrupt_before_the_session_is_open_drops_the_waiting_message() {
+    let mut talk = talk(&[], |_| {});
+    talk.agent.send("never mind").expect("the message waits");
+    talk.agent.interrupt().expect("the message is dropped");
+    let ended = talk.until(|event| matches!(event, Event::Ready { .. }) || done(event));
+    if ended.iter().any(done) {
+        talk.until(|event| matches!(event, Event::Ready { .. }));
+        let heard = talk.end();
+        assert!(
+            heard.iter().all(|sent| sent["method"] != "session/prompt"),
+            "{heard:?}"
+        );
     }
-    let flags = answer
-        .lines()
-        .nth(1)
-        .expect("the flags the agent was started with");
-    assert!(
-        flags.starts_with("-p --input-format stream-json --output-format stream-json"),
-        "{flags}"
-    );
-    assert!(
-        flags.ends_with("--permission-prompt-tool stdio --resume s-0 --model haiku"),
-        "{flags}"
-    );
 }
 
 #[test]
-fn a_denial_reaches_the_agent_as_a_denial() {
-    let (answer, _) = turn(false);
-    assert!(
-        answer.contains(r#""behavior":"deny""#) && !answer.contains("allow"),
-        "{answer}"
-    );
-}
-
-#[test]
-fn an_agent_that_dies_says_why() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let (mut agent, events) =
-        core::start("claude", scripted(dir.path(), &[("VEGA_TEST_DIES", "1")]))
-            .expect("the agent starts");
-    match events.recv_timeout(PATIENCE) {
-        Ok(Event::Closed { why }) => assert!(why.contains("not signed in"), "{why}"),
+fn an_agent_that_cannot_start_says_why_in_plain_words() {
+    let broken = talk(&[("VEGA_TEST_DIES", "1")], |_| {});
+    match broken.next() {
+        Event::Closed { why } => assert!(why.contains("the adapter broke"), "{why}"),
         other => panic!("{other:?}"),
     }
-    agent.close();
+
+    let signed_out = talk(&[("VEGA_TEST_SIGNED_OUT", "1")], |options| {
+        options.resume.clear();
+    });
+    match signed_out.next() {
+        Event::Unready { why } => {
+            assert!(why.starts_with("claude is not signed in."), "{why}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let heard = signed_out.end();
+    assert_eq!(heard.len(), 2, "VEGA went on without a sign-in: {heard:?}");
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let old = support::stand_in_named(dir.path(), "old-claude-agent-acp");
+    let too_old = talk(&[], |options| {
+        options.programs.named.insert(ADAPTER.to_owned(), old);
+    });
+    match too_old.next() {
+        Event::Unready { why } => assert!(
+            why.contains("0.90.0, is older than 0.120.1") && why.contains("vega setup"),
+            "{why}"
+        ),
+        other => panic!("{other:?}"),
+    }
+
     let mut missing = scripted(dir.path(), &[]);
-    missing
-        .programs
-        .insert("claude".to_owned(), PathBuf::from("no-such-agent-program"));
-    assert!(core::start("claude", missing).is_err());
+    missing.programs.named.remove(ADAPTER);
+    match core::start("claude", missing) {
+        Err(core::Error::Unready(why)) => assert!(
+            why.contains("claude-agent-acp, is not installed") && why.contains("vega setup"),
+            "{why}"
+        ),
+        other => panic!("{other:?}"),
+    }
     assert!(matches!(
         core::start("gemini", Options::default()),
         Err(core::Error::Unknown(_))
@@ -145,38 +282,28 @@ fn an_agent_that_dies_says_why() {
 }
 
 #[test]
-fn lines_of_claude_map_to_events_and_unknown_ones_are_ignored() {
-    let asked = Mutex::new(HashMap::new());
-    let parse = |line: &str| core::parse_claude(line.as_bytes(), &asked);
-    assert_eq!(parse("not json"), []);
-    assert_eq!(parse(r#"{"type":"system","subtype":"status"}"#), []);
+fn vega_never_asks_the_agent_to_sign_in_or_out() {
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
+    for entry in fs::read_dir(sources).expect("the sources") {
+        let path = entry.expect("a source").path();
+        let text = fs::read_to_string(&path).expect("the source is read");
+        for method in ["\"authenticate", "\"logout", "\"auth/", "authMethods"] {
+            assert!(!text.contains(method), "{method} is in {}", path.display());
+        }
+    }
+}
+
+#[test]
+fn a_tool_call_is_told_by_its_main_field_first() {
     assert_eq!(
-        parse(r#"{"type":"result","is_error":true,"result":"overloaded","session_id":"s"}"#),
-        [Event::Failed {
-            text: "overloaded".to_owned(),
-            session: "s".to_owned()
-        }]
-    );
-    let two = parse(
-        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"x"},{"type":"tool_use","name":"Read","input":{"file_path":"a.md","limit":5,"all":true}},{"type":"tool_use","name":"Odd","input":7}]}}"#,
-    );
-    assert_eq!(
-        two,
-        [
-            Event::Tool {
-                tool: "Read".to_owned(),
-                detail: "a.md\nall: true\nlimit: 5".to_owned()
-            },
-            Event::Tool {
-                tool: "Odd".to_owned(),
-                detail: String::new()
-            },
-        ]
+        core::tool_detail(&json!({"file_path": "a.md", "limit": 5, "all": true})),
+        "a.md\nall: true\nlimit: 5"
     );
     assert_eq!(
         core::tool_detail(&json!({"zeta": [1], "alpha": "b"})),
         "alpha: \"b\"\nzeta: [1]"
     );
+    assert_eq!(core::tool_detail(&json!(7)), "");
 }
 
 #[test]
@@ -216,13 +343,13 @@ fn codex_events_map_to_the_same_interface() {
     );
     let (mut agent, _events) =
         core::start("codex", Options::default()).expect("codex starts lazily");
-    assert!(agent.decide("x", true).is_err());
+    assert!(agent.decide("x", Verdict::Once).is_err());
 }
 
 #[test]
 fn codex_takes_one_turn_at_a_time_and_closing_ends_it() {
     let mut options = Options::default();
-    options.programs.insert(
+    options.programs.named.insert(
         "codex".to_owned(),
         PathBuf::from(env!("CARGO_BIN_EXE_vega-test-agent")),
     );
@@ -279,10 +406,11 @@ fn the_stand_in_holds_a_conversation_and_asks_before_it_acts() {
         Event::Permission {
             id: "p1".to_owned(),
             tool: "Bash".to_owned(),
-            detail: "touch notes.txt".to_owned()
+            detail: "touch notes.txt".to_owned(),
+            always: None,
         }
     );
-    agent.decide("p1", false).expect("decided");
+    agent.decide("p1", Verdict::Deny).expect("decided");
     let mut said = String::new();
     loop {
         match next() {
@@ -295,33 +423,4 @@ fn the_stand_in_holds_a_conversation_and_asks_before_it_acts() {
         }
     }
     assert_eq!(said, "Understood: denied, nothing ran. ");
-}
-
-#[test]
-fn an_interrupt_reaches_claude_as_an_interrupt_request() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let out = dir.path().join("answer.json");
-    let (mut agent, events) = core::start(
-        "claude",
-        scripted(dir.path(), &[("VEGA_TEST_OUT", &out.to_string_lossy())]),
-    )
-    .expect("the agent starts");
-    agent.send("hi").expect("the message is sent");
-    loop {
-        match events.recv_timeout(PATIENCE) {
-            Ok(Event::Permission { .. }) => break,
-            Ok(_) => {}
-            Err(_) => panic!("no permission request"),
-        }
-    }
-    agent.interrupt().expect("the interrupt is sent");
-    while !matches!(
-        events.recv_timeout(PATIENCE),
-        Ok(Event::Done { .. }) | Err(_)
-    ) {}
-    let answer = fs::read_to_string(out).expect("the scripted agent kept the answer");
-    let first: serde_json::Value =
-        serde_json::from_str(answer.lines().next().unwrap_or_default()).expect("json");
-    assert_eq!(first["type"], "control_request", "{answer}");
-    assert_eq!(first["request"]["subtype"], "interrupt", "{answer}");
 }

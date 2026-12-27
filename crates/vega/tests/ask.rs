@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use support::{
-    PATIENCE, bare_desk, deliberate, draw_at, enter, key, letter, show, show_at, test_agent, write,
+    PATIENCE, bare_desk, deliberate, draw_at, enter, key, letter, scripted_claude, show, show_at,
+    write,
 };
-use vega::core::{self, Ask, Choice, Event, Options};
+use vega::core::{self, Answer, Ask, Choice, Event, Options};
 use vega::tui::{Model, Msg, Who};
 
 const FORMAT: &str = "Which format should the export write?";
@@ -20,7 +21,7 @@ fn claude_that_asks(dir: &Path, out: &Path) -> (Box<dyn core::Agent>, Receiver<E
         dir: dir.to_owned(),
         ..Options::default()
     };
-    options.programs.insert("claude".to_owned(), test_agent());
+    scripted_claude(&mut options.programs.named);
     options.env = vec![
         ("VEGA_TEST_ASKS".to_owned(), "1".to_owned()),
         (
@@ -96,10 +97,10 @@ fn the_agent_asking_the_user_shows_its_question_not_a_permission_card() {
     });
     let answer = fs::read_to_string(&out).expect("the scripted agent kept the answer");
     assert!(
-        answer.contains(&format!(r#""answers":{{"{FORMAT}":"CSV"}}"#)),
+        answer.contains(r#""content":{"question_0":"CSV"}"#),
         "{answer}"
     );
-    assert!(answer.contains(r#""behavior":"allow""#), "{answer}");
+    assert!(answer.contains(r#""action":"accept""#), "{answer}");
     let answered = model
         .log()
         .iter()
@@ -121,8 +122,7 @@ fn esc_declines_the_question_and_says_so() {
         matches!(event, Event::Done { .. })
     });
     let answer = fs::read_to_string(&out).expect("the scripted agent kept the answer");
-    assert!(answer.contains(r#""behavior":"deny""#), "{answer}");
-    assert!(answer.contains("declined to answer"), "{answer}");
+    assert!(answer.contains(r#""action":"decline""#), "{answer}");
     assert!(
         model
             .log()
@@ -133,7 +133,7 @@ fn esc_declines_the_question_and_says_so() {
     );
 }
 
-type Answers = Arc<Mutex<Vec<Option<Vec<(String, String)>>>>>;
+type Answers = Arc<Mutex<Vec<Option<Vec<Answer>>>>>;
 
 #[derive(Debug, Default, Clone)]
 struct Answered(Answers);
@@ -147,11 +147,11 @@ impl core::Agent for Answered {
         Ok(())
     }
 
-    fn decide(&mut self, _: &str, _: bool) -> core::Result<()> {
+    fn decide(&mut self, _: &str, _: core::Verdict) -> core::Result<()> {
         Ok(())
     }
 
-    fn answer(&mut self, _: &str, answers: Option<Vec<(String, String)>>) -> core::Result<()> {
+    fn answer(&mut self, _: &str, answers: Option<Vec<Answer>>) -> core::Result<()> {
         self.0.lock().expect("the record").push(answers);
         Ok(())
     }
@@ -240,14 +240,8 @@ fn several_questions_are_asked_one_after_the_other_and_ticks_show_without_colour
     assert_eq!(
         *answered.0.lock().expect("the record"),
         [Some(vec![
-            (
-                "Which workers should get the new brief?".to_owned(),
-                "export-pipeline, flaky-tests".to_owned()
-            ),
-            (
-                "When should they start?".to_owned(),
-                "After review".to_owned()
-            ),
+            answer(&["export-pipeline", "flaky-tests"], ""),
+            answer(&["After review"], ""),
         ])]
     );
     let last = model.log().last().expect("a record");
@@ -386,6 +380,7 @@ fn a_narrow_card_keeps_the_queue_count_and_cuts_a_long_label_with_an_ellipsis() 
         id: "p-1".to_owned(),
         tool: "Bash".to_owned(),
         detail: "touch x".to_owned(),
+        always: None,
     }));
     let view = support::rows(&support::draw(&mut model, 44, 20)).join("\n");
     assert!(
@@ -454,7 +449,7 @@ fn something_else_takes_a_typed_answer_and_esc_goes_back_to_the_options() {
     });
     let answer = fs::read_to_string(&out).expect("the scripted agent kept the answer");
     assert!(
-        answer.contains(&format!(r#""answers":{{"{FORMAT}":"YAML 1.1"}}"#)),
+        answer.contains(r#""content":{"question_0_custom":"YAML 1.1"}"#),
         "{answer}"
     );
     let last = model
@@ -492,10 +487,7 @@ fn text_typed_then_left_does_not_join_an_option_picked_after() {
     ] {
         deliberate(&mut model, msg);
     }
-    assert_eq!(
-        *answered.0.lock().expect("the record"),
-        [Some(vec![("Pick one?".to_owned(), "CSV".to_owned())])]
-    );
+    assert_eq!(sent(&answered), picked("CSV"));
 }
 
 fn pick_one(model: &mut Model, several: bool) {
@@ -518,12 +510,23 @@ fn answered_model() -> (Model, Answered, tempfile::TempDir) {
     (model, answered, desk.dir)
 }
 
-fn sent(answered: &Answered) -> Vec<Option<Vec<(String, String)>>> {
+fn sent(answered: &Answered) -> Vec<Option<Vec<Answer>>> {
     answered.0.lock().expect("the record").clone()
 }
 
-fn one(answer: &str) -> Vec<Option<Vec<(String, String)>>> {
-    vec![Some(vec![("Pick?".to_owned(), answer.to_owned())])]
+fn answer(picked: &[&str], typed: &str) -> Answer {
+    Answer {
+        picked: picked.iter().map(|label| (*label).to_owned()).collect(),
+        typed: typed.to_owned(),
+    }
+}
+
+fn picked(label: &str) -> Vec<Option<Vec<Answer>>> {
+    vec![Some(vec![answer(&[label], "")])]
+}
+
+fn typed(text: &str) -> Vec<Option<Vec<Answer>>> {
+    vec![Some(vec![answer(&[], text)])]
 }
 
 #[test]
@@ -536,7 +539,7 @@ fn arrows_while_typing_leave_one_cursor_on_the_typed_answer() {
     let view = show(&mut model, 120, 34);
     assert_eq!(view.matches('›').count(), 1, "two cursors:\n{view}");
     deliberate(&mut model, enter());
-    assert_eq!(sent(&answered), one("hi"));
+    assert_eq!(sent(&answered), typed("hi"));
 }
 
 #[test]
@@ -546,7 +549,7 @@ fn enter_on_something_else_answers_the_ticks_when_several_apply() {
     for msg in [letter('1'), key(KeyCode::Down), key(KeyCode::Down), enter()] {
         deliberate(&mut model, msg);
     }
-    assert_eq!(sent(&answered), one("A"));
+    assert_eq!(sent(&answered), picked("A"));
 }
 
 #[test]
@@ -565,7 +568,7 @@ fn typed_text_counts_as_a_tick_and_a_paste_types_but_never_answers() {
     let view = show(&mut model, 120, 34);
     assert!(view.contains("enter answer (2 ticked)"), "{view}");
     deliberate(&mut model, enter());
-    assert_eq!(sent(&answered), one("A, xy"));
+    assert_eq!(sent(&answered), [Some(vec![answer(&["A"], "xy")])]);
 }
 
 #[test]
@@ -593,11 +596,8 @@ fn kept_text_answers_with_one_enter_and_is_gone_on_the_next_question() {
     assert_eq!(
         sent(&answered),
         [Some(vec![
-            (
-                "Which workers should get the new brief?".to_owned(),
-                "export-pipeline, z".to_owned()
-            ),
-            ("When should they start?".to_owned(), "w".to_owned()),
+            answer(&["export-pipeline"], "z"),
+            answer(&[], "w"),
         ])]
     );
 }
@@ -641,7 +641,7 @@ fn a_burst_of_keys_into_the_answer_line_never_sends_it() {
     }
     assert!(sent(&answered).is_empty(), "a burst sent the answer");
     model.update_at(enter(), at(2000));
-    assert_eq!(sent(&answered), one("fob"));
+    assert_eq!(sent(&answered), typed("fob"));
 }
 
 #[test]
@@ -655,7 +655,7 @@ fn altgr_characters_type_into_the_answer_line() {
         Msg::Key(KeyEvent::new(KeyCode::Char('@'), alt_gr)),
     );
     deliberate(&mut model, enter());
-    assert_eq!(sent(&answered), one("@"));
+    assert_eq!(sent(&answered), typed("@"));
 }
 
 #[test]
@@ -679,7 +679,7 @@ fn enter_with_ticks_answers_from_an_empty_typed_line() {
     for msg in [letter('1'), letter('3'), enter()] {
         deliberate(&mut model, msg);
     }
-    assert_eq!(sent(&answered), one("A"));
+    assert_eq!(sent(&answered), picked("A"));
 }
 
 #[test]
@@ -697,7 +697,7 @@ fn a_digit_and_enter_in_one_burst_never_answer() {
     }
     assert!(sent(&answered).is_empty(), "a burst answered");
     model.update_at(enter(), at(2000));
-    assert_eq!(sent(&answered), one("A"));
+    assert_eq!(sent(&answered), picked("A"));
 }
 
 #[test]
@@ -733,7 +733,7 @@ fn a_permission_card_reads_like_a_question_and_the_conversation_says_what_ran() 
         dir: dir.path().to_owned(),
         ..Options::default()
     };
-    options.programs.insert("claude".to_owned(), test_agent());
+    scripted_claude(&mut options.programs.named);
     options.env = vec![(
         "VEGA_TEST_OUT".to_owned(),
         out.to_string_lossy().into_owned(),
