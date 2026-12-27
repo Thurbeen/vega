@@ -128,7 +128,7 @@
       input: () => void drafts.set(key, input.value),
       keydown: (event) => {
         const { key: pressed, isComposing } = event;
-        if (pressed !== "Enter" || isComposing || input.readOnly || !input.value.trim()) return;
+        if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
         event.preventDefault();
         const text = input.value;
         drafts.delete(key);
@@ -201,10 +201,7 @@
       said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`)
     );
     if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
-    if (plan.sending || plan.changing) {
-      card.querySelectorAll("button").forEach((press) => press.disabled = true);
-      card.querySelectorAll("input").forEach((input) => input.readOnly = true);
-    }
+    if (plan.sending || plan.changing) card.querySelectorAll("button").forEach((press) => press.disabled = true);
     return card;
   }
   function planCard(plan, desk) {

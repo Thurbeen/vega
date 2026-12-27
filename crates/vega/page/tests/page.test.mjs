@@ -288,10 +288,11 @@ test("a sentence goes on after the question changed under it", async (t) => {
   await page.keyboard.type("half a ");
   show({ plans: [plan("one", [decision("size")], { changing: true })] });
   await settled();
+  await page.keyboard.type("long ");
   show({ plans: [plan("one", [decision("size")], { version: "v2" })] });
   await settled();
   await page.keyboard.type("sentence");
-  assert.equal(await page.locator("input.own").inputValue(), "half a sentence");
+  assert.equal(await page.locator("input.own").inputValue(), "half a long sentence");
 });
 
 test("a decision named like a part of the language is open until it is answered", async (t) => {
