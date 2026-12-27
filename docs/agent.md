@@ -45,7 +45,7 @@ vega ──ACP, JSON lines──► claude-agent-acp ──► your claude, with
 ```
 
 VEGA speaks version 1 of the Agent Client Protocol to
-[`claude-agent-acp`](https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp),
+[`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp),
 which runs the `claude` already on your PATH. It needs Node 22 or newer and
 claude 2.1.327 or newer. `vega setup` checks all three and, after a yes, runs
 `npm install` for the adapter version VEGA was tested with, into the `adapter`
