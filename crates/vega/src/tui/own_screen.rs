@@ -1,8 +1,8 @@
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use super::attach::Pumped;
+use super::attach::{Pumped, settle};
 use super::{Effect, Model, Msg, Signal, Trip, Who};
 use crate::core::CLAUDE;
 use crate::fleet::Role;
@@ -97,6 +97,23 @@ impl Model {
     }
 }
 
+#[cfg(unix)]
+fn ask_to_end(child: &Child) {
+    use rustix::process::{Pid, Signal, kill_process};
+    let _ = kill_process(Pid::from_child(child), Signal::TERM);
+}
+
+#[cfg(windows)]
+fn ask_to_end(child: &Child) {
+    use std::process::Stdio;
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 pub(super) fn visit(command: &mut Command, inbox: &Receiver<Msg>) -> Pumped {
     let mut kept = Vec::new();
     let mut child = match command.spawn() {
@@ -125,8 +142,8 @@ pub(super) fn visit(command: &mut Command, inbox: &Receiver<Msg>) -> Pumped {
         match inbox.recv_timeout(PACE) {
             Ok(Msg::At(_, msg)) if matches!(*msg, Msg::Tick) => {}
             Ok(stop @ Msg::Stop(_)) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                ask_to_end(&child);
+                settle(child);
                 kept.push(stop);
                 let ended = Ok(());
                 return Pumped { ended, kept };

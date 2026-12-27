@@ -138,6 +138,30 @@ fn line_breaks_stay_and_an_entity_cannot_draw_on_the_screen() {
 }
 
 #[test]
+fn a_line_that_reads_as_a_link_definition_is_still_shown() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    shows(
+        &mut model,
+        "before\n\n[error]: disk-full\n\nafter",
+        &["before", "[error]: disk-full", "after"],
+        &[],
+    );
+}
+
+#[test]
+fn a_bare_link_in_a_table_is_written_once() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    shows(
+        &mut model,
+        "| at |\n| --- |\n| <https://a.test/x> |",
+        &["https://a.test/x"],
+        &["(https://a.test/x)"],
+    );
+}
+
+#[test]
 fn an_answer_still_arriving_is_drawn_too() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});
@@ -356,6 +380,35 @@ fn alt_r_during_a_turn_asks_for_a_second_press_and_then_stops_the_turn() {
         session: "s-1".to_owned(),
     }));
     assert!(own_screen(&effects).is_some(), "{effects:?}");
+}
+
+#[test]
+fn alt_r_on_a_message_from_fleet_keeps_it_and_shows_what_still_waits() {
+    let desk = bare_desk();
+    let mut model = desk.model(resumed);
+    let kept = history(&desk, &[said("user_message_chunk", 1, "before")]);
+    let effects = model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+    start_with(&desk, &mut model, effects, &kept);
+    let queue = model.home().queue();
+    for text in ["first message", "second message"] {
+        let arrived = queue.arrive(text).expect("the queue is written");
+        model.update(Msg::FleetMessage(arrived));
+    }
+    assert!(model.busy());
+    model.update(alt_r());
+    model.update(alt_r());
+    let effects = model.update(Msg::Agent(Event::Done {
+        session: "s-1".to_owned(),
+    }));
+    assert!(own_screen(&effects).is_some(), "{effects:?}");
+    drop(effects);
+    model.update(Msg::Returned(Ok(())));
+    model.update(Msg::Agent(Event::Past(Vec::new())));
+    let log: Vec<&str> = model.log().iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(
+        log,
+        ["From Fleet:\nfirst message", "From Fleet:\nsecond message"]
+    );
 }
 
 #[test]

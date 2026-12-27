@@ -58,6 +58,9 @@ commands. Leave it as usual (`/exit`, or `ctrl+c` twice) and VEGA is back, with
 what you typed there. During a turn, a second `alt+r` stops the turn first.
 Messages from Fleet wait and are read once you are back.
 
+Claude's own screen runs with your own Claude settings, tools and permission
+mode, on a scratch store too. VEGA's cards do not apply there.
+
 ## Claude and its adapter
 
 ```text
@@ -283,6 +286,8 @@ real agent, and `VEGA_ADAPTER` names an `adapter` folder `vega setup` filled.
   though codex still knows them, and `alt+r` is for Claude only.
 - The notes VEGA writes itself, such as "You allowed Bash once", are not in
   Claude's record: they are gone after a restart or a trip with `alt+r`.
+- A home from version 0.1.2 or older may still hold `transcript.json`, the last
+  80 lines of a conversation. VEGA no longer reads it; delete it if you wish.
 - Claude keeps the conversation: when it deletes an old one, VEGA starts a new one
   and says so.
 - The first Task's worker is a stand-in that uses the real Fleet commands.

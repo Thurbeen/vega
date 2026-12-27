@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -13,8 +15,27 @@ pub(super) fn markdown(tones: Tones, text: &str, room: usize) -> Vec<Line<'stati
     let mut page = Page::new(tones, room);
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    for event in Parser::new_ext(text, options) {
+    let parser = Parser::new_ext(text, options);
+    let mut unread: Vec<(String, Range<usize>)> = parser
+        .reference_definitions()
+        .iter()
+        .map(|(name, said)| (name.to_lowercase(), said.span.clone()))
+        .collect();
+    let events: Vec<_> = parser.into_offset_iter().collect();
+    for (event, _) in &events {
+        if let Event::Start(Tag::Link { id, .. } | Tag::Image { id, .. }) = event {
+            unread.retain(|(name, _)| *name != id.to_lowercase());
+        }
+    }
+    unread.sort_by_key(|(_, at)| std::cmp::Reverse(at.start));
+    for (event, at) in events {
+        while let Some((_, said)) = unread.pop_if(|(_, said)| said.end <= at.start) {
+            page.paragraph(&text[said]);
+        }
         page.take(event);
+    }
+    for (_, said) in unread.into_iter().rev() {
+        page.paragraph(&text[said]);
     }
     page.flush();
     page.lines
@@ -58,6 +79,13 @@ impl Page {
         }
     }
 
+    fn paragraph(&mut self, text: &str) {
+        self.flush();
+        self.write(self.style(), text.trim_end());
+        self.flush();
+        self.apart = true;
+    }
+
     fn style(&self) -> Style {
         self.styles.last().copied().unwrap_or_default()
     }
@@ -94,16 +122,18 @@ impl Page {
         let text = clean_lines(&text.replace('\t', TAB));
         if let Some(code) = &mut self.code {
             code.push_str(&text);
-        } else if let Some(cell) = self
+            return;
+        }
+        if let Some((_, named)) = self.links.last_mut() {
+            named.push_str(&text);
+        }
+        if let Some(cell) = self
             .rows
             .as_mut()
             .and_then(|rows| rows.last_mut()?.last_mut())
         {
             cell.push_str(&text.replace('\n', " "));
         } else {
-            if let Some((_, named)) = self.links.last_mut() {
-                named.push_str(&text);
-            }
             self.said.push(span(style, text));
         }
     }

@@ -420,6 +420,15 @@ fn set_mouse(on: bool) {
 
 fn take_terminal() -> io::Result<()> {
     enable_raw_mode()?;
+    take_screen()
+}
+
+fn retake_terminal() -> io::Result<()> {
+    disable_raw_mode()?;
+    take_terminal()
+}
+
+fn take_screen() -> io::Result<()> {
     execute!(io::stdout(), EnterAlternateScreen, cursor::Hide)?;
     let _ = execute!(io::stdout(), EnableBracketedPaste);
     let _ = execute!(io::stdout(), EnableFocusChange);
@@ -431,12 +440,16 @@ fn take_terminal() -> io::Result<()> {
 }
 
 fn restore() {
+    leave_screen();
+    let _ = disable_raw_mode();
+}
+
+fn leave_screen() {
     set_mouse(false);
     let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
     let _ = execute!(io::stdout(), DisableFocusChange);
     let _ = execute!(io::stdout(), DisableBracketedPaste);
     let _ = execute!(io::stdout(), LeaveAlternateScreen, cursor::Show);
-    let _ = disable_raw_mode();
 }
 
 #[derive(Debug, Default)]
@@ -583,19 +596,22 @@ pub fn run(mut config: Config) -> io::Result<String> {
                         effects.extend(model.update(msg));
                     }
                 }
+                Effect::OwnScreen { .. } if model.quitting => {}
                 Effect::OwnScreen { mut agent, options } => {
                     agent.close();
                     keyboard.lend();
-                    restore();
+                    leave_screen();
                     let visited = own_screen::visit(&mut core::own_screen(&options), &inbox);
-                    take_terminal()?;
+                    retake_terminal()?;
                     execute!(io::stdout(), Clear(ClearType::All), cursor::Hide)?;
                     terminal = Terminal::new(Wire::new(io::stdout()))?;
                     set_mouse(model.mouse());
                     keyboard.take_back();
                     let (w, h) = crossterm::terminal::size()?;
                     effects.extend(model.update(Msg::Resize(w, h)));
-                    effects.extend(model.update(Msg::Returned(visited.ended)));
+                    if !visited.kept.iter().any(|msg| matches!(msg, Msg::Stop(_))) {
+                        effects.extend(model.update(Msg::Returned(visited.ended)));
+                    }
                     for msg in visited.kept {
                         effects.extend(model.update(msg));
                     }

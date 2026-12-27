@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, Lines, StdinLock, Write};
+use std::io::{self, BufRead, Lines, Read, StdinLock, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -188,7 +188,17 @@ fn history() -> io::Result<Vec<Value>> {
 fn own_screen(session: &str) -> io::Result<()> {
     println!("CLAUDE ITSELF on {session}: type a line");
     let mut typed = String::new();
-    io::stdin().read_line(&mut typed)?;
+    for byte in io::stdin().lock().bytes() {
+        match byte? {
+            b'\r' | b'\n' => break,
+            byte if byte.is_ascii_control() => {}
+            byte => typed.push(char::from(byte)),
+        }
+    }
+    if typed == "crash" {
+        crossterm::terminal::enable_raw_mode()?;
+        std::process::abort();
+    }
     let said = json!({"sessionUpdate": "user_message_chunk", "messageId": "own-screen",
         "content": {"type": "text", "text": typed.trim()}});
     if let Some(path) = std::env::var_os("VEGA_TEST_HISTORY") {

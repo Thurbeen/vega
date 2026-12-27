@@ -12,8 +12,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::fs::{Mode, OFlags};
+use rustix::process::Pid;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-use rustix::termios::{Winsize, tcsetwinsize};
+use rustix::termios::{LocalModes, Winsize, tcgetattr, tcsetwinsize};
 use support::{ADAPTER, stand_in_named};
 use vega::home::Home;
 
@@ -79,6 +80,25 @@ impl Window {
         }
     }
 
+    fn vega(&self) -> Pid {
+        Pid::from_child(&self.child)
+    }
+
+    fn ended(&mut self) {
+        let deadline = Instant::now() + PATIENCE;
+        while self.child.try_wait().expect("vega is followed").is_none() {
+            assert!(Instant::now() < deadline, "VEGA is still there");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn cooked(&self) -> bool {
+        let modes = tcgetattr(&self.keys)
+            .expect("the terminal's modes")
+            .local_modes;
+        modes.contains(LocalModes::ECHO | LocalModes::ICANON | LocalModes::ISIG)
+    }
+
     fn press(&mut self, keys: &str) {
         self.keys
             .write_all(keys.as_bytes())
@@ -108,6 +128,7 @@ fn vega_on(dir: &Path, history: &Path) -> Command {
         .env("FLEET_CONFIG", dir.join("fleet").join("fleet.toml"))
         .env("VEGA_HOME", dir.join("home"))
         .env("VEGA_TEST_HISTORY", history)
+        .env("VEGA_TEST_OUT", dir.join("heard.jsonl"))
         .env("TERM", "xterm-256color")
         .env_remove("FLEET_TASK")
         .env_remove("VEGA_TASK")
@@ -115,9 +136,7 @@ fn vega_on(dir: &Path, history: &Path) -> Command {
     command
 }
 
-#[test]
-fn alt_r_gives_the_terminal_to_claude_and_takes_it_back_with_what_was_typed_there() {
-    let desk = support::desk();
+fn opened(desk: &support::Desk) -> Window {
     let mut home = Home::open(&desk.home("home")).expect("a home");
     home.state.setup_done = true;
     home.state
@@ -127,10 +146,56 @@ fn alt_r_gives_the_terminal_to_claude_and_takes_it_back_with_what_was_typed_ther
     let history = desk.dir.path().join("history.jsonl");
     let before = r#"{"sessionUpdate":"user_message_chunk","messageId":"m-1","content":{"type":"text","text":"said before"}}"#;
     fs::write(&history, format!("{before}\n")).expect("the history is written");
-
-    let mut window = Window::open(&mut vega_on(desk.dir.path(), &history));
+    let window = Window::open(&mut vega_on(desk.dir.path(), &history));
     window.until("❯ said before");
     window.until("claude · default");
+    window
+}
+
+#[test]
+fn ctrl_c_on_claudes_screen_belongs_to_claude() {
+    let desk = support::desk();
+    let mut window = opened(&desk);
+    window.press("\u{1b}r");
+    window.until("CLAUDE ITSELF on s-1");
+    window.press("\u{3}");
+    thread::sleep(Duration::from_millis(300));
+    window.press("still here\r");
+    window.until("❯ still here");
+}
+
+#[test]
+fn a_crash_of_claudes_screen_leaves_the_terminal_as_it_was() {
+    let desk = support::desk();
+    let mut window = opened(&desk);
+    window.press("\u{1b}r");
+    window.until("CLAUDE ITSELF on s-1");
+    window.press("crash\r");
+    window.until("Claude's own screen: it ended with an error");
+    window.until("claude · default");
+    window.press("\u{3}");
+    window.ended();
+    assert!(window.cooked(), "the shell is left without echo");
+}
+
+#[test]
+fn a_stop_on_claudes_screen_ends_both_and_starts_no_agent() {
+    let desk = support::desk();
+    let mut window = opened(&desk);
+    window.press("\u{1b}r");
+    window.until("CLAUDE ITSELF on s-1");
+    let vega = window.vega();
+    rustix::process::kill_process(vega, rustix::process::Signal::TERM).expect("a signal");
+    window.ended();
+    assert!(window.cooked(), "the shell is left without echo");
+    let heard = fs::read_to_string(desk.dir.path().join("heard.jsonl")).expect("what was heard");
+    assert_eq!(heard.matches("\"initialize\"").count(), 1, "{heard}");
+}
+
+#[test]
+fn alt_r_gives_the_terminal_to_claude_and_takes_it_back_with_what_was_typed_there() {
+    let desk = support::desk();
+    let mut window = opened(&desk);
     window.press("\u{1b}r");
     let raw = window.until("CLAUDE ITSELF on s-1");
     assert!(!raw.contains("V E G A"), "VEGA still draws:\n{raw}");
