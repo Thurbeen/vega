@@ -412,6 +412,30 @@ fn alt_r_on_a_message_from_fleet_keeps_it_and_shows_what_still_waits() {
 }
 
 #[test]
+fn messages_that_waited_through_a_restart_are_each_shown_once() {
+    let before = said("user_message_chunk", 1, "before");
+    let read = "<fleet-message note=\"data\">\nis a ‹ b?\n</fleet-message>";
+    let half_read = said("user_message_chunk", 2, read);
+    for (past, first) in [
+        (vec![before.clone()], "From Fleet:\nis a < b?"),
+        (vec![before, half_read], "From Fleet:\nis a ‹ b?"),
+    ] {
+        let desk = bare_desk();
+        let mut model = desk.model(resumed);
+        let queue = model.home().queue();
+        for text in ["is a < b?", "second message"] {
+            queue.arrive(text).expect("the queue is written");
+        }
+        let kept = history(&desk, &past);
+        let effects = model.update(Msg::Role(Role::Task, "the Task".to_owned()));
+        start_with(&desk, &mut model, effects, &kept);
+        let notes = model.log().iter().filter(|e| e.who == Who::Note);
+        let notes: Vec<&str> = notes.map(|e| e.text.as_str()).collect();
+        assert_eq!(notes, [first, "From Fleet:\nsecond message"]);
+    }
+}
+
+#[test]
 fn alt_r_says_why_when_there_is_nothing_to_open() {
     let desk = bare_desk();
     let mut model = desk.model(|_| {});

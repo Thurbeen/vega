@@ -279,9 +279,11 @@ impl Model {
     }
 
     fn show_waiting(&mut self) {
-        let waiting: Vec<String> = self.from_fleet.iter().map(from_fleet).collect();
-        for text in waiting {
-            if self.log.iter().all(|entry| entry.text != text) {
+        let waiting = self.reading.iter().chain(&self.from_fleet);
+        for text in waiting.map(from_fleet).collect::<Vec<_>>() {
+            let quoted = quote(&text);
+            let shown = |entry: &super::Entry| entry.text == text || entry.text == quoted;
+            if !self.log.iter().any(shown) {
                 self.say(Who::Note, &text);
             }
         }

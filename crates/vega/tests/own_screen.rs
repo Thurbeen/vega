@@ -199,6 +199,10 @@ fn alt_r_gives_the_terminal_to_claude_and_takes_it_back_with_what_was_typed_ther
     window.press("\u{1b}r");
     let raw = window.until("CLAUDE ITSELF on s-1");
     assert!(!raw.contains("V E G A"), "VEGA still draws:\n{raw}");
+    assert!(
+        raw.lines().any(|line| line.starts_with("CLAUDE ITSELF")),
+        "a new line does not start at the left edge:\n{raw}"
+    );
 
     window.press("every key of this line arrives\r");
     let back = window.until("❯ every key of this line arrives");

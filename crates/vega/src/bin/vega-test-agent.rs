@@ -186,6 +186,7 @@ fn history() -> io::Result<Vec<Value>> {
 }
 
 fn own_screen(session: &str) -> io::Result<()> {
+    println!("Two lines, to see where the second one starts:");
     println!("CLAUDE ITSELF on {session}: type a line");
     let mut typed = String::new();
     for byte in io::stdin().lock().bytes() {

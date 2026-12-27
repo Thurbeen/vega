@@ -423,6 +423,19 @@ fn take_terminal() -> io::Result<()> {
     take_screen()
 }
 
+#[cfg(unix)]
+fn start_lines_at_the_left() {
+    use rustix::termios::{OptionalActions, OutputModes, tcgetattr, tcsetattr};
+    let stdin = io::stdin();
+    if let Ok(mut modes) = tcgetattr(&stdin) {
+        modes.output_modes |= OutputModes::OPOST | OutputModes::ONLCR;
+        let _ = tcsetattr(&stdin, OptionalActions::Now, &modes);
+    }
+}
+
+#[cfg(windows)]
+fn start_lines_at_the_left() {}
+
 fn retake_terminal() -> io::Result<()> {
     disable_raw_mode()?;
     take_terminal()
@@ -601,6 +614,7 @@ pub fn run(mut config: Config) -> io::Result<String> {
                     agent.close();
                     keyboard.lend();
                     leave_screen();
+                    start_lines_at_the_left();
                     let visited = own_screen::visit(&mut core::own_screen(&options), &inbox);
                     retake_terminal()?;
                     execute!(io::stdout(), Clear(ClearType::All), cursor::Hide)?;
