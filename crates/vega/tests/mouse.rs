@@ -677,14 +677,13 @@ fn the_first_wheel_up_while_text_streams_moves_three_lines() {
     model.update(Msg::Agent(Event::Text("streamed late\n\n".to_owned())));
     model.update(wheel(true));
     let up = rows(&draw(&mut model, W, H));
-    let last_seen = seen
+    let followed = seen
         .iter()
-        .rev()
-        .find(|row| row.contains("streamed "))
+        .find(|row| row.contains("streamed 24"))
         .expect("streamed text")
         .clone();
-    let was = seen.iter().position(|row| *row == last_seen).expect("seen");
-    let now = up.iter().position(|row| *row == last_seen);
+    let was = seen.iter().position(|row| *row == followed).expect("seen");
+    let now = up.iter().position(|row| *row == followed);
     assert_eq!(
         now,
         Some(was + 3),

@@ -116,7 +116,7 @@ fn record_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'st
     out
 }
 
-fn table_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'static>> {
+pub(super) fn table_lines(tones: Tones, rows: &[Vec<String>], room: usize) -> Vec<Line<'static>> {
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     if cols == 0 {
         return Vec::new();

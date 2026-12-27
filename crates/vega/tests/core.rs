@@ -3,7 +3,7 @@ mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -64,9 +64,13 @@ impl Talk {
         seen
     }
 
-    fn end(mut self) -> Vec<Value> {
-        self.agent.close();
-        assert_eq!(self.next(), Event::Closed { why: String::new() });
+    fn end(self) -> Vec<Value> {
+        drop(self.agent);
+        assert_eq!(
+            self.events.recv_timeout(PATIENCE),
+            Err(RecvTimeoutError::Disconnected),
+            "an agent VEGA closed itself was told as one that stopped"
+        );
         fs::read_to_string(&self.out)
             .expect("the scripted agent kept what it heard")
             .lines()
@@ -118,6 +122,7 @@ fn a_claude_turn_streams_text_tools_and_a_permission_request() {
     assert_eq!(
         seen,
         [
+            Event::Past(Vec::new()),
             Event::Ready {
                 session: "s-1".to_owned(),
                 model: "m".to_owned(),
@@ -281,6 +286,7 @@ fn an_interrupt_before_the_session_is_open_drops_the_waiting_message() {
     talk.agent.send("never mind").expect("the message waits");
     talk.agent.interrupt().expect("the message is dropped");
     assert!(done(&talk.next()));
+    assert_eq!(talk.next(), Event::Past(Vec::new()));
     assert!(matches!(talk.next(), Event::Ready { .. }));
     let heard = talk.end();
     assert!(

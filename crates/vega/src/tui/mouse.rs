@@ -310,15 +310,15 @@ impl Model {
         let parts = [
             (
                 "Select and copy",
-                "Hold Shift and drag, then copy as your terminal does. Or press alt+m: the mouse is off and selecting works as usual. alt+m turns it back on; the choice is kept.",
+                "Hold Shift and drag, then copy as your terminal does. Or press alt+m: the mouse is off until alt+m again, and the choice is kept.",
             ),
             (
                 "Mouse",
-                "The wheel scrolls. A click chooses what is underlined under the pointer, and places the cursor where you type. Every click has a key.",
+                "The wheel scrolls. A click chooses what is underlined, and places the cursor where you type.",
             ),
             (
                 "Keys",
-                "enter send · shift/alt+enter, \\+enter new line · esc stop · ↑↓ history · alt+PageUp alt+PageDown scroll · tab needs · alt+n plan · ctrl+o the real VEGA",
+                "enter send · shift/alt+enter, \\+enter new line · esc stop · ↑↓ history · alt+PageUp alt+PageDown scroll · tab needs · alt+n plan · alt+r Claude itself · ctrl+o the real VEGA",
             ),
             (
                 "In a plan",

@@ -3,6 +3,7 @@ mod adapter;
 mod codex;
 mod process;
 mod programs;
+mod replay;
 mod stand_in;
 
 use std::io;
@@ -27,6 +28,7 @@ pub enum Event {
         id: String,
     },
     Apart,
+    Past(Vec<Past>),
     Unready {
         why: String,
     },
@@ -54,6 +56,18 @@ pub enum Event {
     },
     Closed {
         why: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Past {
+    Typed(String),
+    Said(String),
+    Tool(String),
+    Answered {
+        header: String,
+        question: String,
+        answer: Option<String>,
     },
 }
 
@@ -151,6 +165,17 @@ pub fn start(name: &str, options: Options) -> Result<(Box<dyn Agent>, Receiver<E
         "stand-in" => Ok(stand_in::start(options)),
         other => Err(Error::Unknown(other.to_owned())),
     }
+}
+
+pub fn own_screen(options: &Options) -> std::process::Command {
+    let mut command = std::process::Command::new(options.program(CLAUDE.agent));
+    command.args(["--resume", &options.resume]);
+    if !options.model.is_empty() {
+        command.args(["--model", &options.model]);
+    }
+    command.current_dir(&options.dir);
+    options.apply_env(&mut command);
+    command
 }
 
 pub use adapter::{CLAUDE, NODE};

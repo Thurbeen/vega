@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use vega::fleet::{self, Board, Client, Role};
-use vega::home::{Home, Line};
+use vega::home::Home;
 use vega::paths;
 use vega::text;
 
@@ -183,7 +183,7 @@ fn a_window_that_takes_the_home_later_reads_what_the_first_one_was_given() {
 }
 
 #[test]
-fn the_home_keeps_the_profile_the_state_and_the_last_lines() {
+fn the_home_keeps_the_profile_and_the_state() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let mut home = Home::open(dir.path()).expect("the home opens");
     assert_eq!(
@@ -196,22 +196,10 @@ fn the_home_keeps_the_profile_the_state_and_the_last_lines() {
         .sessions
         .insert("claude".to_owned(), "abc".to_owned());
     home.save().expect("the home is saved");
-    let lines: Vec<Line> = (0..100)
-        .map(|n| Line {
-            who: "you".to_owned(),
-            text: n.to_string(),
-        })
-        .collect();
-    home.save_transcript(&lines).expect("the lines are saved");
 
     let again = Home::open(dir.path()).expect("the home opens again");
     assert_eq!(again.profile, home.profile);
     assert_eq!(again.state, home.state);
-    let kept = again.transcript();
-    assert_eq!(
-        (kept.len(), kept[0].text.as_str(), kept[79].text.as_str()),
-        (80, "20", "99")
-    );
     assert!(
         fs::read_to_string(dir.path().join("state.json"))
             .expect("state")

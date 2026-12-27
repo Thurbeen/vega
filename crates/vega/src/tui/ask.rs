@@ -39,9 +39,9 @@ fn shown(choice: &Choice) -> (String, bool) {
     }
 }
 
-fn titled(ask: &Ask) -> String {
-    let question = clean(&ask.question);
-    let header = clean(&ask.header);
+pub(super) fn titled(header: &str, question: &str) -> String {
+    let question = clean(question);
+    let header = clean(header);
     if header.is_empty() || question.starts_with(&header) {
         question
     } else {
@@ -83,7 +83,7 @@ impl Form {
         self.asks
             .iter()
             .zip(&self.said)
-            .map(|(ask, said)| format!("{}\n→ {said}", titled(ask)))
+            .map(|(ask, said)| format!("{}\n→ {said}", titled(&ask.header, &ask.question)))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -232,7 +232,7 @@ impl Form {
         let hint = hints.len();
         let mut head: Vec<Line<'static>> = Vec::new();
         let title_room = room.saturating_sub(hint + 2).max(1);
-        let mut title = wrap(&titled(ask), wide);
+        let mut title = wrap(&titled(&ask.header, &ask.question), wide);
         if title.len() > title_room {
             title.truncate(title_room);
             if let Some(last) = title.last_mut() {

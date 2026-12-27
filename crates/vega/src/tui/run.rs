@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
@@ -21,8 +21,8 @@ use crossterm::{cursor, execute};
 use ratatui::Terminal;
 
 use super::{
-    Config, Effect, Loaded, Model, Msg, Programs, Signal, TICK, Wire, attach, checks, picture,
-    viewer,
+    Config, Effect, Loaded, Model, Msg, Programs, Signal, TICK, Wire, attach, checks, own_screen,
+    picture, viewer,
 };
 use crate::fleet::{Board, Client};
 use crate::home::{Home, Queue};
@@ -31,6 +31,8 @@ use crate::plan::Outgoing;
 use crate::{core, first_light, paths, web};
 
 const SIGNALS_KEPT: usize = 256;
+const READ_SLICE: Duration = Duration::from_millis(50);
+const LEND_WAIT: Duration = Duration::from_secs(1);
 const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
 
 #[derive(Debug)]
@@ -244,6 +246,11 @@ impl Runner {
                 let argv = this.fleet.attach(&this.parent);
                 Some(Msg::Attached(argv.map_err(|why| why.to_string())))
             }),
+            Effect::OwnScreen { .. } => {
+                let _ = self
+                    .msgs
+                    .send(Msg::Returned(Err("this needs a terminal".to_owned())));
+            }
             Effect::View(_) => {
                 let _ = self
                     .msgs
@@ -381,15 +388,8 @@ struct Screen;
 
 impl Screen {
     fn enter(msgs: Sender<Msg>) -> io::Result<Self> {
-        enable_raw_mode()?;
         let screen = Self;
-        execute!(io::stdout(), EnterAlternateScreen, cursor::Hide)?;
-        let _ = execute!(io::stdout(), EnableBracketedPaste);
-        let _ = execute!(io::stdout(), EnableFocusChange);
-        let _ = execute!(
-            io::stdout(),
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-        );
+        take_terminal()?;
         let main = thread::current().id();
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
@@ -418,6 +418,18 @@ fn set_mouse(on: bool) {
     };
 }
 
+fn take_terminal() -> io::Result<()> {
+    enable_raw_mode()?;
+    execute!(io::stdout(), EnterAlternateScreen, cursor::Hide)?;
+    let _ = execute!(io::stdout(), EnableBracketedPaste);
+    let _ = execute!(io::stdout(), EnableFocusChange);
+    let _ = execute!(
+        io::stdout(),
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    );
+    Ok(())
+}
+
 fn restore() {
     set_mouse(false);
     let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
@@ -427,10 +439,65 @@ fn restore() {
     let _ = disable_raw_mode();
 }
 
-fn read_terminal(msgs: Sender<Msg>) {
+#[derive(Debug, Default)]
+struct Reading {
+    paused: bool,
+    parked: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Keyboard(Arc<(Mutex<Reading>, Condvar)>);
+
+impl Keyboard {
+    fn state(&self) -> MutexGuard<'_, Reading> {
+        self.0.0.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn wait<'a>(&self, state: MutexGuard<'a, Reading>) -> MutexGuard<'a, Reading> {
+        let waited = self.0.1.wait_timeout(state, READ_SLICE);
+        waited.unwrap_or_else(|held| held.into_inner()).0
+    }
+
+    fn park_while_paused(&self) {
+        let mut state = self.state();
+        while state.paused {
+            state.parked = true;
+            self.0.1.notify_all();
+            state = self.wait(state);
+        }
+        state.parked = false;
+    }
+
+    fn lend(&self) {
+        let deadline = Instant::now() + LEND_WAIT;
+        let mut state = self.state();
+        state.paused = true;
+        while !state.parked && Instant::now() < deadline {
+            state = self.wait(state);
+        }
+    }
+
+    fn take_back(&self) {
+        self.state().paused = false;
+        self.0.1.notify_all();
+    }
+
+    fn read(&self) -> io::Result<Event> {
+        loop {
+            self.park_while_paused();
+            if event::poll(READ_SLICE)? {
+                return event::read();
+            }
+        }
+    }
+}
+
+fn read_terminal(msgs: Sender<Msg>) -> Keyboard {
+    let keyboard = Keyboard::default();
+    let read_by = keyboard.clone();
     thread::spawn(move || {
         loop {
-            let read = event::read();
+            let read = read_by.read();
             let at = Instant::now();
             let msg = match read {
                 Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => Msg::Key(key),
@@ -451,6 +518,7 @@ fn read_terminal(msgs: Sender<Msg>) {
             }
         }
     });
+    keyboard
 }
 
 fn tick(msgs: Sender<Msg>) {
@@ -495,7 +563,7 @@ pub fn run(mut config: Config) -> io::Result<String> {
     let mut model = Model::new(config);
     let _screen = Screen::enter(msgs.clone())?;
     let mut terminal = Terminal::new(Wire::new(io::stdout()))?;
-    read_terminal(msgs.clone());
+    let keyboard = read_terminal(msgs.clone());
     stop_on_signal(msgs.clone());
     tick(msgs.clone());
     let mut effects = VecDeque::from(model.init());
@@ -512,6 +580,23 @@ pub fn run(mut config: Config) -> io::Result<String> {
                     set_mouse(model.mouse());
                     effects.extend(model.update(Msg::Viewed(pumped.ended)));
                     for msg in pumped.kept {
+                        effects.extend(model.update(msg));
+                    }
+                }
+                Effect::OwnScreen { mut agent, options } => {
+                    agent.close();
+                    keyboard.lend();
+                    restore();
+                    let visited = own_screen::visit(&mut core::own_screen(&options), &inbox);
+                    take_terminal()?;
+                    execute!(io::stdout(), Clear(ClearType::All), cursor::Hide)?;
+                    terminal = Terminal::new(Wire::new(io::stdout()))?;
+                    set_mouse(model.mouse());
+                    keyboard.take_back();
+                    let (w, h) = crossterm::terminal::size()?;
+                    effects.extend(model.update(Msg::Resize(w, h)));
+                    effects.extend(model.update(Msg::Returned(visited.ended)));
+                    for msg in visited.kept {
                         effects.extend(model.update(msg));
                     }
                 }

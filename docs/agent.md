@@ -38,6 +38,26 @@ as quoted data.
 Tool calls fold into one line that names the tools, such as
 `▸ 3 tool calls · Bash, Read`.
 
+Answers are drawn as Markdown: headings, lists, code blocks with their
+indentation, and tables. A table too wide for the window becomes one block of
+"column: value" lines for each row.
+
+The conversation belongs to Claude and VEGA keeps no copy: when VEGA starts
+again, Claude hands back every earlier message and tool call.
+
+## Claude's own screen
+
+```text
+VEGA ──alt+r──► claude --resume, in the same pane, on the same conversation
+  ▲                                   │
+  └────────── you leave claude ───────┘   VEGA reads the conversation again
+```
+
+`alt+r` opens Claude's own screen for what VEGA does not do, such as its slash
+commands. Leave it as usual (`/exit`, or `ctrl+c` twice) and VEGA is back, with
+what you typed there. During a turn, a second `alt+r` stops the turn first.
+Messages from Fleet wait and are read once you are back.
+
 ## Claude and its adapter
 
 ```text
@@ -197,6 +217,7 @@ screen, and some terminals send `shift+enter` as plain enter.
 | `alt+m` | turns the mouse off and on | the shell pane |
 | `alt+h` | shows the help | its help |
 | `alt+PageUp`, `alt+PageDown` | scroll the conversation | its own scrollback |
+| `alt+r` | opens Claude's own screen on this conversation | new |
 | `alt+q` | leaves `vega open`; `ctrl+]` does too, but not inside thurbox, which sends it as plain text | the performance HUD |
 | `shift+enter`, `alt+enter`, `\` then enter | new line | the next session |
 | `ctrl+o` | opens the real VEGA from a reading window | kept |
@@ -258,7 +279,12 @@ real agent, and `VEGA_ADAPTER` names an `adapter` folder `vega setup` filled.
   or weekly, in `.github/workflows/macos.yml`.
 - A process killed with `kill -9` cannot give the mouse back: `reset` does.
 - Codex is experimental: its turns run in a read-only sandbox and it cannot
-  ask for a permission.
+  ask for a permission. After a restart VEGA does not show its earlier messages,
+  though codex still knows them, and `alt+r` is for Claude only.
+- The notes VEGA writes itself, such as "You allowed Bash once", are not in
+  Claude's record: they are gone after a restart or a trip with `alt+r`.
+- Claude keeps the conversation: when it deletes an old one, VEGA starts a new one
+  and says so.
 - The first Task's worker is a stand-in that uses the real Fleet commands.
 - When `vega post` fails, Fleet types the message into the session instead;
   it then arrives as typed text.
