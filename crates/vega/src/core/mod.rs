@@ -79,6 +79,9 @@ pub trait Agent: Send + std::fmt::Debug {
     fn answer(&mut self, _id: &str, _answers: Option<Vec<(String, String)>>) -> Result<()> {
         Err(Error::Unsupported("this agent asks no questions"))
     }
+    fn interrupt(&mut self) -> Result<()> {
+        Err(Error::Unsupported("this agent cannot stop a turn"))
+    }
     fn close(&mut self);
 }
 

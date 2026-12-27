@@ -47,7 +47,7 @@ fn ends_line(key: &KeyEvent, input: &Input) -> bool {
 impl Model {
     pub(super) fn on_key(&mut self, key: KeyEvent, now: Instant) {
         if chord(&key, 'c') {
-            self.quit();
+            self.clear_or_quit();
             return;
         }
         if self.help {
@@ -69,7 +69,12 @@ impl Model {
             Screen::Setup => self.setup_key(key, now, paused),
             Screen::Plan => self.plan_key(key, now, paused),
             Screen::Main if self.perms.is_empty() => self.main_key(key, now),
-            Screen::Main => self.approval_key(key, now, paused),
+            Screen::Main => {
+                self.approval_key(key, now, paused);
+                if self.perms.is_empty() {
+                    self.card_closed = Some(now);
+                }
+            }
         }
     }
 
@@ -137,7 +142,7 @@ impl Model {
             return;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        self.input.insert(&text);
+        self.change_input(|input| input.insert(&text));
     }
 
     fn approval_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
@@ -236,7 +241,7 @@ impl Model {
             return;
         };
         let (who, record) = match &answers {
-            Some(_) => (Who::You, form.record()),
+            Some(_) => (Who::Answer, form.record()),
             None => (Who::Note, form.declined()),
         };
         let id = self
@@ -309,7 +314,7 @@ impl Model {
             Some(line) => format!("{verdict}: {}", cut(line, 120)),
             None => verdict,
         };
-        self.say(Who::Tool, &text);
+        self.say(Who::Note, &text);
     }
 
     fn main_key(&mut self, key: KeyEvent, now: Instant) {
@@ -325,19 +330,89 @@ impl Model {
             KeyCode::PageDown if key.modifiers == KeyModifiers::ALT => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
-            _ if breaks_line(&key) => self.input.break_line(),
+            KeyCode::Esc if self.busy => {
+                if self.card_closed.is_none_or(|at| self.waited(at, now)) {
+                    self.stop_turn();
+                }
+            }
+            _ if breaks_line(&key) => self.change_input(Input::break_line),
             _ if ends_line(&key, &self.input) => {
-                self.input.backspace();
-                self.input.break_line();
+                self.change_input(|input| {
+                    input.backspace();
+                    input.break_line();
+                });
             }
             KeyCode::Enter => self.send_typed(),
             KeyCode::Up => {
-                self.input.up();
+                if !self.input.up() {
+                    self.recall_older();
+                }
             }
             KeyCode::Down => {
-                self.input.down();
+                if !self.input.down() {
+                    self.recall_newer();
+                }
             }
             _ => self.edit(key),
+        }
+    }
+
+    fn clear_or_quit(&mut self) {
+        let typing = self.screen == Screen::Main && self.perms.is_empty() && !self.help;
+        if typing && !self.input.is_empty() {
+            self.input.clear();
+            self.recalled = None;
+        } else {
+            self.quit();
+        }
+    }
+
+    fn stop_turn(&mut self) {
+        let Some(agent) = &mut self.agent else {
+            return;
+        };
+        match agent.interrupt() {
+            Ok(()) => self.stopping = true,
+            Err(why) => self.say(Who::Error, &why.to_string()),
+        }
+    }
+
+    fn sent(&self) -> Vec<String> {
+        self.log
+            .iter()
+            .filter(|e| e.who == Who::You)
+            .map(|e| e.text.clone())
+            .collect()
+    }
+
+    fn recall_older(&mut self) {
+        let sent = self.sent();
+        let Some(last) = sent.len().checked_sub(1) else {
+            return;
+        };
+        let at = match self.recalled {
+            None => {
+                self.draft = self.input.value();
+                last
+            }
+            Some(at) => at.saturating_sub(1),
+        };
+        self.recalled = Some(at);
+        self.input.set(&sent[at]);
+    }
+
+    fn recall_newer(&mut self) {
+        let Some(at) = self.recalled else {
+            return;
+        };
+        let sent = self.sent();
+        if at + 1 < sent.len() {
+            self.recalled = Some(at + 1);
+            self.input.set(&sent[at + 1]);
+        } else {
+            self.recalled = None;
+            let draft = std::mem::take(&mut self.draft);
+            self.input.set(&draft);
         }
     }
 
@@ -373,17 +448,33 @@ impl Model {
             return;
         }
         self.input.clear();
+        self.recalled = None;
         self.say(Who::You, &text);
         self.turn(&text, &text, None);
     }
 
     fn edit(&mut self, key: KeyEvent) {
-        edit(&mut self.input, &key);
+        self.change_input(|input| edit(input, &key));
+    }
+
+    fn change_input(&mut self, change: impl FnOnce(&mut Input)) {
+        let before = self.input.value();
+        change(&mut self.input);
+        if self.input.value() != before {
+            self.recalled = None;
+        }
     }
 }
 
 pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
+    let by_word = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
     match key.code {
+        KeyCode::Backspace if by_word => input.cut_word(),
+        KeyCode::Delete if by_word => input.cut_word_after(),
+        KeyCode::Left if by_word => input.word_left(),
+        KeyCode::Right if by_word => input.word_right(),
         KeyCode::Backspace => input.backspace(),
         KeyCode::Delete => input.delete(),
         KeyCode::Left => input.left(),
@@ -394,6 +485,9 @@ pub(super) fn edit(input: &mut Input, key: &KeyEvent) {
         _ if chord(key, 'e') => input.end(),
         _ if chord(key, 'u') => input.cut_before(),
         _ if chord(key, 'w') => input.cut_word(),
+        _ if alt(key, 'b') => input.word_left(),
+        _ if alt(key, 'f') => input.word_right(),
+        _ if alt(key, 'd') => input.cut_word_after(),
         _ => {
             if let Some(c) = written(key) {
                 input.insert(c.encode_utf8(&mut [0; 4]));

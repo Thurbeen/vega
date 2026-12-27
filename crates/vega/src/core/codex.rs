@@ -147,6 +147,11 @@ impl Agent for Codex {
         ))
     }
 
+    fn interrupt(&mut self) -> Result<()> {
+        self.close();
+        Ok(())
+    }
+
     fn close(&mut self) {
         if let Some(child) = self.turn.take()
             && let Ok(mut child) = child.lock()

@@ -222,7 +222,7 @@ fn a_worker_asks_inside_its_plan_and_the_answer_goes_back_through_fleet() {
         model
             .log()
             .iter()
-            .any(|e| e.who == Who::You
+            .any(|e| e.who == Who::Answer
                 && e.text
                     == "You answered first-light on “First light”:\n1. Tone of the greeting: B Doom's lexicon\nWith 1 comment on the plan."),
         "{:?}",
@@ -1319,7 +1319,7 @@ fn the_record_of_an_answer_never_splits_a_reply_vega_is_writing() {
         [
             (Who::Arriving, "Half of a reply."),
             (
-                Who::You,
+                Who::Answer,
                 "You answered builder on “An invented plan”:\n1. Cache: B disk"
             ),
         ]
@@ -1349,7 +1349,7 @@ fn what_went_through_before_fleet_refused_is_recorded() {
     let last = model.log().last().expect("a record");
     assert_eq!(
         (last.who, last.text.as_str()),
-        (Who::You, "You sent builder 1 comment on the plan.")
+        (Who::Answer, "You sent builder 1 comment on the plan.")
     );
 }
 

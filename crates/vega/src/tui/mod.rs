@@ -69,10 +69,10 @@ pub struct Config {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Who {
     You,
+    Answer,
     Vega,
     Arriving,
     Note,
-    Tool,
     Error,
 }
 
@@ -247,6 +247,7 @@ pub struct Model {
     quiet_since: Instant,
     shown: Option<Instant>,
     allowing: Option<Instant>,
+    card_closed: Option<Instant>,
     hint: bool,
     down: bool,
     dirty: bool,
@@ -256,6 +257,9 @@ pub struct Model {
     retold: u8,
     refused: u8,
     held_until: Option<Instant>,
+    recalled: Option<usize>,
+    draft: String,
+    stopping: bool,
     opening: bool,
     hidden: bool,
     role: Option<Role>,
@@ -285,6 +289,7 @@ impl Model {
             .filter_map(|line| {
                 let who = match line.who.as_str() {
                     "you" => Who::You,
+                    "answer" => Who::Answer,
                     "vega" => Who::Vega,
                     _ => return None,
                 };
@@ -330,6 +335,7 @@ impl Model {
             quiet_since: Instant::now(),
             shown: None,
             allowing: None,
+            card_closed: None,
             hint: false,
             down: false,
             dirty: true,
@@ -339,6 +345,9 @@ impl Model {
             retold: 0,
             refused: 0,
             held_until: None,
+            recalled: None,
+            draft: String::new(),
+            stopping: false,
             opening: false,
             hidden: false,
             role: None,
@@ -532,13 +541,13 @@ impl Model {
             old: false,
         };
         let arriving = self.log.last().is_some_and(|e| e.who == Who::Arriving);
-        if arriving && who != Who::You {
+        if arriving && !matches!(who, Who::You | Who::Answer) {
             let at = self.log.len() - 1;
             self.log.insert(at, said);
         } else {
             self.log.push(said);
         }
-        if who == Who::You {
+        if matches!(who, Who::You | Who::Answer) {
             self.scroll = 0;
         }
         self.dirty = true;

@@ -292,6 +292,13 @@ impl Agent for Claude {
         self.respond(id, &response)
     }
 
+    fn interrupt(&mut self) -> Result<()> {
+        self.write(
+            &json!({"type": "control_request", "request_id": "vega-interrupt",
+            "request": {"subtype": "interrupt"}}),
+        )
+    }
+
     fn close(&mut self) {
         self.stdin = None;
         let deadline = Instant::now() + CLOSE_WAIT;
