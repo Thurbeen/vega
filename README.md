@@ -1,5 +1,7 @@
 # VEGA
 
+<p align="center"><img src="brand/vega-logo-animated.svg" alt="VEGA logo" width="382" height="140"></p>
+
 VEGA is a Mission Control for [Fleet](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet).
 You say what you need. VEGA dispatches each piece of work to a worker Task,
 follows it, brings you the worker's questions and reports the result. It
