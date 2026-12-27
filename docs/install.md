@@ -11,7 +11,8 @@ The installer:
    Claude Code);
 2. runs `fleet init` when there is no Fleet config yet; an existing one is kept;
 3. picks the agent: `--harness NAME`, else the first one `fleet doctor` finds
-   on PATH; `--workers NAME` names another for the workers. With `--harness vega` it also adds the harness profile of
+   on PATH; `--workers NAME` names another for the workers. With
+   `--harness vega` it also adds the harness profile of
    [VEGA's own program](agent.md) beside the config, and records the coding
    agent the workers run;
 4. adds `[forge.hosts]` for `github.com` and `gitlab.com` when the config has
@@ -30,8 +31,8 @@ Uninstall with `./install.sh --uninstall` (`./install.ps1 -Uninstall`), with
 the same `--name` it was installed under. It deletes the Task; its workers
 and this checkout stay. Fleet removes the Task once its session is at rest,
 so finish or exit VEGA's agent in thurbox; until then the installer says what
-Fleet waits for. To change the agent, the workers' harness or the checkout, uninstall, then install
-again.
+Fleet waits for. To change the agent, the workers' harness or the checkout,
+uninstall, then install again.
 
 ## A second VEGA
 

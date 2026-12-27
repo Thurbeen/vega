@@ -143,7 +143,8 @@ if (-not $Harness) {
     if (-not $Harness) { Die 'no coding agent found on PATH: install and log in to one, or pass -Harness' }
 }
 $known = $version
-try { $known = (Fleet @('--config', $Config, 'version', '--json')).Out | ConvertFrom-Json } catch {}
+$r = Fleet @('--config', $Config, 'version', '--json')
+if ($r.Code -eq 0) { $known = $r.Out | ConvertFrom-Json }
 function Assert-Harness([string]$Wanted) {
     if ($Wanted -cne 'vega' -and $known.harnesses -cnotcontains $Wanted) {
         Die "Fleet has no harness '$Wanted'; it knows: $($known.harnesses -join ', ')"
