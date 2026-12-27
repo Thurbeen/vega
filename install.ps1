@@ -27,8 +27,8 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Workers NAME] [-Name NAME]
                  installs a second VEGA beside the first, on the same store
   -Uninstall     Delete the Task; this checkout and its files stay
 
-To change the agent, or to go back from VEGA's own program to a coding
-agent: -Uninstall, then install again with the -Harness you want.
+To change the agent or the workers' harness, or to go back from VEGA's own
+program to a coding agent: -Uninstall, then install again with the -Harness you want.
 '@
     exit 0
 }

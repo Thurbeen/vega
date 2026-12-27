@@ -20,8 +20,8 @@ Usage: ./install.sh [--config PATH] [--harness NAME] [--workers NAME] [--name NA
                   installs a second VEGA beside the first, on the same store
   --uninstall     Delete the Task; this checkout and its files stay
 
-To change the agent, or to go back from VEGA's own program to a coding
-agent: --uninstall, then install again with the --harness you want.
+To change the agent or the workers' harness, or to go back from VEGA's own
+program to a coding agent: --uninstall, then install again with the --harness you want.
 EOF
 }
 
