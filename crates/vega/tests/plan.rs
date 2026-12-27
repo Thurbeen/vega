@@ -469,11 +469,14 @@ fn what_a_question_says_around_its_decisions_is_kept() {
     let numbered = "It failed.\n1. Go on?: A yes, B no";
     let items = plan::items_from_text(numbered);
     assert_eq!(plan::around(numbered, &items, Source::Lines), "It failed.");
-    let asked = ["go-on", "old-table"].map(|id| item(id, "T", "", &[]));
+    let asked = [("go-on", "Go on?"), ("old-table", "Old table?")]
+        .map(|(id, question)| item(id, question, "", &[]));
     let steps = "Done so far:\n1. copied 40 tables\n2. deleted the old ones";
     assert_eq!(plan::around(steps, &asked, Source::Elsewhere), steps);
+    let told = "1. copied 40 tables\n2. dropped the backup, no way back (go-on)";
+    assert_eq!(plan::around(told, &asked, Source::List), told);
     let repeated =
-        "See plan.md.\n1. Go on? (go-on): A yes\n2. Old table (old-table, delete): A keep";
+        "See plan.md.\n1. Go on (go-on): A yes\n2. Old table (old-table, delete): A keep";
     assert_eq!(
         plan::around(repeated, &asked, Source::Elsewhere),
         "See plan.md."

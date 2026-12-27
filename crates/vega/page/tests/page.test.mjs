@@ -57,7 +57,7 @@ async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
     if (request.url === "/act") {
       const act = JSON.parse(Buffer.concat(await request.toArray()).toString());
       acts.push(act);
-      const why = refuses(act, acts);
+      const why = await refuses(act, acts, show);
       if (!why) perform(act);
       return response.writeHead(why ? 409 : 204).end(why);
     }
@@ -235,6 +235,63 @@ test("words that were taken leave the box in a review", async (t) => {
   await told("own");
   await settled();
   assert.equal(await page.locator("[data-decision=a1] input").inputValue(), "");
+});
+
+const four = ["a1", "b1", "c1", "d1"].map((id) => decision(id));
+const slotsOfFour = { "plan/one": four.map(({ id }) => ({ kind: "decision", id })) };
+const htmlPlan = {
+  task: "one", id: "plan", title: "Export", path: "plan.html", revision: 1, summary: "", links: [],
+  copies: [{ revision: 1, summary: "", url: "about:blank", markdown: false }],
+};
+const reviews = {
+  "a Markdown plan": [{ plans: [plan("one", four)] }, "[data-decision=a1] input"],
+  "an HTML plan": [{ plans: [plan("one", four, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] }, "#page input.own"],
+};
+for (const [kind, [state, box]] of Object.entries(reviews)) {
+  test(`words refused after a redraw come back over ${kind}`, async (t) => {
+    const refuses = async (act, _, show) => {
+      show({ plans: [{ ...state.plans[0], version: "v2", items: four.map((one) => ({ ...one, question: `${one.question} Now?` })) }] });
+      await new Promise((late) => setTimeout(late, EVENT_LAG * 3));
+      return "changed";
+    };
+    const { page, told, settled } = await vega(t, state, { refuses, documents: slotsOfFour });
+    await page.getByRole("button", { name: /Review the plan/ }).click();
+    await page.locator(box).fill("a long answer");
+    await page.keyboard.press("Enter");
+    await told("own");
+    await settled();
+    await settled();
+    assert.equal(await page.locator(box).inputValue(), "a long answer");
+  });
+}
+
+test("the same words sent again leave the box", async (t) => {
+  const { page, told, settled } = await vega(t, { plans: [plan("one", four, { own: { a1: "mine" } })] }, { documents: slotsOfFour });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.locator("[data-decision=a1] input").fill("mine");
+  await page.keyboard.press("Enter");
+  await told("own");
+  await settled();
+  assert.equal(await page.locator("[data-decision=a1] input").inputValue(), "");
+});
+
+test("answers to a plan being changed cannot be sent", async (t) => {
+  const picks = Object.fromEntries(four.map(({ id }) => [id, "A"]));
+  const { page } = await vega(t, { plans: [plan("one", four, { picks, changing: true })] }, { documents: slotsOfFour });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  assert.equal(await page.locator(".go-send").isDisabled(), true);
+});
+
+test("a sentence goes on after the question changed under it", async (t) => {
+  const { page, show, settled } = await vega(t, { plans: [plan("one", [decision("size")])] });
+  await page.locator("input.own").click();
+  await page.keyboard.type("half a ");
+  show({ plans: [plan("one", [decision("size")], { changing: true })] });
+  await settled();
+  show({ plans: [plan("one", [decision("size")], { version: "v2" })] });
+  await settled();
+  await page.keyboard.type("sentence");
+  assert.equal(await page.locator("input.own").inputValue(), "half a sentence");
 });
 
 test("a decision named like a part of the language is open until it is answered", async (t) => {

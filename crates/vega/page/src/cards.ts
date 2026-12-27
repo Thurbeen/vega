@@ -5,7 +5,7 @@ import type { AgentQuestion, Decision, Ended, Permission, Plan, State } from "./
 const drafts = new Map<string, string>();
 const chosen = new Map<string, string[][]>();
 const onTheirWay = new Set<string>();
-const refusals = new Map<string, number>();
+const settled = new Map<string, number>();
 const SHORT = 3;
 
 export interface Desk {
@@ -66,8 +66,8 @@ export function isReview(plan: Plan): boolean {
   return plan.artifact !== "" || plan.items.length > SHORT;
 }
 
-export function refusalsOf(plan: Plan, item: Decision): number {
-  return refusals.get(`${plan.key}/${item.id}`) ?? 0;
+export function timesSettled(plan: Plan, item: Decision): number {
+  return settled.get(`${plan.key}/${item.id}`) ?? 0;
 }
 
 function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
@@ -81,13 +81,13 @@ function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boole
     input: () => void drafts.set(key, input.value),
     keydown: (event) => {
       const { key: pressed, isComposing } = event as KeyboardEvent;
-      if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
+      if (pressed !== "Enter" || isComposing || input.readOnly || !input.value.trim()) return;
       event.preventDefault();
       const text = input.value;
       drafts.delete(key);
       void send(text).then((sent) => {
         if (!sent && !drafts.has(key)) drafts.set(key, text);
-        if (!sent) refusals.set(key, (refusals.get(key) ?? 0) + 1);
+        settled.set(key, (settled.get(key) ?? 0) + 1);
         desk.redraw();
       });
     },
@@ -156,7 +156,10 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
   );
   if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
-  if (plan.sending || plan.changing) card.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, input").forEach((e) => (e.disabled = true));
+  if (plan.sending || plan.changing) {
+    card.querySelectorAll("button").forEach((press) => (press.disabled = true));
+    card.querySelectorAll("input").forEach((input) => (input.readOnly = true));
+  }
   return card;
 }
 

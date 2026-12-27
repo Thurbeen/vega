@@ -202,12 +202,17 @@ pub enum Source {
 }
 
 pub fn around(text: &str, asked: &[QItem], source: Source) -> String {
-    let named = |line: &str| {
-        let has = |form: String| line.contains(&form);
-        let named = |item: &QItem| has(format!("({})", item.id)) || has(format!("({},", item.id));
-        asked.iter().any(named)
+    let repeats = |line: &str| {
+        let line = line.to_lowercase();
+        asked.iter().any(|item| {
+            let id = item.id.to_lowercase();
+            let question = item.question.to_lowercase();
+            let named = line.contains(&format!("({id})")) || line.contains(&format!("({id},"));
+            named && line.contains(question.trim_end_matches(['?', '.', ' ']))
+        })
     };
-    let decides = |line: &str| numbered(line).is_some() && (source == Source::Lines || named(line));
+    let decides =
+        |line: &str| numbered(line).is_some() && (source == Source::Lines || repeats(line));
     if source == Source::Whole {
         return String::new();
     }

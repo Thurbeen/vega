@@ -78,7 +78,7 @@
   var drafts = /* @__PURE__ */ new Map();
   var chosen = /* @__PURE__ */ new Map();
   var onTheirWay = /* @__PURE__ */ new Set();
-  var refusals = /* @__PURE__ */ new Map();
+  var settled = /* @__PURE__ */ new Map();
   var SHORT = 3;
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
@@ -114,8 +114,8 @@
   function isReview(plan) {
     return plan.artifact !== "" || plan.items.length > SHORT;
   }
-  function refusalsOf(plan, item) {
-    return refusals.get(`${plan.key}/${item.id}`) ?? 0;
+  function timesSettled(plan, item) {
+    return settled.get(`${plan.key}/${item.id}`) ?? 0;
   }
   function ownWords(key, desk, send2) {
     const input = h("input", {
@@ -128,13 +128,13 @@
       input: () => void drafts.set(key, input.value),
       keydown: (event) => {
         const { key: pressed, isComposing } = event;
-        if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
+        if (pressed !== "Enter" || isComposing || input.readOnly || !input.value.trim()) return;
         event.preventDefault();
         const text = input.value;
         drafts.delete(key);
         void send2(text).then((sent) => {
           if (!sent && !drafts.has(key)) drafts.set(key, text);
-          if (!sent) refusals.set(key, (refusals.get(key) ?? 0) + 1);
+          settled.set(key, (settled.get(key) ?? 0) + 1);
           desk.redraw();
         });
       }
@@ -201,7 +201,10 @@
       said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`)
     );
     if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
-    if (plan.sending || plan.changing) card.querySelectorAll("button, input").forEach((e) => e.disabled = true);
+    if (plan.sending || plan.changing) {
+      card.querySelectorAll("button").forEach((press) => press.disabled = true);
+      card.querySelectorAll("input").forEach((input) => input.readOnly = true);
+    }
     return card;
   }
   function planCard(plan, desk) {
@@ -592,7 +595,7 @@
       place.replaceChildren(frame, h("div", { class: "over" }), about);
     }
     const over = place.querySelector(".over");
-    if (over) redraw(over, [plan, item], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell2)] : []);
+    if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell2)] : []);
   }
   function placeOf(plan, item) {
     return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
@@ -657,7 +660,7 @@
     if (fresh) place.scrollTop = 0;
     for (const one of plan?.items ?? []) {
       const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
-      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), refusalsOf(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
+      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell2)]);
     }
     return true;
   }

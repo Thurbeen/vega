@@ -1,5 +1,5 @@
 import { type Around, draw } from "./blocks.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsOf, pickOf, refusalsOf, send, type Waiting } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsOf, pickOf, send, timesSettled, type Waiting } from "./cards.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { blocks } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -164,7 +164,7 @@ function drawPage(copy: Copy | undefined, plan: Plan | undefined, item: Decision
     place.replaceChildren(frame, h("div", { class: "over" }), about);
   }
   const over = place.querySelector<HTMLElement>(".over");
-  if (over) redraw(over, [plan, item], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell)] : []));
+  if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell)] : []));
 }
 
 function placeOf(plan: Plan, item: Decision): string {
@@ -236,7 +236,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   if (fresh) place.scrollTop = 0;
   for (const one of plan?.items ?? []) {
     const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
-    if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), refusalsOf(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
+    if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
   }
   return true;
 }
