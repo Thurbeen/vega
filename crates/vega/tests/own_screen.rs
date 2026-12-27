@@ -230,3 +230,21 @@ fn a_stop_on_claudes_screen_ends_both_and_starts_no_agent() {
     assert_eq!(heard.matches("\"initialize\"").count(), 1, "{heard}");
     assert!(!scene.home("home").join("window-url").exists());
 }
+
+#[test]
+fn an_action_sent_while_claudes_screen_is_open_is_refused_at_once() {
+    let scene = scene();
+    let mut terminal = opened(&scene);
+    let url = fs::read_to_string(scene.home("home").join("window-url")).expect("the address");
+    let asked = r#"{"op":"say","text":"too early"}"#;
+    let answer = page(url.trim_end(), "POST", "act", asked).expect("an answer");
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert!(
+        answer.body.contains("Claude's own screen"),
+        "{}",
+        answer.body
+    );
+    terminal.press("back\r");
+    let after = terminal.state("the conversation", |state| said(state, "back"));
+    assert!(!said(&after, "too early") && after["queued"] == serde_json::json!([]));
+}

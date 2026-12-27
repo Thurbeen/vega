@@ -1,5 +1,6 @@
 use std::io;
 use std::process::Child;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -8,7 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::fleet::{Board, Client, Decl, Task};
-use crate::pages::{Server, Store};
+use crate::pages::{self, Server, Store};
 use crate::plan::{self, QItem, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, cut};
 
@@ -27,6 +28,8 @@ pub struct Shown {
     pub copies: Vec<Page>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub missing: String,
+    #[serde(skip)]
+    pub may_come: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -48,6 +51,12 @@ pub struct Loaded {
     pub board: Board,
     pub artifacts: Vec<Shown>,
     pub plans: Vec<Opened>,
+}
+
+impl Loaded {
+    fn waits_for_a_file(&self) -> bool {
+        self.artifacts.iter().any(|shown| shown.may_come)
+    }
 }
 
 #[derive(Debug)]
@@ -101,6 +110,11 @@ impl Reader {
             questions: latest.questions.clone(),
             links: links.filter(|url| a_link(url)).collect(),
             copies,
+            may_come: task.status.result.is_none()
+                && matches!(
+                    kept,
+                    Err(pages::Error::Source(_) | pages::Error::NoIndex | pages::Error::Io(_))
+                ),
             missing: match kept {
                 Err(why) if latest.source.is_some() => why.to_string(),
                 _ => String::new(),
@@ -213,39 +227,76 @@ impl Drop for Following {
     }
 }
 
-struct Follower<T> {
-    reader: Reader,
-    held: Held,
-    last: Option<Board>,
-    tell: T,
+enum News {
+    Changed(Board),
+    Trouble(String),
 }
 
-impl<T: Fn(Result<Loaded, String>) -> bool> Follower<T> {
-    fn until_it_ends(&mut self) -> String {
-        let mut watch = match self.reader.client.watch() {
-            Ok((child, watch)) => {
-                if !self.held.hold(child) {
-                    return String::new();
-                }
-                watch
-            }
-            Err(why) => return why.to_string(),
-        };
-        loop {
-            let tasks = match watch.next_change() {
-                Ok(Some(tasks)) => tasks,
-                Ok(None) => return "`fleet watch` ended".to_owned(),
-                Err(why) => return why.to_string(),
-            };
-            let board = Board::build(&tasks, &self.reader.parent);
-            if self.last.as_ref() != Some(&board) {
-                self.last = Some(board.clone());
-                if !(self.tell)(Ok(self.reader.read(board))) {
-                    self.held.lock().stopped = true;
-                    return String::new();
-                }
+fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> String {
+    let started = match client.watch() {
+        Ok(started) => started,
+        Err(why) => return why.to_string(),
+    };
+    if !held.hold(started.child) {
+        return String::new();
+    }
+    let (warnings, warned) = (started.warnings, news.clone());
+    thread::spawn(move || {
+        for why in warnings.unread_stores() {
+            if warned.send(News::Trouble(why)).is_err() {
+                return;
             }
         }
+    });
+    let mut watch = started.watch;
+    loop {
+        let tasks = match watch.next_change() {
+            Ok(Some(tasks)) => tasks,
+            Ok(None) => return "`fleet watch` ended".to_owned(),
+            Err(why) => return why.to_string(),
+        };
+        if news
+            .send(News::Changed(Board::build(&tasks, parent)))
+            .is_err()
+        {
+            return String::new();
+        }
+    }
+}
+
+fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded, String>) -> bool) {
+    let mut last: Option<Loaded> = None;
+    let mut trouble: Option<String> = None;
+    loop {
+        let waits = last.as_ref().is_some_and(Loaded::waits_for_a_file);
+        let next = if waits {
+            news.recv_timeout(AGAIN)
+        } else {
+            news.recv().map_err(RecvTimeoutError::from)
+        };
+        let board = match (next, &last) {
+            (Ok(News::Trouble(why)), _) => {
+                let why = cut(&clean(&why), 300);
+                if trouble.as_ref() != Some(&why) && !tell(Err(why.clone())) {
+                    return;
+                }
+                trouble = Some(why);
+                continue;
+            }
+            (Ok(News::Changed(board)), Some(last)) if trouble.is_none() && last.board == board => {
+                continue;
+            }
+            (Ok(News::Changed(board)), _) => board,
+            (Err(RecvTimeoutError::Timeout), Some(last)) if trouble.is_none() => last.board.clone(),
+            (Err(RecvTimeoutError::Timeout), _) => continue,
+            (Err(RecvTimeoutError::Disconnected), _) => return,
+        };
+        let loaded = reader.read(board);
+        let news = trouble.take().is_some() || last.as_ref() != Some(&loaded);
+        if news && !tell(Ok(loaded.clone())) {
+            return;
+        }
+        last = Some(loaded);
     }
 }
 
@@ -254,27 +305,28 @@ pub fn follow(
     tell: impl Fn(Result<Loaded, String>) -> bool + Send + 'static,
 ) -> io::Result<Following> {
     let held = Held::default();
-    let mut follower = Follower {
-        reader,
-        held: held.clone(),
-        last: None,
-        tell,
-    };
+    let (news, told) = mpsc::channel();
+    let (client, parent) = (Arc::clone(&reader.client), reader.parent.clone());
+    let watching = held.clone();
     thread::Builder::new()
-        .name("vega-follow".to_owned())
+        .name("vega-watch".to_owned())
         .spawn(move || {
             loop {
-                let why = follower.until_it_ends();
-                follower.held.end();
-                if follower.held.lock().stopped {
-                    return;
-                }
-                follower.last = None;
-                if !(follower.tell)(Err(cut(&clean(&why), 300))) {
+                let why = watch(&client, &parent, &watching, &news);
+                watching.end();
+                if watching.lock().stopped || news.send(News::Trouble(why)).is_err() {
                     return;
                 }
                 thread::sleep(AGAIN);
             }
+        })?;
+    let telling = held.clone();
+    thread::Builder::new()
+        .name("vega-follow".to_owned())
+        .spawn(move || {
+            tell_all(&reader, &told, tell);
+            telling.lock().stopped = true;
+            telling.end();
         })?;
     Ok(Following(held))
 }

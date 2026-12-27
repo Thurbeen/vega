@@ -246,10 +246,12 @@ pub fn serve(config: Config) -> Result<String, String> {
     let kept = config.home.pages();
     let pages = pages::serve(kept.clone(), &window.origin(), Limits::default())
         .map_err(|why| plain(&why))?;
+    let store = pages::Store::new(kept);
+    store.sweep();
     let reader = Reader {
         client: Arc::clone(&config.fleet),
         parent: config.parent.clone(),
-        store: pages::Store::new(kept),
+        store,
         pages: Arc::new(pages),
     };
     let boards = msgs.clone();
@@ -276,6 +278,7 @@ pub fn serve(config: Config) -> Result<String, String> {
                     runner.close();
                     return Ok("VEGA stands down. Your workers keep running in Fleet.".to_owned());
                 }
+                Effect::OwnScreen { .. } if desk.quitting() => {}
                 Effect::OwnScreen { mut agent, options } => {
                     for effect in effects.drain(..) {
                         runner.perform(effect);

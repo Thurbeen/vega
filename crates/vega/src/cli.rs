@@ -58,10 +58,17 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "model" => asked.model = value()?,
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
+            "quiet" | "still" => return Err(went(arg)),
             _ => return Err(format!("unknown option: {arg}")),
         }
     }
     Ok(asked)
+}
+
+fn went(gone: &str) -> String {
+    format!(
+        "`vega {gone}` went with VEGA's terminal screen: `vega serve` runs VEGA. A harness profile that still names it, harnesses/vega.toml beside the Fleet config, is replaced by the one in crates/vega/harness/vega.toml. {USAGE}"
+    )
 }
 
 fn client() -> Result<Client, String> {
@@ -88,9 +95,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         Some("post") => post(&asked.words[1..]),
         Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
         Some("pages") => Err("pages takes `prune`".to_owned()),
-        Some(gone @ ("run" | "open" | "logo")) => Err(format!(
-            "`vega {gone}` went with VEGA's terminal screen: `vega serve` runs VEGA. {USAGE}"
-        )),
+        Some(gone @ ("run" | "open" | "logo")) => Err(went(gone)),
         Some(other) => Err(format!("unknown command: {other}. {USAGE}")),
         None => Err(USAGE.to_owned()),
     }

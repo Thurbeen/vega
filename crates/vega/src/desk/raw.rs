@@ -127,6 +127,11 @@ pub(super) fn visit(command: &mut Command, inbox: &Receiver<Msg>) -> Visited {
                 let ended = Ok(());
                 return Visited { ended, kept };
             }
+            Ok(Msg::Act(_, done)) => {
+                let _ = done.send(Err(conflict(
+                    "Claude's own screen is open: leave it, then try again",
+                )));
+            }
             Ok(msg) => kept.push(msg),
             Err(_) => {}
         }

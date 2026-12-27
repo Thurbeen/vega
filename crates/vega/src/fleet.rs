@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -153,6 +153,23 @@ pub struct Watch {
     synced: bool,
 }
 
+#[derive(Debug)]
+pub struct Warnings(BufReader<ChildStderr>);
+
+impl Warnings {
+    pub fn unread_stores(self) -> impl Iterator<Item = String> {
+        let lines = self.0.lines().map_while(std::result::Result::ok);
+        lines.filter(|line| line.contains("could not read the Tasks"))
+    }
+}
+
+#[derive(Debug)]
+pub struct Watching {
+    pub child: Child,
+    pub watch: Watch,
+    pub warnings: Warnings,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Followed {
@@ -198,7 +215,6 @@ impl Watch {
 
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
-const ATTACH_WAIT: Duration = Duration::from_secs(75);
 const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 
@@ -495,23 +511,28 @@ impl Client {
             .collect()
     }
 
-    pub fn watch(&self) -> Result<(Child, Watch)> {
+    pub fn watch(&self) -> Result<Watching> {
         let mut child = Command::new(&self.bin)
             .arg("--config")
             .arg(&self.config)
             .args(["watch", "--json"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(Error::Start)?;
         let lines = child.stdout.take().ok_or(Error::NotAFile)?;
+        let warnings = child.stderr.take().ok_or(Error::NotAFile)?;
         let watch = Watch {
             lines: BufReader::new(lines),
             tasks: BTreeMap::new(),
             synced: false,
         };
-        Ok((child, watch))
+        Ok(Watching {
+            child,
+            watch,
+            warnings: Warnings(BufReader::new(warnings)),
+        })
     }
 
     pub fn version(&self) -> Option<String> {
@@ -525,28 +546,6 @@ impl Client {
             .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
             .and_then(|v| v.pointer("/manager/held").and_then(Value::as_bool))
             .unwrap_or(false)
-    }
-
-    pub fn attach(&self, task: &str) -> Result<Vec<String>> {
-        let raw = self.run_for(ATTACH_WAIT, &["attach", task, "--wake", "--json"])?;
-        let answer: Value = Self::parse("attach", &raw)?;
-        let argv: Vec<String> = answer
-            .pointer("/stream/argv")
-            .and_then(Value::as_array)
-            .map(|argv| {
-                argv.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if argv.is_empty() {
-            return Err(Error::Unreadable {
-                verb: "attach".to_owned(),
-                why: "no way to open the session was named".to_owned(),
-            });
-        }
-        Ok(argv)
     }
 
     pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {

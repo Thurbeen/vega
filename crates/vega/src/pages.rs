@@ -3,6 +3,7 @@ use std::fs;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use sha2::{Digest, Sha256};
 
@@ -15,6 +16,7 @@ const FILE_LIMIT: u64 = 16 << 20;
 const FOLDER_LIMIT: u64 = 64 << 20;
 const FILES: usize = 512;
 const INDEX: &str = "index.html";
+const TAKING: &str = ".taking-";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -54,6 +56,7 @@ impl Copy {
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
+    too_large: Arc<Mutex<BTreeSet<String>>>,
 }
 
 fn plain(name: &str) -> bool {
@@ -66,7 +69,10 @@ fn plain(name: &str) -> bool {
 
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            too_large: Arc::default(),
+        }
     }
 
     fn folder(task: &Task, artifact: &str, revision: u64) -> Result<String, Error> {
@@ -96,7 +102,32 @@ impl Store {
             return Ok(kept);
         }
         let folder = Self::folder(task, &artifact.id, artifact.revision)?;
+        if self.refused().contains(&folder) {
+            return Err(Error::TooLarge);
+        }
+        let taken = self.take(client, task, artifact, &folder);
+        if matches!(taken, Err(Error::TooLarge)) {
+            self.refused().insert(folder);
+        }
+        taken?;
+        self.find(task, artifact)?.ok_or(Error::NoSource)
+    }
+
+    fn refused(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.too_large
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn take(
+        &self,
+        client: &Client,
+        task: &Task,
+        artifact: &Decl,
+        folder: &str,
+    ) -> Result<(), Error> {
         let source = artifact.source.as_ref().ok_or(Error::NoSource)?;
+        let declared = Path::new(&source.path).file_name().ok_or(Error::NoSource);
         let roots = client.workspace_roots(task);
         let real = fleet::in_workspace(&roots, &source.path).map_err(|why| {
             if task.runs_elsewhere() {
@@ -107,7 +138,7 @@ impl Store {
         })?;
         make_private(&self.dir)?;
         let taken = tempfile::Builder::new()
-            .prefix(".taking-")
+            .prefix(TAKING)
             .tempdir_in(&self.dir)?;
         if real.is_dir() {
             if !real.join(INDEX).is_file() {
@@ -115,12 +146,24 @@ impl Store {
             }
             copy_folder(&real, taken.path())?;
         } else {
-            copy_file(&real, taken.path())?;
+            copy_file(&real, &taken.path().join(declared?))?;
         }
-        let place = self.dir.join(&folder);
+        let place = self.dir.join(folder);
         make_private(place.parent().unwrap_or(&self.dir))?;
-        fs::rename(taken.keep(), &place)?;
-        self.find(task, artifact)?.ok_or(Error::NoSource)
+        if place.exists() {
+            fs::remove_dir_all(&place)?;
+        }
+        fs::rename(taken.path(), &place)?;
+        Ok(())
+    }
+
+    pub fn sweep(&self) {
+        let left = fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        for entry in left {
+            if entry.file_name().to_string_lossy().starts_with(TAKING) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     pub fn prune(&self, known: &BTreeSet<String>) -> io::Result<usize> {
@@ -148,13 +191,13 @@ fn read(path: &Path) -> Result<Vec<u8>, Error> {
 }
 
 fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
-    let (Some(name), Some(beside)) = (real.file_name(), real.parent()) else {
+    let (Some(folder), Some(beside)) = (to.parent(), real.parent()) else {
         return Err(Error::NoSource);
     };
     let raw = read(real)?;
     let copied = Copy {
         folder: String::new(),
-        main: to.join(name),
+        main: to.to_owned(),
     };
     fs::write(&copied.main, &raw)?;
     if copied.markdown() {
@@ -166,7 +209,7 @@ fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
                 && plain(named)
                 && let Some(raw) = web::plain_file(&beside.join(named), FILE_LIMIT)
             {
-                fs::write(to.join(named), raw)?;
+                fs::write(folder.join(named), raw)?;
             }
         }
     }

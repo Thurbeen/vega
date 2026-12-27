@@ -338,6 +338,10 @@ impl Desk {
         &self.cfg.home
     }
 
+    pub fn quitting(&self) -> bool {
+        self.quitting
+    }
+
     pub fn busy(&self) -> bool {
         self.busy
     }

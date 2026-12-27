@@ -252,3 +252,84 @@ fn a_change_in_fleet_is_told_once_and_a_quiet_fleet_tells_nothing() {
     assert_eq!(kept, [1, 2]);
     drop(following);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_linked_source_is_kept_under_the_name_it_was_declared_with() {
+    let pages = pages_of(
+        &[
+            ("docs/v2.md", "# Two\n\n![a](a.png)\n"),
+            ("docs/a.png", "png"),
+        ],
+        "docs/v2.md",
+    );
+    let folder = pages.worker_folder();
+    std::os::unix::fs::symlink("docs/v2.md", folder.join("plan.md")).expect("a link");
+    pages.declare(2, "plan.md");
+    let url = pages.keep().expect("a copy");
+    assert!(url.ends_with("/r2/plan.md"), "{url}");
+    assert_eq!(get(&url.replace("plan.md", "a.png")).0, 200);
+    assert_eq!(pages.keep().expect("the same copy"), url);
+}
+
+#[test]
+fn a_copy_cut_short_leaves_nothing_once_vega_starts_again() {
+    let pages = pages_of(&[("plan.md", "# Plan\n")], "plan.md");
+    let url = pages.keep().expect("a copy");
+    let store = pages.scene.home("pages");
+    let torn = store.join(".taking-left");
+    fs::create_dir(&torn).expect("a torn copy");
+    fs::write(torn.join("plan.md"), "# Pl").expect("a torn copy");
+    pages.store.sweep();
+    assert!(!torn.exists());
+    assert_eq!(get(&url).0, 200);
+}
+
+type Told = mpsc::Receiver<Result<Loaded, String>>;
+
+fn following(pages: &Pages) -> (follow::Following, Told) {
+    let (tell, told) = mpsc::channel();
+    let following = follow::follow(pages.reader(), move |loaded| tell.send(loaded).is_ok())
+        .expect("Fleet is followed");
+    (following, told)
+}
+
+#[test]
+fn a_file_written_after_its_declaration_is_shown_without_a_change_in_fleet() {
+    let pages = pages_of(&[], "late.md");
+    let (_following, told) = following(&pages);
+    let first = told
+        .recv_timeout(PATIENCE)
+        .expect("told")
+        .expect("Fleet answers");
+    assert!(!plan_shown(&first).expect("the plan").missing.is_empty());
+    fs::write(pages.worker_folder().join("late.md"), "# Late\n").expect("the file");
+    let next = told
+        .recv_timeout(PATIENCE)
+        .expect("told")
+        .expect("Fleet answers");
+    let shown = plan_shown(&next).expect("the plan");
+    assert_eq!((shown.missing.as_str(), shown.copies.len()), ("", 1));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_fleet_cannot_read_is_named_until_it_can() {
+    use std::os::unix::fs::PermissionsExt;
+    let pages = pages_of(&[("plan.md", "# Plan\n")], "plan.md");
+    let (_following, told) = following(&pages);
+    told.recv_timeout(PATIENCE)
+        .expect("told")
+        .expect("Fleet answers");
+    let config = pages.scene.client.config();
+    let data = config.parent().expect("a folder").join("data");
+    let allow = |mode| {
+        fs::set_permissions(&data, fs::Permissions::from_mode(mode)).expect("the mode changes");
+    };
+    allow(0o000);
+    let refused = told.recv_timeout(PATIENCE);
+    allow(0o700);
+    let why = refused.expect("told").expect_err("Fleet cannot read");
+    assert!(why.contains("could not read the Tasks"), "{why}");
+    soon("Fleet again", || told.recv_timeout(PATIENCE).ok()?.ok());
+}

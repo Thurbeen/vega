@@ -66,15 +66,19 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 ```
 
 - The store holds only copies of what a declaration names. Delete it when you
-  like: VEGA makes the copy of the current revision again while the worker's
-  file is there. Older revisions do not come back.
+  like: at its next start or the next change in Fleet, VEGA makes the copy of the
+  current revision again while the worker's file is there. Older revisions do not
+  come back.
+- A file that is not there yet when it is declared is looked for again until the
+  worker ends.
 - `vega pages prune` removes the pages of Tasks that Fleet no longer knows,
   neither live nor archived.
 - A Markdown file brings the pictures beside it. A folder brings its files,
   without hidden files and links: at most 512 files, 16 MB each, 64 MB in all.
 - A page runs in a sandbox: its scripts work, but it can reach only its own
-  folder. It cannot call a server, submit a form, read VEGA's address or open
-  another page.
+  folder. It cannot fetch from a server, submit a form, read VEGA's address or
+  open another page. No header stops WebRTC, so a page in a browser that has it
+  can still send packets to a server it names.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
 

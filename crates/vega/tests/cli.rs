@@ -62,10 +62,18 @@ fn vega_alone_says_its_commands_and_the_old_ones_say_where_they_went() {
     let (code, out, err) = vega(&[]);
     assert_eq!((code, out.as_str()), (Some(2), ""));
     assert!(err.contains("Commands: serve, setup,"), "{err}");
-    for gone in ["run", "open", "logo"] {
-        let (code, _, err) = vega(&[gone]);
+    let gone: [&[&str]; 5] = [
+        &["run"],
+        &["open"],
+        &["logo"],
+        &["--quiet", "run"],
+        &["--still", "logo"],
+    ];
+    for gone in gone {
+        let (code, _, err) = vega(gone);
         assert_eq!(code, Some(2));
         assert!(err.contains("went with VEGA's terminal screen"), "{err}");
+        assert!(err.contains("vega.toml"), "{err}");
     }
 }
 
