@@ -1,52 +1,9 @@
-use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use sha2::{Digest, Sha256};
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct Profile {
-    pub name: String,
-    pub voice: String,
-    pub agent: String,
-    pub limits: String,
-    pub sound: bool,
-    pub logo: String,
-    pub look: String,
-    pub mouse: bool,
-}
-
-impl Default for Profile {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            voice: "plain".to_owned(),
-            agent: String::new(),
-            limits: "draft".to_owned(),
-            sound: false,
-            logo: String::new(),
-            look: String::new(),
-            mouse: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct State {
-    pub setup_step: usize,
-    pub setup_done: bool,
-    pub first_task: bool,
-    pub sessions: BTreeMap<String, String>,
-    pub seen: BTreeMap<String, String>,
-    pub opened: u64,
-}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(from = "Kept")]
@@ -85,8 +42,6 @@ impl From<Kept> for Waiting {
 #[derive(Debug)]
 pub struct Home {
     pub dir: PathBuf,
-    pub profile: Profile,
-    pub state: State,
     lock: Option<File>,
     queue: Queue,
 }
@@ -106,7 +61,10 @@ struct Held {
 
 impl Held {
     fn load(&mut self, file: &Path) {
-        self.kept = read(file).unwrap_or_default();
+        self.kept = fs::read(file)
+            .ok()
+            .and_then(|raw| serde_json::from_slice(&raw).ok())
+            .unwrap_or_default();
         self.last = self.kept.iter().map(|w| w.id).fold(self.last, u64::max);
         for unnumbered in self.kept.iter_mut().filter(|w| w.id == 0) {
             self.last += 1;
@@ -176,29 +134,9 @@ impl Home {
         make_private(dir)?;
         Ok(Self {
             dir: dir.to_owned(),
-            profile: read(&dir.join("profile.json")).unwrap_or_default(),
-            state: read(&dir.join("state.json")).unwrap_or_default(),
             lock: None,
             queue: Queue::open(dir.join("from-fleet.json")),
         })
-    }
-
-    pub fn save(&self) -> io::Result<()> {
-        let file = self.dir.join("profile.json");
-        let mut profile = self.profile.clone();
-        if let Some(stored) = read::<Profile>(&file) {
-            profile.mouse = stored.mouse;
-        }
-        write(&file, &profile)?;
-        write(&self.dir.join("state.json"), &self.state)
-    }
-
-    pub fn save_mouse(&mut self, on: bool) -> io::Result<()> {
-        let file = self.dir.join("profile.json");
-        self.profile.mouse = on;
-        let mut stored = read::<Profile>(&file).unwrap_or_else(|| self.profile.clone());
-        stored.mouse = on;
-        write(&file, &stored)
     }
 
     pub fn lock(&mut self) -> bool {
@@ -220,14 +158,12 @@ impl Home {
         }
     }
 
-    pub fn unlock(&mut self) {
-        self.lock = None;
+    pub fn draft(&self, key: &str) -> PathBuf {
+        self.dir.join("drafts").join(format!("{key}.json"))
     }
 
-    pub fn draft(&self, task: &str, question: &str) -> PathBuf {
-        let sum = Sha256::digest(format!("{task}\0{question}").as_bytes());
-        let name: String = sum[..12].iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.join("drafts").join(format!("{name}.json"))
+    pub fn pages(&self) -> PathBuf {
+        self.dir.join("pages")
     }
 
     pub fn workspace(&self) -> io::Result<PathBuf> {
@@ -257,7 +193,7 @@ impl Home {
     }
 }
 
-fn make_private(dir: &Path) -> io::Result<()> {
+pub(crate) fn make_private(dir: &Path) -> io::Result<()> {
     if dir.is_dir() {
         return Ok(());
     }
@@ -270,31 +206,18 @@ fn make_private(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn read<T: DeserializeOwned + Default + Serialize>(path: &Path) -> Option<T> {
-    let found: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-    let mut kept = serde_json::to_value(T::default()).ok()?;
-    match (&mut kept, found) {
-        (Value::Object(kept), Value::Object(found)) => {
-            for (field, value) in found {
-                let Some(slot) = kept.get_mut(&field) else {
-                    continue;
-                };
-                let before = std::mem::replace(slot, value);
-                if serde_json::from_value::<T>(Value::Object(kept.clone())).is_err() {
-                    kept[&field] = before;
-                }
-            }
-        }
-        (kept, found) => *kept = found,
-    }
-    serde_json::from_value(kept).ok()
-}
-
 fn write<T: Serialize + ?Sized>(path: &Path, from: &T) -> io::Result<()> {
     let raw = serde_json::to_vec_pretty(from).map_err(io::Error::other)?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     io::Write::write_all(&mut tmp, &raw)?;
+    tmp.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+pub(crate) fn write_private(path: &Path, raw: &[u8]) -> io::Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    io::Write::write_all(&mut tmp, raw)?;
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }

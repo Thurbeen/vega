@@ -1,5 +1,5 @@
 use super::agent::{DIGEST_CLOSE, DIGEST_OPEN, MESSAGE_CLOSE};
-use super::ask::titled;
+use super::asks::titled;
 use super::{Entry, Who};
 use crate::core::Past;
 use crate::text::{clean, clean_lines, clean_typed};

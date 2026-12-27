@@ -5,31 +5,31 @@ mod support;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::num::NonZero;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustix::fs::{Mode, OFlags};
 use rustix::process::Pid;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, Winsize, tcgetattr, tcsetwinsize};
-use support::{ADAPTER, stand_in_named};
-use vega::home::Home;
+use serde_json::Value;
+use support::{ADAPTER, Scene, page, scene, soon, stand_in_named};
 
-const PATIENCE: Duration = Duration::from_secs(25);
 const ROWS: NonZero<u16> = NonZero::new(24).expect("rows");
 const COLS: NonZero<u16> = NonZero::new(80).expect("columns");
 
-struct Window {
+struct Terminal {
     keys: File,
-    seen: Arc<Mutex<vt100::Parser>>,
+    seen: Arc<Mutex<Vec<u8>>>,
     child: Child,
+    home: PathBuf,
 }
 
-impl Window {
-    fn open(command: &mut Command) -> Self {
+impl Terminal {
+    fn open(command: &mut Command, home: PathBuf) -> Self {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("a terminal");
         grantpt(&master).expect("the terminal is granted");
         unlockpt(&master).expect("the terminal is unlocked");
@@ -53,31 +53,49 @@ impl Window {
             .expect("vega starts");
         let keys = File::from(master);
         let mut out = keys.try_clone().expect("a second handle");
-        let seen = Arc::new(Mutex::new(vt100::Parser::new(ROWS, COLS, 0)));
+        let seen = Arc::new(Mutex::new(Vec::new()));
         let drawn = Arc::clone(&seen);
         thread::spawn(move || {
             let mut chunk = [0; 4096];
             while let Some(read) = out.read(&mut chunk).ok().filter(|read| *read > 0) {
-                drawn.lock().expect("the screen").process(&chunk[..read]);
+                drawn
+                    .lock()
+                    .expect("the screen")
+                    .extend_from_slice(&chunk[..read]);
             }
         });
-        Self { keys, seen, child }
+        Self {
+            keys,
+            seen,
+            child,
+            home,
+        }
     }
 
     fn screen(&self) -> String {
-        self.seen.lock().expect("the screen").screen().contents()
+        String::from_utf8_lossy(&self.seen.lock().expect("the screen")).into_owned()
     }
 
     fn until(&self, wanted: &str) -> String {
-        let deadline = Instant::now() + PATIENCE;
-        loop {
-            let view = self.screen();
-            if view.contains(wanted) {
-                return view;
-            }
-            assert!(Instant::now() < deadline, "no {wanted:?} in:\n{view}");
-            thread::sleep(Duration::from_millis(20));
-        }
+        soon(wanted, || {
+            Some(self.screen()).filter(|seen| seen.contains(wanted))
+        })
+    }
+
+    fn state(&self, what: &str, ready: impl Fn(&Value) -> bool) -> Value {
+        soon(what, || {
+            let url = fs::read_to_string(self.home.join("window-url")).ok()?;
+            let state = page(url.trim_end(), "GET", "state", "")?.body;
+            serde_json::from_str(&state).ok().filter(&ready)
+        })
+    }
+
+    fn opens_claudes_screen(&self) {
+        self.state("the agent", |state| state["agent"] == "ready");
+        let url = fs::read_to_string(self.home.join("window-url")).expect("the address");
+        let answer = page(url.trim_end(), "POST", "act", r#"{"op":"raw"}"#).expect("an answer");
+        assert_eq!(answer.status, 204, "{}", answer.body);
+        self.until("CLAUDE ITSELF on s-1");
     }
 
     fn vega(&self) -> Pid {
@@ -85,11 +103,9 @@ impl Window {
     }
 
     fn ended(&mut self) {
-        let deadline = Instant::now() + PATIENCE;
-        while self.child.try_wait().expect("vega is followed").is_none() {
-            assert!(Instant::now() < deadline, "VEGA is still there");
-            thread::sleep(Duration::from_millis(20));
-        }
+        soon("the end of VEGA", || {
+            self.child.try_wait().expect("vega is followed")
+        });
     }
 
     fn cooked(&self) -> bool {
@@ -106,7 +122,7 @@ impl Window {
     }
 }
 
-impl Drop for Window {
+impl Drop for Terminal {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -121,8 +137,8 @@ fn vega_on(dir: &Path, history: &Path) -> Command {
     }
     let mut command = Command::new("setsid");
     command
-        .args(["--ctty", "--wait", env!("CARGO_BIN_EXE_vega"), "--quiet"])
-        .args(["--agent", "claude", "--still"])
+        .args(["--ctty", "--wait", env!("CARGO_BIN_EXE_vega")])
+        .args(["--agent", "claude", "--resume", "s-1", "serve"])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("FLEET_BIN", support::fleet_bin())
         .env("FLEET_CONFIG", dir.join("fleet").join("fleet.toml"))
@@ -136,81 +152,81 @@ fn vega_on(dir: &Path, history: &Path) -> Command {
     command
 }
 
-fn opened(desk: &support::Desk) -> Window {
-    let mut home = Home::open(&desk.home("home")).expect("a home");
-    home.state.setup_done = true;
-    home.state
-        .sessions
-        .insert("claude".to_owned(), "s-1".to_owned());
-    home.save().expect("the home is saved");
-    let history = desk.dir.path().join("history.jsonl");
+fn opened(scene: &Scene) -> Terminal {
+    let history = scene.home("history.jsonl");
     let before = r#"{"sessionUpdate":"user_message_chunk","messageId":"m-1","content":{"type":"text","text":"said before"}}"#;
     fs::write(&history, format!("{before}\n")).expect("the history is written");
-    let window = Window::open(&mut vega_on(desk.dir.path(), &history));
-    window.until("❯ said before");
-    window.until("claude · default");
-    window
+    let mut command = vega_on(scene.dir.path(), &history);
+    let terminal = Terminal::open(&mut command, scene.home("home"));
+    terminal.state("the earlier conversation", |state| {
+        said(state, "said before")
+    });
+    terminal.opens_claudes_screen();
+    terminal
+}
+
+fn said(state: &Value, text: &str) -> bool {
+    let log = state["log"].as_array();
+    log.is_some_and(|log| log.iter().any(|e| e["who"] == "you" && e["text"] == text))
+}
+
+#[test]
+fn claude_gets_the_terminal_and_vega_takes_back_what_was_typed_there() {
+    let scene = scene();
+    let mut terminal = opened(&scene);
+    terminal.state("the raw agent", |state| state["agent"] == "raw");
+    terminal.press("every key of this line arrives\r");
+    let after = terminal.state("the same conversation", |state| {
+        state["agent"] == "ready" && said(state, "every key of this line arrives")
+    });
+    assert!(said(&after, "said before"), "{after}");
+    terminal.until("Back from Claude's own screen.");
+    terminal.press("\u{1b}[200~pasted by Fleet\rin two lines\u{1b}[201~\r");
+    terminal.state("the pasted message", |state| {
+        said(state, "pasted by Fleet\nin two lines")
+    });
+    terminal.press("\u{3}");
+    terminal.ended();
+    assert!(terminal.cooked(), "the terminal is left without echo");
 }
 
 #[test]
 fn ctrl_c_on_claudes_screen_belongs_to_claude() {
-    let desk = support::desk();
-    let mut window = opened(&desk);
-    window.press("\u{1b}r");
-    window.until("CLAUDE ITSELF on s-1");
-    window.press("\u{3}");
+    let scene = scene();
+    let mut terminal = opened(&scene);
+    terminal.press("\u{3}");
     thread::sleep(Duration::from_millis(300));
-    window.press("still here\r");
-    window.until("❯ still here");
+    terminal.press("still here\r");
+    terminal.state("the conversation after it", |state| {
+        said(state, "still here")
+    });
 }
 
 #[test]
 fn a_crash_of_claudes_screen_leaves_the_terminal_as_it_was() {
-    let desk = support::desk();
-    let mut window = opened(&desk);
-    window.press("\u{1b}r");
-    window.until("CLAUDE ITSELF on s-1");
-    window.press("crash\r");
-    window.until("Claude's own screen: it ended with an error");
-    window.until("claude · default");
-    window.press("\u{3}");
-    window.ended();
-    assert!(window.cooked(), "the shell is left without echo");
+    let scene = scene();
+    let mut terminal = opened(&scene);
+    terminal.press("crash\r");
+    terminal.state("why it ended", |state| {
+        state["agent"] == "ready"
+            && state["log"]
+                .to_string()
+                .contains("Claude's own screen: it ended with an error")
+    });
+    terminal.press("\u{3}");
+    terminal.ended();
+    assert!(terminal.cooked(), "the terminal is left without echo");
 }
 
 #[test]
 fn a_stop_on_claudes_screen_ends_both_and_starts_no_agent() {
-    let desk = support::desk();
-    let mut window = opened(&desk);
-    window.press("\u{1b}r");
-    window.until("CLAUDE ITSELF on s-1");
-    let vega = window.vega();
+    let scene = scene();
+    let mut terminal = opened(&scene);
+    let vega = terminal.vega();
     rustix::process::kill_process(vega, rustix::process::Signal::TERM).expect("a signal");
-    window.ended();
-    assert!(window.cooked(), "the shell is left without echo");
-    let heard = fs::read_to_string(desk.dir.path().join("heard.jsonl")).expect("what was heard");
+    terminal.ended();
+    assert!(terminal.cooked(), "the terminal is left without echo");
+    let heard = fs::read_to_string(scene.home("heard.jsonl")).expect("what was heard");
     assert_eq!(heard.matches("\"initialize\"").count(), 1, "{heard}");
-}
-
-#[test]
-fn alt_r_gives_the_terminal_to_claude_and_takes_it_back_with_what_was_typed_there() {
-    let desk = support::desk();
-    let mut window = opened(&desk);
-    window.press("\u{1b}r");
-    let raw = window.until("CLAUDE ITSELF on s-1");
-    assert!(!raw.contains("V E G A"), "VEGA still draws:\n{raw}");
-    assert!(
-        raw.lines().any(|line| line.starts_with("CLAUDE ITSELF")),
-        "a new line does not start at the left edge:\n{raw}"
-    );
-
-    window.press("every key of this line arrives\r");
-    let back = window.until("❯ every key of this line arrives");
-    assert!(
-        back.contains("V E G A") && back.contains("❯ said before"),
-        "{back}"
-    );
-    window.until("claude · default");
-    window.press("typed after");
-    window.until("❯ typed after");
+    assert!(!scene.home("home").join("window-url").exists());
 }

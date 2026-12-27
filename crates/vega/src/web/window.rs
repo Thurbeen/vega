@@ -1,0 +1,247 @@
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::{Asked, Exchange, GUARDS, Limits, Listener, Result, Site, TICK, not_found, random_hex};
+use super::{refuse, reply, same};
+use crate::desk::{Action, Entry, View};
+
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+const ACT_WAIT: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub status: u16,
+    pub why: String,
+}
+
+pub type Act = Box<dyn Fn(Action, mpsc::Sender<std::result::Result<(), Refusal>>) + Send + Sync>;
+
+#[derive(Debug, Default)]
+struct Shown {
+    view: Arc<View>,
+    version: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct Hub {
+    shown: Mutex<Shown>,
+    changed: Condvar,
+}
+
+impl Hub {
+    fn shown(&self) -> MutexGuard<'_, Shown> {
+        self.shown.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    pub fn show(&self, view: View) {
+        let mut shown = self.shown();
+        if *shown.view != view {
+            shown.view = Arc::new(view);
+            shown.version += 1;
+            self.changed.notify_all();
+        }
+    }
+
+    fn now(&self) -> (Arc<View>, u64) {
+        let shown = self.shown();
+        (Arc::clone(&shown.view), shown.version)
+    }
+
+    fn after(&self, version: u64, wait: Duration) -> Option<(Arc<View>, u64)> {
+        let shown = self.shown();
+        let waited = self
+            .changed
+            .wait_timeout_while(shown, wait, |shown| shown.version == version);
+        let shown = waited.unwrap_or_else(|held| held.into_inner()).0;
+        (shown.version != version).then(|| (Arc::clone(&shown.view), shown.version))
+    }
+}
+
+struct Desk {
+    token: String,
+    hub: Arc<Hub>,
+    act: Act,
+}
+
+#[derive(Debug)]
+pub struct Window {
+    listener: Listener<Desk>,
+    file: Option<PathBuf>,
+}
+
+pub fn open(hub: Arc<Hub>, act: Act, limits: Limits) -> Result<Window> {
+    let token = random_hex(16)?;
+    let listener = Listener::open(limits, |_| Desk { token, hub, act })?;
+    Ok(Window {
+        listener,
+        file: None,
+    })
+}
+
+impl Window {
+    pub fn origin(&self) -> String {
+        format!("http://{}", self.listener.addr())
+    }
+
+    pub fn url(&self) -> String {
+        format!("{}/s/{}/", self.origin(), self.listener.site().token)
+    }
+
+    pub fn publish(&mut self, file: &Path) -> io::Result<()> {
+        crate::home::write_private(file, format!("{}\n", self.url()).as_bytes())?;
+        self.file = Some(file.to_owned());
+        Ok(())
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if let Some(file) = self.file.take() {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Change<'a> {
+    from: usize,
+    log: &'a [Arc<Entry>],
+    #[serde(flatten)]
+    rest: &'a Value,
+}
+
+fn change(before: &[Arc<Entry>], view: &View) -> io::Result<String> {
+    let same = |(a, b): &(&Arc<Entry>, &Arc<Entry>)| Arc::ptr_eq(a, b) || a == b;
+    let from = before.iter().zip(&view.log).take_while(same).count();
+    let change = Change {
+        from,
+        log: view.log.get(from..).unwrap_or_default(),
+        rest: &view.rest,
+    };
+    serde_json::to_string(&change).map_err(io::Error::other)
+}
+
+fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
+    if chunked {
+        out.write_all(format!("{:x}\r\n{payload}\r\n", payload.len()).as_bytes())?;
+    } else {
+        out.write_all(payload.as_bytes())?;
+    }
+    out.flush()
+}
+
+impl Site for Desk {
+    fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
+        let mut parts = asked.path.splitn(3, '/');
+        let (Some("s"), Some(token), Some(route)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return not_found(exchange);
+        };
+        if !same(token, &self.token) {
+            return not_found(exchange);
+        }
+        match (route, asked.request.method.as_str()) {
+            ("state", "GET") => {
+                let (view, _) = self.hub.now();
+                match change(&[], &view) {
+                    Ok(state) => json_reply(exchange, state.as_bytes()),
+                    Err(_) => refuse(exchange, 500, "no state"),
+                }
+            }
+            ("events", "GET") => drop(self.events(exchange, asked)),
+            ("act", "POST") => self.act(exchange, asked),
+            (route, "GET") => match route.strip_prefix("plan/") {
+                Some(key) => self.plan(exchange, key),
+                None => not_found(exchange),
+            },
+            _ => not_found(exchange),
+        }
+    }
+}
+
+fn json_reply(exchange: Exchange, body: &[u8]) {
+    reply(exchange, 200, "application/json", body, &[]);
+}
+
+impl Desk {
+    fn plan(&self, exchange: Exchange, key: &str) {
+        let (view, _) = self.hub.now();
+        match view.plans.get(key) {
+            Some(plan) => json_reply(exchange, json!(**plan).to_string().as_bytes()),
+            None => not_found(exchange),
+        }
+    }
+
+    fn events(&self, exchange: Exchange, asked: &Asked<'_>) -> io::Result<()> {
+        let chunked = asked.request.modern;
+        let mut out = exchange.stream()?;
+        let mut head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n".to_owned();
+        for (name, value) in GUARDS {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head.push_str("Connection: close\r\n");
+        if chunked {
+            head.push_str("Transfer-Encoding: chunked\r\n");
+        }
+        head.push_str("\r\n");
+        out.write_all(head.as_bytes())?;
+        let (mut view, mut version) = self.hub.now();
+        frame(&mut out, chunked, &event(&change(&[], &view)?))?;
+        let mut quiet = Instant::now();
+        while !asked.closed.load(Ordering::SeqCst) {
+            if let Some((next, newer)) = self.hub.after(version, TICK) {
+                frame(&mut out, chunked, &event(&change(&view.log, &next)?))?;
+                (view, version, quiet) = (next, newer, Instant::now());
+            } else if quiet.elapsed() >= KEEP_ALIVE {
+                frame(&mut out, chunked, ":\n\n")?;
+                quiet = Instant::now();
+            }
+        }
+        if chunked {
+            out.write_all(b"0\r\n\r\n")?;
+        }
+        out.flush()
+    }
+
+    fn act(&self, mut exchange: Exchange, asked: &Asked<'_>) {
+        let ours = |origin: &str| {
+            origin
+                .strip_prefix("http://")
+                .is_some_and(|host| asked.hosts.iter().any(|ours| ours == host))
+        };
+        if !asked.request.only("Origin").is_some_and(ours) {
+            return refuse(exchange, 403, "wrong origin");
+        }
+        let kind = asked.request.only("Content-Type");
+        if !kind.is_some_and(|kind| kind.starts_with("application/json")) {
+            return refuse(exchange, 415, "JSON only");
+        }
+        let raw = match exchange.body(asked.request.length) {
+            Ok(raw) => raw,
+            Err(Some(refusal)) => return refuse(exchange, refusal.status, refusal.why),
+            Err(None) => return,
+        };
+        let Ok(action) = serde_json::from_slice::<Action>(&raw) else {
+            return refuse(exchange, 400, "not an action VEGA knows");
+        };
+        let (done, answer) = mpsc::channel();
+        (self.act)(action, done);
+        let answered = answer.recv_timeout(ACT_WAIT);
+        exchange.renew();
+        match answered {
+            Ok(Ok(())) => exchange.reply(204, &GUARDS, &[]),
+            Ok(Err(refusal)) => refuse(exchange, refusal.status, &refusal.why),
+            Err(_) => refuse(exchange, 500, "VEGA gave no answer"),
+        }
+    }
+}
+
+fn event(payload: &str) -> String {
+    format!("data: {payload}\n\n")
+}

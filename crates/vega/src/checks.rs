@@ -177,7 +177,7 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
         None => {
             sign_in.ok = false;
             sign_in.detail = "No agent to ask yet.".to_owned();
-            sign_in.command = "install an agent first, then press r".to_owned();
+            sign_in.command = "install an agent first, then run `vega setup` again".to_owned();
         }
     }
     checks.push(sign_in);

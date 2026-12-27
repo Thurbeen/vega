@@ -1,21 +1,22 @@
-use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use vega::plan::{self, Choice, QItem, Review, State};
-use vega::web::{self, Limits, Server};
+use serde_json::{Value, json};
+use vega::desk::{Action, Entry, View, Who};
+use vega::web::{self, Act, Hub, Limits, Refusal, Window};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const JSON: (&str, &str) = ("Content-Type", "application/json");
-const PICK: &str = r#"{"op":"pick","item":"i","key":"A"}"#;
+const PICK: &str = r#"{"op":"pick","plan":"p","item":"i","key":"A"}"#;
 
 type Headers<'a> = Vec<(&'a str, &'a str)>;
 
 struct Site {
-    server: Server,
-    review: Review,
-    _dir: tempfile::TempDir,
+    window: Option<Window>,
+    hub: Arc<Hub>,
+    acted: Arc<Mutex<Vec<Action>>>,
 }
 
 struct Reply {
@@ -33,71 +34,64 @@ impl Reply {
     }
 }
 
-fn site_with(mark: &str, limits: Limits) -> Site {
-    let review = Review::new(
-        State {
-            task: "w".to_owned(),
-            artifact: "plan".to_owned(),
-            revision: 1,
-            question: "q".to_owned(),
-            blocks: plan::parse("# T\n\n<script>alert(1)</script>\n"),
-            items: vec![QItem {
-                id: "i".to_owned(),
-                title: "<b>x</b>".to_owned(),
-                options: vec![Choice {
-                    key: "A".to_owned(),
-                    label: "a".to_owned(),
-                    changes: String::new(),
-                }],
-                ..QItem::default()
-            }],
-            ..State::default()
-        },
-        None,
-    );
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let images = dir.path().join("plan");
-    fs::create_dir(&images).expect("the plan's folder");
-    fs::write(images.join("chart.png"), "png").expect("an image of the plan");
-    fs::write(images.join("notes.txt"), "notes").expect("a file that is no image");
-    fs::write(dir.path().join("secret.png"), "secret").expect("a file outside the plan");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(dir.path().join("secret.png"), images.join("link.png"))
-        .expect("a link out of the plan's folder");
-    let server = if limits == Limits::default() {
-        web::start(review.clone(), mark, Some(&images))
-    } else {
-        web::start_with(review.clone(), mark, Some(&images), limits)
-    }
-    .expect("the page is served");
-    Site {
-        server,
-        review,
-        _dir: dir,
+fn said(who: Who, text: &str) -> Arc<Entry> {
+    Arc::new(Entry {
+        who,
+        text: text.to_owned(),
+    })
+}
+
+fn showing(log: Vec<Arc<Entry>>, busy: bool) -> View {
+    View {
+        log,
+        rest: json!({"agent": "ready", "busy": busy}),
+        ..View::default()
     }
 }
 
-fn site_marked(mark: &str) -> Site {
-    site_with(mark, Limits::default())
+fn site_with(limits: Limits) -> Site {
+    let hub = Arc::new(Hub::default());
+    hub.show(showing(
+        vec![said(Who::Vega, "<script>alert(1)</script>")],
+        false,
+    ));
+    let acted = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&acted);
+    let act: Act = Box::new(move |action, done| {
+        let refused = matches!(&action, Action::Pick { key, .. } if key == "Z");
+        let answer = if refused {
+            Err(Refusal {
+                status: 409,
+                why: "this decision does not offer that option".to_owned(),
+            })
+        } else {
+            kept.lock().expect("the record").push(action);
+            Ok(())
+        };
+        done.send(answer).expect("the window waits for the answer");
+    });
+    let window = web::open_window(Arc::clone(&hub), act, limits).expect("the window is served");
+    Site {
+        window: Some(window),
+        hub,
+        acted,
+    }
 }
 
 fn site() -> Site {
-    site_marked("")
+    site_with(Limits::default())
 }
 
 fn hurried(connections: usize) -> Site {
-    site_with(
-        "",
-        Limits {
-            patience: Duration::from_millis(300),
-            connections,
-        },
-    )
+    site_with(Limits {
+        patience: Duration::from_millis(300),
+        connections,
+    })
 }
 
 impl Site {
     fn url(&self) -> String {
-        self.server.url()
+        self.window.as_ref().expect("an open window").url()
     }
 
     fn host(&self) -> String {
@@ -141,6 +135,14 @@ impl Site {
         self.try_raw(request).expect("a reply with a status")
     }
 
+    fn close(&mut self) {
+        self.window.take();
+    }
+
+    fn acted(&self) -> usize {
+        self.acted.lock().expect("the record").len()
+    }
+
     fn target(&self, route: &str) -> String {
         format!("{}{route}", self.url().replace(&self.origin(), ""))
     }
@@ -148,7 +150,7 @@ impl Site {
     fn page_request(&self) -> String {
         format!(
             "GET {} HTTP/1.1\r\nHost: {}\r\n\r\n",
-            self.target(""),
+            self.target("state"),
             self.host()
         )
     }
@@ -221,7 +223,7 @@ fn the_page_listens_on_this_machine_only_behind_a_random_path() {
     assert_eq!(token(&one).len(), 32);
     assert!(token(&one).chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(token(&one), token(&other));
-    assert!(!format!("{:?}", one.server).contains(&token(&one)));
+    assert!(!format!("{:?}", one.window).contains(&token(&one)));
 }
 
 #[test]
@@ -244,13 +246,12 @@ fn the_page_is_reachable_from_this_machine_only() {
         .expect("a token")
         .to_owned();
     let page = url.as_str();
-    let img = |name: &str| format!("{url}img/{name}");
     let under = |token: &str, rest: &str| format!("{origin}/s/{token}/{rest}");
     let gets: Vec<(&str, String, Headers, u16)> = vec![
-        ("the page", url.clone(), vec![], 200),
+        ("the state", state.clone(), vec![], 200),
         (
-            "the page by its local name",
-            url.clone(),
+            "the state by its local name",
+            state.clone(),
             vec![("Host", &local)],
             200,
         ),
@@ -289,31 +290,31 @@ fn the_page_is_reachable_from_this_machine_only() {
         ),
         (
             "another host name (DNS rebinding)",
-            url.clone(),
+            state.clone(),
             vec![("Host", "evil.test")],
             403,
         ),
         (
             "another host name that forwards ours",
-            url.clone(),
+            state.clone(),
             vec![("Host", "evil.test:80"), ("X-Forwarded-Host", &host)],
             403,
         ),
         (
             "another port",
-            url.clone(),
+            state.clone(),
             vec![("Host", &other_port)],
             403,
         ),
         (
             "this machine with no port",
-            url.clone(),
+            state.clone(),
             vec![("Host", "127.0.0.1")],
             403,
         ),
         (
             "two host names",
-            url.clone(),
+            state.clone(),
             vec![("Host", &host), ("host", "evil.test")],
             403,
         ),
@@ -324,46 +325,18 @@ fn the_page_is_reachable_from_this_machine_only() {
             vec![],
             404,
         ),
-        ("a broken escape", img("%zz.png"), vec![], 400),
+        ("a broken escape", format!("{url}%zz"), vec![], 400),
         (
-            "a file outside the plan's folder",
-            img("..%2Fsecret.png"),
+            "a plan that is not open",
+            format!("{url}plan/none"),
             vec![],
             404,
-        ),
-        (
-            "a file outside, the other way round",
-            img("..%5Csecret.png"),
-            vec![],
-            404,
-        ),
-        (
-            "a file outside, unescaped",
-            img("../secret.png"),
-            vec![],
-            404,
-        ),
-        ("the plan's folder itself", img(""), vec![], 404),
-        ("a file that is no image", img("notes.txt"), vec![], 404),
-        ("an image that is not there", img("absent.png"), vec![], 404),
-        (
-            "a link out of the plan's folder",
-            img("link.png"),
-            vec![],
-            404,
-        ),
-        ("an image of the plan", img("chart.png"), vec![], 200),
-        (
-            "an image of the plan, asked with a query",
-            img("chart.png?v=2"),
-            vec![],
-            200,
         ),
     ];
     for (name, url, headers, want) in gets {
         let got = s.ask("GET", &url, &headers, "");
         assert_eq!(got.status, want, "{name}");
-        assert!(want == 200 || !got.body.contains("secret"), "{name}");
+        assert!(want == 200 || !got.body.contains("alert"), "{name}");
     }
     let form = ("Content-Type", "application/x-www-form-urlencoded");
     let posts: Vec<(&str, &str, Headers, &str, u16)> = vec![
@@ -455,10 +428,10 @@ fn the_page_is_reachable_from_this_machine_only() {
             400,
         ),
         (
-            "a position that is not a number",
+            "a verdict that is no verdict",
             &act,
             vec![JSON, from],
-            r#"{"op":"move","block":"1"}"#,
+            r#"{"op":"decide","id":"p","verdict":1}"#,
             400,
         ),
         ("posting to the page", page, vec![JSON, from], PICK, 404),
@@ -491,7 +464,6 @@ fn a_refused_request_changes_nothing() {
     let s = site();
     let (url, origin) = (s.url(), s.origin());
     let act = format!("{url}act");
-    let before = s.review.snapshot();
     s.ask("POST", &act, &[JSON], PICK);
     s.ask("POST", &act, &[JSON, ("Origin", "http://evil.test")], PICK);
     s.ask("POST", &act, &[("Origin", &origin)], PICK);
@@ -508,24 +480,25 @@ fn a_refused_request_changes_nothing() {
         PICK,
     );
     s.ask("GET", &format!("{act}?op=pick&item=i&key=A"), &[], "");
-    assert_eq!(s.act(r#"{"op":"pick","item":"i","key":"Z"}"#).status, 204);
-    assert_eq!(s.review.snapshot(), before);
-    assert_eq!(s.act(PICK).status, 204);
     assert_eq!(
-        s.review.snapshot().picks.get("i").map(String::as_str),
-        Some("A")
+        s.act(r#"{"op":"pick","plan":"p","item":"i","key":"Z"}"#)
+            .status,
+        409
     );
+    assert_eq!(s.acted(), 0);
+    assert_eq!(s.act(PICK).status, 204);
+    assert_eq!(s.acted(), 1);
 }
 
 #[test]
 fn an_action_larger_than_the_page_ever_sends_is_never_read() {
     let s = site();
-    let fits = format!(r#"{{"op":"comment","text":"{}"}}"#, "a".repeat(60 << 10));
+    let fits = format!(r#"{{"op":"say","text":"{}"}}"#, "a".repeat(1000 << 10));
     assert_eq!(s.act(&fits).status, 204);
-    assert_eq!(s.review.snapshot().comments.len(), 1);
+    assert_eq!(s.acted(), 1);
     let target = s.target("act");
     for (host, size) in [
-        (s.host(), ((64 << 10) + 1).to_string()),
+        (s.host(), ((1 << 20) + 1).to_string()),
         (s.host(), (usize::MAX / 4).to_string()),
         ("evil.test".to_owned(), (usize::MAX / 4).to_string()),
         (s.host(), "9".repeat(40)),
@@ -538,225 +511,21 @@ fn an_action_larger_than_the_page_ever_sends_is_never_read() {
         assert_eq!(reply.status, 413, "a body of {size} bytes");
         assert_eq!(reply.header("Connection"), Some("close"));
     }
-    let unsent = s.raw(&s.act_head(&format!("Content-Length: {}\r\n", (64 << 10) + 1)));
+    let unsent = s.raw(&s.act_head(&format!("Content-Length: {}\r\n", (1 << 20) + 1)));
     assert_eq!(unsent.status, 413, "the body was waited for");
     for length in ["-1", "1 1", "0x10", "", "1\r\nContent-Length: 1"] {
         let odd = s.raw(&s.act_head(&format!("Content-Length: {length}\r\n")));
         assert_eq!(odd.status, 400, "a length of {length:?}");
     }
-    assert_eq!(s.review.snapshot().comments.len(), 1);
-    assert!(s.review.snapshot().picks.is_empty());
-    assert_eq!(s.get(&s.url()).status, 200, "the page still answers");
-}
-
-#[test]
-fn worker_text_is_data_on_the_page() {
-    let s = site();
-    let page = s.get(&s.url());
-    let policy = page.header("Content-Security-Policy").expect("a policy");
-    for want in [
-        "default-src 'none'",
-        "img-src 'self'",
-        "connect-src 'self'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'none'",
-    ] {
-        assert!(policy.contains(want), "policy {policy:?} lacks {want:?}");
-    }
-    assert!(!policy.contains("unsafe"), "the policy allows inline code");
-    let nonce = policy
-        .split("script-src 'nonce-")
-        .nth(1)
-        .and_then(|rest| rest.split('\'').next())
-        .expect("a nonce for scripts");
-    assert_eq!(nonce.len(), 24);
-    assert!(policy.contains(&format!("style-src 'nonce-{nonce}'")));
-    assert!(page.body.contains(&format!("<script nonce=\"{nonce}\">")));
-    assert!(page.body.contains(&format!("<style nonce=\"{nonce}\">")));
-    assert_eq!(page.body.matches("<script").count(), 1);
-    assert!(!page.body.contains("{{"), "a placeholder was left");
-    let again = s.get(&s.url());
-    assert!(
-        !again
-            .header("Content-Security-Policy")
-            .expect("a policy")
-            .contains(nonce),
-        "the nonce was used twice"
-    );
-    for markup in ["innerHTML", "insertAdjacentHTML", "document.write", "eval("] {
-        assert!(!page.body.contains(markup), "the page uses {markup}");
-    }
-    assert!(
-        !page.body.contains("alert(1)") && !page.body.contains("<b>x</b>"),
-        "worker text is written into the page"
-    );
-    assert_eq!(
-        page.header("Content-Type"),
-        Some("text/html; charset=utf-8")
-    );
-
-    let state = s.get(&format!("{}state", s.url()));
-    assert_eq!(state.header("Content-Type"), Some("application/json"));
-    assert!(state.body.contains(r#""items":["#), "{}", state.body);
-    assert!(!state.body.contains('\u{1b}'));
-    let shown: State = serde_json::from_str(&state.body).expect("the state is plain JSON data");
-    assert_eq!(shown, s.review.snapshot());
-    assert_eq!(shown.blocks[1].text, "<script>alert(1)</script>");
-
-    let image = s.get(&format!("{}img/chart.png", s.url()));
-    assert_eq!(
-        (image.header("Content-Type"), image.body.as_str()),
-        (Some("image/png"), "png")
-    );
-    let refused = s.get(&format!("{}img/absent.png", s.url()));
-    for reply in [&page, &state, &image, &refused] {
-        assert_eq!(reply.header("X-Content-Type-Options"), Some("nosniff"));
-        assert_eq!(reply.header("Cache-Control"), Some("no-store"));
-        assert_eq!(reply.header("Referrer-Policy"), Some("no-referrer"));
-        assert_eq!(reply.header("Access-Control-Allow-Origin"), None);
-    }
-}
-
-#[test]
-fn the_terminal_s_mark_is_shown_on_the_page() {
-    let s = site_marked("<svg id=\"mark-{{nonce}}\"></svg>");
-    let page = s.get(&s.url());
-    assert!(
-        page.body
-            .contains("<span class=\"logo\"><svg id=\"mark-{{nonce}}\"></svg></span>")
-    );
-}
-
-#[test]
-fn a_pick_in_the_page_shows_in_the_terminal_and_back() {
-    let mut s = site();
-    let terminal = s.review.subscribe();
-    let mut stream = s.connect();
-    let target = format!("{}events", s.url().replace(&s.origin(), ""));
-    stream
-        .write_all(format!("GET {target} HTTP/1.1\r\nHost: {}\r\n\r\n", s.host()).as_bytes())
-        .expect("the page asks for changes");
-    let mut stream = BufReader::new(stream);
-    let mut line = || {
-        let mut line = String::new();
-        stream.read_line(&mut line).expect("the stream is open");
-        line
-    };
-    let mut head = String::new();
-    while !head.ends_with("\r\n\r\n") {
-        head.push_str(&line());
-    }
-    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
-    assert!(head.contains("Content-Type: text/event-stream\r\n"));
-    assert!(head.contains("X-Content-Type-Options: nosniff\r\n"));
-    let event = |line: &mut dyn FnMut() -> String| {
-        loop {
-            let line = line();
-            assert!(!line.is_empty(), "the stream ended");
-            if line.starts_with("data: ") {
-                return line;
-            }
-        }
-    };
-    assert!(event(&mut line).contains(r#""picks":{}"#));
-
-    assert_eq!(s.act(PICK).status, 204);
-    let seen = terminal
-        .recv_timeout(PATIENCE)
-        .expect("the terminal sees the page's pick");
-    assert_eq!(seen.picks.get("i").map(String::as_str), Some("A"));
-    assert!(event(&mut line).contains(r#""picks":{"i":"A"}"#));
-
-    s.review.move_to(1);
-    let moved = event(&mut line);
-    assert!(
-        moved.contains(r#""cursor":1"#),
-        "the page did not see the terminal's move: {moved}"
-    );
-
-    s.server.close();
-    let mut rest = String::new();
-    while !rest.ends_with("0\r\n\r\n") {
-        let more = line();
-        assert!(!more.is_empty(), "the stream was cut, not ended: {rest:?}");
-        rest.push_str(&more);
-    }
-}
-
-#[test]
-fn every_action_of_the_page_reaches_the_review() {
-    let s = site();
-    assert_eq!(s.act(r#"{"op":"move","block":1}"#).status, 204);
-    assert_eq!(s.review.snapshot().cursor, 1);
-    assert_eq!(s.act(r#"{"op":"move","block":-5}"#).status, 204);
-    assert_eq!(s.review.snapshot().cursor, 0);
-    assert_eq!(s.act(r#"{"op":"select","from":0,"to":99}"#).status, 204);
-    let state = s.review.snapshot();
-    assert_eq!((state.sel_from, state.cursor), (Some(0), 1));
-    assert_eq!(s.act(r#"{"op":"select","from":-1,"to":0}"#).status, 204);
-    assert_eq!(s.review.snapshot().sel_from, None);
-    assert_eq!(s.act(r#"{"op":"focus","index":-3}"#).status, 204);
-    assert_eq!(s.review.snapshot().current, 0);
-    let comment = r#"{"op":"comment","from":1,"to":0,"quote":"","text":" why? "}"#;
-    assert_eq!(s.act(comment).status, 204);
-    assert_eq!(
-        s.act(r#"{"op":"ask","item":"i","text":"sure?"}"#).status,
-        204
-    );
-    assert_eq!(
-        s.act(r#"{"op":"ask","item":"ghost","text":"x"}"#).status,
-        204
-    );
-    let state = s.review.snapshot();
-    assert_eq!(state.comments.len(), 1);
-    assert_eq!((state.comments[0].from, state.comments[0].to), (0, 1));
-    assert_eq!(state.comments[0].quote, "T … <script>alert(1)</script>");
-    assert_eq!(state.comments[0].text, "why?");
-    assert_eq!(state.ask_backs.len(), 1);
-}
-
-#[test]
-fn sending_from_the_page_only_asks_the_terminal() {
-    let s = site();
-    assert_eq!(s.act(PICK).status, 204);
-    let before = s.review.snapshot();
-    for _ in 0..3 {
-        assert_eq!(s.act(r#"{"op":"send"}"#).status, 204);
-    }
-    s.server
-        .want_send()
-        .recv_timeout(PATIENCE)
-        .expect("the terminal is asked");
-    assert!(
-        s.server.want_send().try_recv().is_err(),
-        "one question to the terminal is enough"
-    );
-    let after = s.review.snapshot();
-    assert!(!after.sent, "the page sent by itself");
-    assert_eq!(after, before);
-    for forged in [
-        r#"{"op":"sent"}"#,
-        r#"{"op":"mark_sent"}"#,
-        r#"{"op":"send","sent":true}"#,
-        r#"{"op":"hold"}"#,
-        r#"{"op":"delivered"}"#,
-    ] {
-        s.act(forged);
-    }
-    assert_eq!(s.review.snapshot(), before);
-
-    s.review.mark_sent();
-    assert_eq!(s.act(r#"{"op":"move","block":1}"#).status, 204);
-    assert_eq!(s.review.snapshot().cursor, before.cursor);
+    assert_eq!(s.acted(), 1);
+    assert!(s.answers_again(), "the window still answers");
 }
 
 #[test]
 fn a_closed_page_no_longer_changes_the_review() {
     let mut s = site();
     let host = s.host();
-    s.server.close();
-    s.server.close();
+    s.close();
     let answered = TcpStream::connect(&host).is_ok_and(|mut stream| {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
         let asked = stream.write_all(format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes());
@@ -769,7 +538,7 @@ fn a_closed_page_no_longer_changes_the_review() {
 #[test]
 fn a_request_head_larger_than_a_browser_sends_is_refused() {
     let s = site();
-    let (target, host) = (s.target(""), s.host());
+    let (target, host) = (s.target("state"), s.host());
     let fits = format!(
         "GET {target} HTTP/1.1\r\nHost: {host}\r\nX-Pad: {}\r\n\r\n",
         "a".repeat(15 << 10)
@@ -848,7 +617,7 @@ fn a_body_sent_in_chunks_is_refused() {
         ))
     );
     assert_eq!(s.raw(&both).status, 411);
-    assert!(s.review.snapshot().picks.is_empty());
+    assert_eq!(s.acted(), 0);
     assert_eq!(s.act(PICK).status, 204);
 }
 
@@ -878,7 +647,7 @@ fn a_body_cut_short_changes_nothing() {
         !matches!(end, Ok(n) if n > 0) && waited.elapsed() < PATIENCE,
         "a body that stalled was answered or waited for: {end:?}"
     );
-    assert!(s.review.snapshot().picks.is_empty());
+    assert_eq!(s.acted(), 0);
     assert_eq!(s.act(PICK).status, 204);
 }
 
@@ -906,13 +675,10 @@ fn a_silent_visitor_is_shown_out() {
 
 #[test]
 fn more_visitors_than_places_are_turned_away() {
-    let s = site_with(
-        "",
-        Limits {
-            connections: 4,
-            patience: Duration::from_secs(60),
-        },
-    );
+    let s = site_with(Limits {
+        connections: 4,
+        patience: Duration::from_secs(60),
+    });
     let seated: Vec<TcpStream> = (0..4).map(|_| s.connect()).collect();
     for _ in 0..8 {
         assert!(
@@ -946,7 +712,7 @@ fn a_closed_page_lets_its_visitors_go() {
     let mut silent = s.connect();
     let host = s.host();
     let closing = Instant::now();
-    s.server.close();
+    s.close();
     assert!(closing.elapsed() < PATIENCE, "closing waited for a visitor");
     assert!(
         TcpStream::connect(&host).is_err(),
@@ -955,4 +721,96 @@ fn a_closed_page_lets_its_visitors_go() {
     let mut reply = [0u8; 1];
     assert!(!silent.read(&mut reply).is_ok_and(|n| n > 0));
     assert!(closing.elapsed() < PATIENCE, "a visitor outlived the page");
+}
+
+#[test]
+fn worker_text_is_sent_as_plain_data_and_never_to_another_site() {
+    let s = site();
+    let state = s.get(&format!("{}state", s.url()));
+    assert_eq!(state.header("Content-Type"), Some("application/json"));
+    let shown: Value = serde_json::from_str(&state.body).expect("the state is JSON");
+    assert_eq!(shown["log"][0]["text"], "<script>alert(1)</script>");
+    let refused = s.get(&format!("{}absent", s.url()));
+    for reply in [&state, &refused] {
+        assert_eq!(reply.header("X-Content-Type-Options"), Some("nosniff"));
+        assert_eq!(reply.header("Cache-Control"), Some("no-store"));
+        assert_eq!(reply.header("Referrer-Policy"), Some("no-referrer"));
+        assert_eq!(reply.header("Access-Control-Allow-Origin"), None);
+    }
+}
+
+#[test]
+fn the_window_hears_each_change_and_only_what_is_new_of_the_conversation() {
+    let mut s = site();
+    let mut stream = s.connect();
+    let head = format!(
+        "GET {} HTTP/1.1\r\nHost: {}\r\n\r\n",
+        s.target("events"),
+        s.host()
+    );
+    stream
+        .write_all(head.as_bytes())
+        .expect("the window asks for changes");
+    let mut stream = BufReader::new(stream);
+    let mut line = || {
+        let mut line = String::new();
+        stream.read_line(&mut line).expect("the stream is open");
+        line
+    };
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        head.push_str(&line());
+    }
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    assert!(head.contains("Content-Type: text/event-stream\r\n"));
+    let event = |line: &mut dyn FnMut() -> String| -> Value {
+        loop {
+            let line = line();
+            assert!(!line.is_empty(), "the stream ended");
+            if let Some(data) = line.strip_prefix("data: ") {
+                return serde_json::from_str(data).expect("an event is JSON");
+            }
+        }
+    };
+    let first = event(&mut line);
+    assert_eq!((&first["from"], &first["busy"]), (&json!(0), &json!(false)));
+
+    let before = said(Who::Vega, "<script>alert(1)</script>");
+    s.hub
+        .show(showing(vec![before, said(Who::You, "hello")], true));
+    let next = event(&mut line);
+    assert_eq!(
+        next,
+        json!({"agent": "ready", "busy": true, "from": 1, "log": [{"who": "you", "text": "hello"}]})
+    );
+
+    s.close();
+    let mut rest = String::new();
+    while !rest.ends_with("0\r\n\r\n") {
+        let more = line();
+        assert!(!more.is_empty(), "the stream was cut, not ended: {rest:?}");
+        rest.push_str(&more);
+    }
+}
+
+#[test]
+fn the_address_is_the_users_alone_and_goes_with_the_window() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let file = dir.path().join("window-url");
+    let mut s = site();
+    let window = s.window.as_mut().expect("an open window");
+    window.publish(&file).expect("the address is written");
+    let kept = std::fs::read_to_string(&file).expect("the address");
+    assert_eq!(kept.trim_end(), s.url());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file)
+            .expect("the file")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0);
+    }
+    s.close();
+    assert!(!file.exists(), "the address outlived the window");
 }

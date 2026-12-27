@@ -143,10 +143,13 @@ class Install(unittest.TestCase):
         self.assertIn('your Task\'s `spec.env.VEGA_WORKER_HARNESS`, else its `spec.harness`', intake)
         self.assertEqual(profile.read_text(), ours)
         self.assertIn(f'Added the harness profile {profile}.', out)
-        self.assertIn('vega open', out)
+        self.assertIs(spec.get('keepAlive'), True, 'an idle VEGA would be paused')
+        self.assertIn('window-url', out)
+        box.fleet('keep-alive', '--off', 'vega')
         again = box.run('--config', str(box.config), '--harness', 'vega').stdout
         self.assertIn('already installed', again)
         self.assertNotIn('Added the harness profile', again)
+        self.assertIs(box.task()['spec'].get('keepAlive'), True)
 
         refused = box.run('--config', str(box.config), '--harness', 'codex', check=False)
         self.assertNotEqual(refused.returncode, 0)
@@ -155,7 +158,8 @@ class Install(unittest.TestCase):
         box.fleet('reconcile', '--max-passes', '8')
         back = box.run('--config', str(box.config), '--harness', 'codex').stdout
         self.assertEqual(box.task()['spec']['harness'], 'codex', back)
-        self.assertNotIn('vega open', back)
+        self.assertNotIn('window-url', back)
+        self.assertNotIn('keepAlive', box.task()['spec'])
         self.assertNotIn('VEGA_WORKER_HARNESS', box.task()['spec']['env'])
 
     def account_profiles(self, box):
@@ -176,6 +180,7 @@ class Install(unittest.TestCase):
         out = box.run(*args).stdout
         spec = box.task(name='vega-next')['spec']
         self.assertEqual(spec['harness'], 'vega-second')
+        self.assertIs(spec.get('keepAlive'), True, 'this profile runs vega too')
         self.assertEqual(spec['env']['VEGA_WORKER_HARNESS'], 'coder-second')
         self.assertIn('Its workers run coder-second.', out)
         self.assertIn('already installed', box.run(*args).stdout)

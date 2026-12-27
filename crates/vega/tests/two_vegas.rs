@@ -47,28 +47,29 @@ fn children(client: &Client, parent: &str) -> Vec<String> {
 
 #[test]
 fn two_vegas_on_one_store_each_see_only_their_own_children() {
-    let desk = support::desk_on(vega::tui::SCRATCH_STORE, Some(support::fleet_bin()));
-    let config = desk.client.config().to_owned();
-    let home = desk.home("home");
+    let scene = support::scene_on(vega::checks::SCRATCH_STORE, Some(support::fleet_bin()));
+    let config = scene.client.config().to_owned();
+    let home = scene.home("home");
     for name in ["vega-a", "vega-b"] {
-        desk.client
+        scene
+            .client
             .apply(&mission_control(name))
             .expect("a Mission Control Task is applied");
     }
-    desk.client.reconcile().expect("the store reconciles");
+    scene.client.reconcile().expect("the store reconciles");
 
     let (seeded, said) = vega_in(&config, &home, &[], &["--task", "vega-b", "seed"]);
     assert!(seeded, "{said}");
 
-    let b_children = children(&desk.client, "vega-b");
+    let b_children = children(&scene.client, "vega-b");
     assert_eq!(
         b_children,
         ["docs-refresh", "export-pipeline", "fix-login-redirect"]
             .map(str::to_owned)
             .to_vec()
     );
-    assert!(children(&desk.client, "vega-a").is_empty());
-    assert!(children(&desk.client, "vega").is_empty());
+    assert!(children(&scene.client, "vega-a").is_empty());
+    assert!(children(&scene.client, "vega").is_empty());
 
     let (_, a_here) = vega_in(&config, &home, &[("FLEET_TASK", "vega-a")], &["where"]);
     assert_eq!(
@@ -90,16 +91,16 @@ fn two_vegas_on_one_store_each_see_only_their_own_children() {
 
 #[test]
 fn a_task_name_fleet_would_refuse_is_refused_before_anything_runs() {
-    let desk = support::bare_desk();
-    let config = desk.client.config().to_owned();
+    let scene = support::bare_scene();
+    let config = scene.client.config().to_owned();
     for bad in ["../vega", "Vega", "-vega", "vega_b", ""] {
-        let (ran, said) = vega_in(&config, &desk.home("home"), &[], &["--task", bad, "where"]);
+        let (ran, said) = vega_in(&config, &scene.home("home"), &[], &["--task", bad, "where"]);
         assert!(!ran, "{bad}: {said}");
         assert!(said.contains("not a Fleet Task name"), "{bad}: {said}");
     }
     let (ran, said) = vega_in(
         &config,
-        &desk.home("home"),
+        &scene.home("home"),
         &[("VEGA_TASK", "Vega")],
         &["version"],
     );

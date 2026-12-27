@@ -154,7 +154,7 @@ fn one_window_holds_the_home_and_a_leftover_lock_file_blocks_nobody() {
     );
     assert!(first.lock(), "taking it twice is harmless");
     assert!(!second.lock(), "a second window took the home");
-    first.unlock();
+    drop(first);
     assert!(
         second.lock(),
         "the home stayed taken after the first window left"
@@ -183,44 +183,6 @@ fn a_window_that_takes_the_home_later_reads_what_the_first_one_was_given() {
 }
 
 #[test]
-fn the_home_keeps_the_profile_and_the_state() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    let mut home = Home::open(dir.path()).expect("the home opens");
-    assert_eq!(
-        (home.profile.voice.as_str(), home.profile.limits.as_str()),
-        ("plain", "draft")
-    );
-    home.profile.name = "Ada".to_owned();
-    home.state.setup_done = true;
-    home.state
-        .sessions
-        .insert("claude".to_owned(), "abc".to_owned());
-    home.save().expect("the home is saved");
-
-    let again = Home::open(dir.path()).expect("the home opens again");
-    assert_eq!(again.profile, home.profile);
-    assert_eq!(again.state, home.state);
-    assert!(
-        fs::read_to_string(dir.path().join("state.json"))
-            .expect("state")
-            .contains("\"setupDone\": true")
-    );
-    assert_ne!(home.draft("a", "b"), home.draft("ab", ""));
-    fs::write(
-        dir.path().join("state.json"),
-        r#"{"setupDone": true, "sessions": null, "opened": -4, "later": 1}"#,
-    )
-    .expect("a damaged state");
-    let damaged = Home::open(dir.path()).expect("the home opens with a damaged state");
-    assert!(
-        damaged.state.setup_done,
-        "one bad field reset the whole state"
-    );
-    assert_eq!((damaged.state.opened, damaged.state.sessions.len()), (0, 0));
-    assert!(Home::open(Path::new("")).is_err());
-}
-
-#[test]
 fn a_plan_file_cannot_leave_its_workspace() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let root = dir.path().join("workspaces").join("w");
@@ -228,31 +190,21 @@ fn a_plan_file_cannot_leave_its_workspace() {
     fs::write(root.join("plan.md"), "# Plan").expect("the plan");
     fs::write(dir.path().join("secret.txt"), "outside").expect("a file outside");
     let roots = [dir.path().join("missing"), root.clone()];
-
-    let (raw, _) =
-        fleet::read_workspace_file(&roots, "plan.md", 1 << 20).expect("the plan is read");
-    assert_eq!(raw, b"# Plan");
-    let (raw, _) = fleet::read_workspace_file(&roots, "/plan.md", 1 << 20)
-        .expect("a leading slash stays inside");
-    assert_eq!(raw, b"# Plan");
-    for path in ["../../secret.txt", "..", "", "missing.md"] {
-        assert!(
-            fleet::read_workspace_file(&roots, path, 1 << 20).is_err(),
-            "{path:?} was read"
-        );
+    let read = |path: &str| {
+        let real = fleet::in_workspace(&roots, path)?;
+        Ok::<_, fleet::Error>(fs::read(real).expect("the file is read"))
+    };
+    for path in ["plan.md", "/plan.md"] {
+        assert_eq!(read(path).expect("the plan is found"), b"# Plan");
     }
-    assert!(
-        fleet::read_workspace_file(&roots, "plan.md", 3).is_err(),
-        "a file over the limit was read"
-    );
+    for path in ["../../secret.txt", "..", "", "missing.md"] {
+        assert!(read(path).is_err(), "{path:?} was read");
+    }
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(dir.path().join("secret.txt"), root.join("link.md"))
             .expect("a link");
-        assert!(matches!(
-            fleet::read_workspace_file(&roots, "link.md", 1 << 20),
-            Err(fleet::Error::Outside)
-        ));
+        assert!(matches!(read("link.md"), Err(fleet::Error::Outside)));
     }
 }
 
@@ -283,7 +235,7 @@ fn the_board_is_read_from_a_real_fleet_store() {
     assert_eq!(client.tasks().expect("an empty store lists"), vec![]);
     let (role, note) = client.where_am_i("vega", None);
     assert_eq!(role, Role::Reader);
-    assert!(note.contains("first run creates it"), "{note}");
+    assert!(note.contains("installer creates it"), "{note}");
 
     client
         .apply(&task("vega", None, false))
@@ -331,18 +283,7 @@ fn the_board_is_read_from_a_real_fleet_store() {
     let board = Board::build(&tasks, "vega");
     let names: Vec<&str> = board.workers.iter().map(|t| t.name()).collect();
     assert_eq!(names, ["docs-refresh", "export-pipeline", "fix-login"]);
-    assert_eq!((board.running, board.waiting, board.done), (0, 1, 2));
-    let kinds: Vec<(&str, &str)> = board
-        .needs
-        .iter()
-        .map(|n| (n.kind.as_str(), n.task.as_str()))
-        .collect();
-    assert_eq!(
-        kinds,
-        [("question", "export-pipeline"), ("stuck", "docs-refresh")]
-    );
-    assert_eq!(board.needs[0].artifact, "plan");
-    assert!(!board.needs[0].text.contains('\u{1b}'));
+    assert_eq!(board.at_work(), 1);
     let asking = tasks
         .iter()
         .find(|t| t.name() == "export-pipeline")
@@ -383,7 +324,7 @@ fn the_board_is_read_from_a_real_fleet_store() {
     let answered = client.tasks().expect("tasks");
     let board = Board::build(&answered, "vega");
     assert!(
-        board.needs.iter().all(|n| n.kind != "question"),
+        board.workers.iter().all(|t| t.open_questions().is_empty()),
         "the Question stayed open after its answer"
     );
 }

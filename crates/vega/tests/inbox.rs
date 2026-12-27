@@ -4,15 +4,42 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use support::{Desk, PATIENCE, desk};
+use support::{PATIENCE, Scene};
 use vega::core::Options;
+use vega::desk::{Effect, Msg, Runner, Signal};
 use vega::home::Home;
 use vega::inbox::{self, Inbox};
-use vega::tui::{Effect, Msg, Signal};
+
+struct Desk {
+    scene: Scene,
+    runner: Runner,
+    inbox: Receiver<Msg>,
+}
+
+impl Desk {
+    fn on(scene: Scene) -> Self {
+        let (msgs, inbox) = mpsc::channel();
+        let runner = Runner::new(Arc::clone(&scene.client), msgs);
+        Self {
+            scene,
+            runner,
+            inbox,
+        }
+    }
+
+    fn home(&self, name: &str) -> PathBuf {
+        self.scene.home(name)
+    }
+}
+
+fn desk() -> Desk {
+    Desk::on(support::scene())
+}
 
 fn harness_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("harness")
@@ -37,7 +64,7 @@ fn start_agent(desk: &Desk) {
     desk.runner.perform(Effect::StartAgent {
         name: "stand-in".to_owned(),
         options: Options {
-            dir: desk.dir.path().to_owned(),
+            dir: desk.scene.dir.path().to_owned(),
             ..Options::default()
         },
     });
@@ -172,12 +199,12 @@ fn the_task_tells_fleet_its_state_and_its_inbox_and_fleets_messages_arrive_there
 #[cfg(unix)]
 fn a_second_window_is_refused(desk: &Desk, home: &Path, address: &str) {
     let (seen, trouble) = mpsc::channel();
-    let second_runner = vega::tui::Runner::new(desk.client.clone(), "vega", Some("vega"), seen)
+    let second_runner = Runner::new(Arc::clone(&desk.scene.client), seen)
         .listening(&Home::open(home).expect("the same home"), Vec::new());
     second_runner.perform(Effect::StartAgent {
         name: "stand-in".to_owned(),
         options: Options {
-            dir: desk.dir.path().to_owned(),
+            dir: desk.scene.dir.path().to_owned(),
             ..Options::default()
         },
     });
@@ -208,7 +235,7 @@ fn a_second_window_is_refused(desk: &Desk, home: &Path, address: &str) {
 #[cfg(unix)]
 #[test]
 fn a_signal_fleet_cannot_take_neither_blocks_nor_stops_the_inbox() {
-    let desk = support::bare_desk();
+    let desk = Desk::on(support::bare_scene());
     let (home, signals) = (desk.home("home"), desk.home("signals.jsonl"));
     let desk = listening(desk, &home, &signals);
     start_agent(&desk);
@@ -238,10 +265,9 @@ fn a_message_vega_answered_ok_survives_vega_dying_right_after_the_answer() {
         .expect("an inbox")
         .to_owned();
     let Desk {
-        dir: _kept,
+        scene: _kept,
         runner,
         inbox: window,
-        ..
     } = desk;
     drop(window);
 

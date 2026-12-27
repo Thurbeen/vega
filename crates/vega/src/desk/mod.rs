@@ -1,0 +1,362 @@
+mod agent;
+mod asks;
+mod past;
+mod plans;
+mod raw;
+mod run;
+mod terminal;
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::time::Instant;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::core::{self, Agent, Programs};
+use crate::fleet::{Board, Client, Role};
+use crate::follow::{Loaded, Shown};
+use crate::home::{Home, Waiting};
+use crate::plan::{Outgoing, Review};
+use crate::text::clean_lines;
+use crate::web::Refusal;
+
+pub use asks::Asked;
+pub use run::{Runner, serve};
+
+pub type Done = mpsc::Sender<Result<(), Refusal>>;
+
+#[derive(Debug)]
+pub struct Config {
+    pub home: Home,
+    pub fleet: Arc<Client>,
+    pub agent: String,
+    pub model: String,
+    pub parent: String,
+    pub role: Role,
+    pub resume: String,
+    pub cwd: PathBuf,
+    pub programs: Programs,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Who {
+    You,
+    Answer,
+    Vega,
+    Tools,
+    Arriving,
+    Note,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Entry {
+    pub who: Who,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct View {
+    pub log: Vec<Arc<Entry>>,
+    pub rest: Value,
+    pub plans: BTreeMap<String, Arc<crate::plan::State>>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Action {
+    Say {
+        text: String,
+    },
+    Stop {},
+    Start {},
+    Raw {},
+    Decide {
+        id: String,
+        verdict: core::Verdict,
+    },
+    Answer {
+        id: String,
+        answers: Option<Vec<core::Answer>>,
+    },
+    Pick {
+        plan: String,
+        item: String,
+        key: String,
+    },
+    Own {
+        plan: String,
+        item: String,
+        text: String,
+    },
+    Send {
+        plan: String,
+        answers: BTreeMap<String, String>,
+    },
+}
+
+#[derive(Debug)]
+pub enum Msg {
+    Tick,
+    Stop,
+    Act(Action, Done),
+    Board(Result<Loaded, String>),
+    AgentStarted(Box<dyn Agent>),
+    AgentFailed(String),
+    Agent(core::Event),
+    Told(Option<u64>),
+    Untold(Option<u64>, String),
+    FleetMessage(Waiting),
+    Typed(String),
+    Trouble(String),
+    Returned(Result<(), String>),
+    Sent {
+        plan: String,
+        error: Option<String>,
+        done: Done,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    Idle,
+    Prompt,
+    Working,
+    Blocked,
+}
+
+impl Signal {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Prompt => "prompt",
+            Self::Working => "working",
+            Self::Blocked => "blocked",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum Effect {
+    StartAgent {
+        name: String,
+        options: core::Options,
+    },
+    Signal {
+        state: Signal,
+        session: String,
+        prompt: String,
+        receipt: Option<u64>,
+    },
+    OwnScreen {
+        agent: Box<dyn Agent>,
+        options: core::Options,
+    },
+    Send {
+        plan: String,
+        task: String,
+        outgoing: Outgoing,
+        done: Done,
+    },
+    Reply(Done, Result<(), Refusal>),
+    Quit,
+}
+
+#[derive(Debug)]
+struct Queued {
+    text: String,
+    proof: String,
+}
+
+#[derive(Debug)]
+pub struct Desk {
+    cfg: Config,
+    board: Board,
+    artifacts: Vec<Shown>,
+    fleet_error: String,
+    reviews: BTreeMap<String, Review>,
+    agent: Option<Box<dyn Agent>>,
+    session: String,
+    opened: String,
+    mode: String,
+    opening_past: bool,
+    down: bool,
+    raw: bool,
+    busy: bool,
+    stopping: bool,
+    quitting: bool,
+    log: Vec<Arc<Entry>>,
+    log_replaced: usize,
+    heard_at: Instant,
+    asked: VecDeque<Asked>,
+    queued: VecDeque<Queued>,
+    from_fleet: VecDeque<Waiting>,
+    reading: Option<Waiting>,
+    retold: u8,
+    refused: u8,
+    held_until: Option<Instant>,
+    out: Vec<Effect>,
+}
+
+fn conflict(why: impl ToString) -> Refusal {
+    Refusal {
+        status: 409,
+        why: why.to_string(),
+    }
+}
+
+impl Desk {
+    pub fn new(cfg: Config) -> Self {
+        Self {
+            session: cfg.resume.clone(),
+            cfg,
+            board: Board::default(),
+            artifacts: Vec::new(),
+            fleet_error: String::new(),
+            reviews: BTreeMap::new(),
+            agent: None,
+            opened: String::new(),
+            mode: String::new(),
+            opening_past: false,
+            down: false,
+            raw: false,
+            busy: false,
+            stopping: false,
+            quitting: false,
+            log: Vec::new(),
+            log_replaced: 0,
+            heard_at: Instant::now(),
+            asked: VecDeque::new(),
+            queued: VecDeque::new(),
+            from_fleet: VecDeque::new(),
+            reading: None,
+            retold: 0,
+            refused: 0,
+            held_until: None,
+            out: Vec::new(),
+        }
+    }
+
+    pub fn start(&mut self) -> Vec<Effect> {
+        if self.cfg.role == Role::Task {
+            self.from_fleet = self.cfg.home.waiting().into();
+        }
+        self.launch_agent();
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn update(&mut self, msg: Msg) -> Vec<Effect> {
+        self.update_at(msg, Instant::now())
+    }
+
+    pub fn update_at(&mut self, msg: Msg, now: Instant) -> Vec<Effect> {
+        match msg {
+            Msg::Tick => {
+                self.settle_quiet(now);
+                self.retry_when_due(now);
+            }
+            Msg::Stop => self.quit(),
+            Msg::Act(action, done) => self.act(action, done),
+            Msg::Board(loaded) => self.on_board(loaded),
+            Msg::AgentStarted(agent) => {
+                self.agent = Some(agent);
+                self.held_until = None;
+                self.pump();
+            }
+            Msg::AgentFailed(why) => self.on_unready(&why),
+            Msg::Agent(event) => self.on_agent(event, now),
+            Msg::Told(receipt) => self.on_told(receipt),
+            Msg::Untold(receipt, why) => self.on_untold(receipt, &why),
+            Msg::FleetMessage(arrived) => self.on_fleet_message(arrived),
+            Msg::Typed(text) => self.on_typed(text),
+            Msg::Trouble(why) => self.say(Who::Error, &why),
+            Msg::Returned(ended) => self.on_returned(ended),
+            Msg::Sent { plan, error, done } => self.on_sent(&plan, error, done),
+        }
+        std::mem::take(&mut self.out)
+    }
+
+    fn act(&mut self, action: Action, done: Done) {
+        let acted = match action {
+            Action::Say { text } => self.hear(&text),
+            Action::Stop {} => self.stop_turn(),
+            Action::Start {} => self.start_again(),
+            Action::Raw {} => self.open_own_screen(),
+            Action::Decide { id, verdict } => self.decide(&id, verdict),
+            Action::Answer { id, answers } => self.answer(&id, answers),
+            Action::Pick { plan, item, key } => self.pick(&plan, &item, &key),
+            Action::Own { plan, item, text } => self.own_words(&plan, &item, &text),
+            Action::Send { plan, answers } => return self.send(plan, &answers, done),
+        };
+        self.out.push(Effect::Reply(done, acted));
+    }
+
+    pub fn view(&self) -> View {
+        let agent = if self.raw {
+            "raw"
+        } else if self.down {
+            "down"
+        } else if self.agent.is_none() || self.mode.is_empty() || self.opening_past {
+            "starting"
+        } else {
+            "ready"
+        };
+        let queued: Vec<Value> = self
+            .queued
+            .iter()
+            .map(|queued| json!({"text": queued.text}))
+            .collect();
+        let asked: Vec<Value> = self.asked.iter().map(Asked::view).collect();
+        View {
+            log: self.log.clone(),
+            rest: json!({
+                "agent": agent,
+                "name": self.agent_name(),
+                "task": self.cfg.parent,
+                "mode": self.mode,
+                "busy": self.busy,
+                "stopping": self.stopping,
+                "fleetError": self.fleet_error,
+                "workers": self.board.at_work(),
+                "requests": asked,
+                "queued": queued,
+                "plans": self.plans_view(),
+                "artifacts": self.artifacts,
+            }),
+            plans: self.plans_whole(),
+        }
+    }
+
+    pub fn log(&self) -> &[Arc<Entry>] {
+        &self.log
+    }
+
+    pub fn home(&self) -> &Home {
+        &self.cfg.home
+    }
+
+    pub fn busy(&self) -> bool {
+        self.busy
+    }
+
+    fn say(&mut self, who: Who, text: &str) {
+        let said = Arc::new(Entry {
+            who,
+            text: clean_lines(text),
+        });
+        let arriving = self.log.last().is_some_and(|e| e.who == Who::Arriving);
+        let at = self.log.len() - usize::from(arriving && !matches!(who, Who::You));
+        self.log.insert(at, said);
+    }
+
+    fn quit(&mut self) {
+        self.quitting = true;
+        if let Some(agent) = &mut self.agent {
+            agent.close();
+        }
+        self.out.push(Effect::Quit);
+    }
+}

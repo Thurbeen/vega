@@ -16,21 +16,6 @@ every example resource applies. They cannot prove a model obeys the prose.
 
 The program in `crates/vega` has its own checks, in [agent.md](agent.md).
 
-## The demo
-
-`scripts/demo/record.sh` records the demo from the real program on a scratch
-store: the default first run, the first Task, its question in the plan
-viewer, a conversation, then VEGA closed and opened again. It needs `tmux`,
-`vhs` with `ttyd`, `ffmpeg`, `fleet`, `claude` and `gh` signed in, and `vega`
-(`VEGA_BIN`, or `cargo` to build it). The conversation is a real
-one, so look at every frame it writes before you publish. The files go on a
-GitHub release, never into git:
-
-```sh
-scripts/demo/record.sh demo-out
-gh release upload TAG demo-out/vega-demo.mp4 demo-out/vega-demo.gif
-```
-
 ## Releases
 
 `.github/workflows/cd.yml` builds `vega` for Linux and Windows, packs

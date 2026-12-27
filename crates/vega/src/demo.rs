@@ -1,16 +1,15 @@
-use std::fs;
 use std::io;
-use std::path::Path;
 
 use serde_json::{Value, json};
 
 use crate::fleet::{self, Client, PARENT_LABEL};
+use crate::home::{make_private, write_private};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("seed writes invented Tasks, so it runs only on a store with the fake runtime")]
     RealStore,
-    #[error("the store has no Task {0} yet: run vega once and let the first run create it")]
+    #[error("the store has no Task {0} yet: `vega setup` creates it")]
     NoParent(String),
     #[error(transparent)]
     Fleet(#[from] fleet::Error),
@@ -154,26 +153,6 @@ pub fn trouble(client: &Client) -> Result<(), Error> {
         "stuck",
         "The docs build needs a token this worker does not have.",
     )?;
-    Ok(())
-}
-
-pub(crate) fn make_private(dir: &Path) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
-pub(crate) fn write_private(path: &Path, raw: &[u8]) -> io::Result<()> {
-    fs::write(path, raw)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
     Ok(())
 }
 
