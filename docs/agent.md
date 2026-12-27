@@ -175,10 +175,13 @@ screen, and some terminals send `shift+enter` as plain enter.
 | `shift+enter`, `alt+enter`, `\` then enter | new line | the next session |
 | `ctrl+o` | opens the real VEGA from a reading window | kept |
 | `ctrl+a`, `ctrl+e`, `ctrl+u`, `ctrl+w` | edit the line | kept |
-| `ctrl+←`, `ctrl+→`, `alt+b`, `alt+f`, `alt+d`, `ctrl+backspace`, `ctrl+delete` | move and delete by word | new |
+| `ctrl+←`, `ctrl+→`, `alt+b`, `alt+f`, `alt+d`, `alt+backspace`, `ctrl+delete` | move and delete by word | new |
 | `↑`, `↓` | the messages you sent, from the first or last line | new |
 | `esc` | stops the running turn | new |
 | `ctrl+c` | clears the text you typed, else leaves | kept |
+
+`ctrl+backspace` deletes a word too, in a terminal that reports it as a key of its
+own: others send the code of a key thurbox takes.
 
 Thurbox lists `ctrl+o` and `ctrl+e` as global too, but marks them `passthrough`:
 while a live session has the focus, it hands them over. `ctrl+c` is its copy

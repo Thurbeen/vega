@@ -103,7 +103,7 @@ fn the_agent_asking_the_user_shows_its_question_not_a_permission_card() {
     let answered = model
         .log()
         .iter()
-        .find(|entry| entry.who == Who::You && entry.text.contains("CSV"))
+        .find(|entry| entry.who == Who::Answer && entry.text.contains("CSV"))
         .unwrap_or_else(|| panic!("no record of the answer in {:?}", model.log()));
     assert_eq!(answered.text, format!("Format: {FORMAT}\n→ CSV"));
     let view = show(&mut model, 120, 34);
@@ -254,7 +254,7 @@ fn several_questions_are_asked_one_after_the_other_and_ticks_show_without_colour
     assert_eq!(
         (last.who, last.text.as_str()),
         (
-            Who::You,
+            Who::Answer,
             "Workers: Which workers should get the new brief?\n→ export-pipeline, flaky-tests\nStart: When should they start?\n→ After review"
         )
     );
@@ -457,7 +457,11 @@ fn something_else_takes_a_typed_answer_and_esc_goes_back_to_the_options() {
         answer.contains(&format!(r#""answers":{{"{FORMAT}":"YAML 1.1"}}"#)),
         "{answer}"
     );
-    let last = model.log().iter().rev().find(|entry| entry.who == Who::You);
+    let last = model
+        .log()
+        .iter()
+        .rev()
+        .find(|entry| entry.who == Who::Answer);
     assert_eq!(
         last.map(|entry| entry.text.as_str()),
         Some(format!("Format: {FORMAT}\n→ YAML 1.1").as_str())

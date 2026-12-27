@@ -170,6 +170,10 @@ impl Agent for Recorder {
         Ok(())
     }
 
+    fn answer(&mut self, _: &str, _: Option<Vec<(String, String)>>) -> core::Result<()> {
+        Ok(())
+    }
+
     fn interrupt(&mut self) -> core::Result<()> {
         *self.interrupted.lock().expect("the record") += 1;
         Ok(())
@@ -2725,4 +2729,99 @@ fn typing_over_a_recalled_message_keeps_what_you_typed() {
     model.update(key(KeyCode::Down));
     model.update(key(KeyCode::Enter));
     assert_eq!(said_last(&model).as_deref(), Some("new idea pasted"));
+}
+
+#[test]
+fn the_history_holds_what_you_typed_and_not_the_records_of_your_answers() {
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    type_text(&mut model, "export it");
+    model.update(key(KeyCode::Enter));
+    model.update(Msg::Agent(Event::Question {
+        id: "q-1".to_owned(),
+        asks: vec![core::Ask {
+            header: "Format".to_owned(),
+            question: "Which format?".to_owned(),
+            options: vec![core::Choice {
+                label: "JSON".to_owned(),
+                description: String::new(),
+            }],
+            several: false,
+        }],
+    }));
+    show(&mut model, 120, 34);
+    model.update(letter('1'));
+    model.update(key(KeyCode::Enter));
+    let view = show(&mut model, 120, 34);
+    assert!(view.contains("→ JSON"), "no record:\n{view}");
+    model.update(Msg::Agent(Event::Done {
+        session: String::new(),
+    }));
+    drop(model);
+
+    let mut model = desk.model(|_| {});
+    let agent = Recorder::attach(&mut model);
+    model.update(key(KeyCode::Up));
+    model.update(key(KeyCode::Enter));
+    let sent = agent.sent();
+    assert!(
+        sent.last().is_some_and(|text| text.ends_with("export it")),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_draft_comes_back_after_a_look_at_the_history_and_an_edit_stays() {
+    let moves: [(&str, Msg); 3] = [
+        ("left", key(KeyCode::Left)),
+        ("home", key(KeyCode::Home)),
+        ("esc", key(KeyCode::Esc)),
+    ];
+    for (name, looked) in moves {
+        let desk = bare_desk();
+        let mut model = desk.model(|_| {});
+        Recorder::attach(&mut model);
+        send_and_finish(&mut model, "sent before");
+        type_text(&mut model, "a draft");
+        model.update(key(KeyCode::Up));
+        model.update(looked);
+        model.update(key(KeyCode::Down));
+        send_and_finish(&mut model, "");
+        assert_eq!(said_last(&model).as_deref(), Some("a draft"), "{name}");
+    }
+    let desk = bare_desk();
+    let mut model = desk.model(|_| {});
+    Recorder::attach(&mut model);
+    send_and_finish(&mut model, "sent before");
+    type_text(&mut model, "a draft");
+    model.update(key(KeyCode::Up));
+    model.update(with(KeyCode::Enter, KeyModifiers::ALT));
+    type_text(&mut model, "more");
+    model.update(key(KeyCode::Down));
+    send_and_finish(&mut model, "");
+    assert_eq!(said_last(&model).as_deref(), Some("sent before\nmore"));
+}
+
+#[test]
+fn a_second_esc_right_after_a_card_does_not_stop_the_turn() {
+    let desk = bare_desk();
+    let mut model = desk.model(|config| config.guard = Duration::from_millis(400));
+    let agent = Recorder::attach(&mut model);
+    type_text(&mut model, "go");
+    model.update(key(KeyCode::Enter));
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    model.update_at(asks("p-1", "Bash", "touch x"), start);
+    let mut terminal = Terminal::new(TestBackend::new(120, 34)).expect("a terminal");
+    terminal
+        .draw(|frame| model.draw_at(frame, start))
+        .expect("a frame");
+    model.update_at(key(KeyCode::Esc), at(1000));
+    assert_eq!(agent.decided(), [false]);
+    model.update_at(key(KeyCode::Esc), at(1150));
+    assert_eq!(agent.interrupted(), 0, "a double esc stopped the turn");
+    model.update_at(letter('x'), at(1900));
+    model.update_at(key(KeyCode::Esc), at(1950));
+    assert_eq!(agent.interrupted(), 1);
 }

@@ -69,7 +69,12 @@ impl Model {
             Screen::Setup => self.setup_key(key, now, paused),
             Screen::Plan => self.plan_key(key, now, paused),
             Screen::Main if self.perms.is_empty() => self.main_key(key, now),
-            Screen::Main => self.approval_key(key, now, paused),
+            Screen::Main => {
+                self.approval_key(key, now, paused);
+                if self.perms.is_empty() {
+                    self.card_closed = Some(now);
+                }
+            }
         }
     }
 
@@ -137,8 +142,7 @@ impl Model {
             return;
         }
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
-        self.recalled = None;
-        self.input.insert(&text);
+        self.change_input(|input| input.insert(&text));
     }
 
     fn approval_key(&mut self, key: KeyEvent, now: Instant, paused: bool) {
@@ -237,7 +241,7 @@ impl Model {
             return;
         };
         let (who, record) = match &answers {
-            Some(_) => (Who::You, form.record()),
+            Some(_) => (Who::Answer, form.record()),
             None => (Who::Note, form.declined()),
         };
         let id = self
@@ -326,11 +330,17 @@ impl Model {
             KeyCode::PageDown if key.modifiers == KeyModifiers::ALT => self.scroll_by(false, 5),
             _ if typed(&key) == Some('?') && self.side_focus => self.open_help(now),
             _ if self.side_focus => self.side_key(key),
-            KeyCode::Esc if self.busy => self.stop_turn(),
-            _ if breaks_line(&key) => self.input.break_line(),
+            KeyCode::Esc if self.busy => {
+                if self.card_closed.is_none_or(|at| self.waited(at, now)) {
+                    self.stop_turn();
+                }
+            }
+            _ if breaks_line(&key) => self.change_input(Input::break_line),
             _ if ends_line(&key, &self.input) => {
-                self.input.backspace();
-                self.input.break_line();
+                self.change_input(|input| {
+                    input.backspace();
+                    input.break_line();
+                });
             }
             KeyCode::Enter => self.send_typed(),
             KeyCode::Up => {
@@ -444,8 +454,15 @@ impl Model {
     }
 
     fn edit(&mut self, key: KeyEvent) {
-        self.recalled = None;
-        edit(&mut self.input, &key);
+        self.change_input(|input| edit(input, &key));
+    }
+
+    fn change_input(&mut self, change: impl FnOnce(&mut Input)) {
+        let before = self.input.value();
+        change(&mut self.input);
+        if self.input.value() != before {
+            self.recalled = None;
+        }
     }
 }
 

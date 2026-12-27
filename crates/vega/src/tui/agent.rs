@@ -171,6 +171,7 @@ impl Model {
             .filter_map(|entry| {
                 let who = match entry.who {
                     Who::You => "you",
+                    Who::Answer => "answer",
                     Who::Vega => "vega",
                     _ => return None,
                 };

@@ -568,7 +568,7 @@ fn next(current: usize, by: i64) -> i64 {
 
 impl Model {
     fn keep_record(&mut self, record: &str) {
-        self.say(Who::You, record);
+        self.say(Who::Answer, record);
         let last = self.log.len().saturating_sub(1);
         if last > 0 && self.log[last - 1].who == Who::Arriving {
             self.log.swap(last - 1, last);
