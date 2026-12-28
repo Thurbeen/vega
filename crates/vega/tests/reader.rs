@@ -165,6 +165,7 @@ struct Heard {
     model: String,
     took: Vec<Duration>,
     first_word: Vec<Duration>,
+    ready: Duration,
 }
 
 impl Real {
@@ -191,6 +192,7 @@ impl Real {
             },
             ..Options::default()
         };
+        let started = Instant::now();
         let (mut agent, events) = core::start("claude", options).expect("claude starts");
         let mut heard = Heard {
             answers: Vec::new(),
@@ -198,11 +200,13 @@ impl Real {
             model: String::new(),
             took: Vec::new(),
             first_word: Vec::new(),
+            ready: Duration::ZERO,
         };
         while heard.model.is_empty() {
             if let Event::Ready { model, .. } = events.recv_timeout(support::PATIENCE).expect("it")
             {
                 heard.model = model;
+                heard.ready = started.elapsed();
             }
         }
         let mut before = Usage::default();
@@ -375,6 +379,7 @@ fn the_first_word_comes_soon() {
             "How long do customers wait today?",
         ],
     );
+    println!("ready after {:.2} s", heard.ready.as_secs_f32());
     for ((one, first), took) in heard.answers.iter().zip(&heard.first_word).zip(&heard.took) {
         println!(
             "first word {:.2} s, whole {:.2} s, ${:.5} | {}",

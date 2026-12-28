@@ -600,6 +600,7 @@ fn a_quick_question_is_answered_by_a_reader_of_its_own_without_tools() {
     assert_eq!(options["settingSources"], json!([]));
     assert_eq!(options["strictMcpConfig"], true);
     assert_eq!(options["persistSession"], false);
+    assert_eq!(options["effort"], "low");
     assert!(
         options["title"].is_string(),
         "or Claude reads the artifact twice, to name it"

@@ -161,17 +161,19 @@ plan of 3,643 words, at list price:
 
 On a subscription nothing is billed per question; it counts against your usage.
 
-Each answer names the time from Enter to its first word. Measured with `haiku` on
-an invented plan of 4,723 words, the reader started beforehand, three runs of five
-questions:
+Each answer names the time from Enter to its first word. Measured through VEGA with
+`haiku` on an invented plan of 3,190 words, the pane open for three seconds first:
 
-| Question | First word | Target |
-| --- | --- | --- |
-| the first | 1.6 to 2.3 s | 3 s |
-| each next one | 0.6 to 1.6 s, one of twelve over the target | 1.5 s |
+| Question | First word | Median | Within the target |
+| --- | --- | --- | --- |
+| the first | 0.8 to 6.0 s | 3.4 s | 4 of 11 within 3 s |
+| each next one | 0.5 to 2.7 s | 1.3 s | 14 of 22 within 1.5 s |
 
-The plan goes to the reader with the first question. A pane that is opened and not
-used costs nothing.
+The reader needs about a second to start, so a pane that has been open is ready. Most
+of the rest is Haiku thinking before it writes. VEGA asks for no thinking and low
+effort, and Haiku still thinks at times. A first question costs about $0.0016 and a
+next one about $0.0003 at list price. The plan goes to the reader with the first
+question, so a pane that is opened and not used costs nothing.
 
 ### In WSL
 
@@ -436,8 +438,8 @@ cargo deny check
 Three tests ask the real Claude, on your sign-in, and run only when named. One puts
 orders, a false end of the document, a command and a file name into a plan and
 checks that the reader follows none; one prints what a question costs; one prints
-the time to the first word and fails when the first or the fifth question is over
-its target:
+the time to the first word of five questions that look something up, and fails when
+the first or the fifth is over its target:
 
 ```sh
 VEGA_ADAPTER=/path/to/adapter cargo nextest run -p vega --test reader --run-ignored only --no-capture
