@@ -5,7 +5,7 @@ mod machine;
 mod support;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
 use std::process::{Child, Stdio};
@@ -60,6 +60,9 @@ fn fleet_that_wakes(machine: &Machine, next: &str) {
 impl<'a> First<'a> {
     fn on(machine: &'a Machine) -> Self {
         let fleet = machine.dir.path().join("fleet.sh");
+        let said = |name: &str| {
+            fs::File::create(machine.home().join(name)).expect("a file for what it says")
+        };
         let mut command = machine.command(env!("CARGO_BIN_EXE_vega-test-setup"));
         if fleet.exists() {
             command.env("TEST_FLEET", fleet);
@@ -67,8 +70,8 @@ impl<'a> First<'a> {
         let child = command
             .arg("start")
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(said("out"))
+            .stderr(said("err"))
             .spawn()
             .expect("vega start runs");
         Self { machine, child }
@@ -79,7 +82,7 @@ impl<'a> First<'a> {
             .command(env!("CARGO_BIN_EXE_vega-test-setup"))
             .args(["start", "--for-window"])
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("vega start runs");
@@ -304,21 +307,21 @@ fn a_second_window_that_closes_while_it_waits_leaves_nothing_behind() {
 }
 
 #[test]
-fn windows_opened_in_the_same_instant_share_one_first_screen() {
+fn a_first_screen_waits_for_the_one_that_is_starting_and_says_so() {
     let machine = Machine::new();
-    let mut windows: Vec<First> = (0..8).map(|_| First::of_a_window(&machine)).collect();
-    windows[0].until("ask");
-    thread::sleep(Duration::from_secs(1));
-    for window in &mut windows {
-        drop(window.child.stdin.take());
-    }
-    let said = windows.iter_mut().map(|window| {
-        let mut said = String::new();
-        let out = window.child.stdout.as_mut().expect("what it says");
-        out.read_to_string(&mut said).expect("it is read");
-        said
+    let home = machine.home().join(".config/vega");
+    fs::create_dir_all(&home).expect("the folder");
+    let turn = fs::File::create(home.join("first.lock")).expect("the lock");
+    turn.lock().expect("another first screen is starting");
+    let first = First::on(&machine);
+    soon("why it waits", || {
+        let said = fs::read_to_string(machine.home().join("err")).ok()?;
+        said.contains("another vega start").then_some(())
     });
-    assert_eq!(said.filter(|said| said.contains("http")).count(), 1);
+    thread::sleep(Duration::from_secs(1));
+    assert!(!home.join("window-url").exists(), "one at a time");
+    turn.unlock().expect("its end");
+    first.until("ask");
 }
 
 #[test]

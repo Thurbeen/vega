@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -85,13 +85,24 @@ pub fn run(
     }
     std::fs::create_dir_all(&home.dir).map_err(|why| why.to_string())?;
     let turn = File::create(home.dir.join(TURN_FILE)).map_err(|why| why.to_string())?;
+    let mut told = false;
     loop {
         if let Some(url) = web::address_that_answers(&address) {
             if !for_window || !web::is_first_screen(&url) {
                 return Ok(url);
             }
-        } else if turn.try_lock().is_ok() {
-            break;
+        } else {
+            match turn.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if told => {}
+                Err(TryLockError::WouldBlock) => {
+                    told = true;
+                    eprintln!("vega: another vega start is at work; this one waits for it");
+                }
+                Err(TryLockError::Error(why)) => {
+                    return Err(format!("{} could not be locked: {why}", home.dir.display()));
+                }
+            }
         }
         if inbox.recv_timeout(TAKE_OVER_WITHIN).is_ok() {
             return Ok(String::new());
