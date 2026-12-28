@@ -19,8 +19,11 @@ const BROWSERS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
 const TIME_TO_ESCAPE: Duration = Duration::from_secs(3);
 const TIME_TO_SHOW: Duration = Duration::from_secs(20);
 const NOTHING: &str = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
-const GETS_OUT: [&str; 10] = [
+const GETS_OUT: [&str; 13] = [
     "fetch",
+    "no-escape",
+    "no-room",
+    "no-post",
     "image",
     "script",
     "self",
@@ -132,7 +135,10 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
         let copy = copy.expect("kept");
         server.open(&copy).expect("an address")
     };
-    let other = open("other", "the-secret-of-another-page");
+    let other = open(
+        "other",
+        "<script>top.postMessage('another-page', '*')</script>",
+    );
     let neighbour = origin.replace("127.0.0.1", "neighbour.localhost");
     let others = [
         other.page(),
@@ -151,6 +157,8 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
             "/window" => Some(html(&policy, &framed)),
             "/control" => Some(html("", &framing("/bare"))),
             "/bare" => Some(html("", &hostile)),
+            "/%zz" => Some(html("", "refused")),
+            path if path.starts_with("/xxx") => Some(html("", "refused")),
             _ => None,
         },
         listener,

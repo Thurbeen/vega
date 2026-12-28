@@ -162,7 +162,7 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
     closePage();
     closePage = openPage(`${task}/${artifact?.id}/${copy.revision}`, (address) => {
       frame.src = current ? `${address}#${current}` : address;
-    });
+    }, () => shell.tell("VEGA cannot open this page. Close it and open it again."));
     const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
     place.replaceChildren(frame, h("div", { class: "over" }), about);
   }

@@ -108,6 +108,10 @@ impl Files {
 }
 
 impl Site for Files {
+    fn policy(&self) -> Option<String> {
+        Some("sandbox; default-src 'none'; frame-ancestors 'none'".to_owned())
+    }
+
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
         let parts: Vec<&str> = asked.path.splitn(5, '/').collect();
         let [token, task, artifact, revision, file] = parts[..] else {
@@ -125,11 +129,7 @@ impl Site for Files {
         let Some(found) = found else {
             return web::not_found(exchange);
         };
-        let policy = [(
-            "Content-Security-Policy",
-            "sandbox; default-src 'none'; frame-ancestors 'none'",
-        )];
-        web::send_file(exchange, asked, kind(file), found, &policy);
+        web::send_file(exchange, asked, kind(file), found, &[]);
     }
 }
 
@@ -156,18 +156,6 @@ impl Opened {
 }
 
 impl Page {
-    fn policy(&self) -> String {
-        let Self {
-            origin,
-            holder,
-            framed_by,
-            ..
-        } = self;
-        format!(
-            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
-        )
-    }
-
     fn hold(&self, exchange: Exchange) {
         let policy = format!(
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
@@ -176,8 +164,7 @@ impl Page {
         let html = HOLDER
             .replace("SANDBOX", SANDBOX)
             .replace("ADDRESS", &self.address);
-        let policy = [("Content-Security-Policy", policy.as_str())];
-        web::reply(exchange, 200, HTML, html.as_bytes(), &policy);
+        web::reply(exchange.under(policy), 200, HTML, html.as_bytes(), &[]);
     }
 
     fn named(&self, path: &str) -> String {
@@ -190,6 +177,18 @@ impl Page {
 }
 
 impl Site for Page {
+    fn policy(&self) -> Option<String> {
+        let Self {
+            origin,
+            holder,
+            framed_by,
+            ..
+        } = self;
+        Some(format!(
+            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
+        ))
+    }
+
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
         let request = asked.request;
         let outlives_the_page = request.only("Service-Worker").is_some();
@@ -203,11 +202,7 @@ impl Site for Page {
                 web::not_found(exchange)
             };
         }
-        let policy = self.policy();
-        let headers = [
-            ("Content-Security-Policy", policy.as_str()),
-            ("X-DNS-Prefetch-Control", "off"),
-        ];
+        let headers = [("X-DNS-Prefetch-Control", "off")];
         if asked.path == MODEL_SCRIPT {
             let kind = kind(MODEL_SCRIPT);
             return web::reply(exchange, 200, kind, MODEL.as_bytes(), &headers);
@@ -221,6 +216,11 @@ impl Site for Page {
                 .flatten()
         };
         let file = self.named(asked.path);
+        if shown && inside(&file) && self.files.join(&file).join(INDEX).is_file() {
+            let names: Vec<String> = file.split('/').map(escape).collect();
+            let place = format!("/{}/", names.join("/"));
+            return web::reply(exchange, 308, HTML, &[], &[("Location", &place)]);
+        }
         match read(&file) {
             Some(_) if shown && is_model(&file) => {
                 web::reply(exchange, 200, HTML, MODEL_VIEWER.as_bytes(), &headers);

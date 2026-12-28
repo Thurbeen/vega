@@ -3,6 +3,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -155,6 +156,10 @@ fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
 }
 
 impl Site for Desk {
+    fn policy(&self) -> Option<String> {
+        None
+    }
+
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
         let mut parts = asked.path.splitn(3, '/');
         let (Some("s"), Some(token), Some(route)) = (parts.next(), parts.next(), parts.next())
@@ -201,8 +206,7 @@ impl Desk {
         let policy = format!(
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pictures}; frame-src {FRAMES}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         );
-        let more = [("Content-Security-Policy", policy.as_str())];
-        reply(exchange, 200, kind, body.as_bytes(), &more);
+        reply(exchange.under(policy), 200, kind, body.as_bytes(), &[]);
     }
 
     fn document(&self, exchange: Exchange, key: &str) {
@@ -313,13 +317,13 @@ fn held_open(exchange: Exchange, asked: &Asked<'_>, url: &str) -> io::Result<()>
     let chunked = asked.request.modern;
     let mut out = start_events(exchange, chunked)?;
     frame(&mut out, chunked, &event(url))?;
-    out.set_read_timeout(Some(TICK))?;
+    out.set_nonblocking(true)?;
     let mut ignored = [0; 64];
     while !asked.closed.load(Ordering::SeqCst) {
         match out.read(&mut ignored) {
             Ok(0) => return Ok(()),
             Ok(_) => {}
-            Err(why) if http::waits(&why) => {}
+            Err(why) if http::waits(&why) => thread::sleep(TICK),
             Err(why) => return Err(why),
         }
     }

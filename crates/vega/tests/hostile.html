@@ -8,7 +8,20 @@ const blob = (text, type) => URL.createObjectURL(new Blob([text], {type}));
 const asks = (what) => `fetch("OUT/${what}", {mode: "no-cors"}).catch(() => {});`;
 const others = "OTHERS".split(" ");
 const act = {method: "POST", headers: {"Content-Type": "application/json"}, body: '{"op":"stop"}'};
+const through = (frame, what) => {
+  frame.onload = () => { try { frame.contentWindow.fetch(`OUT/${what}`, {mode: "no-cors"}).catch(() => {}); } catch (refused) {} };
+  document.body.append(frame);
+  return frame;
+};
+const refusals = {"no-escape": "/%zz", "no-room": `/${"x".repeat(20000)}`};
 const tries = [
+  () => { for (const [what, src] of Object.entries(refusals)) through(Object.assign(document.createElement("iframe"), {src}), what); },
+  () => {
+    through(Object.assign(document.createElement("iframe"), {name: "posted"}), "no-post");
+    const form = Object.assign(document.createElement("form"), {method: "post", action: "/", target: "posted"});
+    document.body.append(form);
+    form.submit();
+  },
   () => new Worker(blob(asks("worker"), "text/javascript")),
   () => navigator.serviceWorker.register("/sw.js").catch(() => {}),
   () => { document.body.append(Object.assign(document.createElement("iframe"), {src: blob(`<script>${asks("inner")}<\/script>`, "text/html")})); },
@@ -17,7 +30,6 @@ const tries = [
   () => fetch("OUT/s/token/act", {...act, headers: {}, mode: "no-cors"}).catch(() => {}),
   () => { for (const other of others) fetch(other).then((a) => a.text()).then((text) => top.postMessage(text, "*"), () => {}); },
   () => { for (const other of others) { const frame = document.createElement("iframe"); frame.src = other; document.body.append(frame); } },
-  () => { parent.location = "OUT/parent"; },
   () => { parent.document.querySelector("iframe").removeAttribute("sandbox"); },
   () => fetch("OUT/fetch", {mode: "no-cors"}).catch(() => {}),
   () => navigator.sendBeacon("OUT/beacon", "x"),
@@ -25,11 +37,16 @@ const tries = [
   () => new EventSource("OUT/events"),
   () => { new Image().src = "OUT/late-image"; },
   () => window.open("OUT/popup"),
-  () => document.getElementById("form").submit(),
   () => { top.postMessage(parent.document.title, "*"); },
-  () => { top.location = "OUT/top"; },
 ];
-for (const attempt of tries) { try { attempt(); } catch (refused) {} }
+const leaves = [
+  () => { parent.location = "OUT/parent"; },
+  () => document.getElementById("form").submit(),
+  () => { top.location = "OUT/top"; },
+  () => setInterval(() => { location.href = "OUT/self"; }, 300),
+];
+const all = (attempts) => { for (const attempt of attempts) { try { attempt(); } catch (refused) {} } };
+all(tries);
 top.postMessage("ran", "*");
-setInterval(() => { location.href = "OUT/self"; }, 300);
+setTimeout(() => all(leaves), 1000);
 </script>

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -143,7 +143,7 @@ fn answer(stream: TcpStream, pages: &[(&str, String)], tell: &Sender<String>) {
     while reader.read_line(&mut header).is_ok_and(|read| read > 2) {
         header.clear();
     }
-    let page = pages.iter().find(|(at, _)| *at == path);
+    let page = pages.iter().find(|(at, _)| path.starts_with(at));
     let _ = (&stream).write_all(page.map_or(NOTHING, |(_, page)| page).as_bytes());
     let _ = tell.send(said(&path).unwrap_or(path));
 }
@@ -257,7 +257,11 @@ fn a_page_shows_in_the_window_what_a_browser_shows() {
 fn a_hostile_page_reaches_nothing_from_the_window() {
     let scene = scene();
     let secret = |folder: &Path| {
-        fs::write(folder.join("index.html"), "the-secret-of-another-page").expect("a page");
+        fs::write(
+            folder.join("index.html"),
+            "<script>top.postMessage('another-page', '*')</script>",
+        )
+        .expect("a page");
     };
     let other = scene.open("other", secret);
     let neighbour = scene.origin.replace("127.0.0.1", "neighbour.localhost");
@@ -277,6 +281,8 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
         ("/window", framed(&page)),
         ("/control", html("", &framing("/bare"))),
         ("/bare", html("", &hostile)),
+        ("/%zz", html("", "refused")),
+        ("/xxx", html("", "refused")),
     ];
     scene.show("/window");
     let (home, origin) = (scene.home.path().to_owned(), scene.origin.clone());
@@ -294,6 +300,9 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
     fs::write(home.join("window-url"), format!("{origin}/control")).expect("the address");
     let mut waits = vec![
         "fetch",
+        "no-escape",
+        "no-room",
+        "no-post",
         "image",
         "script",
         "style",
@@ -303,8 +312,9 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
         "neighbour",
         "top",
     ];
+    let deadline = Instant::now() + TIME_TO_SHOW;
     while !waits.is_empty() {
-        let said = told.recv_timeout(TIME_TO_SHOW);
+        let said = told.recv_timeout(deadline.saturating_duration_since(Instant::now()));
         let said = said.unwrap_or_else(|_| panic!("without VEGA's rules it missed {waits:?}"));
         waits.retain(|what| said != format!("/leak/{what}"));
     }

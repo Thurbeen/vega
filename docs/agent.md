@@ -142,9 +142,13 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 - A file on its own opens too: video, sound, pictures and PDF in the viewer of
   the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
 - A page reaches only its own folder: not the network, not another page, not the
-  window, not VEGA's address. It cannot open a window or leave its frame. No
-  header stops WebRTC: `vega-window` turns it off, but in a browser that has it a
-  page can still send packets to a server it names.
+  window, not VEGA's address. It cannot open a window or leave its frame. Two
+  things no header stops. A page can make the browser look up a host name or open
+  a connection to it, with nothing sent over it: the name itself can carry a few
+  words out. And WebRTC: `vega-window` turns it off, but in a browser that has it
+  a page can still send packets to a server it names.
+- Chromium shows no PDF inside a sandboxed page, so a PDF opens in `vega-window`
+  on Linux and not in a page seen with Chromium.
 - On Linux the web view has no WebGPU, and video needs the codecs of GStreamer:
   `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` on Debian and Ubuntu.
 - A worker on another host has no file here: VEGA says so and links the views

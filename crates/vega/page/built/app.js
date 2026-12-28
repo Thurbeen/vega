@@ -63,9 +63,12 @@
   async function planNow(key) {
     return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
-  function openPage(key, shown2) {
+  function openPage(key, shown2, refused) {
     const held = new EventSource(`page/${key}`);
     held.onmessage = (event) => shown2(event.data);
+    held.onerror = () => {
+      if (held.readyState === EventSource.CLOSED) refused();
+    };
     return () => held.close();
   }
   function follow(seen, lost) {
@@ -596,7 +599,7 @@
       closePage();
       closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, (address) => {
         frame.src = current ? `${address}#${current}` : address;
-      });
+      }, () => shell2.tell("VEGA cannot open this page. Close it and open it again."));
       const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy2.summary && ` r${copy2.revision}: ${copy2.summary}`);
       place.replaceChildren(frame, h("div", { class: "over" }), about);
     }

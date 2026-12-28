@@ -257,6 +257,75 @@ fn an_open_page_runs_with_no_way_out_and_its_port_closes_with_it() {
 }
 
 #[test]
+fn every_answer_of_a_page_carries_its_rules() {
+    let pages = pages_of(&[("site/index.html", "<p>page</p>")], "site");
+    let page = pages.open();
+    let long = "x".repeat(20 << 10);
+    for (path, headers, status) in [
+        ("", SHOWN, 200),
+        ("absent.txt", "", 404),
+        ("%zz", "", 400),
+        (long.as_str(), "", 431),
+        ("", "Transfer-Encoding: chunked\r\n", 411),
+        ("", "Content-Length: 99999999\r\n", 413),
+        ("", "Service-Worker: script\r\n", 404),
+        ("", "Range: bytes=99-\r\n", 416),
+    ] {
+        let (got, head, _) = ask(&format!("{}{path}", page.page()), headers);
+        assert_eq!(got, status, "{headers}{}", path.get(..9).unwrap_or(path));
+        assert!(
+            head.contains("Content-Security-Policy: sandbox allow-scripts"),
+            "{head}"
+        );
+    }
+}
+
+#[test]
+fn a_reader_who_pauses_gets_every_byte_and_one_whose_page_closes_is_let_go() {
+    let film: String = (0..2_000_000)
+        .map(|n| char::from(b'a' + (n % 23) as u8))
+        .collect();
+    let film = film.repeat(4);
+    let files = [
+        ("site/index.html", "<p>page</p>"),
+        ("site/film.mp4", film.as_str()),
+    ];
+    let pages = pages_of(&files, "site");
+    pages.keep().expect("kept");
+    let worker = task(&pages.scene, "exporter");
+    let copy = pages.store.find(&worker, worker.artifacts()[0]);
+    let copy = copy.expect("a name").expect("a copy");
+    let hurried = Limits {
+        patience: Duration::from_millis(200),
+        ..Limits::default()
+    };
+    let server = pages::serve(pages.scene.home("pages"), FRAME, hurried).expect("a server");
+    let page = server.open(&copy).expect("an address");
+    let start = || {
+        let host = page
+            .page()
+            .trim_start_matches("http://")
+            .trim_end_matches('/')
+            .to_owned();
+        let port = host.rsplit(':').next().expect("a port");
+        let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("it is served");
+        stream.set_read_timeout(Some(PATIENCE)).expect("a timeout");
+        write!(stream, "GET /film.mp4 HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("asked");
+        thread::sleep(Duration::from_secs(1));
+        stream
+    };
+    let mut all = Vec::new();
+    start().read_to_end(&mut all).expect("the film");
+    assert!(all.ends_with(film.as_bytes()), "bytes are missing");
+
+    let mut left = start();
+    drop(page);
+    let mut some = Vec::new();
+    let _ = left.read_to_end(&mut some);
+    assert!(some.len() < film.len(), "a closed page went on");
+}
+
+#[test]
 fn a_part_of_a_file_is_served_as_asked() {
     let files = [
         ("site/index.html", "<p>page</p>"),
@@ -326,6 +395,11 @@ fn a_route_of_an_app_gives_its_index_and_a_missing_file_does_not() {
         (status, String::from_utf8(body).expect("text"))
     };
     let app = (200, "the app".to_owned());
+    let (moved, head, _) = ask(&format!("{}docs", page.page()), SHOWN);
+    assert!(
+        moved == 308 && head.contains("Location: /docs/\r\n"),
+        "{head}"
+    );
     for route in ["", "route/one", "route/../../x", ".hidden"] {
         assert_eq!(body(route, SHOWN), app, "{route}");
     }
