@@ -4,7 +4,6 @@ import { act } from "./server.ts";
 import type { Part, Setup } from "./types.ts";
 
 const VEGA_ON_THIS_MACHINE = /^http:\/\/127\.0\.0\.1:\d+\//;
-const WORDS_AFTER_A_COMMAND = / \([^()]*\)$/;
 
 const NAMES: Record<string, string> = {
   agent: "Claude Code, the agent",
@@ -17,6 +16,8 @@ const NAMES: Record<string, string> = {
   "sign-in": "Sign in to Claude Code",
 };
 
+const NO_ANSWER = "VEGA does not answer. This page waits for it.";
+
 let told = "";
 
 function name(one: Part): string {
@@ -24,7 +25,14 @@ function name(one: Part): string {
 }
 
 function press(label: string): HTMLButtonElement {
-  return button("go-send", () => void act({ op: "install" }).then(tell), label);
+  return button("go-send", () => {
+    tell("");
+    void act({ op: "install" }).then(tell);
+  }, label);
+}
+
+export function lost(): void {
+  tell(NO_ANSWER);
 }
 
 function tell(why: string): void {
@@ -47,9 +55,10 @@ function row(one: Part, { step, doing }: Setup, said: boolean): HTMLElement {
 function shown(setup: Setup): (Node | string | false)[] {
   const { step, part: named, why } = setup;
   if (step === "ask") {
+    const asRoot = setup.parts.some((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
     return [
       h("h1", {}, "VEGA needs a few things first"),
-      h("p", {}, "It installs them in your home folder. What you already have stays as it is."),
+      h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
       list(setup),
       press("Set up"),
     ];
@@ -61,8 +70,8 @@ function shown(setup: Setup): (Node | string | false)[] {
     return [
       h("h1", {}, name(named)),
       h("p", {}, named.detail),
-      code(named.command.replace(WORDS_AFTER_A_COMMAND, "")),
-      h("p", { class: "dim" }, "Run it in a terminal. This page goes on by itself once it is done."),
+      named.run ? code(named.run) : h("p", {}, named.command),
+      h("p", { class: "dim" }, `${named.run ? "Run it in a terminal. " : ""}This page goes on by itself once it is done.`),
     ];
   }
   if (step === "failed") {
@@ -79,6 +88,6 @@ function shown(setup: Setup): (Node | string | false)[] {
 export function drawSetup(setup: Setup): void {
   document.body.dataset.mode = "setup";
   if (setup.next && VEGA_ON_THIS_MACHINE.test(setup.next)) return location.replace(setup.next);
-  if (told && setup.step !== "ask" && setup.step !== "failed") told = "";
+  if (told === NO_ANSWER) tell("");
   redraw(part("setup"), setup, () => [h("div", {}, ...shown(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
 }

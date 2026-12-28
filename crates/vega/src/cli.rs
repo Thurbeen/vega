@@ -28,6 +28,7 @@ struct Asked {
     yes: bool,
     json: bool,
     for_window: bool,
+    only: Option<BTreeSet<String>>,
     words: Vec<String>,
 }
 
@@ -73,6 +74,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "task" => asked.task = Some(value()?),
             "yes" => asked.yes = true,
             "json" => asked.json = true,
+            "only" => asked.only = Some(value()?.split(',').map(str::to_owned).collect()),
             "for-window" => asked.for_window = true,
             "quiet" | "still" => return Err(went(arg)),
             _ => return Err(format!("unknown option: {arg}")),
@@ -109,7 +111,7 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
     match command {
         Some("version") => Ok(format!("vega {}", version())),
         Some("serve") => serve(task()?, asked),
-        Some("start") => start(&task()?, asked.for_window, args),
+        Some("start") => start(&task()?, asked.for_window, args, supplies),
         Some("setup") => set_up(&task()?, &asked, args, supplies),
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
@@ -201,9 +203,14 @@ fn serve(task: String, asked: Asked) -> Result<String, String> {
     })
 }
 
-fn start(task: &str, for_window: bool, args: &[String]) -> Result<String, String> {
+fn start(
+    task: &str,
+    for_window: bool,
+    args: &[String],
+    supplies: &Supplies,
+) -> Result<String, String> {
     with_home_programs(args)?;
-    first::run(client()?, task, home(task)?, for_window)
+    first::run(client()?, task, home(task)?, for_window, supplies.wake_wait)
 }
 
 fn programs(home: &Home) -> Programs {
@@ -249,12 +256,6 @@ fn with_home_programs(_args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn its_turn(home: &Home) -> Result<std::fs::File, String> {
-    let file = std::fs::File::create(home.dir.join("setup.lock")).map_err(|why| why.to_string())?;
-    file.lock().map_err(|why| why.to_string())?;
-    Ok(file)
-}
-
 fn set_up(
     task: &str,
     asked: &Asked,
@@ -272,8 +273,9 @@ fn set_up(
         programs: programs(&home),
         supplies,
         json: asked.json,
+        only: asked.only.clone(),
+        lock: home.dir.join("setup.lock"),
     };
-    let _turn = asked.yes.then(|| its_turn(&home)).transpose()?;
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
     let mode = if asked.yes {
         Mode::Yes

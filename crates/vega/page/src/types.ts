@@ -130,6 +130,7 @@ export interface Part {
   state: "ok" | "missing";
   detail: string;
   command: string;
+  run: string;
   by: "vega" | "you";
   needed: boolean;
 }

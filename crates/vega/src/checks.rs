@@ -46,6 +46,7 @@ pub struct Check {
     pub title: String,
     pub detail: String,
     pub command: String,
+    pub run: String,
     pub ok: bool,
     pub can_fix: bool,
     pub comes_later: bool,
@@ -81,11 +82,16 @@ fn check(gap: Gap, title: &str, ok: bool, detail: String, command: &str) -> Chec
         title: title.to_owned(),
         detail: clean(&detail),
         command: command.to_owned(),
+        run: String::new(),
         ok,
         can_fix: false,
         comes_later: false,
         needed: true,
     }
+}
+
+fn without_words(command: &str) -> String {
+    command.trim_end_matches(" (run it yourself)").to_owned()
 }
 
 fn shown(config: &Path) -> String {
@@ -130,6 +136,9 @@ fn system(programs: &Programs) -> Check {
         } else {
             lines.join(" && ")
         };
+        if !lines.is_empty() {
+            system.run.clone_from(&system.command);
+        }
     }
     system
 }
@@ -233,6 +242,7 @@ fn tools(programs: &Programs) -> Check {
         tools.command =
             "export PATH=\"$HOME/.local/bin:$PATH\" (run it, and add it at the end of your shell's profile)"
                 .to_owned();
+        tools.run = "export PATH=\"$HOME/.local/bin:$PATH\"".to_owned();
     }
     tools
 }
@@ -271,6 +281,7 @@ pub fn look(
                 "VEGA needs Fleet {FLEET_FROM} or newer. {} is installed, and updating it is yours to do: your workers run on it.",
                 fleet.detail
             );
+            fleet.run = without_words(INSTALL_FLEET);
         } else if number.is_some() && !fleet.ok {
             fleet.detail = format!("VEGA works with Fleet 3. {} is installed.", fleet.detail);
         } else if !fleet.ok {
@@ -279,12 +290,14 @@ pub fn look(
         }
     }
     let has_fleet = fleet.ok;
+    let mut brings_node = false;
     let keeps_fleet = !fleet.ok && !fleet.can_fix;
     checks.push(fleet);
     if managed {
         let mut tools = tools(programs);
         tools.comes_later = tools.can_fix && keeps_fleet;
         tools.can_fix &= !keeps_fleet;
+        brings_node = tools.can_fix || tools.comes_later;
         checks.push(tools);
     }
 
@@ -321,6 +334,7 @@ pub fn look(
         Err(why) => {
             store.detail = clean(&format!("Fleet could not read the store: {why}"));
             store.command = "fleet doctor (run it yourself)".to_owned();
+            store.run = "fleet doctor".to_owned();
         }
     }
     let has_store = store.ok;
@@ -360,8 +374,8 @@ pub fn look(
     checks.insert(agent_at, agent);
 
     if let Some(claude) = programs.find(CLAUDE.agent) {
-        checks.push(adapter(programs, &claude));
-    } else if managed {
+        checks.push(adapter(programs, &claude, brings_node));
+    } else if managed && adapter_version(programs).is_none_or(|found| found < CLAUDE.tested) {
         let mut adapter = check(
             Gap::Adapter,
             "Its adapter",
@@ -393,6 +407,7 @@ pub fn look(
                     "{name} is not signed in. Sign-in stays with its own command; VEGA never sees the secret."
                 );
                 sign_in.command = format!("{login} (run it yourself in another terminal)");
+                sign_in.run = login.to_owned();
             }
         }
         None => {
@@ -476,11 +491,16 @@ pub fn look(
     }
 }
 
+fn adapter_version(programs: &Programs) -> Option<Version> {
+    let start = CLAUDE.find(programs)?;
+    Version::of(&mut start.command())
+}
+
 fn install_adapter() -> String {
     format!("npm ci of {} in VEGA's own folder", CLAUDE.wanted())
 }
 
-fn adapter(programs: &Programs, claude: &Path) -> Check {
+fn adapter(programs: &Programs, claude: &Path, brings_node: bool) -> Check {
     let mut found = check(
         Gap::Adapter,
         "Its adapter",
@@ -500,7 +520,10 @@ fn adapter(programs: &Programs, claude: &Path) -> Check {
             "VEGA talks to Claude through an adapter that runs on Node {} or newer. {has}.",
             NODE.0
         );
-        found.command = "Node's own installer (run it yourself)".to_owned();
+        found.comes_later = brings_node;
+        if !brings_node {
+            found.command = "Node's own installer (run it yourself)".to_owned();
+        }
         return found;
     }
     let runs = Version::of(&mut Command::new(claude));
@@ -510,11 +533,10 @@ fn adapter(programs: &Programs, claude: &Path) -> Check {
             CLAUDE.agent_from
         );
         found.command = "claude update (run it yourself in another terminal)".to_owned();
+        found.run = "claude update".to_owned();
         return found;
     }
-    let version = CLAUDE
-        .find(programs)
-        .and_then(|start| Version::of(&mut start.command()));
+    let version = adapter_version(programs);
     found.ok = version.is_some_and(|version| version >= CLAUDE.tested);
     found.can_fix = !found.ok && programs.find("npm").is_some();
     found.detail = match version {

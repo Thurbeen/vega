@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
@@ -89,15 +90,13 @@ fn start(task: &str) -> Result<(), String> {
 }
 
 fn explain(window: &WebviewWindow, why: &str) {
-    if let Ok(mut page) = window.url()
-        && !is_vega(&page)
-    {
+    if let Ok(mut page) = window.url() {
         page.set_fragment(Some(&why.replace('%', "%25")));
         let _ = window.navigate(page);
     }
 }
 
-fn follow(window: &WebviewWindow, file: &Path) {
+fn follow(window: &WebviewWindow, file: &Path, trouble: &Receiver<String>) {
     let mut shown = None;
     loop {
         let written = std::fs::read_to_string(file).ok();
@@ -106,6 +105,9 @@ fn follow(window: &WebviewWindow, file: &Path) {
         {
             let _ = window.navigate(url);
             shown = written;
+        }
+        if let (None, Ok(why)) = (&shown, trouble.try_recv()) {
+            explain(window, &why);
         }
         thread::sleep(LOOK_AGAIN);
     }
@@ -145,15 +147,13 @@ fn run(task: String, file: PathBuf) -> tauri::Result<()> {
                 })
                 .build()?;
             without_webrtc(&window)?;
-            if address(&file).is_none() {
-                let window = window.clone();
-                thread::spawn(move || {
-                    if let Err(why) = start(&task) {
-                        explain(&window, &why);
-                    }
-                });
-            }
-            thread::spawn(move || follow(&window, &file));
+            let (tell, trouble) = mpsc::channel();
+            thread::spawn(move || {
+                if let Err(why) = start(&task) {
+                    let _ = tell.send(why);
+                }
+            });
+            thread::spawn(move || follow(&window, &file, &trouble));
             Ok(())
         })
         .run(tauri::generate_context!())

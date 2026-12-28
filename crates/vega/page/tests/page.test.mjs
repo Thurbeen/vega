@@ -83,7 +83,11 @@ async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
     assert.fail(`${what}; VEGA was told ${JSON.stringify(acts)}`);
   };
   const told = (op, times = 1) => until(`${op} ×${times}`, () => acts.filter((act) => act.op === op)[times - 1]);
-  return { page, acts, show, told, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  const stop = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { page, acts, show, told, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 const several = {
@@ -576,7 +580,7 @@ test("a question about a worker's own page outlives a new revision", async (t) =
   assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
 });
 
-const part = (name, title, state, by, more = {}) => ({ part: name, title, state, by, detail: `${title} detail`, command: `${title} command`, needed: true, ...more });
+const part = (name, title, state, by, more = {}) => ({ part: name, title, state, by, detail: `${title} detail`, command: `${title} command`, run: "", needed: true, ...more });
 const setup = (step, more = {}) => ({
   setup: {
     step, doing: null, part: null, why: "", next: null,
@@ -601,7 +605,7 @@ test("a new person sees what is missing and presses once", async (t) => {
 
 test("what only the person can do is one sentence and a command to copy", async (t) => {
   const sudo = "sudo apt-get install -y tmux";
-  const { page } = await vega(t, setup("person", { part: part("system", "System packages", "missing", "you", { command: sudo }) }));
+  const { page } = await vega(t, setup("person", { part: part("system", "System packages", "missing", "you", { run: sudo }) }));
   await page.getByText("System packages detail").waitFor();
   assert.equal(await page.locator("#setup .code").textContent(), `${sudo}Copy`);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -609,10 +613,16 @@ test("what only the person can do is one sentence and a command to copy", async 
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), sudo);
 });
 
-test("words about a command are not copied with it", async (t) => {
-  const { page } = await vega(t, setup("person", { part: part("sign-in", "Its sign-in", "missing", "you", { command: "claude auth login (run it yourself in another terminal)" }) }));
-  await page.locator("#setup .code").waitFor();
-  assert.equal(await page.locator("#setup .code").textContent(), "claude auth loginCopy");
+test("words that are no command are not offered to copy", async (t) => {
+  const { page } = await vega(t, setup("person", { part: part("sign-in", "Its sign-in", "missing", "you", { command: "Node's own installer (run it yourself)" }) }));
+  await page.getByText("Node's own installer").waitFor();
+  assert.equal(await page.locator("#setup .code").count(), 0);
+});
+
+test("a first screen that ended says so on the page", async (t) => {
+  const { page, stop } = await vega(t, setup("ask"));
+  stop();
+  await page.getByText("VEGA does not answer").waitFor();
 });
 
 test("a failure says why and offers to try again", async (t) => {

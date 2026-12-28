@@ -49,7 +49,7 @@ fn fleet_that_wakes(machine: &Machine, next: &str) {
     write(
         &fleet,
         &format!(
-            "#!/bin/sh\ncase \" $* \" in\n*\" service start \"*) echo service >>{home}/woke; exit 0 ;;\n*\" version --json \"*) [ -f {home}/woke ] && echo '{{\"manager\":{{\"held\":true}}}}' && exit 0 ;;\n*\" attach vega --wake \"*) echo attach >>{home}/woke; echo {next} >{home}/.config/vega/window-url; exit 0 ;;\nesac\nexec {real} \"$@\"\n",
+            "#!/bin/sh\ncase \" $* \" in\n*\" service start \"*) [ -f {home}/no-service ] && exit 3; echo service >>{home}/woke; exit 0 ;;\n*\" up \"*) echo up >>{home}/woke; exit 0 ;;\n*\" version --json \"*) [ -f {home}/woke ] && echo '{{\"manager\":{{\"held\":true}}}}' && exit 0 ;;\n*\" attach vega --wake \"*) [ -f {home}/no-wake ] && exit 3; echo attach >>{home}/woke; echo {next} >{home}/.config/vega/window-url; exit 0 ;;\nesac\nexec {real} \"$@\"\n",
             home = home.display(),
             real = fleet_bin().to_string_lossy(),
         ),
@@ -174,12 +174,8 @@ fn two_setups_never_install_at_the_same_time() {
 #[test]
 fn a_vega_that_is_there_is_woken_without_a_question() {
     let machine = Machine::new();
-    machine.setup(&["--yes", "--json"]);
     let next = a_running_vega();
-    fleet_that_wakes(&machine, &next);
-    let fleet = machine.home().join(".local/bin/fleet");
-    fs::remove_file(&fleet).expect("the linked Fleet");
-    symlink(machine.dir.path().join("fleet.sh"), &fleet).expect("the Fleet");
+    vega_that_is_set_up(&machine, &next);
     let first = First::on(&machine);
     assert_eq!(first.until("open")["next"], next);
     let woke = fs::read_to_string(machine.home().join("woke")).expect("Fleet was asked");
@@ -216,4 +212,110 @@ fn a_missing_system_package_is_shown_as_its_command_and_setup_goes_on_after_it()
     soon("the rest of the setup", || {
         (first.until("person")["part"]["part"] == "sign-in").then_some(())
     });
+}
+
+fn vega_that_is_set_up(machine: &Machine, next: &str) {
+    machine.setup(&["--yes", "--json"]);
+    fleet_that_wakes(machine, next);
+    let fleet = machine.home().join(".local/bin/fleet");
+    fs::remove_file(&fleet).expect("the linked Fleet");
+    symlink(machine.dir.path().join("fleet.sh"), &fleet).expect("the Fleet");
+}
+
+fn offered(setup: &Value) -> Vec<&str> {
+    let parts = setup["parts"].as_array().expect("the parts");
+    let by_vega = parts
+        .iter()
+        .filter(|part| part["state"] == "missing" && part["by"] == "vega");
+    by_vega.filter_map(|part| part["part"].as_str()).collect()
+}
+
+#[test]
+fn trying_again_after_a_vega_that_did_not_wake_asks_before_it_installs() {
+    let machine = Machine::new();
+    vega_that_is_set_up(&machine, &a_running_vega());
+    write(&machine.home().join("no-wake"), "");
+    fs::remove_file(machine.home().join(".local/bin/claude")).expect("claude is gone");
+    let first = First::on(&machine);
+    first.until("failed");
+    assert_eq!(first.act("install"), 204);
+    let asks = first.until("ask");
+    assert_eq!(offered(&asks), ["agent"]);
+    assert_eq!(machine.times("claude-ran"), 1, "nothing came back unasked");
+}
+
+#[test]
+fn a_claude_without_node_is_offered_its_adapter_in_the_same_list() {
+    let machine = Machine::new();
+    fs::create_dir_all(machine.home().join(".local/bin")).expect("the folder");
+    let installed = machine
+        .command("bash")
+        .arg(machine.dir.path().join("claude.sh"))
+        .status()
+        .expect("claude is installed");
+    assert!(installed.success());
+    let first = First::on(&machine);
+    let asks = first.until("ask");
+    let all = ["fleet", "tools", "store", "adapter", "forge", "vega"];
+    assert_eq!(offered(&asks), all, "{asks}");
+}
+
+#[test]
+fn a_yes_covers_only_the_parts_that_were_shown() {
+    let machine = Machine::new();
+    let ran = machine.setup(&["--yes", "--json", "--only", "agent"]);
+    assert_eq!(ran.of("doing"), ["agent"], "{}", ran.said);
+}
+
+#[test]
+fn a_second_window_takes_the_first_screen_over_when_the_first_one_closes() {
+    let machine = Machine::new();
+    let mut one = First::of_a_window(&machine);
+    one.until("ask");
+    let before = one.url();
+    let mut two = First::of_a_window(&machine);
+    thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(two.child.try_wait().expect("it is followed"), None);
+    assert_eq!(two.url(), before, "one first screen at a time");
+    drop(one.child.stdin.take());
+    soon("the first one's end", || {
+        one.child.try_wait().expect("followed")
+    });
+    two.until("ask");
+    assert_ne!(two.url(), before);
+}
+
+#[test]
+fn fleet_is_kept_running_where_no_service_does() {
+    let machine = Machine::new();
+    let next = a_running_vega();
+    vega_that_is_set_up(&machine, &next);
+    write(&machine.home().join("no-service"), "");
+    let first = First::on(&machine);
+    assert_eq!(first.until("open")["next"], next);
+    let woke = fs::read_to_string(machine.home().join("woke")).expect("Fleet was asked");
+    assert!(woke.contains("up\n"), "{woke}");
+}
+
+#[test]
+fn a_window_closed_during_an_install_lets_that_part_end_and_starts_no_other() {
+    let machine = Machine::new();
+    let slow =
+        "#!/bin/bash\necho began >>\"$HOME/began\"\nsleep 1\necho ran >>\"$HOME/claude-ran\"\n";
+    write(&machine.dir.path().join("claude.sh"), slow);
+    let mut first = First::of_a_window(&machine);
+    first.until("ask");
+    first.act("install");
+    soon("the install", || {
+        (machine.times("began") == 1).then_some(())
+    });
+    drop(first.child.stdin.take());
+    soon("its end", || {
+        first.child.try_wait().expect("it is followed")
+    });
+    soon("the end of that part", || {
+        (machine.times("claude-ran") == 1).then_some(())
+    });
+    thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(machine.times("thurstack-ran"), 0);
 }

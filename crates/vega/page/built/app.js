@@ -69,7 +69,7 @@
   async function planNow(key) {
     return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
-  function follow(seen, lost) {
+  function follow(seen, lost2) {
     let state2 = null;
     const events = new EventSource("events");
     events.onmessage = (event) => {
@@ -77,7 +77,7 @@
       state2 = { ...rest, log: [...state2?.log.slice(0, from2) ?? [], ...log] };
       seen(state2);
     };
-    events.onerror = lost;
+    events.onerror = lost2;
   }
 
   // src/ask.ts
@@ -977,7 +977,6 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
 
   // src/setup.ts
   var VEGA_ON_THIS_MACHINE = /^http:\/\/127\.0\.0\.1:\d+\//;
-  var WORDS_AFTER_A_COMMAND = / \([^()]*\)$/;
   var NAMES = {
     agent: "Claude Code, the agent",
     fleet: "Fleet, which runs the workers",
@@ -988,12 +987,19 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     vega: "VEGA itself, a Task in Fleet",
     "sign-in": "Sign in to Claude Code"
   };
+  var NO_ANSWER = "VEGA does not answer. This page waits for it.";
   var told = "";
   function name2(one) {
     return NAMES[one.part] ?? one.title;
   }
   function press(label) {
-    return button("go-send", () => void act({ op: "install" }).then(tell), label);
+    return button("go-send", () => {
+      tell("");
+      void act({ op: "install" }).then(tell);
+    }, label);
+  }
+  function lost() {
+    tell(NO_ANSWER);
   }
   function tell(why) {
     told = why;
@@ -1012,9 +1018,10 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
   function shown(setup) {
     const { step, part: named, why } = setup;
     if (step === "ask") {
+      const asRoot = setup.parts.some((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
       return [
         h("h1", {}, "VEGA needs a few things first"),
-        h("p", {}, "It installs them in your home folder. What you already have stays as it is."),
+        h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
         list(setup),
         press("Set up")
       ];
@@ -1026,8 +1033,8 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       return [
         h("h1", {}, name2(named)),
         h("p", {}, named.detail),
-        code(named.command.replace(WORDS_AFTER_A_COMMAND, "")),
-        h("p", { class: "dim" }, "Run it in a terminal. This page goes on by itself once it is done.")
+        named.run ? code(named.run) : h("p", {}, named.command),
+        h("p", { class: "dim" }, `${named.run ? "Run it in a terminal. " : ""}This page goes on by itself once it is done.`)
       ];
     }
     if (step === "failed") {
@@ -1043,7 +1050,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
   function drawSetup(setup) {
     document.body.dataset.mode = "setup";
     if (setup.next && VEGA_ON_THIS_MACHINE.test(setup.next)) return location.replace(setup.next);
-    if (told && setup.step !== "ask" && setup.step !== "failed") told = "";
+    if (told === NO_ANSWER) tell("");
     redraw(part("setup"), setup, () => [h("div", {}, ...shown(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
   }
 
@@ -1392,6 +1399,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       if (first) box.focus();
     },
     () => {
+      if (document.body.dataset.mode === "setup") return lost();
       part("notice").dataset.lost = "yes";
       shell2.tell("VEGA does not answer. This window waits for it.");
     }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -14,8 +15,8 @@ use crate::fleet::Client;
 use crate::home::Home;
 use crate::web::{self, Hub, Limits, Refusal};
 
-const LOOK_AGAIN: Duration = Duration::from_secs(3);
-const WAKE_WAIT: Duration = Duration::from_secs(90);
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
+const TAKE_OVER_WITHIN: Duration = Duration::from_millis(500);
 const WAKE_AGAIN: Duration = Duration::from_millis(500);
 const TIME_TO_FOLLOW: Duration = Duration::from_secs(5);
 const PARTS_THAT_COME_FIRST: [&str; 3] = ["system", "fleet", "tools"];
@@ -58,15 +59,25 @@ struct First {
     home: Home,
     msgs: Sender<Msg>,
     screen: Screen,
-    agreed: bool,
+    agreed: BTreeSet<String>,
     busy: bool,
     stands_still: bool,
+    wake_wait: Duration,
 }
 
-pub fn run(fleet: Client, task: &str, home: Home, for_window: bool) -> Result<String, String> {
+pub fn run(
+    fleet: Client,
+    task: &str,
+    home: Home,
+    for_window: bool,
+    wake_wait: Duration,
+) -> Result<String, String> {
     let address = home.dir.join(ADDRESS_FILE);
-    if let Some(url) = web::address_that_answers(&address) {
-        return Ok(url);
+    while let Some(url) = web::address_that_answers(&address) {
+        if !for_window || !web::is_first_screen(&url) {
+            return Ok(url);
+        }
+        thread::sleep(TAKE_OVER_WITHIN);
     }
     let (msgs, inbox) = mpsc::channel();
     let hub = Arc::new(Hub::default());
@@ -78,9 +89,10 @@ pub fn run(fleet: Client, task: &str, home: Home, for_window: bool) -> Result<St
         home,
         msgs: msgs.clone(),
         screen: Screen::default(),
-        agreed: false,
+        agreed: BTreeSet::new(),
         busy: false,
         stands_still: false,
+        wake_wait,
     };
     hub.show(first.view());
     let mut window = web::open_window(Arc::clone(&hub), act, Limits::default())
@@ -155,8 +167,13 @@ impl First {
         }
         match action {
             Action::Install {} => {
-                self.agreed = true;
-                self.set_up(true);
+                if self.screen.step == Step::Ask {
+                    self.agreed.extend(self.for_vega());
+                    self.set_up(true);
+                } else {
+                    self.set_up(false);
+                    self.screen.step = Step::Starting;
+                }
                 Ok(())
             }
             _ => Err(Refusal {
@@ -164,6 +181,14 @@ impl First {
                 why: "VEGA is not set up yet".to_owned(),
             }),
         }
+    }
+
+    fn for_vega(&self) -> Vec<String> {
+        let parts = self.screen.parts.iter();
+        parts
+            .filter(|part| is(part, "state", "missing") && is(part, "by", "vega"))
+            .filter_map(|part| Some(part["part"].as_str()?.to_owned()))
+            .collect()
     }
 
     fn set_up(&mut self, fix: bool) {
@@ -175,8 +200,9 @@ impl First {
             self.screen.part = None;
         }
         let (task, msgs) = (self.task.clone(), self.msgs.clone());
+        let only = fix.then(|| self.agreed.iter().cloned().collect::<Vec<_>>().join(","));
         thread::spawn(move || {
-            let ended = tell_events(&task, fix, &msgs).unwrap_or_else(|why| why);
+            let ended = tell_events(&task, only.as_deref(), &msgs).unwrap_or_else(|why| why);
             let _ = msgs.send(Msg::Ended(ended));
         });
     }
@@ -239,10 +265,18 @@ impl First {
                 .iter()
                 .any(|name| is(part, "part", name))
         });
+        let all_agreed = missing
+            .iter()
+            .filter(|part| is(part, "by", "vega"))
+            .all(|part| {
+                part["part"]
+                    .as_str()
+                    .is_some_and(|part| self.agreed.contains(part))
+            });
         let for_vega = missing.iter().any(|part| is(part, "by", "vega"));
         if missing.is_empty() {
             self.wake(own);
-        } else if for_vega && !self.agreed {
+        } else if for_vega && !all_agreed {
             self.screen.step = Step::Ask;
         } else if for_vega && first.is_none() && self.stands_still {
             self.fail(why);
@@ -270,8 +304,9 @@ impl First {
             self.msgs.clone(),
         );
         let (address, own) = (self.home.dir.join(ADDRESS_FILE), own.to_owned());
+        let wait = self.wake_wait;
         thread::spawn(move || {
-            let _ = msgs.send(Msg::Woken(wake(&fleet, &task, &address, &own)));
+            let _ = msgs.send(Msg::Woken(wake(&fleet, &task, &address, &own, wait)));
         });
     }
 
@@ -287,11 +322,11 @@ impl First {
     }
 }
 
-fn tell_events(task: &str, fix: bool, msgs: &Sender<Msg>) -> Result<String, String> {
+fn tell_events(task: &str, only: Option<&str>, msgs: &Sender<Msg>) -> Result<String, String> {
     let program = std::env::current_exe().map_err(|why| why.to_string())?;
     let mut child = Command::new(program)
         .args(["setup", "--json", "--task", task])
-        .args(fix.then_some("--yes"))
+        .args(only.into_iter().flat_map(|only| ["--yes", "--only", only]))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -316,16 +351,23 @@ fn tell_events(task: &str, fix: bool, msgs: &Sender<Msg>) -> Result<String, Stri
     Ok(why.trim().to_owned())
 }
 
-fn wake(fleet: &Client, task: &str, address: &Path, own: &str) -> Result<String, String> {
+fn wake(
+    fleet: &Client,
+    task: &str,
+    address: &Path,
+    own: &str,
+    wait: Duration,
+) -> Result<String, String> {
     if !fleet.manager_held() && fleet.start_service().is_err() {
         fleet
             .keep_reconciling()
             .map_err(|why| format!("Fleet could not be started: {why}"))?;
     }
-    let deadline = Instant::now() + WAKE_WAIT;
+    let deadline = Instant::now() + wait;
     loop {
         let asked = fleet.wake(task);
-        let next = web::address_that_answers(address).filter(|url| url != own);
+        let next = web::address_that_answers(address)
+            .filter(|url| url != own && !web::is_first_screen(url));
         if let Some(next) = next {
             return Ok(next);
         }

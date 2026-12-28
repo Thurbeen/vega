@@ -168,7 +168,8 @@ containers. The window itself is not tested in WSL yet. What it needs there:
 ## The window's address
 
 `vega serve` writes its address to `window-url` in VEGA's home, readable by you
-alone, and removes it when it ends. The path holds a random token; without it
+alone, and removes it when it ends. Until VEGA runs, `vega start` does the same
+for the first screen. The path holds a random token; without it
 every address is a 404. A request must name this machine as its host, and an
 action must also come from the same origin.
 
@@ -179,9 +180,10 @@ action must also come from the same origin.
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `ask`, `drop`, `comment`, `leave` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `ask`, `drop`, `comment`, `leave`; on the first screen `install` |
 
-Closing a window stops nothing.
+Closing a window stops nothing in VEGA. The first screen ends with the window
+that started it; another open window takes it over.
 
 ## Plans and pages of workers
 
@@ -369,6 +371,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
+| `vega setup --yes --only PART,PART` | the yes covers only these parts, named as in the JSON list |
 | `vega where` | what `vega serve` would be here |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |

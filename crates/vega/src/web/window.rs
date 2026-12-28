@@ -154,6 +154,23 @@ pub fn address_that_answers(file: &Path) -> Option<String> {
     (&status == b"HTTP/1.1 200").then_some(url)
 }
 
+pub fn is_first_screen(url: &str) -> bool {
+    let state = || {
+        let (host, path) = url.strip_prefix("http://")?.split_once('/')?;
+        let mut stream = TcpStream::connect_timeout(&host.parse().ok()?, ANSWERS_WITHIN).ok()?;
+        stream.set_read_timeout(Some(ANSWERS_WITHIN)).ok()?;
+        write!(
+            stream,
+            "GET /{path}state HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .ok()?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).ok()?;
+        serde_json::from_str::<Value>(answer.split_once("\r\n\r\n")?.1).ok()
+    };
+    state().is_some_and(|state| state["setup"].is_object())
+}
+
 impl Drop for Window {
     fn drop(&mut self) {
         let Some(file) = self.file.take() else {

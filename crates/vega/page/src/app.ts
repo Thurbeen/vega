@@ -4,7 +4,7 @@ import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { drawReview, forget, goTo, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
-import { drawSetup } from "./setup.ts";
+import { drawSetup, lost } from "./setup.ts";
 import { drawTalk, lastWord } from "./talk.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
 
@@ -316,6 +316,7 @@ follow(
     if (first) box.focus();
   },
   () => {
+    if (document.body.dataset.mode === "setup") return lost();
     part("notice").dataset.lost = "yes";
     shell.tell("VEGA does not answer. This window waits for it.");
   },
