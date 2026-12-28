@@ -508,28 +508,34 @@ pub fn look(
     }
 }
 
-fn has_its_own_path(config: &Path, name: &str) -> bool {
-    let file = config.with_file_name("harnesses").join(name);
-    let Some(profile) = fs::read_to_string(file.with_extension("toml"))
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok())
-    else {
-        return false;
-    };
-    let program = profile.get("program").and_then(toml::Value::as_str);
-    let env = profile.get("launch").and_then(|launch| launch.get("env"));
-    program.is_some_and(|program| Path::new(program).is_absolute())
-        || env.is_some_and(|env| env.get("PATH").is_some())
+fn vegas_profile(config: &Path) -> toml::Table {
+    let file = config.with_file_name("harnesses").join("vega.toml");
+    let text = fs::read_to_string(file).unwrap_or_default();
+    text.parse().unwrap_or_default()
 }
 
 pub fn out_of_reach(client: &Client, programs: &Programs) -> Vec<&'static str> {
     let Some(searched) = client.manager().searches() else {
         return Vec::new();
     };
-    ["vega", CLAUDE.agent]
-        .into_iter()
+    let profile = vegas_profile(client.config());
+    let own_path = profile
+        .get("launch")
+        .and_then(|launch| launch.get("env")?.get("PATH")?.as_str());
+    let searched = own_path.map_or(searched, |path| std::env::split_paths(path).collect());
+    let placed = profile
+        .get("program")
+        .and_then(toml::Value::as_str)
+        .is_some_and(|program| Path::new(program).is_absolute());
+    let needed: &[&str] = if placed {
+        &[CLAUDE.agent]
+    } else {
+        &["vega", CLAUDE.agent]
+    };
+    needed
+        .iter()
+        .copied()
         .filter(|name| programs.find(name).is_some())
-        .filter(|name| !has_its_own_path(client.config(), name))
         .filter(|name| !searched.iter().any(|dir| dir.join(name).is_file()))
         .collect()
 }
@@ -544,7 +550,7 @@ fn service(client: &Client, programs: &Programs) -> Option<Check> {
         "Fleet's service",
         false,
         format!(
-            "Fleet runs, but it does not look in the folder of {}, so it cannot start a session of it.",
+            "Fleet runs, but it does not look in the folder of {}, so VEGA cannot run there. The repair restarts Fleet. Sessions stay open, or Fleet starts them again.",
             missed.join(" and ")
         ),
         "",

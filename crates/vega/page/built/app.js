@@ -1104,7 +1104,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const now2 = doing?.part === one.part;
     const state2 = now2 ? "installing" : one.state === "ok" ? "ready" : "";
     const dot = now2 ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
-    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name2(one)), step === "ask" && !said && h("small", {}, one.part === "vega" ? one.detail : one.command)), h("small", {}, state2));
+    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name2(one)), step === "ask" && !said && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state2));
   }
   function shown(setup) {
     const { step, part: named, why } = setup;

@@ -504,17 +504,16 @@ fn wake(
         }
         if status.is_given_up() {
             return Woken::Failed(format!(
-                "Fleet gave up on VEGA's session {task} after three tries, and has no command that starts it again. Its conversation is still on this machine. To begin a new one, remove the Task: {}",
+                "Fleet gave up on VEGA's session {task} after three tries, and has no command that starts it again. VEGA removes nothing of it. To begin a new one, remove the Task: {}",
                 on_store(&format!("fleet delete task {task}"), fleet.config())
             ));
         }
         if Instant::now() >= deadline {
             return Woken::Failed(match asked {
-                _ if status.is_lost() => format!(
-                    "VEGA's session {task} ended each time Fleet started it. Its last words: {}",
-                    on_store(&format!("fleet attach {task}"), fleet.config())
-                ),
                 Err(why) => why.to_string(),
+                Ok(()) if status.is_lost() => {
+                    format!("VEGA's session {task} ended and did not come back.")
+                }
                 Ok(()) => "Fleet woke VEGA, and VEGA did not open its conversation.".to_owned(),
             });
         }

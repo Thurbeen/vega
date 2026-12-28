@@ -315,29 +315,36 @@ fn a_service_that_misses_the_home_programs_searches_them_after_the_yes() {
 }
 
 #[test]
-fn a_manager_that_ended_or_a_profile_with_its_own_path_asks_for_nothing() {
+fn the_service_is_judged_by_what_vegas_own_session_searches() {
     let machine = Machine::new();
-    let next = a_running_vega();
-    vega_that_is_set_up(&machine, &next);
+    vega_that_is_set_up(&machine, &a_running_vega());
     let _manager = a_service_that_searches(&machine, &[&without_vega(&machine)]);
-    write(&machine.home().join("signed-in"), "");
-    let harnesses = machine.home().join(".config/fleet/harnesses");
-    fs::write(harnesses.join("vega.toml"), "program = \"/opt/vega\"\n").expect("a profile");
-    fs::write(
-        harnesses.join("claude.toml"),
-        "[launch.env]\nPATH = \"/opt\"\n",
-    )
-    .expect("a profile");
-    let ran = machine.setup(&["--json"]);
-    assert!(!ran.said.contains("\"service\""), "{}", ran.said);
-    fs::remove_dir_all(harnesses).expect("no profiles");
-    let on_path = machine.home().join(".local/bin/fleet");
-    assert!(on_path.exists());
-    let ran = machine.setup(&["--json"]);
-    assert!(ran.said.contains("\"service\""), "{}", ran.said);
+    let profile = machine.home().join(".config/fleet/harnesses/vega.toml");
+    let ours = fs::read_to_string(&profile).expect("VEGA's profile");
+    let missed = || {
+        let ran = machine.setup(&["--json"]);
+        let parts = ran.events[0]["parts"].as_array().expect("the parts");
+        let service = parts.iter().find(|part| part["part"] == "service");
+        service.map(|part| part["detail"].to_string())
+    };
+    let both = missed().expect("the service");
+    assert!(both.contains("vega and claude"), "{both}");
+
+    let placed = ours.replace("program = \"vega\"", "program = \"/opt/vega\"");
+    fs::write(&profile, placed).expect("a program by its place");
+    let one = missed().expect("VEGA still needs claude");
+    assert!(!one.contains("vega and"), "{one}");
+
+    let home = machine.home().join(".local/bin");
+    let bin = machine.dir.path().join("bin");
+    let path = format!("PATH = \"{}:{}\"", home.display(), bin.display());
+    let own = format!("{ours}\n[launch.env]\n{path}\n");
+    fs::write(&profile, own).expect("a PATH of its own");
+    assert_eq!(missed(), None);
+
+    fs::write(&profile, ours).expect("the first profile");
     write(&machine.home().join("ended"), "");
-    let ran = machine.setup(&["--json"]);
-    assert!(!ran.said.contains("\"service\""), "{}", ran.said);
+    assert_eq!(missed(), None, "a manager that ended says nothing");
 }
 
 #[test]
@@ -349,10 +356,7 @@ fn a_vega_with_a_conversation_that_fleet_gave_up_on_is_never_removed_for_you() {
     let first = First::on(&machine);
     let failed = first.until("failed");
     let why = failed["why"].as_str().expect("why");
-    assert!(
-        why.contains("conversation is still on this machine"),
-        "{why}"
-    );
+    assert!(why.contains("VEGA removes nothing of it"), "{why}");
     assert!(why.contains("fleet delete task vega"), "{why}");
 }
 

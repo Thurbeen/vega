@@ -80,11 +80,12 @@ again. VEGA's own session in thurbox says the same. thurbox shows that session a
 On Linux, Fleet's service searches the `PATH` it was installed with. When that
 misses the folder of `vega` or `claude`, Fleet cannot start a session of them. The
 first screen then lists the service as one more part. It adds the drop-in
-`zz-vega-path.conf` with what the service searched before and then your `PATH`, leaves
-the unit itself alone, and restarts Fleet; remove the drop-in to go back. A
-`fleet up` that no service runs is yours to stop. A new VEGA that Fleet gave up on
-before it held a conversation is shown with the command that removes it, and VEGA
-then makes a new one. One with a conversation is never removed for you.
+`zz-vega-path.conf` with what the service searched before and then your `PATH`,
+leaves the unit itself alone, and restarts Fleet. The drop-in also wins over a
+later `fleet service install`: remove it to go back. A `fleet up` that no service
+runs is yours to stop. A new VEGA that Fleet gave up on before it held a
+conversation is shown with the command that removes it, and VEGA then makes a new
+one. One with a conversation is never removed for you.
 
 ```text
 quiet      your conversation, the number of workers, one box to write in

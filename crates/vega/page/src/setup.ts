@@ -76,7 +76,7 @@ function row(one: Part, { step, doing }: Setup, said: boolean): HTMLElement {
   const now = doing?.part === one.part;
   const state = now ? "installing" : one.state === "ok" ? "ready" : "";
   const dot = now ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
-  return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name(one)), step === "ask" && !said && h("small", {}, one.part === "vega" ? one.detail : one.command)), h("small", {}, state));
+  return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name(one)), step === "ask" && !said && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state));
 }
 
 function shown(setup: Setup): (Node | string | false)[] {
