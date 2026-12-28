@@ -1,7 +1,7 @@
 import { type Around, draw } from "./blocks.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsOf, pickOf, send, timesSettled, type Waiting } from "./cards.ts";
 import { button, h, part, redraw } from "./dom.ts";
-import { blocks } from "./server.ts";
+import { blocks, openPage } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
 const CHIPS = 3;
@@ -11,6 +11,7 @@ const read = new Map<string, Block[] | null>();
 let current: string | null = null;
 let revision: number | null = null;
 let asked: string | null = null;
+let closePage = () => {};
 
 export interface Shell extends Desk {
   show(open: Open): void;
@@ -37,7 +38,7 @@ export function goTo(plan: Plan, id: string): void {
   const slot = part("document").querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
   if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
   const frame = part("page").querySelector("iframe");
-  if (frame && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+  if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
 }
 
 function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
@@ -150,21 +151,29 @@ function nothingToDraw(artifact: Artifact | undefined): Node[] {
   return nodes;
 }
 
-function drawPage(copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, shell: Shell): void {
+function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, shell: Shell): void {
   const place = part("page");
   if (!copy) {
-    place.replaceChildren();
+    leavePage();
     return;
   }
-  let frame = place.querySelector("iframe");
-  if (frame?.dataset.copy !== copy.url) {
-    frame = h("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy.url });
-    frame.src = copy.url;
+  if (place.querySelector("iframe")?.dataset.copy !== copy.url) {
+    const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy.url });
+    closePage();
+    closePage = openPage(`${task}/${artifact?.id}/${copy.revision}`, (address) => {
+      frame.src = current ? `${address}#${current}` : address;
+    });
     const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
     place.replaceChildren(frame, h("div", { class: "over" }), about);
   }
   const over = place.querySelector<HTMLElement>(".over");
   if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell)] : []));
+}
+
+export function leavePage(): void {
+  closePage();
+  closePage = () => {};
+  part("page").replaceChildren();
 }
 
 function placeOf(plan: Plan, item: Decision): string {
@@ -219,7 +228,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
   });
 
-  drawPage(copy, plan, item, shell);
+  drawPage(task, artifact, copy, plan, item, shell);
   const place = part("document");
   place.hidden = !!copy;
   if (copy) return true;

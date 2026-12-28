@@ -367,6 +367,13 @@ fn the_page_is_reachable_from_this_machine_only() {
             403,
         ),
         (
+            "a post from a page of a worker",
+            &act,
+            vec![JSON, ("Origin", "http://0f.localhost:4000")],
+            PICK,
+            403,
+        ),
+        (
             "a post from an https page",
             &act,
             vec![JSON, ("Origin", &tls_origin)],

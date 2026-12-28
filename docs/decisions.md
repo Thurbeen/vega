@@ -88,7 +88,9 @@ A Question still works without it. VEGA looks for the decisions in this order:
 ## Pages
 
 An HTML file, or a folder with an `index.html`, is drawn as the worker made it,
-in a sandbox that reaches only its own folder. A Markdown plan can link to it: a
+from the root of an address of its own that reaches only its own folder: bring
+every library along. A video, a sound, a picture, a PDF or a `.glb` model can be
+the Artifact by itself. A Markdown plan can link to it: a
 link whose address is the `source.path` of another Artifact of the same Task
 opens that page in place. For a folder, `dialog`, `dialog/` and
 `dialog/index.html` are the same address.

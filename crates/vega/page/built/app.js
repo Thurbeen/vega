@@ -63,6 +63,11 @@
   async function planNow(key) {
     return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
+  function openPage(key, shown2) {
+    const held = new EventSource(`page/${key}`);
+    held.onmessage = (event) => shown2(event.data);
+    return () => held.close();
+  }
   function follow(seen, lost) {
     let state2 = null;
     const events = new EventSource("events");
@@ -459,6 +464,8 @@
   var current = null;
   var revision = null;
   var asked = null;
+  var closePage = () => {
+  };
   function forget() {
     current = null;
     revision = null;
@@ -475,7 +482,7 @@
     const slot = part("document").querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
     const frame = part("page").querySelector("iframe");
-    if (frame && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+    if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
   }
   function steps(plan, shell2, jump) {
     const now = next(plan);
@@ -578,21 +585,29 @@
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
-  function drawPage(copy2, plan, item, shell2) {
+  function drawPage(task, artifact, copy2, plan, item, shell2) {
     const place = part("page");
     if (!copy2) {
-      place.replaceChildren();
+      leavePage();
       return;
     }
-    let frame = place.querySelector("iframe");
-    if (frame?.dataset.copy !== copy2.url) {
-      frame = h("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
-      frame.src = copy2.url;
+    if (place.querySelector("iframe")?.dataset.copy !== copy2.url) {
+      const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
+      closePage();
+      closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, (address) => {
+        frame.src = current ? `${address}#${current}` : address;
+      });
       const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy2.summary && ` r${copy2.revision}: ${copy2.summary}`);
       place.replaceChildren(frame, h("div", { class: "over" }), about);
     }
     const over = place.querySelector(".over");
     if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell2)] : []);
+  }
+  function leavePage() {
+    closePage();
+    closePage = () => {
+    };
+    part("page").replaceChildren();
   }
   function placeOf(plan, item) {
     return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
@@ -641,7 +656,7 @@
       const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
       return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
     });
-    drawPage(copy2, plan, item, shell2);
+    drawPage(task, artifact, copy2, plan, item, shell2);
     const place = part("document");
     place.hidden = !!copy2;
     if (copy2) return true;
@@ -867,6 +882,7 @@
     const others = waiting(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
     if (open.what !== "nothing" && !drawReview(state, open, others, shell)) open = { what: "nothing" };
     const reviewing = open.what !== "nothing";
+    if (!reviewing) leavePage();
     document.body.dataset.mode = reviewing ? "review" : "quiet";
     const { workers } = state;
     part("workers").textContent = count(workers.length, "worker");

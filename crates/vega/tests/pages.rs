@@ -13,7 +13,7 @@ use serde_json::json;
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
 use vega::fleet::Task;
 use vega::follow::{self, Loaded, Reader, Shown};
-use vega::pages::{self, Server, Store};
+use vega::pages::{self, Opened, Server, Store};
 use vega::web::Limits;
 
 const FRAME: &str = "http://127.0.0.1:9";
@@ -84,6 +84,14 @@ impl Pages {
         let latest = worker.artifacts()[0].clone();
         let copy = self.store.keep(&self.scene.client, &worker, &latest)?;
         Ok(self.server.url(&copy))
+    }
+
+    fn open(&self) -> Opened {
+        self.keep().expect("kept");
+        let worker = task(&self.scene, "exporter");
+        let copy = self.store.find(&worker, worker.artifacts()[0]);
+        let copy = copy.expect("a name").expect("a copy");
+        self.server.open(&copy).expect("an address")
     }
 
     fn reader(&self) -> Reader {
@@ -179,29 +187,164 @@ fn a_page_reaches_its_own_folder_and_nothing_else() {
     assert_eq!(get(&url.replace("/plan/r1/", "/plan/r2/")).0, 404);
 }
 
+fn ask(url: &str, headers: &str) -> (u16, String, Vec<u8>) {
+    let rest = url.strip_prefix("http://").expect("a local address");
+    let (host, path) = rest.split_once('/').expect("a path");
+    let port = host.rsplit(':').next().expect("a port");
+    let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("it is served");
+    stream.set_read_timeout(Some(PATIENCE)).expect("a timeout");
+    let asked = format!("GET /{path} HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n");
+    stream.write_all(asked.as_bytes()).expect("it is asked");
+    let mut all = Vec::new();
+    stream.read_to_end(&mut all).expect("an answer");
+    let end = all.windows(4).position(|four| four == b"\r\n\r\n");
+    let body = all.split_off(end.expect("a head") + 4);
+    let head = String::from_utf8(all).expect("a head");
+    let status = head.split(' ').nth(1).and_then(|s| s.parse().ok());
+    (status.expect("a status"), head, body)
+}
+
+const SHOWN: &str = "Accept: text/html,*/*\r\n";
+
 #[test]
-fn a_page_is_told_to_run_alone_with_no_way_out() {
+fn an_open_page_runs_with_no_way_out_and_its_port_closes_with_it() {
     let pages = pages_of(&[("page.html", "<p>page</p>")], "page.html");
-    let url = pages.keep().expect("kept");
-    let (status, head, _) = get(&url);
-    assert_eq!(status, 200);
-    let policy = head
-        .lines()
-        .find_map(|line| line.strip_prefix("Content-Security-Policy: "))
-        .expect("a policy");
-    let own = url.trim_end_matches("page.html");
+    let (one, other) = (pages.open(), pages.open());
+    let port = |url: &str| url.rsplit(':').next().map(str::to_owned);
+    assert_ne!(port(&one.url()), port(&other.url()));
+
+    let policy = |url: &str| {
+        let (status, head, _) = ask(url, SHOWN);
+        assert_eq!(status, 200, "{url}");
+        let named = |line: &str| {
+            line.strip_prefix("Content-Security-Policy: ")
+                .map(str::to_owned)
+        };
+        head.lines().find_map(named).expect("a policy")
+    };
+    let own = one.page().trim_end_matches("/page.html");
+    let rules = policy(one.page());
     for want in [
-        "sandbox allow-scripts;",
-        "default-src 'none'",
-        "connect-src 'none'",
-        "form-action 'none'",
-        "base-uri 'none'",
-        &format!("script-src {own} 'unsafe-inline'"),
-        &format!("frame-ancestors {FRAME}"),
+        "sandbox allow-scripts allow-same-origin allow-forms allow-modals;".to_owned(),
+        format!("default-src {own} data: blob: 'unsafe-inline' 'unsafe-eval';"),
+        format!("form-action {own};"),
+        format!(
+            "frame-ancestors {own} {} {FRAME}",
+            one.url().trim_end_matches('/')
+        ),
     ] {
-        assert!(policy.contains(want), "{policy} lacks {want}");
+        assert!(rules.contains(&want), "{rules} lacks {want}");
     }
-    assert!(!policy.contains("allow-same-origin") && !policy.contains("allow-top-navigation"));
+    let held = policy(&one.url());
+    assert!(held.contains(&format!("frame-src {own};")), "{held}");
+
+    let place = one.page().replace(own, "");
+    let stranger = other.url().trim_end_matches('/').replace("http://", "");
+    let mixed = format!("http://{}{place}", stranger.replace(':', ".x:"));
+    assert_eq!(ask(&mixed, SHOWN).0, 403, "a name that is not its own");
+    assert_eq!(ask(one.page(), "Service-Worker: script\r\n").0, 404);
+
+    let at = format!(
+        "127.0.0.1:{}",
+        port(&one.url()).expect("a port").trim_end_matches('/')
+    );
+    drop(one);
+    assert!(
+        TcpStream::connect(at).is_err(),
+        "a closed page still listens"
+    );
+    assert_eq!(ask(other.page(), SHOWN).0, 200);
+}
+
+#[test]
+fn a_part_of_a_file_is_served_as_asked() {
+    let files = [
+        ("site/index.html", "<p>page</p>"),
+        ("site/clip.mp4", "0123456789"),
+    ];
+    let pages = pages_of(&files, "site");
+    let page = pages.open();
+    let clip = format!("{}clip.mp4", page.page());
+    let whole = "0123456789";
+    for (range, status, said, body) in [
+        ("", 200, "Accept-Ranges: bytes", whole),
+        (
+            "Range: bytes=2-4\r\n",
+            206,
+            "Content-Range: bytes 2-4/10",
+            "234",
+        ),
+        (
+            "Range: bytes=7-\r\n",
+            206,
+            "Content-Range: bytes 7-9/10",
+            "789",
+        ),
+        (
+            "Range: bytes=-3\r\n",
+            206,
+            "Content-Range: bytes 7-9/10",
+            "789",
+        ),
+        (
+            "Range: bytes=-99\r\n",
+            206,
+            "Content-Range: bytes 0-9/10",
+            whole,
+        ),
+        (
+            "Range: bytes=8-99\r\n",
+            206,
+            "Content-Range: bytes 8-9/10",
+            "89",
+        ),
+        ("Range: bytes=10-\r\n", 416, "Content-Range: bytes */10", ""),
+        ("Range: bytes=-0\r\n", 416, "Content-Range: bytes */10", ""),
+        ("Range: bytes=4-2\r\n", 200, "Content-Length: 10", whole),
+        ("Range: bytes=0-1,4-5\r\n", 200, "Content-Length: 10", whole),
+        ("Range: lines=0-1\r\n", 200, "Content-Length: 10", whole),
+    ] {
+        let (got, head, sent) = ask(&clip, range);
+        assert_eq!((got, sent.as_slice()), (status, body.as_bytes()), "{range}");
+        assert!(head.contains(&format!("{said}\r\n")), "{range}: {head}");
+        assert!(head.contains("Content-Type: video/mp4\r\n"), "{head}");
+    }
+}
+
+#[test]
+fn a_route_of_an_app_gives_its_index_and_a_missing_file_does_not() {
+    let files = [
+        ("site/index.html", "the app"),
+        ("site/docs/index.html", "its docs"),
+        ("site/model.glb", "glTF"),
+        ("site/add.wasm", "wasm"),
+    ];
+    let pages = pages_of(&files, "site");
+    let page = pages.open();
+    let body = |path: &str, headers: &str| {
+        let (status, _, body) = ask(&format!("{}{path}", page.page()), headers);
+        (status, String::from_utf8(body).expect("text"))
+    };
+    let app = (200, "the app".to_owned());
+    for route in ["", "route/one", "route/../../x", ".hidden"] {
+        assert_eq!(body(route, SHOWN), app, "{route}");
+    }
+    assert_eq!(body("docs/", SHOWN), (200, "its docs".to_owned()));
+    for missing in ["route/one", "absent.json", ".hidden", "../r1/index.html"] {
+        assert_eq!(body(missing, "Accept: */*\r\n").0, 404, "{missing}");
+    }
+    let wasm = ask(&format!("{}add.wasm", page.page()), "").1;
+    assert!(
+        wasm.contains("Content-Type: application/wasm\r\n"),
+        "{wasm}"
+    );
+    assert_eq!(
+        body("model.glb", "Accept: */*\r\n"),
+        (200, "glTF".to_owned())
+    );
+    let viewer = body("model.glb", SHOWN).1;
+    assert!(viewer.contains("/.vega/model.js"), "{viewer}");
+    assert_eq!(body(".vega/model.js", "").0, 200);
 }
 
 #[test]

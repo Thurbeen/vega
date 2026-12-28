@@ -11,7 +11,7 @@ Fleet ──brief (typed)──────────────▶┌──�
       ──messages (inbox)───────────▶│ vega serve │
       ──fleet watch (Tasks)────────▶└─────┬──────┘
                                           │ 127.0.0.1, a random port and path
-              state, events, plan, act ◀──┴──▶ pages of your workers, on a port of their own
+              state, events, plan, act ◀──┴──▶ pages of your workers, a port each while open
 ```
 
 What it does:
@@ -107,6 +107,7 @@ action must also come from the same origin.
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
+| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
 | `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside` |
 
 Closing a window stops nothing.
@@ -132,10 +133,20 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   neither live nor archived.
 - A Markdown file brings the pictures beside it. A folder brings its files,
   without hidden files and links: at most 512 files, 16 MB each, 64 MB in all.
-- A page runs in a sandbox: its scripts work, but it can reach only its own
-  folder. It cannot fetch from a server, submit a form, read VEGA's address or
-  open another page. No header stops WebRTC: `vega-window` turns it off, but in
-  a browser that has it a page can still send packets to a server it names.
+- A page has an address of its own, `http://<random>.localhost:<port>/`, from
+  the moment you open it until you close it. There it does what a page does in a
+  browser: video and sound, 3D, WebAssembly, workers, storage, forms, its own
+  files and routes. An address it does not have gives its `index.html` when it is
+  opened, and a 404 when a script asks for it. What it stored goes with its
+  address: the next opening starts empty.
+- A file on its own opens too: video, sound, pictures and PDF in the viewer of
+  the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
+- A page reaches only its own folder: not the network, not another page, not the
+  window, not VEGA's address. It cannot open a window or leave its frame. No
+  header stops WebRTC: `vega-window` turns it off, but in a browser that has it a
+  page can still send packets to a server it names.
+- On Linux the web view has no WebGPU, and video needs the codecs of GStreamer:
+  `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` on Debian and Ubuntu.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
 
@@ -276,7 +287,7 @@ The window's page is TypeScript in `crates/vega/page`. Its bundle is committed,
 so `cargo build` needs no Node; CI refuses a bundle that is not fresh. The
 page's tests drive it in Chromium: `CHROME_BIN` names one that is not
 `/usr/bin/chromium`. The desktop shell is a workspace of its own, tested on a
-virtual screen:
+virtual screen, where `ffmpeg` makes the video and the sound they play:
 
 ```sh
 (cd crates/vega/page && pnpm install && pnpm check && pnpm build && pnpm test)

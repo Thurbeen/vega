@@ -1,7 +1,7 @@
 import { answer, count, type Desk, waiting } from "./cards.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { button, h, part, redraw } from "./dom.ts";
-import { drawReview, forget, goTo, type Shell } from "./review.ts";
+import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawTalk, lastWord } from "./talk.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
@@ -153,6 +153,7 @@ function render(again = false): void {
   const others = waiting(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
   if (open.what !== "nothing" && !drawReview(state, open, others, shell)) open = { what: "nothing" };
   const reviewing = open.what !== "nothing";
+  if (!reviewing) leavePage();
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");

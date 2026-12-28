@@ -1,6 +1,6 @@
 use std::fmt;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
@@ -18,6 +18,7 @@ const BODY_LIMIT: usize = 1 << 20;
 pub(crate) const DOCUMENT_LIMIT: u64 = 4 << 20;
 const CONNECTIONS: usize = 32;
 const PATIENCE: Duration = Duration::from_secs(5);
+pub(crate) const LOOPBACK: [&str; 2] = ["127.0.0.1", "localhost"];
 const TICK: Duration = Duration::from_millis(100);
 #[cfg(windows)]
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -95,12 +96,17 @@ impl<S> fmt::Debug for Listener<S> {
 }
 
 impl<S: Site> Listener<S> {
-    pub(crate) fn open(limits: Limits, site: impl FnOnce(SocketAddr) -> S) -> Result<Self> {
+    pub(crate) fn open(
+        limits: Limits,
+        names: [&str; 2],
+        site: impl FnOnce(&[String; 2]) -> S,
+    ) -> Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let addr = listener.local_addr()?;
+        let hosts = names.map(|name| format!("{name}:{}", addr.port()));
         let shared = Arc::new(Shared {
-            site: site(addr),
-            hosts: ["127.0.0.1", "localhost"].map(|name| format!("{name}:{}", addr.port())),
+            site: site(&hosts),
+            hosts,
             closed: AtomicBool::new(false),
             limits,
             live: AtomicUsize::new(0),
@@ -226,6 +232,70 @@ pub(crate) fn reply(
     headers.extend(GUARDS);
     headers.extend(more);
     exchange.reply(status, &headers, body);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Part {
+    Whole,
+    Slice { first: u64, last: u64 },
+    Outside,
+}
+
+fn part_asked(range: Option<&str>, size: u64) -> Part {
+    let bounds = range
+        .and_then(|range| range.strip_prefix("bytes="))
+        .and_then(|bounds| bounds.split_once('-'));
+    let Some((first, last)) = bounds else {
+        return Part::Whole;
+    };
+    let end = size.saturating_sub(1);
+    let (first, last) = match (first.parse::<u64>(), last.parse::<u64>()) {
+        (Ok(first), Ok(last)) if first <= last => (first, last.min(end)),
+        (Ok(first), Err(_)) if last.is_empty() => (first, end),
+        (Err(_), Ok(0)) if first.is_empty() => return Part::Outside,
+        (Err(_), Ok(tail)) if first.is_empty() => (size.saturating_sub(tail), end),
+        _ => return Part::Whole,
+    };
+    if first < size {
+        Part::Slice { first, last }
+    } else {
+        Part::Outside
+    }
+}
+
+pub(crate) fn whole_file(path: &Path) -> Option<(File, u64)> {
+    let file = open(path).ok()?;
+    let info = file.metadata().ok()?;
+    info.is_file().then_some((file, info.len()))
+}
+
+pub(crate) fn send_file(
+    exchange: Exchange,
+    asked: &Asked<'_>,
+    kind: &str,
+    (mut file, size): (File, u64),
+    more: &[(&str, &str)],
+) {
+    let (status, first, length, range) = match part_asked(asked.request.only("Range"), size) {
+        Part::Whole => (200, 0, size, None),
+        Part::Slice { first, last } => (
+            206,
+            first,
+            last - first + 1,
+            Some(format!("bytes {first}-{last}/{size}")),
+        ),
+        Part::Outside => (416, 0, 0, Some(format!("bytes */{size}"))),
+    };
+    if file.seek(SeekFrom::Start(first)).is_err() {
+        return not_found(exchange);
+    }
+    let mut headers = vec![("Content-Type", kind), ("Accept-Ranges", "bytes")];
+    headers.extend(GUARDS);
+    headers.extend(more);
+    if let Some(range) = &range {
+        headers.push(("Content-Range", range));
+    }
+    exchange.reply_in_pieces(status, &headers, file, length, asked.closed);
 }
 
 pub(crate) fn refuse(exchange: Exchange, status: u16, why: &str) {

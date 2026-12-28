@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::fleet::{Board, Client, Decl, Task};
 use crate::markdown;
-use crate::pages::{self, Server, Store};
+use crate::pages::{self, Copy, Server, Store};
 use crate::plan::{self, QItem, Source, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
@@ -42,6 +42,8 @@ pub struct Page {
     pub summary: String,
     pub url: String,
     pub markdown: bool,
+    #[serde(skip)]
+    pub copy: Copy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +121,7 @@ impl Reader {
                     summary: clean(&d.summary),
                     url: self.pages.url(&copy),
                     markdown: copy.markdown(),
+                    copy,
                 })
             })
             .collect();

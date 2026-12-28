@@ -19,6 +19,7 @@ use crate::fleet::{Board, Client, Role};
 use crate::follow::{Loaded, Shown};
 use crate::home::{Home, Waiting};
 use crate::markdown::{self, Block};
+use crate::pages::Copy;
 use crate::plan::{Outgoing, Review};
 use crate::text::clean_lines;
 use crate::web::Refusal;
@@ -90,6 +91,7 @@ pub struct View {
     pub rest: Value,
     pub plans: BTreeMap<String, Arc<crate::plan::State>>,
     pub documents: BTreeMap<String, PathBuf>,
+    pub pages: BTreeMap<String, Copy>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -394,6 +396,7 @@ impl Desk {
             }),
             plans: self.plans_whole(),
             documents: self.documents(),
+            pages: self.pages(),
         }
     }
 
