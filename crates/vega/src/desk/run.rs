@@ -192,24 +192,12 @@ impl Runner {
             }
             Effect::StartReader { id, options } => self.start_reader(id, options),
             Effect::EndReader(agent) => drop(thread::spawn(move || drop(agent))),
-            Effect::Comment {
-                comment,
-                exchange,
-                done,
-            } => {
+            Effect::Comment { comment, key, done } => {
                 let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());
                 thread::spawn(move || {
-                    let about = format!("--about={}", comment.about);
-                    let anchor = format!("--anchor={}", comment.quote);
-                    let flags = [about.as_str(), anchor.as_str()];
-                    let flags = &flags[..if comment.quote.is_empty() { 1 } else { 2 }];
-                    let sent = fleet.send(&comment.task, flags, &comment.text);
-                    let error = sent.err().map(|why| why.to_string());
-                    let _ = msgs.send(Msg::Commented {
-                        exchange,
-                        error,
-                        done,
-                    });
+                    let sent = fleet.comment(&comment.task, &comment.flags(), &comment.text);
+                    let sent = sent.map_err(|why| why.to_string());
+                    let _ = msgs.send(Msg::Commented { key, sent, done });
                 });
             }
             Effect::Reply(done, answer) => drop(done.send(answer)),

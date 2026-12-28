@@ -6,6 +6,7 @@ mod raw;
 mod reader;
 mod run;
 mod terminal;
+mod threads;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -26,8 +27,9 @@ use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
-pub use reader::{ASK_MODEL, Comment, Read};
+pub use reader::{ASK_MODEL, Read};
 pub use run::{ADDRESS_FILE, Runner, serve};
+pub use threads::{Comment, Place};
 
 pub type Done = mpsc::Sender<Result<(), Refusal>>;
 
@@ -164,8 +166,13 @@ pub enum Action {
         task: String,
         artifact: String,
         revision: u64,
-        exchange: String,
+        exchange: Option<String>,
         quote: String,
+        text: String,
+    },
+    Reply {
+        task: String,
+        thread: String,
         text: String,
     },
 }
@@ -195,8 +202,8 @@ pub enum Msg {
     ReaderFailed(u64, String),
     Reader(u64, core::Event),
     Commented {
-        exchange: String,
-        error: Option<String>,
+        key: String,
+        sent: Result<String, String>,
         done: Done,
     },
 }
@@ -253,7 +260,7 @@ pub enum Effect {
     EndReader(Box<dyn Agent>),
     Comment {
         comment: Comment,
-        exchange: String,
+        key: String,
         done: Done,
     },
     Reply(Done, Result<(), Refusal>),
@@ -274,6 +281,7 @@ pub struct Desk {
     fleet_error: String,
     reviews: BTreeMap<String, Review>,
     readers: reader::Readers,
+    comments_on_their_way: BTreeSet<String>,
     pane_width: Option<u16>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
@@ -319,6 +327,7 @@ impl Desk {
             fleet_error: String::new(),
             reviews: BTreeMap::new(),
             readers: reader::Readers::default(),
+            comments_on_their_way: BTreeSet::new(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
             commands: Vec::new(),
@@ -385,11 +394,7 @@ impl Desk {
             Msg::ReaderStarted(id, agent) => self.on_reader_started(id, agent, now),
             Msg::ReaderFailed(id, why) => self.on_reader_failed(id, &why),
             Msg::Reader(id, event) => self.on_reader(id, event, now),
-            Msg::Commented {
-                exchange,
-                error,
-                done,
-            } => self.on_commented(&exchange, error, done),
+            Msg::Commented { key, sent, done } => self.on_commented(&key, sent, done),
         }
         std::mem::take(&mut self.out)
     }
@@ -459,13 +464,10 @@ impl Desk {
                 quote,
                 text,
             } => {
-                let read = Read {
-                    task,
-                    artifact,
-                    revision,
-                };
-                return self.comment(&read, exchange, &quote, &text, done);
+                let about = (task, artifact, revision);
+                return self.comment(about, exchange.as_deref(), (&quote, &text), done);
             }
+            Action::Reply { task, thread, text } => return self.reply(task, thread, &text, done),
             Action::Send {
                 plan,
                 version,
@@ -513,6 +515,7 @@ impl Desk {
                 "artifacts": self.artifacts,
                 "reads": self.has_a_reader(),
                 "asked": self.asked_view(),
+                "threads": self.threads_view(),
                 "paneWidth": self.pane_width,
             }),
             plans: self.plans_whole(),

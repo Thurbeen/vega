@@ -75,8 +75,28 @@ pub struct Decl {
     pub items: Vec<QItem>,
     pub source: Option<Source>,
     pub renders: Vec<Render>,
+    pub thread: String,
+    pub addresses: Vec<String>,
     #[serde(skip)]
     pub altered: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Message {
+    pub at: u64,
+    pub text: String,
+    pub declared: usize,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Thread {
+    pub artifact: String,
+    pub revision: u64,
+    pub anchor: Option<String>,
+    pub state: String,
+    pub messages: Vec<Message>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -120,7 +140,7 @@ pub struct Status {
     pub conversation: Option<String>,
     pub declared: Vec<Decl>,
     pub answered: BTreeMap<String, Value>,
-    pub threads: BTreeMap<String, Value>,
+    pub threads: BTreeMap<String, Thread>,
     pub result: Option<Outcome>,
     pub workspace: Option<Workspace>,
 }
@@ -643,6 +663,15 @@ impl Client {
         args.extend_from_slice(flags);
         args.extend_from_slice(&["--", text]);
         self.run(&args).map(drop)
+    }
+
+    pub fn comment(&self, task: &str, flags: &[String], text: &str) -> Result<String> {
+        let mut args = vec!["send", task, "--json"];
+        args.extend(flags.iter().map(String::as_str));
+        args.extend_from_slice(&["--", text]);
+        let entry: Value = serde_json::from_slice(&self.run(&args)?).unwrap_or_default();
+        let thread = entry["thread"]["id"].as_str().unwrap_or_default();
+        Ok(thread.to_owned())
     }
 
     pub fn apply(&self, resource: &Value) -> Result<()> {
