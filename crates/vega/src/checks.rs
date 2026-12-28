@@ -7,7 +7,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::core::{CLAUDE, NODE, Programs, Version, status_says_yes};
-use crate::fleet::{Client, Manager};
+use crate::fleet::Client;
+use crate::paths::on_store;
 use crate::supplies::{self, Supplies};
 use crate::text::clean;
 
@@ -487,7 +488,8 @@ pub fn look(
                 "Fleet tried to start its session {} several times, and it ended each time. No conversation is in it. Remove it, and VEGA makes a new one.",
                 clean(parent)
             );
-            vega.run = format!("fleet delete task {}", clean(parent));
+            let delete = format!("fleet delete task {}", clean(parent));
+            vega.run = on_store(&delete, client.config());
             vega.command.clone_from(&vega.run);
         } else if own.is_some() {
             vega.ok = true;
@@ -506,20 +508,34 @@ pub fn look(
     }
 }
 
-pub fn out_of_reach(manager: &Manager, programs: &Programs) -> Vec<&'static str> {
-    let Some(searched) = manager.searches() else {
+fn has_its_own_path(config: &Path, name: &str) -> bool {
+    let file = config.with_file_name("harnesses").join(name);
+    let Some(profile) = fs::read_to_string(file.with_extension("toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+    else {
+        return false;
+    };
+    let program = profile.get("program").and_then(toml::Value::as_str);
+    let env = profile.get("launch").and_then(|launch| launch.get("env"));
+    program.is_some_and(|program| Path::new(program).is_absolute())
+        || env.is_some_and(|env| env.get("PATH").is_some())
+}
+
+pub fn out_of_reach(client: &Client, programs: &Programs) -> Vec<&'static str> {
+    let Some(searched) = client.manager().searches() else {
         return Vec::new();
     };
     ["vega", CLAUDE.agent]
         .into_iter()
         .filter(|name| programs.find(name).is_some())
+        .filter(|name| !has_its_own_path(client.config(), name))
         .filter(|name| !searched.iter().any(|dir| dir.join(name).is_file()))
         .collect()
 }
 
 fn service(client: &Client, programs: &Programs) -> Option<Check> {
-    let manager = client.manager();
-    let missed = out_of_reach(&manager, programs);
+    let missed = out_of_reach(client, programs);
     if missed.is_empty() {
         return None;
     }
@@ -528,14 +544,14 @@ fn service(client: &Client, programs: &Programs) -> Option<Check> {
         "Fleet's service",
         false,
         format!(
-            "Fleet runs, but it does not look in the folder where {} is. So it cannot start VEGA or its workers.",
+            "Fleet runs, but it does not look in the folder of {}, so it cannot start a session of it.",
             missed.join(" and ")
         ),
         "",
     );
-    service.can_fix = manager.unit().is_some();
+    service.can_fix = client.manager().unit().is_some();
     service.command = if service.can_fix {
-        "fleet service install, then fleet service restart".to_owned()
+        "add your PATH to Fleet's service, then fleet service restart".to_owned()
     } else {
         "Close thurbox, and stop `fleet up` where you started it. VEGA then starts Fleet itself."
             .to_owned()
@@ -650,7 +666,7 @@ pub fn fix(
             }),
         Gap::Store if guessed => client.init().map_err(|why| why.to_string()),
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
-        Gap::Service => client.renew_service().map_err(|why| why.to_string()),
+        Gap::Service => client.widen_service().map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),
         Gap::Vega if !client.fake() => supplies.install_task(client.config(), parent),
         Gap::Vega => {

@@ -16,7 +16,7 @@ use crate::core::Programs;
 use crate::desk::{ADDRESS_FILE, Action, View};
 use crate::fleet::{Client, Status};
 use crate::home::Home;
-use crate::paths::start_command;
+use crate::paths::{on_store, start_command};
 use crate::terminal_window;
 use crate::web::{self, Hub, Limits, Refusal};
 
@@ -28,7 +28,6 @@ const TIME_TO_FOLLOW: Duration = Duration::from_secs(5);
 const SIGN_IN: &str = "claude auth login";
 const PARTS_A_TERMINAL_RUNS: [&str; 3] = ["system", "sign-in", "vega"];
 const PARTS_THAT_COME_FIRST: [&str; 4] = ["system", "fleet", "tools", "service"];
-const MAY_BE_LOST_FOR: Duration = Duration::from_secs(10);
 
 type Done = Sender<Result<(), Refusal>>;
 
@@ -117,7 +116,7 @@ pub fn run(
         if let Some(url) = web::address_that_answers(&address) {
             let runs = !web::is_first_screen(&url);
             if runs && !for_window {
-                say_that_it_runs(task);
+                say_that_it_runs(task, fleet.config());
             }
             if runs || !for_window {
                 return Ok(url);
@@ -171,15 +170,15 @@ pub fn run(
     }
     first.follow(&inbox, &hub, &window.url());
     if first.screen.step == Step::Open && !for_window {
-        say_that_it_runs(task);
+        say_that_it_runs(task, first.fleet.config());
     }
     Ok(String::new())
 }
 
-fn say_that_it_runs(task: &str) {
+fn say_that_it_runs(task: &str, config: &Path) {
     eprintln!(
         "VEGA runs in Fleet as the Task {task}, also when you close this. To open it again, run `{}`.",
-        start_command(task)
+        start_command(task, config)
     );
 }
 
@@ -490,9 +489,8 @@ fn wake(
         return Woken::Failed(format!("Fleet could not be started: {why}"));
     }
     let deadline = Instant::now() + wait;
-    let mut lost_since = None;
     loop {
-        if !out_of_reach(&fleet.manager(), programs).is_empty() {
+        if !out_of_reach(fleet, programs).is_empty() {
             return Woken::NeedsSetup;
         }
         let asked = fleet.wake(task);
@@ -506,23 +504,19 @@ fn wake(
         }
         if status.is_given_up() {
             return Woken::Failed(format!(
-                "Fleet cannot start VEGA's session {task} again. Run `fleet restart {task}` in a terminal, then try again."
-            ));
-        }
-        if !status.is_lost() {
-            lost_since = None;
-        } else if status.never_talked()
-            && lost_since.get_or_insert_with(Instant::now).elapsed() >= MAY_BE_LOST_FOR
-        {
-            return Woken::Failed(format!(
-                "Fleet started VEGA, and VEGA ended at once. `fleet attach {task}` in a terminal shows its last words."
+                "Fleet gave up on VEGA's session {task} after three tries, and has no command that starts it again. Its conversation is still on this machine. To begin a new one, remove the Task: {}",
+                on_store(&format!("fleet delete task {task}"), fleet.config())
             ));
         }
         if Instant::now() >= deadline {
-            return Woken::Failed(asked.err().map_or_else(
-                || "Fleet woke VEGA, and VEGA did not open its conversation.".to_owned(),
-                |why| why.to_string(),
-            ));
+            return Woken::Failed(match asked {
+                _ if status.is_lost() => format!(
+                    "VEGA's session {task} ended each time Fleet started it. Its last words: {}",
+                    on_store(&format!("fleet attach {task}"), fleet.config())
+                ),
+                Err(why) => why.to_string(),
+                Ok(()) => "Fleet woke VEGA, and VEGA did not open its conversation.".to_owned(),
+            });
         }
         thread::sleep(WAKE_AGAIN);
     }

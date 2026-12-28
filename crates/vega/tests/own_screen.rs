@@ -175,8 +175,14 @@ fn the_session_says_that_vega_runs_and_how_to_open_it() {
     let scene = scene();
     let dir = scene.dir.path();
     let terminal = Terminal::open(&mut vega_on(dir, &dir.join("history")), dir.join("home"));
-    let screen = terminal.until("`vega start`");
+    let screen = terminal.until("vega start` in a terminal");
     assert!(screen.contains("VEGA runs here"), "{screen}");
+    let store = dir.join("fleet/fleet.toml").display().to_string();
+    let shown = screen.replace("\r\n", "");
+    assert!(
+        shown.contains(&store),
+        "it names a store of its own: {shown}"
+    );
     let url = fs::read_to_string(dir.join("home/window-url")).expect("the address");
     assert!(!terminal.screen().contains(url.trim()), "the key stays out");
 }

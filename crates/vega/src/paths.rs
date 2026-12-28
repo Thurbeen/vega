@@ -63,12 +63,35 @@ pub fn task_name(fleet_task: Option<String>, chosen: Option<String>) -> Result<S
     }
 }
 
-pub fn start_command(task: &str) -> String {
-    if task == DEFAULT_TASK {
+pub fn start_command(task: &str, config: &Path) -> String {
+    let start = if task == DEFAULT_TASK {
         "vega start".to_owned()
     } else {
         format!("vega start --task {task}")
+    };
+    on_store(&start, config)
+}
+
+pub fn on_store(command: &str, config: &Path) -> String {
+    let env = |name: &str| std::env::var(name).ok();
+    let native = config_dir(&env, cfg!(windows)).map(|dir| dir.join("fleet").join("config.toml"));
+    if native.is_some_and(|native| same(&native, config)) {
+        return command.to_owned();
     }
+    let config = config.display().to_string();
+    if cfg!(windows) {
+        format!(
+            "$env:FLEET_CONFIG='{}'; {command}",
+            config.replace('\'', "''")
+        )
+    } else {
+        format!("FLEET_CONFIG='{}' {command}", config.replace('\'', "'\\''"))
+    }
+}
+
+pub fn unit_folder(unit: &str) -> Option<PathBuf> {
+    let units = config_dir(&|name| std::env::var(name).ok(), false)?.join("systemd/user");
+    (!unit.contains('/')).then(|| units.join(format!("{unit}.service.d")))
 }
 
 fn is_task_name(name: &str) -> bool {

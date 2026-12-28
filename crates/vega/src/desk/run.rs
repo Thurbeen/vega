@@ -313,7 +313,7 @@ pub fn serve(config: Config) -> Result<String, String> {
     let stops = msgs.clone();
     ctrlc::set_handler(move || drop(stops.send(Msg::Stop))).map_err(|why| plain(&why))?;
     let address = config.home.dir.join(ADDRESS_FILE);
-    let open = paths::start_command(&config.parent);
+    let open = paths::start_command(&config.parent, config.fleet.config());
     let mut desk = Desk::new(config);
     let mut effects = VecDeque::from(desk.start());
     hub.show(desk.view());

@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::paths;
 use crate::plan::clean_items;
 pub use crate::plan::{Choice, QItem};
 use crate::text::{clean, clean_lines, quote};
@@ -168,6 +169,15 @@ pub struct Manager {
     pub supervisor: Option<Supervisor>,
 }
 
+fn path_drop_in(path: &OsStr) -> String {
+    let path = path
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%");
+    format!("[Service]\nEnvironment=\"PATH={path}\"\n")
+}
+
 impl Manager {
     fn pid(&self) -> Option<u32> {
         let name = self.holder.as_ref()?.strip_prefix("fleet-up-")?;
@@ -175,6 +185,9 @@ impl Manager {
     }
 
     pub fn searches(&self) -> Option<Vec<PathBuf>> {
+        if !self.held {
+            return None;
+        }
         let raw = fs::read(format!("/proc/{}/environ", self.pid()?)).ok()?;
         let path = raw
             .split(|byte| *byte == 0)
@@ -283,6 +296,8 @@ impl Watch {
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const WAKE_WAIT: Duration = Duration::from_secs(60);
+const RESTART_WAIT: Duration = Duration::from_secs(90);
+const PATH_DROP_IN: &str = "zz-vega-path.conf";
 const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 
@@ -706,31 +721,44 @@ impl Client {
             .unwrap_or_default()
     }
 
-    pub fn renew_service(&self) -> Result<()> {
-        let manager = self.manager();
-        let Some(unit) = manager.unit() else {
+    pub fn widen_service(&self) -> Result<()> {
+        let before = self.manager();
+        let Some(folder) = before.unit().and_then(paths::unit_folder) else {
             return Ok(());
         };
         let own = std::env::var_os("PATH").unwrap_or_default();
-        let mut dirs: Vec<PathBuf> = std::env::split_paths(&own).collect();
-        for dir in manager.searches().unwrap_or_default() {
+        let mut dirs = before.searches().unwrap_or_default();
+        for dir in std::env::split_paths(&own) {
             if !dirs.contains(&dir) {
                 dirs.push(dir);
             }
         }
+        dirs.retain(|dir| !dir.to_string_lossy().contains(char::is_control));
         let path = std::env::join_paths(dirs).map_err(io::Error::other)?;
-        self.run_in(
-            USUAL_WAIT,
-            &["service", "install", "--name", unit],
-            &[("PATH".to_owned(), path)],
-            None,
-        )?;
-        self.run_for(WAKE_WAIT, &["service", "restart", "--name", unit])?;
-        let deadline = Instant::now() + USUAL_WAIT;
-        while !self.manager_held() && Instant::now() < deadline {
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join(PATH_DROP_IN), path_drop_in(&path))?;
+        let reloaded = Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        if !reloaded.success() {
+            return Err(io::Error::other("systemd did not read Fleet's service again").into());
+        }
+        self.run_for(WAKE_WAIT, &["service", "restart"])?;
+        let deadline = Instant::now() + RESTART_WAIT;
+        loop {
+            let now = self.manager();
+            if now.held && now.holder != before.holder {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                let why = "Fleet has not restarted yet. It may be busy, or a `fleet up` outside its service still runs";
+                return Err(io::Error::other(why).into());
+            }
             thread::sleep(Duration::from_millis(200));
         }
-        Ok(())
     }
 
     pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {

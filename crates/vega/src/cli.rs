@@ -292,7 +292,7 @@ fn set_up(
         Mode::List
     };
     let how_to_open = || {
-        let open = paths::start_command(task);
+        let open = paths::start_command(task, client.config());
         if web::vega_that_answers(&home.dir.join(desk::ADDRESS_FILE)).is_some() {
             format!("VEGA runs. To open it, run `{open}` for an address to open in a browser.")
         } else {
