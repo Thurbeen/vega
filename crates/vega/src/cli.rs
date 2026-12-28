@@ -216,7 +216,7 @@ fn programs(home: &Home) -> Programs {
 
 fn has_home_programs() -> bool {
     std::env::home_dir().is_some_and(|home| {
-        ["fleet", "claude", "node", "jq"]
+        ["vega", "fleet", "claude", "node", "jq", "gh"]
             .iter()
             .any(|name| home.join(".local/bin").join(name).is_file())
     })

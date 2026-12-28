@@ -283,6 +283,7 @@ pub fn look(
     checks.push(fleet);
     if managed {
         let mut tools = tools(programs);
+        tools.comes_later = tools.can_fix && keeps_fleet;
         tools.can_fix &= !keeps_fleet;
         checks.push(tools);
     }

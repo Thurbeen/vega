@@ -168,6 +168,7 @@ fn a_fleet_that_is_too_old_is_the_persons_to_update() {
     assert_eq!(fleet["by"], "you");
     assert!(ran.said.contains("3.45.0"), "{}", ran.said);
     assert!(!ran.said.contains("run: VEGA's installer"), "{}", ran.said);
+    assert!(!ran.said.contains("run: thurstack's"), "{}", ran.said);
     assert_eq!(machine.times("thurstack-ran"), 0);
 }
 
@@ -189,6 +190,14 @@ fn a_shell_that_misses_the_home_programs_is_told_how_to_find_them() {
     let line = "export PATH=\"$HOME/.local/bin:$PATH\"";
     assert!(ran.said.contains(line), "{}", ran.said);
     assert!(ran.said.contains("vega start"), "{}", ran.said);
+
+    let bin = machine.home().join(".local/bin");
+    symlink(env!("CARGO_BIN_EXE_vega"), bin.join("vega")).expect("vega is linked");
+    for name in ["fleet", "claude", "node", "npm", "gh"] {
+        fs::rename(bin.join(name), machine.dir.path().join("bin").join(name)).expect("system-wide");
+    }
+    let ran = machine.setup(&["--yes"]);
+    assert!(ran.said.contains(line), "{}", ran.said);
 }
 
 #[test]
