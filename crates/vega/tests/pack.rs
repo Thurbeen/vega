@@ -528,3 +528,16 @@ fn a_folder_that_got_another_name_on_disk_is_found_again() {
         assert_eq!(read(&page, place), "b.js", "{app}");
     }
 }
+
+#[test]
+fn a_comment_sign_in_a_string_and_an_address_in_backticks_hide_no_import() {
+    let body = r#"/*! lib 1.0 */const a="image/*";const b=()=>import("./b.js");
+/* */ const any = "*/*"; import("./c.js"); import(`./d.js`); import(`./${any}.js`);
+"#;
+    let (_cdn, page, told) = importing(body, &["b", "c", "d"]);
+    for name in ["b", "c", "d"] {
+        let place = format!("packed/cdn.example/{name}.js");
+        assert!(page.join(&place).is_file(), "{place}: {told}");
+    }
+    assert!(!told.contains('$'), "{told}");
+}

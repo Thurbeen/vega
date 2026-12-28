@@ -102,7 +102,7 @@ fn quote_end(text: &str, open: usize) -> Option<usize> {
 }
 
 fn opening_quote(text: &str, word: &str, at: usize) -> Option<usize> {
-    let is_quote = |at: &usize| matches!(first(text, *at), Some('"' | '\''));
+    let is_quote = |at: &usize| matches!(first(text, *at), Some('"' | '\'' | '`'));
     let after = at + word.len();
     if word == "URL(" {
         return past_blanks(text, after).filter(is_quote);
@@ -135,6 +135,7 @@ struct Comments {
     line: usize,
     is_marked: bool,
     is_open: bool,
+    closed_on_this_line: bool,
 }
 
 impl Comments {
@@ -145,17 +146,19 @@ impl Comments {
                 [b'\n', ..] => {
                     self.line = self.at + 1;
                     self.is_marked = false;
+                    self.closed_on_this_line = false;
                 }
                 [b':', b'/', b'/', ..] => self.at += 2,
                 [b'/', b'/', ..] => self.is_marked = true,
                 [b'/', b'*', ..] => (self.is_marked, self.is_open) = (true, true),
-                [b'*', b'/', ..] => self.is_open = false,
+                [b'*', b'/', ..] => (self.is_open, self.closed_on_this_line) = (false, true),
                 _ => {}
             }
             self.at += 1;
         }
         let line = text[self.line..].trim_start();
-        let in_a_block = self.is_open && (line.starts_with("/*") || line.starts_with('*'));
+        let starts_in_a_block = line.starts_with("/*") || line.starts_with('*');
+        let in_a_block = self.is_open && starts_in_a_block && !self.closed_on_this_line;
         if in_a_block || line.starts_with("//") {
             Place::Comment
         } else if self.is_marked || self.is_open {

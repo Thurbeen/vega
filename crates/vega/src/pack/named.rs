@@ -58,7 +58,8 @@ fn address(at: Range<usize>) -> Named {
 pub(super) fn quoted(text: &str, open: usize) -> Option<Range<usize>> {
     let quote = text[open..].chars().next()?;
     let end = find(text, open + 1, &quote.to_string())?;
-    let plain = !text[open + 1..end].contains(char::is_whitespace);
+    let named = &text[open + 1..end];
+    let plain = !named.contains(char::is_whitespace) && !named.contains("${");
     (plain && end > open + 1).then_some(open + 1..end)
 }
 
