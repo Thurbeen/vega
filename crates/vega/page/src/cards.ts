@@ -96,6 +96,16 @@ function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boole
   return input;
 }
 
+export function propose(plan: Plan, item: Decision, text: string): void {
+  const key = `${plan.key}/${item.id}`;
+  drafts.set(key, text);
+  settled.set(key, (settled.get(key) ?? 0) + 1);
+}
+
+export function ownWordsBox(plan: Plan, item: Decision): HTMLInputElement | null {
+  return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
+}
+
 function option(key: string, on: boolean, recommended: boolean, label: string, then: string, pick: () => void) {
   return button(
     `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,

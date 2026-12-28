@@ -83,6 +83,7 @@ fn desk_as(scene: &Scene, role: Role, change: impl FnOnce(&mut Config)) -> Desk 
         fleet: Arc::clone(&scene.client),
         agent: "stand-in".to_owned(),
         model: String::new(),
+        ask_model: String::new(),
         parent: "vega".to_owned(),
         role,
         resume: String::new(),

@@ -17,6 +17,7 @@ const USAGE: &str = "Commands: serve, setup, where, pages prune, post, seed, ver
 struct Asked {
     agent: String,
     model: String,
+    ask_model: String,
     resume: String,
     task: Option<String>,
     words: Vec<String>,
@@ -29,6 +30,9 @@ fn env(name: &str) -> Option<String> {
 fn parse(args: &[String]) -> Result<Asked, String> {
     let mut asked = Asked {
         model: env("VEGA_MODEL").unwrap_or_default(),
+        ask_model: env("VEGA_ASK_MODEL")
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(|| desk::ASK_MODEL.to_owned()),
         task: env("VEGA_TASK").filter(|task| !task.is_empty()),
         ..Asked::default()
     };
@@ -56,6 +60,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         match name {
             "agent" => asked.agent = value()?,
             "model" => asked.model = value()?,
+            "ask-model" => asked.ask_model = value()?,
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
             "quiet" | "still" => return Err(went(arg)),
@@ -170,6 +175,7 @@ fn serve(task: String, asked: Asked) -> Result<String, String> {
         home,
         agent: asked.agent,
         model: asked.model,
+        ask_model: asked.ask_model,
         fleet: Arc::new(fleet),
         parent: task,
         role,

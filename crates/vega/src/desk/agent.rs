@@ -184,6 +184,7 @@ impl Desk {
                 self.commands = shown.collect();
             }
             Event::Mode(mode) => self.mode = clean(&mode),
+            Event::Usage(_) => {}
             Event::Past(past) => self.on_past(past),
             Event::Apart => self.settle_arriving(),
             Event::Withdrawn { id } => self.withdraw(&id),

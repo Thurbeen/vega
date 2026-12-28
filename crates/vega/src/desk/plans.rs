@@ -33,6 +33,7 @@ impl Desk {
         self.fleet_error.clear();
         self.board = loaded.board;
         self.artifacts = loaded.artifacts;
+        self.find_what_was_asked();
         let mut before = std::mem::take(&mut self.reviews);
         let order: Vec<String> = loaded.plans.iter().map(|o| o.key.clone()).collect();
         for opened in loaded.plans {
@@ -50,6 +51,8 @@ impl Desk {
         }
         for closed in before.into_values() {
             closed.sent();
+            let state = closed.state();
+            self.forget_what_was_asked(&state.task, &state.artifact);
         }
         let open = &self.reviews;
         self.arrived.retain(|key| open.contains_key(key));
@@ -122,6 +125,8 @@ impl Desk {
                 if let Some(review) = self.reviews.remove(plan) {
                     review.sent();
                     self.say(Who::Answer, &record(&review));
+                    let state = review.state();
+                    self.forget_what_was_asked(&state.task, &state.artifact);
                 }
                 Ok(())
             }

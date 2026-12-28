@@ -81,6 +81,21 @@ export interface Artifact {
   missing?: string;
 }
 
+export interface Exchange {
+  task: string;
+  artifact: string;
+  revision: number;
+  id: string;
+  at: number;
+  quote: string;
+  question: string;
+  stage: "waiting" | "said" | "silent" | "failed";
+  answer: string;
+  source: { part: "artifact" | "decisions" | "changes" | "brief"; quote: string } | null;
+  usage: { read: number; cached: number; written: number; microDollars: number };
+  sent: boolean;
+}
+
 export interface Permission {
   id: string;
   kind: "permission";
@@ -124,6 +139,8 @@ export interface State {
   queued: { text: string }[];
   plans: Plan[];
   artifacts: Artifact[];
+  reads: boolean;
+  asked: Exchange[];
 }
 
 export type Change = State & { from: number };

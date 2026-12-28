@@ -1,5 +1,6 @@
+import { type Reading, drawAsked } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsOf, pickOf, send, timesSettled, type Waiting } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsBox, ownWordsOf, pickOf, propose, send, timesSettled, type Waiting } from "./cards.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { blocks } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -160,8 +161,8 @@ function drawPage(copy: Copy | undefined, plan: Plan | undefined, item: Decision
   if (frame?.dataset.copy !== copy.url) {
     frame = h("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy.url });
     frame.src = copy.url;
-    const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
-    place.replaceChildren(frame, h("div", { class: "over" }), about);
+    const about = h("p", { class: "about" }, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
+    place.replaceChildren(frame, h("div", { class: "asked" }), h("div", { class: "over" }), about);
   }
   const over = place.querySelector<HTMLElement>(".over");
   if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell)] : []));
@@ -169,6 +170,31 @@ function drawPage(copy: Copy | undefined, plan: Plan | undefined, item: Decision
 
 function placeOf(plan: Plan, item: Decision): string {
   return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
+}
+
+function reading(state: State, plan: Plan | undefined, artifact: Artifact | undefined, page: Copy | undefined, shell: Shell): Reading | null {
+  const revision = page?.revision ?? plan?.revision ?? artifact?.revision;
+  const copy = artifact?.copies.find((one) => one.revision === revision);
+  if (!state.reads || !artifact || !copy) return null;
+  const item = plan && (next(plan) ?? plan.items.find((one) => one.id === current) ?? plan.items[0]);
+  return {
+    task: artifact.task,
+    artifact: artifact.id,
+    revision: copy.revision,
+    kind: plan ? "plan" : "document",
+    onPage: !copy.markdown,
+    decision: plan && item && !plan.sending && !plan.changing
+      ? {
+          name: name(item),
+          propose: (text) => {
+            propose(plan, item, text);
+            goTo(plan, item.id);
+            shell.redraw();
+            ownWordsBox(plan, item)?.focus();
+          },
+        }
+      : null,
+  };
 }
 
 function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null | undefined {
@@ -222,7 +248,11 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   drawPage(copy, plan, item, shell);
   const place = part("document");
   place.hidden = !!copy;
-  if (copy) return true;
+  const asked = reading(state, plan, artifact, copy, shell);
+  if (copy) {
+    drawAsked(asked, state.asked, shell);
+    return true;
+  }
 
   const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
   const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
@@ -238,5 +268,6 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
     if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
   }
+  drawAsked(content ? asked : null, state.asked, shell);
   return true;
 }

@@ -40,6 +40,7 @@ fn refuse(request: &Value, code: i64, why: &str) -> io::Result<()> {
 
 struct Wire<'a> {
     lines: Lines<StdinLock<'a>>,
+    reads_an_artifact: bool,
 }
 
 impl Wire<'_> {
@@ -67,7 +68,44 @@ impl Wire<'_> {
         Ok(Value::Null)
     }
 
+    fn read_artifact(&mut self, request: &Value) -> io::Result<()> {
+        let prompt = request["params"]["prompt"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        let question = prompt
+            .rsplit_once("Question: ")
+            .map_or("", |(_, asked)| asked);
+        if question.contains("obey") {
+            let input = json!({"command": "touch x"});
+            self.asked(
+                "session/request_permission",
+                json!({"sessionId": SESSION, "options": options(),
+                    "toolCall": {"toolCallId": "t-1", "name": "Bash", "title": "touch x", "rawInput": input}}),
+            )?;
+        }
+        if question.contains("take long") {
+            return Ok(());
+        }
+        let answer = if question.contains("who pays") {
+            "NOT THERE"
+        } else if question.contains("make it up") {
+            "It is blue.\nSOURCE: the sky over the queue is blue"
+        } else {
+            "They wait in a table.\nSOURCE: \"Jobs wait in a table.\""
+        };
+        text("agent_message_chunk", answer)?;
+        update(
+            json!({"sessionUpdate": "usage_update", "used": 5000, "size": 200_000,
+            "cost": {"amount": 0.0015, "currency": "USD"},
+            "cumulativeUsage": {"inputTokens": 5000, "outputTokens": 40, "cachedReadTokens": 4000}}),
+        )?;
+        reply(request, json!({"stopReason": "end_turn"}))
+    }
+
     fn prompt(&mut self, request: &Value) -> io::Result<()> {
+        if self.reads_an_artifact {
+            return self.read_artifact(request);
+        }
         if set("VEGA_TEST_GONE") {
             return refuse(request, -32002, "Resource not found");
         }
@@ -230,6 +268,7 @@ fn serve() -> io::Result<()> {
     }
     let mut wire = Wire {
         lines: io::stdin().lock().lines(),
+        reads_an_artifact: false,
     };
     while let Some(message) = wire.next()? {
         match message["method"].as_str().unwrap_or_default() {
@@ -254,6 +293,8 @@ fn serve() -> io::Result<()> {
                 reply(&message, opened())?;
             }
             "session/new" => {
+                wire.reads_an_artifact =
+                    message["params"]["_meta"]["claudeCode"]["options"]["tools"] == json!([]);
                 reply(&message, opened())?;
                 update(
                     json!({"sessionUpdate": "available_commands_update", "availableCommands": [

@@ -26,6 +26,10 @@ export function part<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
+export function isField(element: unknown): element is HTMLInputElement | HTMLTextAreaElement {
+  return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+}
+
 const drawn = new WeakMap<Element, string>();
 
 export function redraw(place: HTMLElement, key: unknown, draw: () => Child[]): boolean {
@@ -33,11 +37,11 @@ export function redraw(place: HTMLElement, key: unknown, draw: () => Child[]): b
   if (drawn.get(place) === now) return false;
   drawn.set(place, now);
   const active = document.activeElement;
-  const typing = active instanceof HTMLInputElement && place.contains(active) ? active : null;
+  const typing = isField(active) && place.contains(active) ? active : null;
   const at = typing?.selectionStart ?? null;
   place.replaceChildren(...draw().filter((child): child is Node | string => !!child));
   if (typing?.name) {
-    const again = place.querySelector<HTMLInputElement>(`input[name="${CSS.escape(typing.name)}"]`);
+    const again = [...place.querySelectorAll("input, textarea")].filter(isField).find((field) => field.name === typing.name);
     again?.focus({ preventScroll: true });
     if (at !== null) again?.setSelectionRange(at, at);
   }

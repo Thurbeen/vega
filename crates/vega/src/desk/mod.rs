@@ -3,6 +3,7 @@ mod asks;
 mod past;
 mod plans;
 mod raw;
+mod reader;
 mod run;
 mod terminal;
 
@@ -24,6 +25,7 @@ use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
+pub use reader::{ASK_MODEL, Comment, Read};
 pub use run::{ADDRESS_FILE, Runner, serve};
 
 pub type Done = mpsc::Sender<Result<(), Refusal>>;
@@ -34,6 +36,7 @@ pub struct Config {
     pub fleet: Arc<Client>,
     pub agent: String,
     pub model: String,
+    pub ask_model: String,
     pub parent: String,
     pub role: Role,
     pub resume: String,
@@ -132,6 +135,29 @@ pub enum Action {
     Aside {
         ended: String,
     },
+    Ask {
+        task: String,
+        artifact: String,
+        revision: u64,
+        at: usize,
+        quote: String,
+        text: String,
+    },
+    Leave {
+        task: String,
+        artifact: String,
+    },
+    Drop {
+        exchange: String,
+    },
+    Comment {
+        task: String,
+        artifact: String,
+        revision: u64,
+        exchange: String,
+        quote: String,
+        text: String,
+    },
 }
 
 #[derive(Debug)]
@@ -151,6 +177,14 @@ pub enum Msg {
     Returned(Result<(), String>),
     Sent {
         plan: String,
+        error: Option<String>,
+        done: Done,
+    },
+    ReaderStarted(u64, Box<dyn Agent>),
+    ReaderFailed(u64, String),
+    Reader(u64, core::Event),
+    Commented {
+        exchange: String,
         error: Option<String>,
         done: Done,
     },
@@ -201,6 +235,16 @@ pub enum Effect {
         task: String,
         fact: Value,
     },
+    StartReader {
+        id: u64,
+        options: core::Options,
+    },
+    EndReader(Box<dyn Agent>),
+    Comment {
+        comment: Comment,
+        exchange: String,
+        done: Done,
+    },
     Reply(Done, Result<(), Refusal>),
     Quit,
 }
@@ -218,6 +262,7 @@ pub struct Desk {
     artifacts: Vec<Shown>,
     fleet_error: String,
     reviews: BTreeMap<String, Review>,
+    readers: reader::Readers,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
     commands: Vec<core::Command>,
@@ -260,6 +305,7 @@ impl Desk {
             artifacts: Vec::new(),
             fleet_error: String::new(),
             reviews: BTreeMap::new(),
+            readers: reader::Readers::default(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
             commands: Vec::new(),
@@ -303,9 +349,10 @@ impl Desk {
             Msg::Tick => {
                 self.settle_quiet(now);
                 self.retry_when_due(now);
+                self.end_reader_when_due(now);
             }
             Msg::Stop => self.quit(),
-            Msg::Act(action, done) => self.act(action, done),
+            Msg::Act(action, done) => self.act(action, done, now),
             Msg::Board(loaded) => self.on_board(loaded),
             Msg::AgentStarted(agent) => {
                 self.agent = Some(agent);
@@ -321,11 +368,19 @@ impl Desk {
             Msg::Trouble(why) => self.say(Who::Error, &why),
             Msg::Returned(ended) => self.on_returned(ended),
             Msg::Sent { plan, error, done } => self.on_sent(&plan, error, done),
+            Msg::ReaderStarted(id, agent) => self.on_reader_started(id, agent, now),
+            Msg::ReaderFailed(id, why) => self.on_reader_failed(id, &why),
+            Msg::Reader(id, event) => self.on_reader(id, event, now),
+            Msg::Commented {
+                exchange,
+                error,
+                done,
+            } => self.on_commented(&exchange, error, done),
         }
         std::mem::take(&mut self.out)
     }
 
-    fn act(&mut self, action: Action, done: Done) {
+    fn act(&mut self, action: Action, done: Done, now: Instant) {
         let acted = match action {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
@@ -346,6 +401,41 @@ impl Desk {
                 text,
             } => self.own_words((&plan, &version), &item, &text),
             Action::Aside { ended } => self.set_aside(&ended),
+            Action::Ask {
+                task,
+                artifact,
+                revision,
+                at,
+                quote,
+                text,
+            } => {
+                let read = Read {
+                    task,
+                    artifact,
+                    revision,
+                };
+                self.ask(read, at, &quote, &text, now)
+            }
+            Action::Leave { task, artifact } => {
+                self.leave(&task, &artifact);
+                Ok(())
+            }
+            Action::Drop { exchange } => self.drop_exchange(&exchange),
+            Action::Comment {
+                task,
+                artifact,
+                revision,
+                exchange,
+                quote,
+                text,
+            } => {
+                let read = Read {
+                    task,
+                    artifact,
+                    revision,
+                };
+                return self.comment(&read, exchange, &quote, &text, done);
+            }
             Action::Send {
                 plan,
                 version,
@@ -391,6 +481,8 @@ impl Desk {
                 "queued": queued,
                 "plans": self.plans_view(),
                 "artifacts": self.artifacts,
+                "reads": self.has_a_reader(),
+                "asked": self.asked_view(),
             }),
             plans: self.plans_whole(),
             documents: self.documents(),
