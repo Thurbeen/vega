@@ -14,6 +14,8 @@ const INSTALL_WAIT: Duration = Duration::from_secs(1800);
 const THURSTACK: &str = "c0836d03269524cf9760c2e3cbbf7820f03648fd";
 const THURSTACK_SETUP: &str = "c77736e32292a66ae665b86ef9da0ab4252e906b226d563871f6b0ecf85d23f4";
 const NODE_THAT_NEEDS_NO_SYSTEM_LIBRARY: &str = "24.24.0";
+const LIBRARY_THIS_NODE_RUNS_WITHOUT: &str = "libatomic";
+const BETWEEN_FAILURES: &str = "; ";
 const FILES_OF_THE_INSTALLER: [&str; 2] = ["tasks/vega.json", "crates/vega/harness/vega.toml"];
 const PACMAN_LISTS: &str = "/var/lib/pacman/sync/core.db";
 const INSTALLER_SAYS: &str = "install.sh: ";
@@ -91,7 +93,17 @@ impl Supplies {
                 }
             }
         }
-        run(&mut command)
+        run(&mut command).or_else(|why| {
+            let left: Vec<&str> = why
+                .split(BETWEEN_FAILURES)
+                .filter(|failure| !failure.contains(LIBRARY_THIS_NODE_RUNS_WITHOUT))
+                .collect();
+            if left.is_empty() {
+                Ok(())
+            } else {
+                Err(left.join(BETWEEN_FAILURES))
+            }
+        })
     }
 
     pub fn install_task(&self, config: &Path, task: &str) -> Result<(), String> {
@@ -247,7 +259,7 @@ fn last_words(mut file: std::fs::File) -> Option<String> {
     let words = if failed.is_empty() {
         last?.split_whitespace().collect::<Vec<_>>().join(" ")
     } else {
-        failed.join("; ")
+        failed.join(BETWEEN_FAILURES)
     };
     Some(clean(&words))
 }

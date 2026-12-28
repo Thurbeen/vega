@@ -68,6 +68,10 @@ if [ -f "$HOME/gh-is-down" ]; then
 fi
 printf '#!/bin/sh\nexit 1\n' >"$bin/gh"
 chmod +x "$bin/gh"
+if [ -f "$HOME/no-libatomic" ]; then
+	echo "failed     : run 'sudo apt-get install -y -qq libatomic1', or run setup again with --sudo"
+	trap 'echo "setup: some steps failed; fix them and run setup again" >&2; exit 1' EXIT
+fi
 command -v node >/dev/null && exit 0
 cat >"$bin/node" <<'NODE'
 #!/bin/sh
@@ -469,4 +473,13 @@ fn the_locked_adapter_is_the_one_vega_was_tested_with() {
         locked["packages"][&package]["version"],
         adapter.tested.to_string()
     );
+}
+
+#[test]
+fn a_library_the_chosen_node_does_not_need_is_not_asked_for() {
+    let machine = Machine::new();
+    fs::write(machine.home().join("no-libatomic"), "").expect("no library");
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
+    assert!(!ran.said.contains("libatomic"), "{}", ran.said);
 }
