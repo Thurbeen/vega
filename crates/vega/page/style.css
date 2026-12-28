@@ -176,3 +176,4 @@ button.entry { cursor: pointer; }
 }
 @keyframes pulse { from { opacity: .25; } to { opacity: 1; } }
 @keyframes arrive { from { box-shadow: 0 0 0 4px var(--amber); } to { box-shadow: 0 0 0 0 transparent; } }
+:root[data-calm] * { cursor: wait; }

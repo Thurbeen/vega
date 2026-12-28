@@ -347,25 +347,54 @@ test("a page of a worker is open while it is read, and scrolls to its decision i
   assert.equal(await page.locator("#page iframe").count(), 0);
 });
 
-test("a page that leaves full screen under a double-click does not get the second click answered", async (t) => {
+async function leftFullScreen(t) {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
-  const { page, acts, settled, until } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: TRICK });
+  const opened = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: TRICK });
+  const { page, until } = opened;
   await page.getByRole("button", { name: /Review the plan/ }).click();
-  const option = page.locator("#page .over button").first();
-  const { x, y, width, height } = await option.boundingBox();
+  const { x, y, width, height } = await page.locator("#page .over button").first().boundingBox();
   const target = [x + width / 2, y + height / 2];
   const full = () => page.evaluate(() => !!document.fullscreenElement);
   await page.frameLocator("#page iframe").locator("p").click({ position: { x: 20, y: 20 } });
   await until("the page to fill the screen", full);
-  await page.mouse.move(...target);
-  await page.mouse.down();
-  await page.mouse.up();
+  await page.mouse.click(...target);
   await until("the page to leave full screen", async () => !(await full()));
+  return { ...opened, target };
+}
+
+test("a page that leaves full screen under a double-click does not get the second click answered", async (t) => {
+  const { page, acts, settled, until, target } = await leftFullScreen(t);
   await page.mouse.click(...target);
   await page.keyboard.press("Enter");
   await settled();
   assert.deepEqual(acts, []);
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(1500);
   await page.mouse.click(...target);
   await until("the answer", () => acts.length === 1);
+});
+
+test("a press that begins just after full screen answers nothing, however long it is held", async (t) => {
+  const { page, acts, settled, until, target } = await leftFullScreen(t);
+  await page.waitForTimeout(300);
+  await page.mouse.move(...target);
+  await page.mouse.down();
+  await page.waitForTimeout(1800);
+  await page.mouse.up();
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.locator("#page .over button").first().focus();
+  await page.keyboard.press("Enter");
+  await until("the answer of the keyboard", () => acts.length === 1);
+});
+
+test("a click that waits while the window hangs counts from when it was made", async (t) => {
+  const { page, acts, settled, target } = await leftFullScreen(t);
+  const hang = page.evaluate(() => {
+    const end = performance.now() + 2500;
+    while (performance.now() < end);
+  });
+  await new Promise((done) => setTimeout(done, 500));
+  await Promise.all([page.mouse.click(...target), hang]);
+  await settled();
+  assert.deepEqual(acts, []);
 });
