@@ -1,7 +1,9 @@
 mod support;
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
@@ -518,4 +520,31 @@ fn the_stand_in_holds_a_conversation_and_asks_before_it_acts() {
         }
     }
     assert_eq!(said, "Understood: denied, nothing ran. ");
+}
+
+#[test]
+fn agents_that_share_a_record_keep_their_lines_whole() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let out = dir.path().join("heard.jsonl");
+    let told = "{\"method\":\"unknown\"}\n".repeat(400);
+    let agents: Vec<_> = (0..4)
+        .map(|_| {
+            let mut agent = Command::new(support::test_agent())
+                .env("CLAUDE_CODE_EXECUTABLE", "claude")
+                .env("VEGA_TEST_OUT", &out)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("an agent");
+            let mut stdin = agent.stdin.take().expect("its input");
+            stdin.write_all(told.as_bytes()).expect("it is told");
+            agent
+        })
+        .collect();
+    for mut agent in agents {
+        assert!(agent.wait().expect("it ends").success());
+    }
+    let heard = fs::read_to_string(out).expect("what was heard");
+    let whole = |line: &&str| serde_json::from_str::<Value>(line).is_ok();
+    assert_eq!(heard.lines().filter(whole).count(), 1600);
 }

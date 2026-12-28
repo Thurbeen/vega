@@ -38,6 +38,11 @@ fn refuse(request: &Value, code: i64, why: &str) -> io::Result<()> {
     say(&json!({"jsonrpc": "2.0", "id": request["id"], "error": {"code": code, "message": why}}))
 }
 
+fn keep_line(path: &Path, line: &str) -> io::Result<()> {
+    let mut kept = OpenOptions::new().create(true).append(true).open(path)?;
+    kept.write_all(format!("{line}\n").as_bytes())
+}
+
 struct Wire<'a> {
     lines: Lines<StdinLock<'a>>,
     reads_an_artifact: bool,
@@ -49,8 +54,7 @@ impl Wire<'_> {
             return Ok(None);
         };
         if let Some(out) = std::env::var_os("VEGA_TEST_OUT") {
-            let mut kept = OpenOptions::new().create(true).append(true).open(out)?;
-            writeln!(kept, "{line}")?;
+            keep_line(Path::new(&out), &line)?;
         }
         serde_json::from_str(&line).map(Some).map_err(Into::into)
     }
@@ -248,8 +252,7 @@ fn own_screen(session: &str) -> io::Result<()> {
     let said = json!({"sessionUpdate": "user_message_chunk", "messageId": "own-screen",
         "content": {"type": "text", "text": typed.trim()}});
     if let Some(path) = std::env::var_os("VEGA_TEST_HISTORY") {
-        let mut kept = OpenOptions::new().create(true).append(true).open(path)?;
-        writeln!(kept, "{said}")?;
+        keep_line(Path::new(&path), &said.to_string())?;
     }
     Ok(())
 }
