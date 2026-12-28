@@ -347,16 +347,20 @@ test("a page of a worker is open while it is read, and scrolls to its decision i
   assert.equal(await page.locator("#page iframe").count(), 0);
 });
 
-async function leftFullScreen(t) {
+async function leftFullScreen(t, prepare = () => {}) {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const opened = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: TRICK });
   const { page, until } = opened;
+  await page.evaluate(prepare);
+  await page.evaluate(() => document.addEventListener("fullscreenchange", () => (document.body.dataset.wasFull = "yes"), { once: true }));
   await page.getByRole("button", { name: /Review the plan/ }).click();
   const { x, y, width, height } = await page.locator("#page .over button").first().boundingBox();
   const target = [x + width / 2, y + height / 2];
   const full = () => page.evaluate(() => !!document.fullscreenElement);
+  const isShownFull = () => page.evaluate(() => !!document.fullscreenElement && document.body.dataset.wasFull === "yes");
   await page.frameLocator("#page iframe").locator("p").click({ position: { x: 20, y: 20 } });
-  await until("the page to fill the screen", full);
+  await until("the page to fill the screen", isShownFull);
+  await page.waitForTimeout(1200);
   await page.mouse.click(...target);
   await until("the page to leave full screen", async () => !(await full()));
   return { ...opened, target };
@@ -397,4 +401,17 @@ test("a click that waits while the window hangs counts from when it was made", a
   await Promise.all([page.mouse.click(...target), hang]);
   await settled();
   assert.deepEqual(acts, []);
+});
+
+test("a click between the end of full screen and the news of it answers nothing", async (t) => {
+  const { page, acts, settled, until, target } = await leftFullScreen(t, () => {
+    const keepBack = (event) => document.fullscreenElement || event.stopImmediatePropagation();
+    window.addEventListener("fullscreenchange", keepBack, true);
+  });
+  await page.mouse.click(...target);
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.waitForTimeout(1500);
+  await page.mouse.click(...target);
+  await until("the answer", () => acts.length === 1);
 });

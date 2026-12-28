@@ -356,9 +356,10 @@
     let calmFrom = 0;
     let timer = 0;
     const ignoresPress = { keyboard: false, pointer: false };
-    const restart = () => {
+    const pause = () => {
       window.clearTimeout(timer);
       calmFrom = Number.POSITIVE_INFINITY;
+      if (document.fullscreenElement) return;
       document.documentElement.toggleAttribute("data-calm", true);
       let ticks = TICKS_OF_CALM;
       const tick = () => {
@@ -372,7 +373,7 @@
       };
       timer = window.setTimeout(tick, TICK);
     };
-    document.addEventListener("fullscreenchange", restart);
+    document.addEventListener("fullscreenchange", pause);
     for (const input of INPUTS) {
       window.addEventListener(
         input,
@@ -383,7 +384,7 @@
           if (!isEarly && !ignoresPress[source]) return;
           event.preventDefault();
           event.stopImmediatePropagation();
-          if (isEarly) restart();
+          if (isEarly) pause();
         },
         true
       );
