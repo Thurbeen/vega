@@ -519,10 +519,14 @@ pub fn out_of_reach(client: &Client, programs: &Programs) -> Vec<&'static str> {
         return Vec::new();
     };
     let profile = vegas_profile(client.config());
-    let own_path = profile
-        .get("launch")
-        .and_then(|launch| launch.get("env")?.get("PATH")?.as_str());
-    let searched = own_path.map_or(searched, |path| std::env::split_paths(path).collect());
+    let launch = profile.get("launch");
+    if launch.is_some_and(|launch| {
+        launch
+            .get("env")
+            .is_some_and(|env| env.get("PATH").is_some())
+    }) {
+        return Vec::new();
+    }
     let placed = profile
         .get("program")
         .and_then(toml::Value::as_str)
@@ -550,12 +554,17 @@ fn service(client: &Client, programs: &Programs) -> Option<Check> {
         "Fleet's service",
         false,
         format!(
-            "Fleet runs, but it does not look in the folder of {}, so VEGA cannot run there. The repair restarts Fleet. Sessions stay open, or Fleet starts them again.",
+            "Fleet runs, but it does not look in the folder of {}, so VEGA cannot run there.",
             missed.join(" and ")
         ),
         "",
     );
     service.can_fix = client.manager().unit().is_some();
+    if service.can_fix {
+        service.detail.push_str(
+            " The repair restarts Fleet. Sessions stay open, or Fleet starts them again.",
+        );
+    }
     service.command = if service.can_fix {
         "add your PATH to Fleet's service, then fleet service restart".to_owned()
     } else {
