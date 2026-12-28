@@ -1,11 +1,15 @@
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const HEAD_LIMIT: usize = 16 << 10;
 const HEADER_LIMIT: usize = 64;
 const DRAIN_LIMIT: usize = 64 << 10;
 const LINGER: Duration = Duration::from_secs(1);
+const PIECE: usize = 64 << 10;
+const FULL: Duration = Duration::from_millis(5);
 const END: &[u8] = b"\r\n\r\n";
 
 #[derive(Debug)]
@@ -28,7 +32,7 @@ pub(crate) struct Request {
 }
 
 impl Request {
-    pub(super) fn only(&self, name: &str) -> Option<&str> {
+    pub(crate) fn only(&self, name: &str) -> Option<&str> {
         let mut found = self
             .headers
             .iter()
@@ -47,6 +51,7 @@ impl Request {
 #[derive(Debug)]
 pub(crate) struct Exchange {
     stream: TcpStream,
+    policy: Option<String>,
     patience: Duration,
     deadline: Instant,
     spare: Vec<u8>,
@@ -124,28 +129,58 @@ fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         204 => "No Content",
+        206 => "Partial Content",
+        308 => "Permanent Redirect",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
         411 => "Length Required",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
+        416 => "Range Not Satisfiable",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         _ => "Refused",
     }
 }
 
+pub(super) fn waits(why: &io::Error) -> bool {
+    matches!(
+        why.kind(),
+        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+    )
+}
+
 impl Exchange {
-    pub(super) fn new(stream: TcpStream, patience: Duration) -> Self {
+    pub(super) fn new(stream: TcpStream, patience: Duration, policy: Option<String>) -> Self {
         let _ = stream.set_nodelay(true);
         let now = Instant::now();
         Self {
             stream,
+            policy,
             patience,
             deadline: now.checked_add(patience).unwrap_or(now),
             spare: Vec::new(),
         }
+    }
+
+    pub(crate) fn under(mut self, policy: String) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+
+    fn head_of(&self, status: u16, headers: &[(&str, &str)], length: u64) -> String {
+        let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
+        let policy = self.policy.iter();
+        let policy = policy.map(|policy| ("Content-Security-Policy", policy.as_str()));
+        for (name, value) in headers.iter().copied().chain(policy) {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        if status != 204 {
+            head.push_str(&format!("Content-Length: {length}\r\n"));
+        }
+        head.push_str("Connection: close\r\n\r\n");
+        head
     }
 
     fn left(&self) -> io::Result<Duration> {
@@ -230,18 +265,53 @@ impl Exchange {
     }
 
     pub(super) fn reply(mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) {
-        let mut out = format!("HTTP/1.1 {status} {}\r\n", reason(status));
-        for (name, value) in headers {
-            out.push_str(&format!("{name}: {value}\r\n"));
-        }
-        if status != 204 {
-            out.push_str(&format!("Content-Length: {}\r\n", body.len()));
-        }
-        out.push_str("Connection: close\r\n\r\n");
-        let mut out = out.into_bytes();
+        let mut out = self
+            .head_of(status, headers, body.len() as u64)
+            .into_bytes();
         out.extend_from_slice(body);
         if self.send(&out).is_ok() {
             self.linger();
+        }
+    }
+
+    pub(super) fn reply_in_pieces(
+        mut self,
+        status: u16,
+        headers: &[(&str, &str)],
+        body: impl Read,
+        length: u64,
+        closed: &AtomicBool,
+    ) {
+        let head = self.head_of(status, headers, length);
+        let sent = self
+            .send(head.as_bytes())
+            .and_then(|()| self.pour(body.take(length), closed));
+        if sent.is_ok() {
+            self.renew();
+            self.linger();
+        }
+    }
+
+    fn pour(&mut self, mut body: impl Read, closed: &AtomicBool) -> io::Result<()> {
+        self.stream.set_nonblocking(true)?;
+        let mut piece = vec![0u8; PIECE];
+        loop {
+            let size = body.read(&mut piece)?;
+            let mut left = piece.get(..size).unwrap_or_default();
+            if left.is_empty() {
+                return self.stream.set_nonblocking(false);
+            }
+            while !left.is_empty() {
+                if closed.load(Ordering::SeqCst) {
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
+                match self.stream.write(left) {
+                    Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                    Ok(sent) => left = left.get(sent..).unwrap_or_default(),
+                    Err(e) if waits(&e) => thread::sleep(FULL),
+                    Err(e) => return Err(e),
+                }
+            }
         }
     }
 

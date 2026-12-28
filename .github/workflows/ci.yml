@@ -164,10 +164,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: window
-      - name: Install the webview
+      - name: Install the webview, and what plays and makes video
         run: |
           sudo apt-get update
-          sudo apt-get install --yes libwebkit2gtk-4.1-dev xvfb
+          sudo apt-get install --yes libwebkit2gtk-4.1-dev xvfb ffmpeg gstreamer1.0-libav gstreamer1.0-plugins-good
       - name: The real window, on a virtual screen
         working-directory: window
         run: |

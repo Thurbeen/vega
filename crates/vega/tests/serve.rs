@@ -1,7 +1,7 @@
 mod support;
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -80,18 +80,24 @@ impl Vega {
         Some((head.split(' ').nth(1)?.parse().ok()?, body.to_owned()))
     }
 
-    fn window(&self) -> TcpStream {
+    fn hold(&self, route: &str) -> Option<BufReader<TcpStream>> {
         let url = self.url();
-        let (host, base) = url
-            .strip_prefix("http://")
-            .and_then(|rest| rest.split_once('/'))
-            .expect("an address");
-        let mut stream = TcpStream::connect(host).expect("vega listens");
-        let request = format!("GET /{base}events HTTP/1.1\r\nHost: {host}\r\n\r\n");
-        stream.write_all(request.as_bytes()).expect("it is asked");
-        let mut first = [0; 1];
-        stream.read_exact(&mut first).expect("events come");
-        stream
+        let (host, base) = url.strip_prefix("http://")?.split_once('/')?;
+        let mut stream = TcpStream::connect(host).ok()?;
+        stream.set_read_timeout(Some(PATIENCE)).ok()?;
+        write!(
+            stream,
+            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\n\r\n"
+        )
+        .ok()?;
+        let mut held = BufReader::new(stream);
+        let mut status = String::new();
+        held.read_line(&mut status).ok()?;
+        status.contains(" 200 ").then_some(held)
+    }
+
+    fn window(&self) -> BufReader<TcpStream> {
+        self.hold("events").expect("vega answers")
     }
 
     fn state(&self) -> Value {
@@ -441,12 +447,46 @@ fn the_window_page_is_whole_and_takes_code_only_from_vega() {
         .find_map(|line| line.strip_prefix("Content-Security-Policy: "))
         .expect("a policy");
     assert!(policy.starts_with("default-src 'none'; script-src 'self'; style-src 'self'"));
-    let frames = policy.split("frame-src ").nth(1).expect("frames");
-    assert!(frames.starts_with("http://127.0.0.1:"), "{policy}");
-    assert!(!url.starts_with(frames.split(';').next().expect("an origin")));
+    let pictures = policy.split("img-src ").nth(1).expect("pictures");
+    assert!(pictures.starts_with("http://127.0.0.1:"), "{policy}");
+    assert!(!url.starts_with(pictures.split(';').next().expect("an origin")));
+    assert!(
+        policy.contains("frame-src http://*.localhost:*;"),
+        "{policy}"
+    );
     for asset in ["style.css", "app.js"] {
         assert!(index.body.contains(asset), "{asset}");
         assert_eq!(get(asset).status, 200, "{asset}");
+    }
+}
+
+#[test]
+fn a_page_of_a_worker_has_an_address_for_as_long_as_the_window_shows_it() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let page = plan_folder(&scene, "exporter").join("mock.html");
+    write_settled(&page, "<h1>Mock-up</h1>");
+    let declared = json!({"kind": "Artifact", "id": "mock", "title": "Mock-up", "revision": 1,
+        "source": {"path": "mock.html"}});
+    let told = scene.client.declare("exporter", &declared);
+    told.expect("the page is declared");
+    let vega = start(&scene, |_| {});
+    let mut held = soon("the page", || vega.hold("page/exporter/mock/1"));
+    let mut line = String::new();
+    while !line.starts_with("data: ") {
+        line.clear();
+        assert!(held.read_line(&mut line).expect("a line") > 0, "no address");
+    }
+    let address = line.trim_start_matches("data: ").trim();
+    let host = address.trim_start_matches("http://").trim_end_matches('/');
+    let port = host.rsplit(':').next().expect("a port").to_owned();
+    let listens = || TcpStream::connect(format!("127.0.0.1:{port}")).is_ok();
+    assert!(host.contains(".localhost:"), "{address}");
+    assert!(listens());
+    drop(held);
+    soon("the port closed", || (!listens()).then_some(()));
+    for wrong in ["page/exporter/plan/1", "page/exporter/mock/2", "page/mock"] {
+        assert_eq!(vega.ask("GET", wrong, "").expect("an answer").0, 404);
     }
 }
 

@@ -14,6 +14,7 @@ use vega::fleet::{Board, Role, Task};
 use vega::follow::{Loaded, Opened, Page, Shown};
 use vega::home::Home;
 use vega::markdown;
+use vega::pages::Copy;
 use vega::plan::{QItem, State};
 use vega::web::Refusal;
 
@@ -1087,7 +1088,10 @@ fn revisions(scene: &Scene, revisions: &[u64]) -> Msg {
             summary: String::new(),
             url: String::new(),
             markdown: true,
-            main,
+            copy: Copy {
+                folder: format!("exporter/plan/r{revision}"),
+                main,
+            },
         }
     });
     let shown = Shown {
