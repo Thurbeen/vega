@@ -20,7 +20,7 @@ const INSTALL_FLEET: &str = if cfg!(windows) {
     "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only (run it yourself)"
 };
 const THURSTACK_SETUP: &str = "thurstack's setup script. It puts Fleet, jq, Node, gh, thurview and the skills into your home folder, adds thurstack to Fleet's config, and with a new Fleet starts it as your user service";
-const FLEET_FROM: Version = Version(3, 38, 0);
+const FLEET_FROM: Version = Version(3, 45, 0);
 const MANAGED: bool = cfg!(target_os = "linux");
 const SYSTEM: [&str; 3] = ["curl", "git", "tmux"];
 const SKILLS: [&str; 2] = ["thurstack", "fleet-worker"];
@@ -417,23 +417,29 @@ pub fn look(
         "",
     );
     let installs = managed && supplies.has_installer();
-    vega.command = if installs {
-        format!(
-            "VEGA's installer, for the Task {}. It adds [forge.hosts] to Fleet's config when that names no forge",
-            clean(parent)
-        )
+    vega.command = if installs && tasks.is_err() {
+        "vega setup again, once the parts before it are there".to_owned()
+    } else if installs {
+        format!("VEGA's installer, for the Task {}", clean(parent))
     } else {
         format!("fleet apply the Task {} in this store", clean(parent))
     };
+    if installs {
+        vega.detail.push_str(
+            " Its installer adds [forge.hosts] to Fleet's config when that names no forge.",
+        );
+    }
     if let Ok(tasks) = &tasks {
         vega.can_fix = scratch || installs;
         if !vega.can_fix {
             vega.command = if managed {
-                "./install.sh --harness vega in a checkout of VEGA, or this setup from the whole release archive, unpacked in a folder of its own (this program is without its files)"
+                format!(
+                    "./install.sh --harness vega --name {} in a checkout of VEGA, or this setup from the whole release archive, unpacked in a folder of its own (this program is without its files)",
+                    clean(parent)
+                )
             } else {
-                "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)"
-            }
-            .to_owned();
+                "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)".to_owned()
+            };
         }
         if tasks.iter().any(|task| task.name() == parent) {
             vega.ok = true;

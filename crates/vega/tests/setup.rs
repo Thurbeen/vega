@@ -392,12 +392,13 @@ fn node_without_npm_asks_for_npm_and_does_not_run_in_circles() {
 #[test]
 fn a_fleet_that_is_too_old_is_the_persons_to_update() {
     let machine = Machine::new();
-    tools_of_a_person(&machine, &[("fleet", "echo fleet 3.37.1")]);
+    tools_of_a_person(&machine, &[("fleet", "echo fleet 3.44.2")]);
     let ran = machine.setup(&["--yes", "--json"]);
     let fleet = ran.part("fleet");
     assert_eq!(fleet["state"], "missing", "{}", ran.said);
     assert_eq!(fleet["by"], "you");
-    assert!(ran.said.contains("3.38.0"), "{}", ran.said);
+    assert!(ran.said.contains("3.45.0"), "{}", ran.said);
+    assert!(!ran.said.contains("run: VEGA's installer"), "{}", ran.said);
     assert_eq!(machine.times("thurstack-ran"), 0);
 }
 
@@ -420,6 +421,29 @@ fn a_shell_that_misses_the_home_programs_is_told_how_to_find_them() {
     assert!(ran.said.contains(line), "{}", ran.said);
     assert!(ran.said.contains("window-url"), "{}", ran.said);
     assert!(ran.said.contains("Fleet is not running"), "{}", ran.said);
+}
+
+#[test]
+fn a_shell_is_told_nothing_about_a_home_folder_without_programs() {
+    let machine = Machine::without(&["tmux"]);
+    let ran = machine.setup(&["--yes"]);
+    assert!(ran.said.contains("tmux"), "{}", ran.said);
+    assert!(!ran.said.contains("export PATH="), "{}", ran.said);
+}
+
+#[test]
+fn the_installer_a_person_runs_is_named_with_the_task_asked_for() {
+    let machine = Machine::new();
+    machine.setup(&["--yes", "--json"]);
+    let out = machine
+        .command(env!("CARGO_BIN_EXE_vega-test-setup"))
+        .env("TEST_INSTALLER", "")
+        .args(["setup", "--json", "--task", "vega-next"])
+        .output()
+        .expect("setup runs");
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    let asked = "./install.sh --harness vega --name vega-next";
+    assert!(said.contains(asked), "{said}");
 }
 
 #[test]
@@ -566,7 +590,7 @@ fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
     let config = machine.home().join(".config/fleet/config.toml");
     let before = fs::read_to_string(&config).expect("the config");
     let listed = machine.setup(&["--json"]);
-    let told = listed.part("vega")["command"].to_string();
+    let told = listed.part("vega")["detail"].to_string();
     assert!(told.contains("[forge.hosts]"), "{told}");
     let command = |ran: &Ran| ran.part("plugin")["command"].to_string();
     for _ in 0..2 {

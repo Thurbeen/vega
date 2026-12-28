@@ -198,6 +198,14 @@ fn programs(home: &Home) -> Programs {
     }
 }
 
+fn has_home_programs() -> bool {
+    std::env::home_dir().is_some_and(|home| {
+        ["fleet", "claude", "node", "jq"]
+            .iter()
+            .any(|name| home.join(".local/bin").join(name).is_file())
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn with_home_programs(args: &[String]) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
@@ -256,7 +264,7 @@ fn set_up(
     if asked.json {
         return ended;
     }
-    let in_reach = env(HOME_PROGRAMS_ADDED).is_none();
+    let in_reach = env(HOME_PROGRAMS_ADDED).is_none() || !has_home_programs();
     let with_reach = |said: String| {
         if in_reach {
             said

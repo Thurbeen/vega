@@ -204,7 +204,7 @@ still missing.
 | the Task | the `install.sh` beside the program, as with `--harness vega`. It adds `[forge.hosts]` to a Fleet config that has none, and changes nothing else in a config you have |
 
 A thurstack you have keeps its version, and a Fleet you have gets no service
-unless you chose one before. A Fleet older than 3.38.0 is yours to update,
+unless you chose one before. A Fleet older than 3.45.0 is yours to update,
 because your workers run on it: setup says so and stops. When an installer did
 only part of its work, setup goes on and says what is left. A missing `gh`
 sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
