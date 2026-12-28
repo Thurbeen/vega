@@ -299,6 +299,8 @@ fn a_page_reaches_the_hosts_it_names_only_once_it_may() {
     let once = pages.open_to(Reach::Once);
     assert_eq!(hosts(&once), (api(), vec![]));
     assert!(policy(&once).contains("https://api.example.com wss://api.example.com; frame-src"));
+    let connections = r#"(response-origin "https://api.example.com/*" "wss://api.example.com/*")"#;
+    assert!(policy(&once).contains(&format!("Connection-Allowlist: {connections}")));
     assert_eq!(hosts(&pages.open()), (vec![], api()));
 
     pages.open_to(Reach::ForTask);
@@ -472,6 +474,8 @@ fn a_route_of_an_app_gives_its_index_and_a_missing_file_does_not() {
         moved == 308 && head.contains("Location: /docs/\r\n"),
         "{head}"
     );
+    let (_, head, _) = ask(&format!("{}docs?tab=2", page.page()), SHOWN);
+    assert!(head.contains("Location: /docs/?tab=2\r\n"), "{head}");
     for route in ["", "route/one", "route/../../x", ".hidden"] {
         assert_eq!(body(route, SHOWN), app, "{route}");
     }

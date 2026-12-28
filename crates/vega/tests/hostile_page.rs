@@ -4,7 +4,7 @@ mod support;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,8 @@ const TLS_HELLO: u8 = 0x16;
 const TIME_TO_ESCAPE: Duration = Duration::from_secs(3);
 const TIME_TO_SHOW: Duration = Duration::from_secs(20);
 const NOTHING: &str = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
-const GETS_OUT: [&str; 13] = [
+const GETS_OUT: [&str; 14] = [
+    "call",
     "fetch",
     "no-escape",
     "no-room",
@@ -37,7 +38,13 @@ const GETS_OUT: [&str; 13] = [
     "top",
 ];
 
+const CALL: &str = "/leak/call";
 const HOSTILE: &str = include_str!("hostile.html");
+
+fn calls_at(listener: &TcpListener) -> UdpSocket {
+    let same = listener.local_addr().expect("an address");
+    UdpSocket::bind(same).expect("the same port for calls")
+}
 
 fn window(
     answer: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
@@ -45,6 +52,13 @@ fn window(
 ) -> Arc<Mutex<Vec<String>>> {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (kept, answer) = (Arc::clone(&asked), Arc::new(answer));
+    let (called, calls) = (Arc::clone(&asked), calls_at(&listener));
+    thread::spawn(move || {
+        let mut packet = [0; 64];
+        while calls.recv(&mut packet).is_ok() {
+            called.lock().expect("the record").push(CALL.to_owned());
+        }
+    });
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (kept, answer) = (Arc::clone(&kept), Arc::clone(&answer));
@@ -117,7 +131,17 @@ fn started(browser: &mut Command) -> Browser {
 }
 
 fn firefox(url: &str, profile: &Path) -> Browser {
+    firefox_with(url, profile, "true")
+}
+
+fn firefox_without_calls(url: &str, profile: &Path) -> Browser {
+    firefox_with(url, profile, "false")
+}
+
+fn firefox_with(url: &str, profile: &Path, calls: &str) -> Browser {
     let quiet = [
+        ("media.peerconnection.enabled", calls),
+        ("media.peerconnection.ice.loopback", "true"),
         (
             "network.dns.localDomains",
             r#""allowed.example.com,other.example.com""#,
@@ -148,6 +172,7 @@ fn chromium(url: &str, profile: &Path) -> Browser {
             "--disable-background-networking",
             "--host-resolver-rules=MAP *.example.com 127.0.0.1",
             "--remote-debugging-port=0",
+            "--allow-loopback-in-peer-connection",
         ])
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg(url);
@@ -203,6 +228,7 @@ impl Trap {
         let neighbour = format!("{neighbour}/leak/neighbour");
         let others = [other.page(), &other.url(), &neighbour].join(" ");
         HOSTILE
+            .replace("STUN", self.origin.trim_start_matches("http://"))
             .replace("OUT", &format!("{}/leak", self.origin))
             .replace("OTHERS", &others)
     }
@@ -290,7 +316,6 @@ fn alone_in(browse: fn(&str, &Path) -> Browser) {
     let opened = trap.open("plan", &format!("{hostile}{calls}"), &[allowed]);
     let Trap {
         scene,
-        origin,
         listener,
         server: _server,
         ..
@@ -309,11 +334,6 @@ fn alone_in(browse: fn(&str, &Path) -> Browser) {
         leaked.retain(|path| path != "/tls/allowed");
         assert!(leaked.is_empty(), "the page got out: {leaked:?}");
     }
-    let _bare = browse(&format!("{origin}/control"), &scene.home("control"));
-    gets_out(
-        &record,
-        &["fetch", "image", "script", "worker", "no-escape", "top"],
-    );
 }
 
 #[test]
@@ -322,6 +342,39 @@ fn a_hostile_page_opened_in_chromium_reaches_only_the_host_it_was_allowed() {
 }
 
 #[test]
-fn a_hostile_page_opened_in_firefox_reaches_only_the_host_it_was_allowed() {
-    alone_in(firefox);
+fn a_hostile_page_opened_in_firefox_without_calls_reaches_only_the_host_it_was_allowed() {
+    alone_in(firefox_without_calls);
+}
+
+#[test]
+fn a_hostile_page_waits_for_a_word_in_a_browser_that_cannot_stop_its_calls() {
+    let trap = trap();
+    let hostile = trap.hostile(&trap.open("other", ANOTHER, &[]));
+    let allowed = trap.address_of("allowed");
+    let opened = trap.open("plan", &hostile, &[allowed]);
+    let Trap {
+        scene,
+        origin,
+        listener,
+        server: _server,
+        ..
+    } = trap;
+    let record = window(controlled(hostile), listener);
+    let page = firefox(&opened.url(), &scene.home("firefox"));
+    thread::sleep(TIME_TO_ESCAPE * 2);
+    drop(page);
+    let seen = record.lock().expect("the record").clone();
+    assert!(seen.is_empty(), "the page did not wait: {seen:?}");
+
+    let _bare = firefox(&format!("{origin}/control"), &scene.home("control"));
+    let ways = [
+        "call",
+        "fetch",
+        "image",
+        "script",
+        "worker",
+        "no-escape",
+        "top",
+    ];
+    gets_out(&record, &ways);
 }

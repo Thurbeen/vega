@@ -14,15 +14,16 @@ mod kinds;
 mod reach;
 mod serve;
 
+pub(crate) use kinds::is_unknown;
 use kinds::picture_kind;
 pub use reach::{ASKS, Mistake, Reach, asked_by};
 pub use serve::{FRAMES, Opened, Server, serve};
 
-const FILE_LIMIT: u64 = 256 << 20;
+pub(crate) const FILE_LIMIT: u64 = 256 << 20;
 const FOLDER_LIMIT: u64 = 1 << 30;
-const FILES: usize = 5_000;
+pub(crate) const FILES: usize = 5_000;
 const PIECE: u64 = 64 << 10;
-const INDEX: &str = "index.html";
+pub(crate) const INDEX: &str = "index.html";
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
 const ALLOWED: &str = ".allowed.json";
 const TAKING: &str = ".taking-";

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::io::IsTerminal;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::core::Programs;
@@ -9,9 +10,9 @@ use crate::home::Home;
 use crate::pages::Store;
 use crate::setup::Setup;
 use crate::text::count;
-use crate::{demo, inbox, paths, version};
+use crate::{demo, inbox, pack, paths, version};
 
-const USAGE: &str = "Commands: serve, setup, where, pages prune, post, seed, version";
+const USAGE: &str = "Commands: serve, setup, where, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -93,6 +94,12 @@ pub fn run(args: &[String]) -> Result<String, String> {
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
+        Some("page") => match &asked.words[1..] {
+            [pack, folder] if pack == "pack" => {
+                pack::pack(Path::new(folder)).map_err(|why| why.to_string())
+            }
+            _ => Err("page takes `pack FOLDER`".to_owned()),
+        },
         Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
         Some("pages") => Err("pages takes `prune`".to_owned()),
         Some(gone @ ("run" | "open" | "logo")) => Err(went(gone)),

@@ -8,6 +8,7 @@ const HEAD_LIMIT: usize = 16 << 10;
 const HEADER_LIMIT: usize = 64;
 const DRAIN_LIMIT: usize = 64 << 10;
 const LINGER: Duration = Duration::from_secs(1);
+pub(crate) const POLICY: &str = "Content-Security-Policy";
 const PIECE: usize = 64 << 10;
 const FULL: Duration = Duration::from_millis(5);
 const END: &[u8] = b"\r\n\r\n";
@@ -32,6 +33,11 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    pub(crate) fn query(&self) -> &str {
+        let target = self.target.split('#').next().unwrap_or_default();
+        target.find('?').map_or("", |at| &target[at..])
+    }
+
     pub(crate) fn only(&self, name: &str) -> Option<&str> {
         let mut found = self
             .headers
@@ -48,10 +54,12 @@ impl Request {
     }
 }
 
+pub(crate) type Rules = Vec<(&'static str, String)>;
+
 #[derive(Debug)]
 pub(crate) struct Exchange {
     stream: TcpStream,
-    policy: Option<String>,
+    rules: Rules,
     patience: Duration,
     deadline: Instant,
     spare: Vec<u8>,
@@ -152,12 +160,12 @@ pub(super) fn waits(why: &io::Error) -> bool {
 }
 
 impl Exchange {
-    pub(super) fn new(stream: TcpStream, patience: Duration, policy: Option<String>) -> Self {
+    pub(super) fn new(stream: TcpStream, patience: Duration, rules: Rules) -> Self {
         let _ = stream.set_nodelay(true);
         let now = Instant::now();
         Self {
             stream,
-            policy,
+            rules,
             patience,
             deadline: now.checked_add(patience).unwrap_or(now),
             spare: Vec::new(),
@@ -165,15 +173,14 @@ impl Exchange {
     }
 
     pub(crate) fn under(mut self, policy: String) -> Self {
-        self.policy = Some(policy);
+        self.rules = vec![(POLICY, policy)];
         self
     }
 
     fn head_of(&self, status: u16, headers: &[(&str, &str)], length: u64) -> String {
         let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
-        let policy = self.policy.iter();
-        let policy = policy.map(|policy| ("Content-Security-Policy", policy.as_str()));
-        for (name, value) in headers.iter().copied().chain(policy) {
+        let rules = self.rules.iter().map(|(name, rule)| (*name, rule.as_str()));
+        for (name, value) in headers.iter().copied().chain(rules) {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
         if status != 204 {

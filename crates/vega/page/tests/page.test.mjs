@@ -31,7 +31,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [] } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [], opens = true } = {}) {
   let state = { ...quiet, ...more };
   const acts = [];
   const streams = new Set();
@@ -56,6 +56,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [] } =
       response.writeHead(200, { "Content-Type": "text/event-stream" }).write(event());
       return streams.add(response);
     }
+    if (!opens && request.url.startsWith("/page/")) return response.writeHead(404).end();
     if (/^\/page(-once|-for-task|-never)?\//.test(request.url)) {
       const may = /^\/page-(once|for-task)/.test(request.url);
       const opened = { url: `http://${request.headers.host}/worker${request.url}/`, reaches: may ? asks : [], asks: may ? [] : asks };
@@ -380,4 +381,11 @@ test("a page opens in the browser at the address it has, and keeps it while the 
   await page.getByRole("button", { name: "Close" }).click();
   await settled();
   assert.deepEqual(held, ["/page/one/plan/1"]);
+});
+
+test("a page that cannot be opened says so", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { opens: false });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByText("VEGA cannot open this page.").waitFor();
 });

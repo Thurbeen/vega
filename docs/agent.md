@@ -107,7 +107,7 @@ action must also come from the same origin.
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
-| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
+| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach |
 | `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside` |
 
 Closing a window stops nothing.
@@ -143,17 +143,46 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 - A file on its own opens too: video, sound, pictures and PDF in the viewer of
   the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
 - A page reaches only its own folder: not the network, not another page, not the
-  window, not VEGA's address. It cannot open a window or leave its frame. Two
-  things no header stops. A page can make the browser look up a host name or open
-  a connection to it, with nothing sent over it: the name itself can carry a few
-  words out. And WebRTC: `vega-window` turns it off, but in a browser that has it
-  a page can still send packets to a server it names.
-- Chromium shows no PDF inside a sandboxed page, so a PDF opens in `vega-window`
-  on Linux and not in a page seen with Chromium.
+  window, not VEGA's address. It cannot open a window or leave its frame.
+- A page that needs a host asks for it in `vega.json`, beside its `index.html`:
+  `{"reach": ["api.example.com"]}`, public names only, at most eight. Above the
+  page the window shows one line, "This page asks to reach …", with `Once`,
+  `For this Task` and `No`. `For this Task` holds for the later revisions and the
+  other pages of that Task, for the hosts named then; it is kept beside the
+  Task's pages, and `Stop` under the page ends it. An allowed host gets what the
+  page sends it, and may send it scripts.
+- `Open in your browser` opens the same address, under the same rules, in the
+  browser of this machine. It stays until you close both. Answers are given in the
+  window alone.
+- What the rules cannot stop depends on the browser. CSP does not cover WebRTC, or
+  a look-up of a host name. Chrome and Edge from version 152 stop both, by the
+  header `Connection-Allowlist`. `vega-window` on Linux turns WebRTC off; a look-up
+  can still carry a few words out there. A browser that can stop neither, such as
+  Firefox, shows a page only after you press a button that says so.
+- Chromium shows no PDF inside a sandboxed page. A PDF opens in `vega-window` on
+  Linux and not in Chrome. On Windows, where the web view is Chromium too, it most
+  likely does not either; that is not measured.
 - On Linux the web view has no WebGPU, and video needs the codecs of GStreamer:
   `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` on Debian and Ubuntu.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
+
+### Libraries come with the page
+
+A page that loads three.js, a font or a stylesheet from a CDN shows without it,
+since the network is closed. Its worker packs it before it declares it:
+
+```sh
+vega page pack FOLDER
+```
+
+It fetches, with `curl` and over HTTPS only, what the page names in `src`,
+stylesheet links, `url()`, `import` and an import map, and what those files name
+in turn, into `FOLDER/packed/`. Then it writes the new addresses into the page.
+A file with an `integrity` attribute must match it. When one file does not come,
+the page stays as it was. An address that a script puts together itself is not
+seen: the command names the hosts that scripts still mention. Packing again
+fetches only what is new.
 
 ## Claude's own screen
 

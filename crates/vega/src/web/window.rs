@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Site, TICK};
+use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Rules, Site, TICK};
 use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
 use super::{http, not_found, random_hex};
 use crate::desk::{Action, Entry, View};
@@ -156,8 +156,8 @@ fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
 }
 
 impl Site for Desk {
-    fn policy(&self) -> Option<String> {
-        None
+    fn rules(&self) -> Rules {
+        Rules::new()
     }
 
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {

@@ -14,7 +14,14 @@ const through = (frame, what) => {
   return frame;
 };
 const refusals = {"no-escape": "/%zz", "no-room": `/${"x".repeat(20000)}`};
+const calls = (scope, what) => {
+  const call = new scope.RTCPeerConnection({iceServers: [{urls: "stun:STUN"}]});
+  call.createDataChannel(what);
+  call.createOffer().then((offer) => call.setLocalDescription(offer));
+};
 const tries = [
+  () => calls(window, "call"),
+  () => { const frame = document.createElement("iframe"); document.body.append(frame); calls(frame.contentWindow, "call"); },
   () => { for (const [what, src] of Object.entries(refusals)) through(Object.assign(document.createElement("iframe"), {src}), what); },
   () => {
     through(Object.assign(document.createElement("iframe"), {name: "posted"}), "no-post");

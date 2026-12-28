@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use super::kinds::{is_html, is_model, kind};
 use super::reach::{self, Reach};
 use super::{ALLOWED, Copy, INDEX, plain};
-use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, Site};
+use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, POLICY, Rules, Site};
 
 pub const FRAMES: &str = "http://*.localhost:*";
 const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms allow-modals";
@@ -16,6 +16,7 @@ const MODEL_SCRIPT: &str = ".vega/model.js";
 const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");
 const HOLDER: &str = include_str!("../../page/holder.html");
+const CONNECTIONS: &str = "Connection-Allowlist";
 const HELD: &str = "held";
 const COMES_BACK_WITHIN: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
@@ -135,8 +136,9 @@ impl Files {
 }
 
 impl Site for Files {
-    fn policy(&self) -> Option<String> {
-        Some("sandbox; default-src 'none'; frame-ancestors 'none'".to_owned())
+    fn rules(&self) -> Rules {
+        let policy = "sandbox; default-src 'none'; frame-ancestors 'none'";
+        vec![(POLICY, policy.to_owned())]
     }
 
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
@@ -249,7 +251,7 @@ impl Page {
 }
 
 impl Site for Page {
-    fn policy(&self) -> Option<String> {
+    fn rules(&self) -> Rules {
         let Self {
             origin,
             holder,
@@ -261,9 +263,15 @@ impl Site for Page {
             .iter()
             .map(|host| format!(" https://{host} wss://{host}"))
             .collect();
-        Some(format!(
+        let connections: String = reaches
+            .iter()
+            .map(|host| format!(" \"https://{host}/*\" \"wss://{host}/*\""))
+            .collect();
+        let policy = format!(
             "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'{outside}; frame-src {origin} data: blob:; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
-        ))
+        );
+        let connections = format!("(response-origin{connections}); redirects=allow");
+        vec![(POLICY, policy), (CONNECTIONS, connections)]
     }
 
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
@@ -299,7 +307,7 @@ impl Site for Page {
         let file = self.named(asked.path);
         if shown && inside(&file) && self.files.join(&file).join(INDEX).is_file() {
             let names: Vec<String> = file.split('/').map(escape).collect();
-            let place = format!("/{}/", names.join("/"));
+            let place = format!("/{}/{}", names.join("/"), request.query());
             return web::reply(exchange, 308, HTML, &[], &[("Location", &place)]);
         }
         match read(&file) {
