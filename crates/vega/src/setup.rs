@@ -38,7 +38,7 @@ fn listed(check: &Check) -> Value {
         "state": if check.ok { "ok" } else { "missing" },
         "detail": check.detail,
         "command": check.command,
-        "by": if check.can_fix { "vega" } else { "you" },
+        "by": if check.can_fix || check.comes_later { "vega" } else { "you" },
         "needed": check.needed,
     })
 }

@@ -2,7 +2,7 @@ import type { Block, Change, Plan, State } from "./types.ts";
 
 export type Action =
   | { op: "say"; text: string }
-  | { op: "stop" | "start" }
+  | { op: "stop" | "start" | "install" }
   | { op: "raw"; why: string }
   | { op: "decide"; id: string; verdict: "once" | "always" | "deny" }
   | { op: "answer"; id: string; answers: { picked: string[]; typed: string }[] | null }

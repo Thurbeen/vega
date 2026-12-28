@@ -46,6 +46,13 @@ AS_ADA
 	as_ada /task.sh | jq -e '.spec.harness == "vega" and .spec.keepAlive' >/dev/null
 	as_ada /start.sh >/third 2>&1
 	if grep -q '"event":"doing"' /third; then echo "it repeated what was done"; exit 1; fi
+	cat >/open.sh <<'AS_ADA'
+PATH=$HOME/.local/bin:$PATH
+vega start >/dev/null
+curl -fsS "$(cat ~/.config/vega/window-url)state"
+AS_ADA
+	as_ada /open.sh >/opened
+	jq -e '.task == "vega" and .agent and (.setup | not)' /opened >/dev/null
 	echo "PROVED"
 }
 

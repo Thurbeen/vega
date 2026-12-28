@@ -78,7 +78,7 @@ impl Drop for Window {
 fn open(home: &Path) -> Window {
     let child = Command::new(env!("CARGO_BIN_EXE_vega-window"))
         .env("VEGA_HOME", home)
-        .env("FLEET_BIN", home.join("no-fleet"))
+        .env("VEGA_BIN", home.join("no-vega"))
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("GDK_BACKEND", "x11")
@@ -109,23 +109,28 @@ fn the_window_follows_vega_and_leaves_it_for_nothing_else() {
 }
 
 #[test]
-fn another_program_on_the_old_address_is_not_vega_and_vega_is_woken() {
+fn another_program_on_the_old_address_is_not_vega_and_vega_is_started() {
     let home = tempfile::tempdir().expect("a home");
     let stranger = serve("404 Not Found");
     fs::write(home.path().join("window-url"), &stranger.url).expect("the old address");
     let woken = home.path().join("woken");
-    let fleet = home.path().join("no-fleet");
-    let script = format!("#!/bin/sh\necho \"$@\" > {}\n", woken.display());
-    fs::write(&fleet, script).expect("a stand-in for Fleet");
-    fs::set_permissions(&fleet, fs::Permissions::from_mode(0o700)).expect("it may run");
-    let _window = open(home.path());
+    let ended = home.path().join("ended");
+    let vega = home.path().join("no-vega");
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" > {}\ncat\ntouch {}\n",
+        woken.display(),
+        ended.display()
+    );
+    fs::write(&vega, script).expect("a stand-in for vega");
+    fs::set_permissions(&vega, fs::Permissions::from_mode(0o700)).expect("it may run");
+    let window = open(home.path());
     let start = Instant::now();
     while !fs::read_to_string(&woken).is_ok_and(|asked| asked.ends_with('\n')) {
-        assert!(start.elapsed() < PATIENCE, "Fleet was not asked");
+        assert!(start.elapsed() < PATIENCE, "vega was not started");
         thread::sleep(Duration::from_millis(50));
     }
-    let asked = fs::read_to_string(&woken).expect("what Fleet was asked");
-    assert_eq!(asked, "attach vega --wake --json\n");
+    let asked = fs::read_to_string(&woken).expect("how vega was started");
+    assert_eq!(asked, "start --for-window --task vega\n");
     thread::sleep(TIME_TO_ESCAPE);
     let shown = |path: &String| path.contains("webrtc");
     assert!(
@@ -133,6 +138,13 @@ fn another_program_on_the_old_address_is_not_vega_and_vega_is_woken() {
         "{:?}",
         stranger.asked()
     );
+    assert!(!ended.exists(), "it runs as long as its window");
+    drop(window);
+    let start = Instant::now();
+    while !ended.exists() {
+        assert!(start.elapsed() < PATIENCE, "it outlived its window");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]

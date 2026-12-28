@@ -48,6 +48,7 @@ pub struct Check {
     pub command: String,
     pub ok: bool,
     pub can_fix: bool,
+    pub comes_later: bool,
     pub needed: bool,
 }
 
@@ -55,6 +56,8 @@ impl Check {
     pub fn lack(&self) -> String {
         let how = if self.can_fix {
             "To fix it, run `vega setup` and say yes to:"
+        } else if self.comes_later {
+            "VEGA does it once the parts before it are there:"
         } else {
             "To fix it, run:"
         };
@@ -80,6 +83,7 @@ fn check(gap: Gap, title: &str, ok: bool, detail: String, command: &str) -> Chec
         command: command.to_owned(),
         ok,
         can_fix: false,
+        comes_later: false,
         needed: true,
     }
 }
@@ -305,6 +309,7 @@ pub fn look(
         Err(_) if missing && guessed && managed => {
             store.command = "fleet init".to_owned();
             store.can_fix = has_fleet;
+            store.comes_later = !has_fleet && !keeps_fleet;
         }
         Err(_) if missing && guessed => {
             store.command =
@@ -318,6 +323,7 @@ pub fn look(
         }
     }
     let has_store = store.ok;
+    let gets_store = store.can_fix || store.comes_later;
     checks.push(store);
     if managed && has_store {
         checks.push(plugin(client.config()));
@@ -354,6 +360,16 @@ pub fn look(
 
     if let Some(claude) = programs.find(CLAUDE.agent) {
         checks.push(adapter(programs, &claude));
+    } else if managed {
+        let mut adapter = check(
+            Gap::Adapter,
+            "Its adapter",
+            false,
+            "VEGA talks to Claude Code through it.".to_owned(),
+            &install_adapter(),
+        );
+        adapter.comes_later = true;
+        checks.push(adapter);
     }
 
     let mut sign_in = check(
@@ -417,7 +433,8 @@ pub fn look(
         "",
     );
     let installs = managed && supplies.has_installer();
-    vega.command = if installs && tasks.is_err() {
+    vega.comes_later = installs && gets_store;
+    vega.command = if installs && tasks.is_err() && !gets_store {
         "vega setup again, once the parts before it are there".to_owned()
     } else if installs {
         format!("VEGA's installer, for the Task {}", clean(parent))
@@ -458,13 +475,17 @@ pub fn look(
     }
 }
 
+fn install_adapter() -> String {
+    format!("npm ci of {} in VEGA's own folder", CLAUDE.wanted())
+}
+
 fn adapter(programs: &Programs, claude: &Path) -> Check {
     let mut found = check(
         Gap::Adapter,
         "Its adapter",
         false,
         String::new(),
-        &format!("npm ci of {} in VEGA's own folder", CLAUDE.wanted()),
+        &install_adapter(),
     );
     let node = programs
         .find("node")

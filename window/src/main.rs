@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::ffi::OsString;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
@@ -10,10 +10,9 @@ use std::time::Duration;
 use tauri::webview::NewWindowResponse;
 use tauri::{Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use vega::desk::ADDRESS_FILE;
-use vega::paths;
+use vega::{paths, web};
 
 const LOOK_AGAIN: Duration = Duration::from_millis(400);
-const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
 const USAGE: &str = "usage: vega-window [--task NAME]";
 #[cfg(windows)]
 const OPENER: &str = "explorer";
@@ -50,48 +49,42 @@ fn open_outside(url: &Url) {
 }
 
 fn address(file: &Path) -> Option<Url> {
-    let written = std::fs::read_to_string(file).ok()?;
-    let url = Url::parse(written.trim()).ok().filter(is_vega)?;
-    serves(&url).then_some(url)
+    let url = web::address_that_answers(file)?;
+    Url::parse(&url).ok().filter(is_vega)
 }
 
-fn serves(url: &Url) -> bool {
-    let answer = || -> Option<[u8; 12]> {
-        let port = url.port()?;
-        let at = SocketAddr::from(([127, 0, 0, 1], port));
-        let mut stream = TcpStream::connect_timeout(&at, ANSWERS_WITHIN).ok()?;
-        stream.set_read_timeout(Some(ANSWERS_WITHIN)).ok()?;
-        let path = url.path();
-        write!(
-            stream,
-            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
-        )
-        .ok()?;
-        let mut status = [0; 12];
-        stream.read_exact(&mut status).ok()?;
-        Some(status)
+fn program() -> OsString {
+    let beside = || {
+        let vega = std::env::current_exe()
+            .ok()?
+            .with_file_name(format!("vega{}", std::env::consts::EXE_SUFFIX));
+        vega.is_file().then(|| vega.into_os_string())
     };
-    answer().is_some_and(|status| &status == b"HTTP/1.1 200")
+    std::env::var_os("VEGA_BIN")
+        .or_else(beside)
+        .unwrap_or_else(|| "vega".into())
 }
 
-fn wake(task: &str) -> Result<(), String> {
-    let program = std::env::var_os("FLEET_BIN").unwrap_or_else(|| "fleet".into());
-    let asked = Command::new(program)
-        .args(["attach", task, "--wake", "--json"])
-        .stdin(Stdio::null())
-        .output();
-    match asked {
-        Ok(answer) if answer.status.success() => Ok(()),
-        Ok(answer) => {
-            let why = String::from_utf8_lossy(&answer.stderr);
-            Err(format!(
-                "Fleet could not wake the Task {task}: {}",
-                why.trim()
-            ))
-        }
-        Err(why) => Err(format!(
-            "Fleet could not be asked for the Task {task}: {why}"
-        )),
+fn start(task: &str) -> Result<(), String> {
+    let program = program();
+    let mut vega = Command::new(&program)
+        .args(["start", "--for-window", "--task", task])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|why| {
+            let program = program.to_string_lossy();
+            format!("The program {program} could not be started: {why}")
+        })?;
+    let _open_as_long_as_this_window = vega.stdin.take();
+    let mut why = String::new();
+    if let Some(mut words) = vega.stderr.take() {
+        let _ = words.read_to_string(&mut why);
+    }
+    match vega.wait() {
+        Ok(ended) if ended.success() => Ok(()),
+        _ => Err(why.trim().to_owned()),
     }
 }
 
@@ -155,7 +148,7 @@ fn run(task: String, file: PathBuf) -> tauri::Result<()> {
             if address(&file).is_none() {
                 let window = window.clone();
                 thread::spawn(move || {
-                    if let Err(why) = wake(&task) {
+                    if let Err(why) = start(&task) {
                         explain(&window, &why);
                     }
                 });

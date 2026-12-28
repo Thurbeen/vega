@@ -12,7 +12,7 @@ mod http;
 mod window;
 
 pub(crate) use http::{Exchange, Request};
-pub use window::{Act, Hub, Refusal, Window, open as open_window};
+pub use window::{Act, Hub, Refusal, Window, address_that_answers, open as open_window};
 
 const BODY_LIMIT: usize = 1 << 20;
 pub(crate) const DOCUMENT_LIMIT: u64 = 4 << 20;
