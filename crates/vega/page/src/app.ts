@@ -1,4 +1,5 @@
 import { answer, count, type Desk, waiting } from "./cards.ts";
+import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
@@ -283,6 +284,7 @@ box.addEventListener("keydown", (event) => {
     else void say(box.value);
   }
 });
+ignoreInputMeantForAPage();
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();

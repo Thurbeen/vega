@@ -344,6 +344,29 @@
     return [...down, ...requests, ...[...plans, ...ended].sort((a, b) => b.holds - a.holds)];
   }
 
+  // src/calm.ts
+  var CALM = 1e3;
+  var INPUTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "keydown", "keyup"];
+  function ignoreInputMeantForAPage() {
+    let calmFrom = 0;
+    const restart = () => {
+      calmFrom = performance.now() + CALM;
+    };
+    document.addEventListener("fullscreenchange", restart);
+    for (const input of INPUTS) {
+      window.addEventListener(
+        input,
+        (event) => {
+          if (!document.fullscreenElement && performance.now() >= calmFrom) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          restart();
+        },
+        true
+      );
+    }
+  }
+
   // src/commands.ts
   function commands(state2, own) {
     const offered2 = state2?.commands ?? [];
@@ -1019,6 +1042,7 @@
       } else void say(box.value);
     }
   });
+  ignoreInputMeantForAPage();
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     if (!part("pop").hidden) closePop();
