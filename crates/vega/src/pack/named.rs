@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use super::script::in_script;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Text {
     Html,
@@ -22,7 +24,7 @@ impl Text {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Role {
     Address,
-    Import,
+    Import { perhaps_a_comment: bool },
     Mapped { name: String },
     Scope,
     Integrity { of: usize },
@@ -41,7 +43,6 @@ struct Attribute {
 }
 
 const LOADED_LINKS: [&str; 5] = ["stylesheet", "icon", "preload", "modulepreload", "manifest"];
-const LEADS_AN_IMPORT: [&str; 4] = ["from", "import", "import(", "importScripts("];
 
 fn find(text: &str, from: usize, what: &str) -> Option<usize> {
     text.get(from..)?.find(what).map(|at| from + at)
@@ -54,7 +55,7 @@ fn address(at: Range<usize>) -> Named {
     }
 }
 
-fn quoted(text: &str, open: usize) -> Option<Range<usize>> {
+pub(super) fn quoted(text: &str, open: usize) -> Option<Range<usize>> {
     let quote = text[open..].chars().next()?;
     let end = find(text, open + 1, &quote.to_string())?;
     let plain = !text[open + 1..end].contains(char::is_whitespace);
@@ -86,85 +87,6 @@ fn in_css(text: &str, within: Range<usize>, found: &mut Vec<Named>) {
         let inner = at + (part[at..].len() - part[at..].trim_start().len());
         if part[inner..].starts_with(['"', '\'']) {
             found.extend(quoted(part, inner).map(address));
-        }
-    }
-}
-
-fn names_what_it_imports(clause: &str) -> bool {
-    let (mut outside, mut braces) = (String::new(), 0);
-    for c in clause.chars() {
-        match c {
-            '{' => braces += 1,
-            '}' => braces -= 1,
-            c if braces == 0 => outside.push(c),
-            _ => {}
-        }
-    }
-    let is_one = |name: &str| {
-        let words: Vec<&str> = name.split_whitespace().collect();
-        matches!(words[..], [] | [_] | ["*", "as", _])
-    };
-    braces == 0 && !clause.trim().is_empty() && outside.replace('*', " * ").split(',').all(is_one)
-}
-
-fn is_statement(before: &str, word: &str) -> bool {
-    if word.ends_with('(') {
-        return true;
-    }
-    let before = &before[..before.len() - word.len()];
-    let start = if word == "from" {
-        let of_a_clause =
-            |c: char| c.is_alphanumeric() || c.is_whitespace() || "_${},*".contains(c);
-        let run = before.trim_end_matches(of_a_clause).len();
-        let starts =
-            ["import", "export"].map(|start| before[run..].rfind(start).map(|at| (at, start)));
-        let Some((at, start)) = starts.into_iter().flatten().max() else {
-            return false;
-        };
-        if !names_what_it_imports(&before[run + at + start.len()..]) {
-            return false;
-        }
-        &before[..run + at]
-    } else {
-        before
-    };
-    let line = start.rsplit('\n').next().unwrap_or_default().trim();
-    !line.starts_with("//") && !line.starts_with('*') && !line.starts_with("/*")
-}
-
-fn leads(before: &str) -> Option<Role> {
-    let before = before.trim_end();
-    let is_word = |c: char| c.is_alphanumeric() || "_$.".contains(c);
-    let ends = |word: &str| {
-        before
-            .strip_suffix(word)
-            .is_some_and(|rest| !rest.ends_with(is_word))
-    };
-    let led = LEADS_AN_IMPORT.into_iter().find(|word| ends(word));
-    if led.is_some_and(|word| is_statement(before, word)) {
-        Some(Role::Import)
-    } else {
-        ends("URL(").then_some(Role::Address)
-    }
-}
-
-fn in_script(text: &str, within: Range<usize>, found: &mut Vec<Named>) {
-    let part = &text[..within.end];
-    let quotes = part[within.start..].match_indices(['"', '\'']);
-    for (open, _) in quotes.map(|(at, quote)| (within.start + at, quote)) {
-        let Some(role) = leads(&part[within.start..open]) else {
-            continue;
-        };
-        let Some(at) = quoted(part, open) else {
-            continue;
-        };
-        let after: String = part[at.end + 1..]
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .take(16)
-            .collect();
-        if role == Role::Import || after == ",import.meta.url" {
-            found.push(Named { at, role });
         }
     }
 }

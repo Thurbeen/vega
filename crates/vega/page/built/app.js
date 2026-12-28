@@ -638,7 +638,7 @@
     return nodes;
   }
   function askedBy({ asks, mistake }, reopen) {
-    if (mistake) return [h("p", {}, h("span", {}, `This page asks for the network, and VEGA cannot read what for: ${mistake}`))];
+    if (mistake) return [h("p", {}, h("span", {}, "This page asks for the network, and VEGA cannot read its vega.json."))];
     if (!asks.length) return [];
     const no = button("link", () => no.parentElement?.remove(), "No");
     const what = h("span", {}, "This page asks to reach ", h("b", {}, asks.join(", ")));

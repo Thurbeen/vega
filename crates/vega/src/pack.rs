@@ -4,16 +4,19 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use serde_json::json;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
 use crate::pages::{self, FILE_LIMIT, FILES, INDEX};
 use crate::text::{clean, count};
 
 mod named;
+mod script;
 
 use named::{Role, Text, hosts_in_scripts, named};
 
 const PACKED: &str = "packed";
+const FOLDERS: &str = "packed/folders.json";
 const INDEX_OF_A_FOLDER: &str = "index";
 const SECONDS: &str = "300";
 const CURL: &str = "curl";
@@ -133,15 +136,6 @@ impl Address {
         }
         format!("{place}{name}")
     }
-
-    fn of_folder(local: &str) -> Option<Self> {
-        let rest = local.trim_start_matches("./").trim_start_matches("../");
-        let from = Self::parse(&format!(
-            "//{}",
-            rest.strip_prefix(PACKED)?.strip_prefix('/')?
-        ))?;
-        (from.folder() == rest).then_some(from)
-    }
 }
 
 fn plain_name(name: &str) -> String {
@@ -228,6 +222,7 @@ struct Pack {
     fetched: Vec<Fetched>,
     prefixes: BTreeMap<String, Address>,
     left_out: BTreeSet<String>,
+    folders: BTreeMap<String, String>,
 }
 
 impl Pack {
@@ -308,7 +303,7 @@ impl Pack {
         if absolute {
             return Address::parse(raw);
         }
-        if *role == Role::Import && !relative {
+        if matches!(role, Role::Import { .. }) && !relative {
             let longest = self
                 .prefixes
                 .iter()
@@ -361,9 +356,13 @@ impl Pack {
                 Role::Scope => true,
                 _ => false,
             };
-            let is_named_by_a_library = base.is_some();
+            let may_be_missing = base.is_some()
+                || one.role
+                    == Role::Import {
+                        perhaps_a_comment: true,
+                    };
             let place = match self.place_of(meant, is_folder) {
-                Err(Error::NotFetched { url, .. }) if is_named_by_a_library => {
+                Err(Error::NotFetched { url, .. }) if may_be_missing => {
                     self.left_out.insert(url);
                     continue;
                 }
@@ -387,10 +386,17 @@ impl Pack {
 
     fn place_of(&mut self, address: Address, is_folder: bool) -> Result<String, Error> {
         if is_folder {
-            Ok(address.folder())
+            let place = address.folder();
+            self.folders.insert(place.clone(), address.url());
+            Ok(place)
         } else {
             self.fetch(address)
         }
+    }
+
+    fn packed_from(&self, local: &str) -> Option<Address> {
+        let place = local.trim_start_matches("../").trim_start_matches("./");
+        Address::parse(self.folders.get(place)?)
     }
 
     fn learn_prefixes(&mut self, html: &str) {
@@ -398,12 +404,17 @@ impl Pack {
             if let Role::Mapped { name } = one.role
                 && name.ends_with('/')
                 && let raw = &html[one.at]
-                && let Some(address) = Address::parse(raw).or_else(|| Address::of_folder(raw))
+                && let Some(address) = Address::parse(raw).or_else(|| self.packed_from(raw))
             {
                 self.prefixes.insert(name, address);
             }
         }
     }
+}
+
+fn folders_of(folder: &Path) -> BTreeMap<String, String> {
+    let kept = fs::read(folder.join(FOLDERS)).unwrap_or_default();
+    serde_json::from_slice(&kept).unwrap_or_default()
 }
 
 fn own_texts(folder: &Path) -> io::Result<Vec<(String, Text, String)>> {
@@ -448,6 +459,7 @@ pub fn pack(folder: &Path) -> Result<String, Error> {
         fetched: Vec::new(),
         prefixes: BTreeMap::new(),
         left_out: BTreeSet::new(),
+        folders: folders_of(folder),
     };
     for (_, _, text) in own.iter().filter(|(_, kind, _)| *kind == Text::Html) {
         pack.learn_prefixes(text);
@@ -480,6 +492,13 @@ pub fn pack(folder: &Path) -> Result<String, Error> {
             let new = pack.rewrite(&text, kind, &place, Some(&base))?;
             fs::write(&file, new).map_err(failed)?;
         }
+    }
+    if !pack.folders.is_empty() {
+        let file = pack.file(FOLDERS);
+        let kept = json!(pack.folders).to_string();
+        let packed = fs::create_dir_all(pack.file(PACKED));
+        let kept = packed.and_then(|()| fs::write(&file, kept));
+        kept.map_err(|why| Error::File(file, why))?;
     }
     for (file, text) in written {
         let file = pack.file(&file);

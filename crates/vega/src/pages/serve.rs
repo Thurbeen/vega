@@ -91,9 +91,10 @@ impl Server {
     }
 
     pub fn open(&self, copy: &Copy, reach: Reach) -> web::Result<Opened> {
-        let granted = self.granted(copy, reach)?;
         let task = task_of(copy).to_owned();
         let stops = Arc::clone(&self.stops);
+        let stopped_before = stops.count(&task);
+        let granted = self.granted(copy, reach)?;
         let names = [web::random_hex(16)?, web::random_hex(16)?];
         let [holder, page] = names.map(|name| format!("{name}.localhost"));
         let files = self.files.site().dir.join(&copy.folder);
@@ -105,7 +106,7 @@ impl Server {
             origin: format!("http://{page}"),
             framed_by: self.framed_by.clone(),
             granted,
-            stopped_before: stops.count(&task),
+            stopped_before,
             stops,
             task,
             readers: Mutex::default(),

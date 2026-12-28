@@ -442,3 +442,89 @@ fn a_broken_stylesheet_does_not_hold_up_the_packing() {
     packed(&cdn, &page);
     assert!(started.elapsed().as_secs() < 20);
 }
+
+fn importing(body: &str, brings: &[&str]) -> (Cdn, PathBuf, String) {
+    let mut served = vec![script("https://cdn.example/a.js", body)];
+    for name in brings {
+        served.push(script(&format!("https://cdn.example/{name}.js"), "1"));
+    }
+    let cdn = scripts(&served);
+    let page = cdn.page(&[(
+        "index.html",
+        r#"<script type=module src="https://cdn.example/a.js"></script>"#,
+    )]);
+    let told = packed(&cdn, &page);
+    (cdn, page, told)
+}
+
+#[test]
+fn an_import_comes_whatever_its_names_and_its_comments_are() {
+    let body = r#"/*! a licence */import{importSPKI,exportJWK as export_}from"./b.js";export*from'./c.js';
+export { exportPKCS8, exportSPKI } from './d.js'
+import {
+  a, // the first
+  b, /* { the second */
+} from './e.js';
+import whole, * as all from /* here */ "./f.js";
+export * as "a name" from "./g.js"; const glob = "src/**/*.js"; const late = import( /* webpackIgnore: true */ './h.js');
+import { "odd name" as odd } from './i.js';
+$import('./never.js'); thing.import('./never.js'); const { from } = "./never.js";
+"#;
+    let brings = ["b", "c", "d", "e", "f", "h", "i"];
+    let (_cdn, page, told) = importing(body, &brings);
+    for name in brings {
+        assert_eq!(
+            read(&page, &format!("packed/cdn.example/{name}.js")),
+            "1",
+            "{told}"
+        );
+    }
+    assert!(!told.contains("never"), "{told}");
+}
+
+#[test]
+fn an_old_import_in_a_comment_of_the_page_does_not_stop_the_packing() {
+    let cdn = scripts(&[script("https://cdn.example/new.js", "1")]);
+    let page = cdn.page(&[
+        ("index.html", ""),
+        (
+            "app.js",
+            "import n from 'https://cdn.example/new.js'; // was: import z from 'https://cdn.example/old.js'\n/*\nimport y from 'https://cdn.example/older.js';\n*/\n",
+        ),
+    ]);
+    let told = packed(&cdn, &page);
+    assert!(told.contains("https://cdn.example/old.js"), "{told}");
+    assert!(read(&page, "app.js").starts_with("import n from './packed/cdn.example/new.js'"));
+}
+
+#[test]
+fn a_long_line_of_imports_does_not_hold_up_the_packing() {
+    let cdn = Cdn::new(&[]);
+    let line = "import a from 'b';".repeat(150_000);
+    let open = "import/*".repeat(100_000);
+    let page = cdn.page(&[("index.html", ""), ("a.js", &line), ("b.js", &open)]);
+    let started = std::time::Instant::now();
+    packed(&cdn, &page);
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_folder_that_got_another_name_on_disk_is_found_again() {
+    let folders = [
+        "https://cdn.example/gh/three.js/",
+        "https://cdn.example:8443/a%20b/",
+    ];
+    for folder in folders {
+        let served = ["a.js", "b.js"].map(|name| script(&format!("{folder}{name}"), name));
+        let cdn = scripts(&served);
+        let map =
+            format!(r#"<script type="importmap">{{"imports": {{"lib/": "{folder}"}}}}</script>"#);
+        let page = cdn.page(&[("index.html", &map), ("app.js", "import 'lib/a.js';")]);
+        packed(&cdn, &page);
+        cdn.page(&[("app.js", "import 'lib/b.js';")]);
+        packed(&cdn, &page);
+        let app = read(&page, "app.js");
+        let place = app.trim_start_matches("import './").trim_end_matches("';");
+        assert_eq!(read(&page, place), "b.js", "{app}");
+    }
+}

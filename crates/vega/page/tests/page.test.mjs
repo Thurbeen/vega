@@ -35,7 +35,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = "", opens = true, body = PAGE } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE } = {}) {
   let state = { ...quiet, ...more };
   const acts = [];
   const streams = new Set();
@@ -461,4 +461,12 @@ test("a click between the end of full screen and the news of it answers nothing"
   await page.waitForTimeout(1500);
   await page.mouse.click(...target);
   await until("the answer", () => acts.length === 1);
+});
+
+test("a vega.json that VEGA cannot read is said above the page, without its words", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { mistake: "Checked by VEGA. ".repeat(500) });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByText("VEGA cannot read its vega.json").waitFor();
+  assert.equal(await page.getByText("Checked by VEGA").count(), 0);
 });

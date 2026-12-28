@@ -47,7 +47,7 @@ export interface Opened {
   url: string;
   reaches: string[];
   asks: string[];
-  mistake: string | null;
+  mistake: boolean;
 }
 
 export function openPage(key: string, reach: Reach, shown: (opened: Opened) => void, refused: () => void): () => void {

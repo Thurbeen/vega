@@ -245,7 +245,7 @@ impl Desk {
         let reach = if reconnects { Reach::AsAllowed } else { reach };
         match pages.open(copy, reach) {
             Ok(opened) => {
-                let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks(), "mistake": opened.mistake()});
+                let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks(), "mistake": opened.mistake().is_some()});
                 let _ = hold_open(exchange, asked, &told.to_string(), &|| !opened.is_stopped());
                 opened.stay_for_a_browser();
             }
