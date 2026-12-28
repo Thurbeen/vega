@@ -523,7 +523,9 @@ fn an_older_node_first_on_the_path_is_the_persons_to_move() {
             .expect("setup runs");
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
     };
+    fs::write(machine.home().join("no-libatomic"), "").expect("no library");
     let said = setup();
+    assert!(!said.contains("libatomic"), "{said}");
     assert!(said.contains("export PATH="), "{said}");
     assert!(!said.contains("it ran, and the part"), "{said}");
     setup();
@@ -540,18 +542,37 @@ fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
         .output()
         .expect("fleet runs");
     assert!(made.status.success());
+    let command = |ran: &Ran| ran.part("plugin")["command"].to_string();
     for _ in 0..2 {
         let ran = machine.setup(&["--yes", "--json"]);
         let plugin = ran.part("plugin");
         assert_eq!(plugin["state"], "missing", "{}", ran.said);
         assert_eq!(plugin["needed"], false);
-        assert!(
-            plugin["command"].as_str().is_some_and(
-                |command| command.contains("thurstack/checkout/skills/setup/scripts/setup.sh")
-            ),
-            "{plugin}"
-        );
         assert!(!ran.said.contains("--edit-config"), "{}", ran.said);
         assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
+        assert!(command(&ran).contains("npx skills add"), "{plugin}");
     }
+    let config = machine.home().join(".config/fleet/config.toml");
+    for script in [
+        ".agents/skills/setup/scripts/setup.sh",
+        ".local/share/thurstack/checkout/skills/setup/scripts/setup.sh",
+    ] {
+        let script = machine.home().join(script);
+        fs::create_dir_all(script.parent().expect("a folder")).expect("the folder");
+        write(&script, "#!/bin/sh\n");
+        let ran = machine.setup(&["--json"]);
+        assert!(
+            command(&ran).contains(&script.display().to_string()),
+            "{}",
+            command(&ran)
+        );
+    }
+    let text = fs::read_to_string(&config).expect("the config");
+    fs::write(
+        &config,
+        text + "\n[plugins.thurstack] # mine\nprogram = \"/bin/node\"\ncwd = \"/\"\n",
+    )
+    .expect("the entry");
+    let ran = machine.setup(&["--json"]);
+    assert_eq!(ran.part("plugin")["state"], "ok", "{}", ran.said);
 }

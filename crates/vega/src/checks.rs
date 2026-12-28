@@ -145,15 +145,23 @@ fn has_node(programs: &Programs) -> bool {
         .is_some_and(|node| has_newer_node_at(&node))
 }
 
+fn has_node_at_home() -> bool {
+    std::env::home_dir().is_some_and(|home| has_newer_node_at(&home.join(".local/bin/node")))
+}
+
 fn has_newer_node_at(node: &Path) -> bool {
     Version::of(&mut Command::new(node)).is_some_and(|node| node >= NODE)
 }
 
 fn plugin(config: &Path) -> Check {
-    let ok = fs::read_to_string(config).is_ok_and(|text| {
-        text.lines()
-            .any(|line| line.trim_end() == "[plugins.thurstack]")
-    });
+    let ok = fs::read_to_string(config)
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|config| {
+            config
+                .get("plugins")
+                .is_some_and(|plugins| plugins.get("thurstack").is_some())
+        });
     let mut plugin = check(
         Gap::Plugin,
         "thurstack in Fleet's config",
@@ -163,10 +171,7 @@ fn plugin(config: &Path) -> Check {
         } else {
             "thurstack's playbooks run as a plugin of Fleet. Your Fleet config does not name it, and VEGA does not change a config you have.".to_owned()
         },
-        &format!(
-            "{} (run it yourself: it shows the change and asks)",
-            supplies::thurstack_setup()
-        ),
+        &supplies::thurstack_setup(),
     );
     plugin.needed = false;
     plugin
@@ -217,7 +222,7 @@ fn tools(programs: &Programs) -> Check {
         THURSTACK_SETUP,
     );
     tools.can_fix = !tools.ok;
-    if !has_node(programs) && has_newer_node_at(&home.join(".local/bin/node")) {
+    if !has_node(programs) && has_node_at_home() {
         tools.can_fix = false;
         tools.detail =
             "Node is in ~/.local/bin, and an older one comes before it on your PATH.".to_owned();
@@ -523,12 +528,14 @@ pub fn fix(
         Gap::Agent => supplies.install_claude(),
         Gap::Fleet | Gap::Tools | Gap::Forge => supplies
             .install_fleet_and_tools(client.version().is_some())
-            .or_else(
-                |why| match supplies::left_to_say(&why, has_node(programs)) {
+            .or_else(|why| {
+                match supplies::left_to_say(&why, has_node(programs) || has_node_at_home()) {
                     Some(why) => Err(why),
-                    None => client.doctor().map_err(|why| why.to_string()),
-                },
-            ),
+                    None => client
+                        .doctor()
+                        .map_err(|_| "Fleet reports a problem: run fleet doctor".to_owned()),
+                }
+            }),
         Gap::Store if guessed => client.init().map_err(|why| why.to_string()),
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),

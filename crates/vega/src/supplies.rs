@@ -155,10 +155,22 @@ fn has_thurstack() -> bool {
 }
 
 pub fn thurstack_setup() -> String {
-    let script = thurstack()
-        .unwrap_or_default()
-        .join("skills/setup/scripts/setup.sh");
-    format!("sh {}", script.display())
+    let with_the_skills =
+        std::env::home_dir().map(|home| home.join(".agents/skills/setup/scripts/setup.sh"));
+    let script = [
+        thurstack().map(|checkout| checkout.join("skills/setup/scripts/setup.sh")),
+        with_the_skills,
+    ]
+    .into_iter()
+    .flatten()
+    .find(|script| script.is_file());
+    match script {
+        Some(script) => format!(
+            "sh {} (run it yourself: it shows the change and asks)",
+            script.display()
+        ),
+        None => "npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes (run it yourself, then tell your agent \"Set up thurstack.\")".to_owned(),
+    }
 }
 
 pub fn left_to_say(failures: &str, node_runs: bool) -> Option<String> {
