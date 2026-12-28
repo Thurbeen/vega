@@ -97,7 +97,7 @@ a plan     it fills the window, each decision at its place in the text;
   and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
   until the question changes.
 
-### Quick questions about a plan or document
+### Questions and comments on a plan or document
 
 `Ask` on the top line of a plan or document, or `?`, opens a pane on the right.
 Select a passage first and the question is about it; `Ask about this decision` on
@@ -112,9 +112,31 @@ Ask, or a passage ──▶ question ──▶ reader: no tools, an empty folder
       then its source
           │
           ├─▶ Use as my own words          fills the answer of a decision
-          └─▶ Make it a comment to WORKER  fills a comment
-                                           neither goes before you press Enter
+          │                                and goes when you send it
+          └─▶ Make it a comment to WORKER  goes to the worker with one click
 ```
+
+A comment is a thread of Fleet on the Artifact. VEGA reads it from the worker's Task
+and keeps no copy.
+
+```text
+a comment ──▶ t-1 · open ──▶ t-1 · answered ──▶ ✓ t-1 · settled
+                 ▲            the worker replied    by the worker, or
+                 └── Reply ◀───────┴───────────────  by a revision: "dealt with in r3"
+```
+
+- The switch above the hint says who gets what you type: the quick reader, or the
+  worker as a comment. A selected passage offers both, `Ask` and `Comment`.
+- Questions and comments stand in one stream, in the order of their time. `only you`
+  marks what has not left VEGA. A question you make a comment stays where you
+  asked it, with the worker's replies under it. `Comments` shows them alone.
+- A round mark in the margin stands at the passage of each comment. A click on it
+  opens the comment, and a click on the quote goes back to the passage.
+- When a revision settles comments, the pane says so on top. When it no longer holds
+  the passage of a comment, the comment stays, with the quote struck through.
+- Only the worker settles a comment. Its replies reach the conversation too.
+- Comments need no reader, so they work with every agent, and on an artifact of
+  which VEGA has no copy. On a worker's own HTML page they are about the whole page.
 
 - A click on the quote of a question, or on the source of an answer, goes to its
   place in the plan. On a worker's own HTML page they are plain text. Escape closes
@@ -138,13 +160,13 @@ Ask, or a passage ──▶ question ──▶ reader: no tools, an empty folder
   `r<revision>.asked.json`, until the plan is answered; those about a document
   that asks nothing, until `vega pages prune` after its Task is gone. Questions
   about a plan that is already answered go when VEGA starts again. Fleet's record
-  holds none of this, only a comment you send. The worker's answer to it comes to the
-  conversation.
+  holds none of this, only a comment you send. The file names the thread that a
+  question became.
 - A reader also ends a few seconds after the last window closes, and after ten
   minutes without a question. VEGA runs one reader at a time: a question about
   another document, also from a second window, ends the one before. So does
   closing the same document in a second window.
-- It needs Claude as the agent, and uses the sign-in Claude already has. The reader
+- The reader needs Claude as the agent, and uses the sign-in Claude already has. The reader
   takes no settings of yours, so a sign-in that lives there, such as an
   `apiKeyHelper`, is not known to work.
   `--ask-model` names another model than `haiku`.
@@ -199,13 +221,13 @@ action must also come from the same origin.
 
 | Address | It gives |
 | --- | --- |
-| `GET state` | the conversation, the requests of the agent, the open Questions and the Artifacts |
+| `GET state` | the conversation, the requests of the agent, the open Questions, the Artifacts and their threads |
 | `GET events` | the same as server-sent events, on each change |
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `leave`, `pane`; on the first screen `install` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.

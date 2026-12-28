@@ -19,7 +19,7 @@ addEventListener("click", () => document.documentElement.requestFullscreen(), { 
 
 const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, fleetError: "",
-  workers: [], ended: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], paneWidth: null,
+  workers: [], ended: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
 const plan = (key, items, more = {}) => ({
@@ -433,7 +433,13 @@ const planned = {
 const usage = { read: 13870, cached: 0, written: 605, microDollars: 2377 };
 const exchange = (more = {}) => ({
   task: "one", artifact: "plan", revision: 2, id: "x1", quote: "wait in a table", question: "For how long?",
-  stage: "said", answer: "At most an hour.", source: { part: "artifact", quote: "for at most an hour" }, usage, firstWordMs: 1300, sent: false, ...more,
+  stage: "said", answer: "At most an hour.", source: { part: "artifact", quote: "for at most an hour" }, usage, firstWordMs: 1300, sent: false, asked: 1_000_000, thread: "", ...more,
+});
+const you = (text) => ({ by: "you", text });
+const worker = (text) => ({ by: "worker", text });
+const thread = (more = {}) => ({
+  task: "one", artifact: "plan", id: "t-1", revision: 2, quote: "wait in a table", state: "open", settledIn: null, opened: 2_000,
+  said: [you("Since when?")], ...more,
 });
 
 async function reviewing(t, more = {}, how = {}) {
@@ -732,7 +738,7 @@ test("a small window shows the plan or the pane, and a quote leads to the plan",
   await openPane(page);
   const shown = async () => [await page.locator("#document").isVisible(), await page.locator("#pane").isVisible()];
   assert.deepEqual(await shown(), [false, true]);
-  assert.equal(await page.locator("#tab-pane").innerText(), "Ask · 1");
+  assert.equal(await page.locator("#tab-pane").innerText(), "Ask and comments · 1");
   await page.getByRole("button", { name: "wait in a table", exact: true }).click();
   assert.deepEqual(await shown(), [true, false]);
   await until("the passage", () => isInView(page, "Jobs wait in a table."));
@@ -794,31 +800,26 @@ test("a question being typed outlives news from VEGA", async (t) => {
   assert.equal(await question(page).inputValue(), "half a question");
 });
 
-test("a comment goes to the worker only after it was shown, changed and sent", async (t) => {
-  const { page, told, acts, settled } = await withPane(t, { asked: [exchange({ answer: "At most an hour. ".repeat(20) })] });
-  await page.getByRole("button", { name: "Make it a comment to one" }).click();
-  const box = page.locator(".comment textarea");
-  assert.equal(await box.evaluate((field) => field.scrollHeight <= field.clientHeight), true, "all of it is in sight");
-  assert.match(await box.inputValue(), /For how long\?[^]*At most an hour\./);
+test("a question becomes a comment with one click, with the answer that is on screen", async (t) => {
+  const { page, told, acts, settled } = await withPane(t, { asked: [exchange()] });
   await settled();
   assert.deepEqual(besides(acts, "read"), []);
-  await box.fill("Is an hour enough?");
-  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
   const { text, exchange: id, quote, revision } = await told("comment");
-  assert.deepEqual({ text, id, quote, revision }, { text: "Is an hour enough?", id: "x1", quote: "wait in a table", revision: 2 });
+  assert.deepEqual({ id, quote, revision }, { id: "x1", quote: "wait in a table", revision: 2 });
+  assert.equal(text, "For how long?\n\nA quick reader answered from the plan: At most an hour.");
 });
 
-test("a comment Fleet refused is still in its box, and Escape closes only the box", async (t) => {
+test("a comment Fleet refused can be sent again", async (t) => {
   const { page, told, settled } = await withPane(t, { asked: [exchange()] }, { refuses: (act) => (act.op === "comment" ? "Fleet is away" : "") });
-  await page.getByRole("button", { name: "Make it a comment to one" }).click();
-  await page.locator(".comment textarea").fill("mine");
-  await page.keyboard.press("Enter");
+  const press = page.getByRole("button", { name: "Make it a comment to one" });
+  await press.click();
   await told("comment");
   await settled();
-  assert.equal(await page.locator(".comment textarea").inputValue(), "mine");
-  await page.locator(".comment textarea").press("Escape");
-  assert.equal(await page.locator(".comment").count(), 0);
-  assert.equal(await page.locator("#pane").isVisible(), true);
+  assert.equal(await page.locator("#notice").innerText(), "Fleet is away");
+  assert.match(await page.locator("[data-exchange=x1]").innerText(), /only you/);
+  await press.click();
+  await told("comment", 2);
 });
 
 test("a question VEGA refused is still in its box", async (t) => {
@@ -842,7 +843,7 @@ test("an answer becomes own words that wait for Enter", async (t) => {
 });
 
 test("an answer is told with its source, or as unsure, or as not there", async (t) => {
-  const { page, show } = await withPane(t, { asked: [exchange()] });
+  const { page, show, told } = await withPane(t, { asked: [exchange()] });
   const card = page.locator("[data-exchange=x1]");
   await card.getByText("for at most an hour").waitFor();
   assert.match(await card.innerText(), /only you/);
@@ -854,7 +855,7 @@ test("an answer is told with its source, or as unsure, or as not there", async (
   show({ asked: [exchange({ stage: "silent", answer: "", source: null })] });
   await card.getByText(/The plan does not say/).waitFor();
   await card.getByRole("button", { name: "Ask one" }).click();
-  assert.equal(await page.locator(".comment textarea").inputValue(), "For how long?");
+  assert.equal((await told("comment")).text, "For how long?");
 });
 
 test("an answer is text, never a page or a link", async (t) => {
@@ -885,13 +886,155 @@ test("a worker's own page is asked about as a whole", async (t) => {
   assert.equal(await page.locator("#page iframe").isVisible(), true);
 });
 
-test("an agent without a reader offers no question", async (t) => {
-  const { page, settled } = await reviewing(t, { reads: false });
+test("an agent without a reader offers comments, and no question", async (t) => {
+  const { page, told, acts } = await reviewing(t, { reads: false });
   await select(page, "Jobs wait in a table.");
-  await page.keyboard.press("?");
+  await page.locator(".ask-here").waitFor();
+  assert.equal(await page.locator(".ask-here").innerText(), "Comment");
+  await page.locator(".ask-here").getByRole("button").click();
+  assert.equal(await page.getByRole("group", { name: "Who answers" }).isVisible(), false);
+  await page.keyboard.type("Since when?");
+  await page.keyboard.press("Enter");
+  const { exchange: id, quote, text } = await told("comment");
+  assert.deepEqual({ id, quote, text }, { id: null, quote: "Jobs wait in a table.", text: "Since when?" });
+  assert.deepEqual(acts.map((act) => act.op), ["comment"]);
+});
+
+test("the switch says who answers, and a comment goes to the worker", async (t) => {
+  const { page, told, settled, acts } = await withPane(t);
+  const who = page.getByRole("group", { name: "Who answers" });
+  assert.equal(await who.locator("[aria-pressed=true]").innerText(), "Quick reader\nthis plan only");
+  await who.getByRole("button", { name: /^one/ }).click();
+  assert.match(await page.locator(".hint").innerText(), /Enter sends it to one as a comment/);
+  await page.keyboard.type("Who pays?");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("comment")).text, "Who pays?");
   await settled();
-  assert.equal(await page.locator("#pane:visible, .ask-here:visible").count(), 0);
-  assert.equal(await page.getByRole("button", { name: /Ask/ }).count(), 0);
+  assert.equal(await question(page).inputValue(), "");
+  assert.deepEqual(besides(acts, "read").map((act) => act.op), ["comment"]);
+});
+
+test("a selection offers to ask and to comment", async (t) => {
+  const { page, told } = await reviewing(t);
+  await select(page, "Jobs wait in a table.");
+  await page.locator(".ask-here").getByRole("button", { name: "Comment" }).click();
+  await page.keyboard.type("Since when?");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("comment")).quote, "Jobs wait in a table.");
+});
+
+test("a comment stands in the stream and at its passage, with its reply", async (t) => {
+  const { page, show } = await withPane(t, { threads: [thread()] });
+  const item = page.locator("[data-exchange=t-1]");
+  assert.match(await item.innerText(), /t-1 · open · waits for one[^]*wait in a table[^]*Since when\?/);
+  assert.equal(await item.getByRole("button", { name: /Drop|Reply|Make it/ }).count(), 0);
+  const pin = page.getByRole("button", { name: "Comment t-1, open" });
+  assert.equal(await pin.evaluate((one) => one.closest("p").textContent.startsWith("Jobs wait")), true);
+  show({ threads: [thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] })] });
+  await item.getByText("Since May.").waitFor();
+  assert.match(await item.innerText(), /t-1 · answered[^]*one · who wrote it/);
+  await page.getByRole("button", { name: "Comment t-1, answered" }).waitFor();
+  assert.equal(await pin.count(), 0);
+});
+
+test("a mark opens its comment, and its quote goes to the passage", async (t) => {
+  const { page } = await reviewing(t, { threads: [thread()] });
+  await page.getByRole("button", { name: "Comment t-1, open" }).click();
+  await page.locator("[data-exchange=t-1].lit").waitFor();
+  await page.locator("[data-exchange=t-1] button.quote").click();
+  assert.match(await page.locator("#document .lit").innerText(), /^Jobs wait in a table\./);
+});
+
+test("the marks stay when the plan is drawn again, and are not part of its text", async (t) => {
+  const { page, show, settled } = await withPane(t, { threads: [thread({ quote: "nine minutes" }), thread({ id: "t-2", quote: "What about size?" })] });
+  const marks = page.locator("#document .pin");
+  assert.equal(await marks.count(), 2);
+  await page.locator("[data-slot=size]").getByRole("button", { name: /label A/ }).click();
+  await settled();
+  assert.equal(await marks.count(), 2);
+  show({ asked: [exchange({ quote: "nine minutes. Jobs wait" })] });
+  await page.locator("[data-exchange=x1] button.quote").first().click();
+  assert.match(await page.locator("#document .lit").innerText(), /^Large exports/);
+});
+
+test("a mark has its own room in a small window", async (t) => {
+  const { page } = await reviewing(t, { threads: [thread()] });
+  await page.setViewportSize({ width: 560, height: 700 });
+  await page.locator("#document .pin").waitFor();
+  const { over, text, pin } = await page.locator("#document").evaluate((place) => ({
+    over: place.scrollWidth - place.clientWidth,
+    text: place.querySelector(".pinned").getBoundingClientRect().right,
+    pin: place.querySelector(".pin").getBoundingClientRect().left,
+  }));
+  assert.equal(over, 0);
+  assert.ok(pin >= text, `the mark at ${pin} stands beside the text, which ends at ${text}`);
+});
+
+test("a reply goes to its thread", async (t) => {
+  const answered = thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] });
+  const { page, told, settled } = await withPane(t, { threads: [answered] });
+  await page.getByRole("button", { name: "Reply" }).click();
+  assert.match(await page.locator("#passage").innerText(), /reply in t-1/);
+  await page.keyboard.type("Say so.");
+  await page.keyboard.press("Enter");
+  const { task, thread: id, text } = await told("reply");
+  assert.deepEqual({ task, id, text }, { task: "one", id: "t-1", text: "Say so." });
+  await settled();
+  assert.equal(await page.locator("#passage").innerText(), "");
+});
+
+test("a question that became a comment stays where it was asked", async (t) => {
+  const told = "For how long?\n\nA quick reader answered from the plan: At most an hour.";
+  const asked = [exchange({ sent: true, thread: "t-1" }), exchange({ id: "x2", question: "Who pays?", asked: 9_000_000 })];
+  const threads = [thread({ state: "answered", said: [you(told), worker("Two hours now.")] })];
+  const { page } = await withPane(t, { asked, threads });
+  const items = page.locator("#stream .exchange");
+  assert.equal(await items.count(), 2);
+  const first = await items.first().innerText();
+  assert.match(first, /t-1 · answered[^]*For how long\?[^]*At most an hour\.[^]*Two hours now\./);
+  assert.equal(first.match(/For how long/g).length, 1, "it is told once");
+  assert.equal(await items.first().getByRole("button", { name: "Drop" }).count(), 0);
+});
+
+test("questions and comments stand in the order of their time", async (t) => {
+  const asked = [exchange({ asked: 3_000_000 }), exchange({ id: "x2", question: "Who pays?", asked: 1_000_000 })];
+  const { page } = await withPane(t, { asked, threads: [thread({ opened: 2_000 })] });
+  const ids = await page.locator("#stream .exchange").evaluateAll((all) => all.map((one) => one.dataset.exchange));
+  assert.deepEqual(ids, ["x2", "t-1", "x1"]);
+});
+
+test("the comments can be shown alone", async (t) => {
+  const { page, show, settled } = await withPane(t, { asked: [exchange()] });
+  assert.equal(await page.getByRole("group", { name: "What the stream shows" }).count(), 0);
+  show({ threads: [thread()] });
+  await page.getByRole("button", { name: "Comments 1" }).click();
+  assert.equal(await page.locator("#stream .exchange").count(), 1);
+  await page.getByRole("button", { name: "All" }).click();
+  await settled();
+  assert.equal(await page.locator("#stream .exchange").count(), 2);
+});
+
+test("a revision says what it dealt with, and what it no longer shows", async (t) => {
+  const threads = [
+    thread({ revision: 1, state: "settled", settledIn: 2 }),
+    thread({ id: "t-2", revision: 1, quote: "an email with a link" }),
+  ];
+  const { page } = await withPane(t, { threads });
+  assert.equal(await page.locator("#dealt").innerText(), "Revision 2 dealt with 1 comment (t-1).");
+  assert.match(await page.locator("[data-exchange=t-1]").innerText(), /✓ t-1 · settled · dealt with in r2/);
+  const gone = page.locator("[data-exchange=t-2]");
+  assert.match(await gone.innerText(), /t-2 · open · passage gone in r2/);
+  assert.match(await gone.locator(".quote").evaluate((one) => getComputedStyle(one).textDecorationLine), /line-through/);
+  assert.equal(await page.locator("#document .pin").count(), 1);
+});
+
+test("what a worker replies is text, never a page or a link", async (t) => {
+  const reply = `<img src=x onerror="document.title='owned'"> [here](https://example.test)`;
+  const { page, settled } = await withPane(t, { threads: [thread({ state: "answered", said: [you("Why?"), worker(reply)] })] });
+  await settled();
+  assert.match(await page.locator("[data-exchange=t-1]").innerText(), /<img src=x/);
+  assert.equal(await page.locator("#stream a, #stream img").count(), 0);
+  assert.notEqual(await page.title(), "owned");
 });
 
 const revised = (revision, more = {}) => ({
@@ -914,18 +1057,13 @@ test("a question being typed outlives a change of the plan, and its reader too",
   assert.equal(acts.length, 2);
 });
 
-test("a comment being written outlives a new revision, and names the one it is about", async (t) => {
+test("a question of an earlier revision becomes a comment on that revision", async (t) => {
   const { page, show, told, settled } = await withPane(t, { asked: [exchange()] });
-  await page.getByRole("button", { name: "Make it a comment to one" }).click();
-  await page.locator(".comment textarea").fill("mine");
-  show({ artifacts: [{ ...written, revision: 3 }], plans: revised(3).plans });
-  await settled();
   show(revised(3));
   await settled();
   assert.match(await page.locator("[data-exchange=x1]").innerText(), /in revision 2/);
-  await page.locator(".comment textarea").press("Enter");
-  const { text, revision } = await told("comment");
-  assert.deepEqual({ text, revision }, { text: "mine", revision: 2 });
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
+  assert.equal((await told("comment")).revision, 2);
 });
 
 test("Enter pressed again while a comment or a question is on its way sends it once", async (t) => {
@@ -938,7 +1076,7 @@ test("Enter pressed again while a comment or a question is on its way sends it o
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
   };
-  await page.getByRole("button", { name: "Make it a comment to one" }).click();
+  await page.getByRole("button", { name: "Make it a comment to one" }).focus();
   await pressTwice();
   assert.deepEqual(besides(acts, "read").map((act) => act.op), ["comment"]);
   await question(page).fill("why");

@@ -191,7 +191,25 @@ button.entry { cursor: pointer; }
 @keyframes pulse { from { opacity: .25; } to { opacity: 1; } }
 @keyframes arrive { from { box-shadow: 0 0 0 4px var(--amber); } to { box-shadow: 0 0 0 0 transparent; } }
 :root[data-calm] * { cursor: wait; }
-.ask-here { position: absolute; z-index: 3; font-size: 12.5px; font-weight: 650; color: var(--bg); background: var(--text); border: 0; border-radius: 7px; padding: 3px 12px; cursor: pointer; }
+.ask-here { position: absolute; z-index: 3; display: flex; border-radius: 7px; overflow: hidden; background: var(--text); }
+.ask-here button { font-size: 12.5px; font-weight: 650; color: var(--bg); background: none; border: 0; padding: 3px 12px; cursor: pointer; }
+.ask-here button + button { border-left: 1px solid var(--muted); }
+.pinned { position: relative; }
+.pins { position: absolute; top: 2px; right: -23px; display: flex; flex-direction: column; gap: 2px; user-select: none; }
+.pins.inside { right: 4px; }
+.pin { width: 19px; height: 19px; border: 1px solid currentColor; border-radius: 50%; background: var(--card); color: var(--amber); font: 650 10px/1 var(--display); padding: 0; cursor: pointer; }
+.pin.answered, .mark.answered { color: var(--green); }
+.pin.settled, .mark.settled { color: var(--muted); }
+.chips { display: flex; gap: 4px; }
+.chip { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 1px 9px; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+#dealt { font-size: 12px; margin: 10px 12px 8px; border: 1px solid var(--green); border-radius: 8px; padding: 6px 9px; }
+#dealt:empty { display: none; }
+#who { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+#who button { flex: 1; border: 0; background: none; font-size: 11.5px; line-height: 1.25; padding: 4px; color: var(--muted); cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#who button + button { border-left: 1px solid var(--line); }
+#who button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.quote.gone { text-decoration: line-through; }
 #beside { flex: 1; min-height: 0; display: flex; }
 #document, #page { min-width: 0; }
 .lit { background: var(--mark); border-radius: 4px; }
@@ -208,6 +226,7 @@ button.entry { cursor: pointer; }
 #stream > p { margin: 0; font-size: 13px; }
 .exchange { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; overflow-wrap: anywhere; }
 .told, .offers { display: contents; }
+.acts:has(> .offers:empty:only-child) { display: none; }
 .exchange small { font-size: 11px; color: var(--muted); }
 .exchange small.unsure { color: var(--amber); }
 .meta { display: flex; gap: 6px; align-items: center; }
@@ -223,8 +242,7 @@ button.quote:hover { border-left-color: var(--amber); }
 .answer.silent .words, .words[aria-busy="true"]:not(:has(.cursor)) { color: var(--muted); }
 .cursor { display: inline-block; width: 7px; height: 13px; background: var(--text); vertical-align: -2px; margin-left: 2px; }
 .acts { display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 12px; }
-.comment { display: flex; flex-direction: column; gap: 4px; }
-.comment textarea, #question { width: 100%; font-size: 13.5px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: none; display: block; }
+#question { width: 100%; font-size: 13.5px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: none; display: block; }
 #question::placeholder { color: var(--muted); }
 #asking { border-top: 1px solid var(--line); padding: 9px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
 #passage { display: flex; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -235,6 +253,7 @@ button.quote:hover { border-left-color: var(--amber); }
 #tabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); padding: 6px; font-size: 12.5px; cursor: pointer; }
 #tabs button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--text); font-weight: 650; }
 @media (max-width: 899px) {
+  #document:has(.pins) { padding-right: 28px; }
   #review[data-pane] #tabs { display: flex; }
   #pane { width: 100%; border-left: 0; }
   #edge { display: none; }

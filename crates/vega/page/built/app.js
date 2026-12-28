@@ -45,7 +45,7 @@
   // src/passage.ts
   var MARKDOWN_ADDRESS = /\]\([^)]*\)/g;
   var LIT_FOR = 1600;
-  var NOT_THE_TEXT = ".copy, .ask-decision";
+  var NOT_THE_TEXT = ".copy, .ask-decision, .pins";
   function isLetter(sign) {
     return /[\p{L}\p{N}]/u.test(sign);
   }
@@ -137,11 +137,51 @@
     events.onerror = lost2;
   }
 
+  // src/pins.ts
+  var STANDS_BESIDE = "p, li, h1, h2, h3, h4, blockquote, .dec";
+  var drawnFor = "";
+  var pins = [];
+  function numberOf(id) {
+    return id.replace(/^t-/, "");
+  }
+  function holderIn(block) {
+    const place = block instanceof HTMLTableRowElement ? block.cells[block.cells.length - 1] ?? block : block;
+    const before = place.querySelector(":scope > .pins");
+    if (before) return before;
+    const holder = h("span", { class: `pins${block.matches(STANDS_BESIDE) ? "" : " inside"}` });
+    place.classList.add("pinned");
+    place.append(holder);
+    return holder;
+  }
+  function pinOf({ id, state: state2 }, open3) {
+    const pin = button(`pin ${state2}`, () => open3(id), state2 === "settled" ? "✓" : numberOf(id));
+    pin.setAttribute("aria-label", `Comment ${id}, ${state2}`);
+    return pin;
+  }
+  function drawPins(version, threads2, find, open3) {
+    const wanted = threads2.filter((one) => one.quote);
+    const key = JSON.stringify([version, wanted.map(({ id, quote, state: state2 }) => [id, quote, state2])]);
+    if (key === drawnFor && pins.every((pin) => pin.isConnected)) return null;
+    drawnFor = key;
+    part("document").querySelectorAll(".pins").forEach((holder) => holder.remove());
+    pins = [];
+    const gone2 = /* @__PURE__ */ new Set();
+    for (const thread of wanted) {
+      const block = find(thread.quote) ?? blockWith(thread.quote);
+      if (!block) {
+        gone2.add(thread.id);
+        continue;
+      }
+      const pin = pinOf(thread, open3);
+      holderIn(block).append(pin);
+      pins.push(pin);
+    }
+    return gone2;
+  }
+
   // src/ask.ts
   var LONGEST_QUOTE = 600;
   var SHOWN_QUOTE = 160;
-  var LETTERS_IN_A_LINE = 44;
-  var MOST_LINES = 16;
   var NARROWEST = 320;
   var WIDEST_SHARE = 0.45;
   var NEAR_THE_END = 60;
@@ -149,6 +189,11 @@
   var now = null;
   var shell = null;
   var asked = [];
+  var threads = [];
+  var gone = /* @__PURE__ */ new Set();
+  var filter = "all";
+  var who = "reader";
+  var replyTo = "";
   var open = null;
   var typedOn = null;
   var prepared = "";
@@ -160,12 +205,11 @@
   var isDragging = false;
   var hasWidth = false;
   var followsTheEnd = true;
-  var comments = /* @__PURE__ */ new Map();
   var costs = /* @__PURE__ */ new Set();
   var onTheirWay = /* @__PURE__ */ new Set();
   var stream = part("stream");
   var question = part("question");
-  var here = button("ask-here", () => openPane(selected), "Ask");
+  var here = h("div", { class: "ask-here" });
   here.hidden = true;
   here.addEventListener("mousedown", (event) => event.preventDefault());
   part("review").append(here);
@@ -177,7 +221,8 @@
     return [...line].slice(0, LONGEST_QUOTE).join("");
   }
   function short(text) {
-    return text.length > SHOWN_QUOTE ? `${text.slice(0, SHOWN_QUOTE - 1)}…` : text;
+    const signs = [...text];
+    return signs.length > SHOWN_QUOTE ? `${signs.slice(0, SHOWN_QUOTE - 1).join("")}…` : text;
   }
   function isPaneOpen() {
     return isOpen && !!now;
@@ -192,17 +237,25 @@
     forgetIdlePassage();
   }
   function forgetIdlePassage() {
-    if (!question.value.trim()) quoted = "";
+    if (question.value.trim()) return;
+    quoted = "";
+    replyTo = "";
+  }
+  function answerer() {
+    return now?.reads ? who : "worker";
   }
   function prepareReader() {
-    if (!now) return;
+    if (!now?.reads) return;
     const { task, artifact, revision: revision2 } = now;
     prepared = `${task}/${artifact}/${revision2}`;
     void act({ op: "read", task, artifact, revision: revision2 });
   }
   function openPane(about) {
     if (!now) return;
-    if (about) quoted = about;
+    if (about) {
+      quoted = about;
+      replyTo = "";
+    }
     isOpen = true;
     tab = "pane";
     followsTheEnd = true;
@@ -222,7 +275,7 @@
   }
   function askButton() {
     if (!now) return null;
-    const press2 = button("ask-open", () => void (closePane() || openPane("")), "Ask", h("kbd", {}, "?"));
+    const press2 = button("ask-open", () => void (closePane() || openPane("")), now.reads ? "Ask" : "Comment", h("kbd", {}, "?"));
     press2.setAttribute("aria-pressed", String(isPaneOpen()));
     return press2;
   }
@@ -242,6 +295,9 @@
     if (block) light(block);
     else shell?.tell(`Revision ${now?.revision} does not show this passage.`);
   }
+  function placeOfQuote(quote) {
+    return cardOf(decisionAsked(quote)?.id) ?? blockWith(quote);
+  }
   function quoteButton(text, before, find) {
     const shown3 = `${before}${short(text)}`;
     return now?.onPage ? h("div", { class: "quote" }, shown3) : button("quote", () => goTo(find()), shown3);
@@ -249,42 +305,14 @@
   function placeOf({ part: part2, quote, decision }) {
     return part2 === "artifact" ? blockWith(quote) ?? cardOf(decision) : cardOf(decision) ?? blockWith(quote);
   }
-  function linesOf(text) {
-    const lines = text.split("\n").reduce((count2, line) => count2 + 1 + Math.floor(line.length / LETTERS_IN_A_LINE), 0);
-    return Math.min(MOST_LINES, lines + 1);
-  }
-  function commentBox(exchange) {
-    const { task, artifact, revision: revision2, quote, id } = exchange;
-    const close = () => {
-      comments.delete(id);
-      drawStream();
-    };
-    const send2 = async (text) => {
-      if (!text.trim() || onTheirWay.has(id)) return;
-      onTheirWay.add(id);
-      field.readOnly = true;
-      const why = await act({ op: "comment", task, artifact, revision: revision2, exchange: id, quote, text });
-      onTheirWay.delete(id);
-      shell?.tell(why);
-      if (!why) comments.delete(id);
-      drawStream();
-    };
-    const field = h("textarea", { name: `comment-${id}`, "aria-label": `Your comment to ${task}` });
-    field.value = comments.get(id) ?? "";
-    field.rows = linesOf(field.value);
-    field.readOnly = onTheirWay.has(id);
-    field.addEventListener("input", () => comments.set(id, field.value));
-    onKeys(field, () => void send2(field.value), close);
-    return h("div", { class: "comment" }, h("small", {}, `Comment to ${task} · read it, change it, then Enter`), field);
-  }
-  function onKeys(field, send2, close) {
+  function onKeys(field, send3, close) {
     field.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
         close();
       } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        send2();
+        send3();
       }
     });
   }
@@ -306,7 +334,7 @@
     const dollars = (usage.microDollars / 1e6).toFixed(4);
     return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
   }
-  function draft(kind, exchange) {
+  function asComment(kind, exchange) {
     if (exchange.stage !== "said") return exchange.question;
     return `${exchange.question}
 
@@ -316,60 +344,90 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1e3).toFixed(1)} s`;
     return `quick reader · this ${kind} only${waited}`;
   }
-  function message(reading2, exchange) {
-    const { id, stage, task, sent, quote, revision: revision2 } = exchange;
-    const { kind } = reading2;
+  function standing({ exchange, thread }, task) {
+    if (!thread) return exchange?.sent ? `sent to ${task}` : "only you";
+    const { id, state: state2, settledIn } = thread;
+    if (state2 === "settled") return `✓ ${id} · settled${settledIn ? ` · dealt with in r${settledIn}` : ""}`;
+    if (gone.has(id)) return `${id} · ${state2} · passage gone in r${now?.revision}`;
+    return state2 === "open" ? `${id} · open · waits for ${task}` : `${id} · answered`;
+  }
+  function talk(kind, { exchange, thread }) {
+    if (!thread) return [];
+    const [first, ...later] = thread.said;
+    const isTold = exchange && first && inOneLine(first.text) === inOneLine(asComment(kind, exchange));
+    const said = isTold ? later : thread.said;
+    return said.map(
+      ({ by, text }) => by === "you" ? h("div", { class: "mine" }, text) : h("div", { class: "answer" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text))
+    );
+  }
+  function message(reading2, item) {
+    const { exchange, thread } = item;
+    const { kind, task } = reading2;
+    const revision2 = (exchange ?? thread)?.revision;
+    const quote = (exchange ?? thread)?.quote;
+    const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
+    passage?.classList.toggle("gone", !!thread && gone.has(thread.id));
     return [
       h(
         "div",
         { class: "meta" },
-        h("span", { class: `mark${sent ? "" : " private"}` }, sent ? `sent to ${task}` : "only you"),
+        h("span", { class: `mark ${thread?.state ?? (exchange?.sent ? "open" : "private")}` }, standing(item, task)),
         revision2 !== reading2.revision && h("small", {}, `in revision ${revision2}`)
       ),
-      quote ? quoteButton(quote, "", () => cardOf(decisionAsked(quote)?.id) ?? blockWith(quote)) : null,
-      h("div", { class: "mine" }, exchange.question),
-      h(
+      passage,
+      exchange && h("div", { class: "mine" }, exchange.question),
+      exchange && h(
         "div",
-        { class: `answer ${stage}` },
+        { class: `answer ${exchange.stage}` },
         h("small", { class: "who" }),
-        h("div", { class: "words", role: "status", "aria-busy": String(stage === "waiting") })
+        h("div", { class: "words arriving", role: "status", "aria-busy": String(exchange.stage === "waiting") })
       ),
-      sourceOf(kind, exchange),
-      costs.has(id) && h("small", {}, costOf(exchange)),
-      sent && h("small", {}, "Its answer comes to the conversation."),
-      comments.has(id) && commentBox(exchange)
+      exchange && sourceOf(kind, exchange),
+      exchange && costs.has(exchange.id) && h("small", {}, costOf(exchange)),
+      ...talk(kind, item)
     ];
   }
-  function offers(reading2, exchange) {
-    const { id, stage, task, sent, quote } = exchange;
-    const { kind } = reading2;
-    const subject = decisionAsked(quote) ?? reading2.decisions.find((one) => one.id === reading2.next);
-    const pass = () => {
-      comments.set(id, draft(kind, exchange));
-      drawStream();
-      document.querySelector(`textarea[name="comment-${CSS.escape(id)}"]`)?.focus();
-    };
-    const showCost = () => {
+  async function makeComment(kind, exchange) {
+    const { id, task, artifact, revision: revision2, quote } = exchange;
+    if (onTheirWay.has(id)) return;
+    onTheirWay.add(id);
+    const why = await act({ op: "comment", task, artifact, revision: revision2, exchange: id, quote, text: asComment(kind, exchange) });
+    onTheirWay.delete(id);
+    shell?.tell(why);
+  }
+  function replyIn(thread) {
+    replyTo = thread;
+    quoted = "";
+    drawFrame();
+    question.focus({ preventScroll: true });
+  }
+  function offers(reading2, { exchange, thread }) {
+    const { kind, task } = reading2;
+    const subject = exchange && (decisionAsked(exchange.quote) ?? reading2.decisions.find((one) => one.id === reading2.next));
+    const isPrivate = exchange && !exchange.sent && exchange.stage !== "waiting";
+    const isSaid = exchange?.stage === "said";
+    const showCost = (id) => {
       if (!costs.delete(id)) costs.add(id);
       drawStream();
     };
     return [
-      stage === "said" && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
-      stage !== "waiting" && !sent && !comments.has(id) && button("link", pass, stage === "said" ? `Make it a comment to ${task}` : `Ask ${task}`),
-      stage === "said" && button("link", showCost, "Cost")
+      isSaid && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
+      isPrivate && button("link", () => void makeComment(kind, exchange), isSaid ? `Make it a comment to ${task}` : `Ask ${task}`),
+      thread && thread.state !== "open" && button("link", () => replyIn(thread.id), "Reply"),
+      isSaid && button("link", () => showCost(exchange.id), "Cost")
     ];
   }
-  function emptyExchange(id) {
+  function emptyItem({ id, exchange }) {
     const drop = () => void act({ op: "drop", exchange: id }).then((why) => shell?.tell(why));
-    const acts = h("div", { class: "acts" }, h("div", { class: "offers" }), button("link", drop, "Drop"));
+    const acts = h("div", { class: "acts" }, h("div", { class: "offers" }), exchange && button("link drop", drop, "Drop"));
     return h("div", { class: "exchange", "data-exchange": id }, h("div", { class: "told" }), acts);
   }
   function drawAnswer(item, kind, exchange) {
     const arrives = exchange.stage === "waiting" && exchange.answer !== "";
     const said = answerOf(kind, exchange);
-    const who = whoAnswers(kind, exchange);
-    redraw(item.querySelector(".who"), who, () => [who]);
-    redraw(item.querySelector(".words"), [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
+    const who2 = whoAnswers(kind, exchange);
+    redraw(item.querySelector(".who"), who2, () => [who2]);
+    redraw(item.querySelector(".arriving"), [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
   }
   function keepingTheKeyboard(item, draw2) {
     const pressed = item.contains(document.activeElement) ? document.activeElement : null;
@@ -378,29 +436,63 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed.textContent);
     again?.focus({ preventScroll: true });
   }
+  function items() {
+    const asComments = new Map(threads.map((one) => [one.id, one]));
+    const questions = asked.map((exchange) => {
+      const thread = asComments.get(exchange.thread);
+      if (thread) asComments.delete(thread.id);
+      return { id: exchange.id, at: exchange.asked / 1e3, exchange, ...thread && { thread } };
+    });
+    const alone = [...asComments.values()].map((thread) => ({ id: thread.id, at: thread.opened, thread }));
+    return [...questions, ...alone].sort((a, b) => a.at - b.at);
+  }
+  function drawItem(reading2, item, place) {
+    const { id, exchange, thread } = item;
+    const settled2 = exchange?.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
+    const shows = [reading2, settled2, thread, !!thread && gone.has(thread.id), costs.has(id)];
+    keepingTheKeyboard(place, () => {
+      redraw(place.querySelector(".told"), shows, () => message(reading2, item));
+      redraw(place.querySelector(".offers"), shows, () => offers(reading2, item));
+    });
+    const drop = place.querySelector(".drop");
+    if (drop) drop.hidden = !!thread;
+    if (exchange) drawAnswer(place, reading2.kind, exchange);
+  }
   function drawStream() {
     if (!now) return;
     const reading2 = now;
-    const items = new Map([...stream.children].map((item) => [item.dataset.exchange ?? "", item]));
-    const wanted = asked.map((exchange) => {
-      const { id } = exchange;
-      const item = items.get(id) ?? emptyExchange(id);
-      const settled2 = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
-      const shows = [reading2, settled2, comments.has(id), costs.has(id), onTheirWay.has(id)];
-      keepingTheKeyboard(item, () => {
-        redraw(item.querySelector(".told"), shows, () => message(reading2, exchange));
-        redraw(item.querySelector(".offers"), shows, () => offers(reading2, exchange));
-      });
-      drawAnswer(item, reading2.kind, exchange);
-      return item;
+    const before = new Map([...stream.children].map((place) => [place.dataset.exchange ?? "", place]));
+    const wanted = items().filter(({ thread }) => filter === "all" || thread);
+    const drawn2 = wanted.map((item) => {
+      const place = before.get(item.id) ?? emptyItem(item);
+      drawItem(reading2, item, place);
+      return place;
     });
-    const none = h("p", { class: "dim" }, `Ask anything about this ${reading2.kind}. What you ask stays with you until you make it a comment.`);
-    const shown3 = wanted.length ? wanted : [none];
-    for (const item of [...stream.children]) if (!shown3.includes(item)) item.remove();
-    shown3.forEach((item, place) => {
-      if (stream.children[place] !== item) stream.insertBefore(item, stream.children[place] ?? null);
+    const asks = reading2.reads ? "Ask anything about" : "Comment on";
+    const until = reading2.reads ? "What you ask stays with you until you make it a comment." : `${reading2.task} answers here.`;
+    const shown3 = drawn2.length ? drawn2 : [h("p", { class: "dim" }, `${asks} this ${reading2.kind}. ${until}`)];
+    for (const place of [...stream.children]) if (!shown3.includes(place)) place.remove();
+    shown3.forEach((place, at) => {
+      if (stream.children[at] !== place) stream.insertBefore(place, stream.children[at] ?? null);
     });
     keepTheEnd();
+  }
+  function openComment(id) {
+    isOpen = true;
+    tab = "pane";
+    filter = "all";
+    here.hidden = true;
+    followsTheEnd = false;
+    shell?.redraw();
+    const item = items().find(({ thread }) => thread?.id === id);
+    const place = [...stream.children].find((one) => one.dataset.exchange === item?.id);
+    if (place) light(place);
+  }
+  function drawMarks(version) {
+    const found = version === null ? /* @__PURE__ */ new Set() : drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
+    if (!found || [...found].join() === [...gone].join()) return;
+    gone = found;
+    if (isPaneOpen()) drawStream();
   }
   function keepTheEnd() {
     if (followsTheEnd) stream.scrollTop = stream.scrollHeight;
@@ -419,32 +511,78 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     text.textContent = onPage ? "Page" : kind === "plan" ? "Plan" : "Document";
     text.setAttribute("aria-pressed", String(tab === "text"));
     const pane = part("tab-pane");
-    pane.textContent = asked.length ? `Ask · ${asked.length}` : "Ask";
+    const count2 = items().length;
+    pane.textContent = `${now.reads ? "Ask and comments" : "Comments"}${count2 ? ` · ${count2}` : ""}`;
     pane.setAttribute("aria-pressed", String(tab === "pane"));
-    redraw(part("pane-top"), kind, () => {
+    if (!threads.length) filter = "all";
+    const showOnly = (wanted) => () => {
+      filter = wanted;
+      drawFrame();
+      drawStream();
+    };
+    redraw(part("pane-top"), [kind, threads.length, filter], () => {
       const close = button("link", closePane, "Close");
       close.setAttribute("aria-label", "Close the pane");
-      return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), close];
+      const chips = h(
+        "div",
+        { class: "chips", role: "group", "aria-label": "What the stream shows" },
+        choice("chip", filter === "all", showOnly("all"), "All"),
+        choice("chip", filter === "comments", showOnly("comments"), `Comments ${threads.length}`)
+      );
+      return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), threads.length > 0 && chips, close];
     });
-    question.placeholder = `Ask about this ${kind}`;
-    question.setAttribute("aria-label", "Your question");
+    drawDealt(now);
+    drawQuestion(now);
+  }
+  function choice(kind, isChosen, press2, ...children) {
+    const one = button(kind, press2, ...children);
+    one.setAttribute("aria-pressed", String(isChosen));
+    return one;
+  }
+  function drawDealt({ revision: revision2 }) {
+    const dealt = threads.filter((one) => one.settledIn === revision2).map((one) => one.id);
+    redraw(part("dealt"), [revision2, dealt], () => [
+      dealt.length > 0 && h("span", {}, h("b", {}, `Revision ${revision2} dealt with ${dealt.length} comment${dealt.length === 1 ? "" : "s"}`), ` (${dealt.join(", ")}).`)
+    ]);
+  }
+  function drawQuestion({ kind, task, reads }) {
+    const whom = answerer();
+    const isComment = replyTo !== "" || whom === "worker";
+    question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
+    question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
+    part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : "Enter asks. It decides and changes nothing.";
     const subject = decisionAsked(quoted);
-    redraw(part("passage"), [quoted, subject?.name], () => {
-      if (!quoted) return [];
+    redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
+      if (!quoted && !replyTo) return [];
       const forget2 = button("link", () => {
         quoted = "";
+        replyTo = "";
         drawFrame();
         question.focus({ preventScroll: true });
       }, "×");
-      forget2.setAttribute("aria-label", "Ask without this passage");
-      return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`), forget2];
+      forget2.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
+      const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
+      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget2];
     });
+    const turnTo = (wanted) => () => {
+      who = wanted;
+      drawFrame();
+      question.focus({ preventScroll: true });
+    };
+    part("who").hidden = !reads || replyTo !== "";
+    redraw(part("who"), [kind, task, whom], () => [
+      choice("", whom === "reader", turnTo("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+      choice("", whom === "worker", turnTo("worker"), h("b", {}, task), h("br"), "a comment")
+    ]);
   }
   function setWidth(width) {
     hasWidth = true;
-    edge.setAttribute("aria-valuenow", String(width));
-    edge.setAttribute("aria-valuemax", String(within(Infinity)));
     part("review").style.setProperty("--pane", `${width}px`);
+    tellWidth();
+  }
+  function tellWidth() {
+    edge.setAttribute("aria-valuenow", String(part("pane").offsetWidth));
+    edge.setAttribute("aria-valuemax", String(within(Infinity)));
   }
   function drawWidth(width) {
     if (width !== null && !hasWidth) setWidth(width);
@@ -458,31 +596,41 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (shown3 && !same(shown3, typedOn)) {
       question.value = "";
       quoted = "";
+      replyTo = "";
+      who = "reader";
+      filter = "all";
+      gone = /* @__PURE__ */ new Set();
       typedOn = shown3;
     }
     now = reading2 ?? now;
     shell = desk;
-    asked = all2.filter((one) => one.task === now?.task && one.artifact === now.artifact);
+    const isAbout = (one) => one.task === now?.task && one.artifact === now.artifact;
+    asked = all2.asked.filter(isAbout);
+    threads = all2.threads.filter(isAbout);
     if (isPaneOpen() && now && prepared !== `${now.task}/${now.artifact}/${now.revision}`) prepareReader();
     drawWidth(width);
     drawFrame();
     if (isPaneOpen()) drawStream();
   }
+  function send(text, { task, artifact, revision: revision2 }) {
+    if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
+    const about = { task, artifact, revision: revision2, quote: quoted, text };
+    return answerer() === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
+  }
   async function ask() {
     const text = question.value;
     if (!now || !text.trim() || isAsking) return;
-    const { task, artifact, revision: revision2 } = now;
-    const quote = quoted;
     isAsking = true;
     question.readOnly = true;
     followsTheEnd = true;
-    const why = await act({ op: "ask", task, artifact, revision: revision2, quote, text });
+    const why = await send(text, now);
     isAsking = false;
     question.readOnly = false;
     shell?.tell(why);
     if (why) return;
     question.value = "";
     quoted = "";
+    replyTo = "";
     followsTheEnd = true;
     drawFrame();
     drawStream();
@@ -501,6 +649,11 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     here.hidden = !found;
     if (!found) return;
     if (isNew) prepareReader();
+    const open3 = (wanted) => () => {
+      who = wanted;
+      openPane(selected);
+    };
+    redraw(here, now?.reads, () => [now?.reads && button("", open3("reader"), "Ask"), button("", open3("worker"), "Comment")]);
     const frame = part("review").getBoundingClientRect();
     const above = found.box.top - frame.top - here.offsetHeight - 6;
     here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
@@ -555,6 +708,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     event.preventDefault();
     keepWidth(within(part("pane").offsetWidth + step));
   });
+  edge.addEventListener("focus", tellWidth);
   edge.addEventListener("pointercancel", () => isDragging = false);
   stream.addEventListener("scroll", () => followsTheEnd = isAtTheEnd());
   new ResizeObserver(keepTheEnd).observe(stream);
@@ -611,7 +765,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function timesSettled(plan, item) {
     return settled.get(`${plan.key}/${item.id}`) ?? 0;
   }
-  function ownWords(key, desk, send2) {
+  function ownWords(key, desk, send3) {
     const input = h("input", {
       class: "own",
       type: "text",
@@ -626,7 +780,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
         event.preventDefault();
         const text = input.value;
         drafts.delete(key);
-        void send2(text).then((sent) => {
+        void send3(text).then((sent) => {
           if (!sent && !drafts.has(key)) drafts.set(key, text);
           settled.set(key, (settled.get(key) ?? 0) + 1);
           desk.redraw();
@@ -656,20 +810,20 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       then && h("span", { class: "then" }, then)
     );
   }
-  function head(who, holds) {
-    return h("div", { class: "who" }, h("span", {}, who), holds > 1 && h("span", { class: "holds" }, `holds ${holds} workers`));
+  function head(who2, holds) {
+    return h("div", { class: "who" }, h("span", {}, who2), holds > 1 && h("span", { class: "holds" }, `holds ${holds} workers`));
   }
   function from(task, repository) {
     return repository ? `${task} · ${repository}` : task;
   }
-  async function send(plan, desk) {
+  async function send2(plan, desk) {
     const why = await act({ op: "send", plan: plan.key, version: plan.version, answers: answers(plan) });
     desk.tell(why);
     return !why;
   }
   async function sendIfWhole(plan, desk) {
     const now2 = await planNow(plan.key);
-    if (now2 && whole(now2) && !now2.sending) await send(now2, desk);
+    if (now2 && whole(now2) && !now2.sending) await send2(now2, desk);
   }
   async function settle(plan, item, how, desk) {
     const about = { plan: plan.key, version: plan.version, item: item.id };
@@ -732,7 +886,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       {},
       plan.intro && h("div", { class: "intro" }, plan.intro),
       ...plan.items.map((item) => decisionCard(plan, item, place(item), desk)),
-      unsent && button("opt go", () => void send(plan, desk), alone ? "Send the answer" : "Send the answers")
+      unsent && button("opt go", () => void send2(plan, desk), alone ? "Send the answer" : "Send the answers")
     );
   }
   function permissionCard(ask2, desk) {
@@ -978,8 +1132,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       }
       return h("p", {}, ...inline(spans, around2));
     },
-    list: ({ start, items }, around2) => {
-      const lines = items.map((item) => h("li", {}, ...draw(item, around2)));
+    list: ({ start, items: items2 }, around2) => {
+      const lines = items2.map((item) => h("li", {}, ...draw(item, around2)));
       return start === void 0 ? h("ul", {}, ...lines) : h("ol", { start: String(start) }, ...lines);
     },
     quote: ({ blocks: blocks2 }, around2) => h("blockquote", {}, ...draw(blocks2, around2)),
@@ -1165,14 +1319,15 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function reading(state2, plan, artifact, page, shell3) {
     const revision2 = page?.revision ?? plan?.revision ?? artifact?.revision;
     const copy2 = artifact?.copies.find((one) => one.revision === revision2);
-    if (!state2.reads || !artifact || !copy2) return null;
+    if (!artifact || !revision2) return null;
     const item = plan && (next(plan) ?? plan.items.find((one) => one.id === current) ?? plan.items[0]);
     return {
       task: artifact.task,
       artifact: artifact.id,
-      revision: copy2.revision,
+      revision: revision2,
       kind: plan ? "plan" : "document",
-      onPage: !copy2.markdown,
+      onPage: !copy2?.markdown,
+      reads: state2.reads && !!copy2,
       decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
       next: item?.id ?? null,
       propose: (id, text) => {
@@ -1212,8 +1367,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       shell3.redraw();
     };
     const asked3 = reading(state2, plan, artifact, copy2, shell3);
-    drawAsked(artifact, asked3, state2.asked, state2.paneWidth, shell3);
-    redraw(part("steps"), [plan, artifact, open3, others.map(({ key: key2, about }) => [key2, about]), copy2?.revision, from2?.key, !!asked3, isPaneOpen()], () => [
+    drawAsked(artifact, asked3, state2, state2.paneWidth, shell3);
+    redraw(part("steps"), [plan, artifact, open3, others.map(({ key: key2, about }) => [key2, about]), copy2?.revision, from2?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
       ...artifact ? revisions(artifact, copy2, shell3) : [],
       plan && h("span", { class: "group" }, ...steps(plan, shell3, jump)),
@@ -1226,7 +1381,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     redraw(part("done"), [done, others[0]?.who], () => {
       if (!done) return [];
       const total = count(done.items.length, "answer");
-      const press2 = button("go-send", () => void send(done, shell3).then((sent) => sent && shell3.close()), done.sending ? "Sending" : `Send ${total}`);
+      const press2 = button("go-send", () => void send2(done, shell3).then((sent) => sent && shell3.close()), done.sending ? "Sending" : `Send ${total}`);
       press2.disabled = done.sending || done.changing;
       const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
       const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
@@ -1235,7 +1390,10 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const place = part("document");
     place.hidden = !!copy2;
     keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked3, shell3));
-    if (copy2) return true;
+    if (copy2) {
+      drawMarks(null);
+      return true;
+    }
     const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
     const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
     const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
@@ -1258,6 +1416,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     keepTyping(place, () => {
       if (!isLoading) drawDocument();
     });
+    drawMarks(markdown && content ? key : null);
     return true;
   }
 
