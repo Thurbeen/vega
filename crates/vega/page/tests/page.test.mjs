@@ -95,7 +95,11 @@ async function vega(t, more, { refuses = () => "", documents = {}, body = PAGE }
     assert.fail(`${what}; VEGA was told ${JSON.stringify(acts)}`);
   };
   const told = (op, times = 1) => until(`${op} ×${times}`, () => acts.filter((act) => act.op === op)[times - 1]);
-  return { page, acts, held, show, told, until, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  const stop = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  return { page, acts, held, show, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 const several = {
@@ -672,4 +676,67 @@ test("a question about a worker's own page outlives a new revision", async (t) =
   await settled();
   await page.keyboard.type("question");
   assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
+});
+
+const part = (name, title, state, by, more = {}) => ({ part: name, title, state, by, detail: `${title} detail`, command: `${title} command`, run: "", needed: true, ...more });
+const setup = (step, more = {}) => ({
+  setup: {
+    step, doing: null, part: null, why: "", next: null,
+    parts: [part("system", "System packages", "ok", "you"), part("agent", "An agent", "missing", "vega"), part("fleet", "Fleet", "missing", "vega", { command: "one script" }), part("tools", "tools", "missing", "vega", { command: "one script" }), part("sign-in", "Its sign-in", "missing", "you"), part("forge", "Forge access", "missing", "you", { needed: false })],
+    ...more,
+  },
+});
+
+test("a new person sees what is missing and presses once", async (t) => {
+  const { page, told, acts, show } = await vega(t, setup("ask"));
+  await page.getByRole("heading", { name: "VEGA needs a few things first" }).waitFor();
+  assert.deepEqual(await page.locator("#setup li b").allTextContents(), ["Claude Code, the agent", "Fleet, which runs the workers", "Tools for the workers"]);
+  assert.equal(await page.getByText("one script").count(), 1);
+  assert.equal(await page.locator("#box").isVisible(), false);
+  assert.equal(acts.length, 0);
+  await page.getByRole("button", { name: "Set up" }).click();
+  await told("install");
+  show(setup("working", { doing: part("agent", "An agent", "missing", "vega") }));
+  await page.getByRole("heading", { name: "Setting up" }).waitFor();
+  assert.match(await page.locator("#setup li").first().textContent(), /Claude Code.*installing/);
+});
+
+test("what only the person can do is one sentence and a command to copy", async (t) => {
+  const sudo = "sudo apt-get install -y tmux";
+  const { page } = await vega(t, setup("person", { part: part("system", "System packages", "missing", "you", { run: sudo }) }));
+  await page.getByText("System packages detail").waitFor();
+  assert.equal(await page.locator("#setup .code").textContent(), `${sudo}Copy`);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy" }).click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), sudo);
+});
+
+test("words that are no command are not offered to copy", async (t) => {
+  const { page } = await vega(t, setup("person", { part: part("sign-in", "Its sign-in", "missing", "you", { command: "Node's own installer (run it yourself)" }) }));
+  await page.getByText("Node's own installer").waitFor();
+  assert.equal(await page.locator("#setup .code").count(), 0);
+});
+
+test("a first screen that ended says so on the page", async (t) => {
+  const { page, stop } = await vega(t, setup("ask"));
+  stop();
+  await page.getByText("VEGA does not answer").waitFor();
+});
+
+test("a failure says why and offers to try again", async (t) => {
+  const { page, told } = await vega(t, setup("failed", { part: part("agent", "An agent", "missing", "vega"), why: "downloads.claude.ai did not answer" }));
+  await page.getByText("downloads.claude.ai did not answer").waitFor();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await told("install");
+});
+
+test("the page goes to VEGA once it runs, and nowhere else", async (t) => {
+  const there = await vega(t, { log: [{ who: "you", text: "from VEGA itself" }] });
+  const { page, show, settled } = await vega(t, setup("starting"));
+  await page.getByRole("heading", { name: "VEGA is starting" }).waitFor();
+  show(setup("open", { next: "https://example.com/" }));
+  await settled();
+  assert.equal(new URL(page.url()).hostname, "127.0.0.1");
+  show(setup("open", { next: there.page.url() }));
+  await page.waitForURL(there.page.url());
 });

@@ -52,7 +52,8 @@ remove VEGA: `./install.sh --uninstall`, then install again. Update with
 
 ## First use
 
-Fleet must be running: thurbox starts it, or run `fleet up`. Then talk to
+Fleet must be running: thurbox, VEGA's window and `vega start` start it, or run
+`fleet up`. Then talk to
 VEGA:
 
 ```sh

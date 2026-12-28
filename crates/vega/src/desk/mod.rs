@@ -105,6 +105,7 @@ pub enum Action {
     },
     Stop {},
     Start {},
+    Install {},
     Raw {
         #[serde(default)]
         why: String,
@@ -389,6 +390,7 @@ impl Desk {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
             Action::Start {} => self.start_again(),
+            Action::Install {} => Err(conflict("VEGA is set up already")),
             Action::Raw { why } => self.open_own_screen(&why),
             Action::Decide { id, verdict } => self.decide(&id, verdict),
             Action::Answer { id, answers } => self.answer(&id, answers),

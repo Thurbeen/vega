@@ -218,6 +218,7 @@ impl Watch {
 
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
+const WAKE_WAIT: Duration = Duration::from_secs(60);
 const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 
@@ -596,6 +597,32 @@ impl Client {
 
     pub fn doctor(&self) -> Result<()> {
         self.run(&["doctor"]).map(drop)
+    }
+
+    pub fn start_service(&self) -> Result<()> {
+        self.run(&["service", "start"]).map(drop)
+    }
+
+    pub fn keep_reconciling(&self) -> Result<()> {
+        let mut command = Command::new(&self.bin);
+        command
+            .arg("--config")
+            .arg(&self.config)
+            .arg("up")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        command.spawn().map(drop).map_err(Error::Start)
+    }
+
+    pub fn wake(&self, task: &str) -> Result<()> {
+        self.run_for(WAKE_WAIT, &["attach", task, "--wake", "--json"])
+            .map(drop)
     }
 
     pub fn manager_held(&self) -> bool {

@@ -124,7 +124,28 @@ export interface Worker {
   merges: string;
 }
 
+export interface Part {
+  part: string;
+  title: string;
+  state: "ok" | "missing";
+  detail: string;
+  command: string;
+  run: string;
+  by: "vega" | "you";
+  needed: boolean;
+}
+
+export interface Setup {
+  step: "starting" | "ask" | "working" | "person" | "failed" | "open";
+  parts: Part[];
+  doing: Part | null;
+  part: Part | null;
+  why: string;
+  next: string | null;
+}
+
 export interface State {
+  setup?: Setup;
   log: Entry[];
   agent: "starting" | "ready" | "down" | "raw";
   name: string;

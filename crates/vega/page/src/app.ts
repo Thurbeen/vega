@@ -5,6 +5,7 @@ import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { button, h, part, redraw } from "./dom.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
+import { drawSetup, lost } from "./setup.ts";
 import { drawTalk, lastWord } from "./talk.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
 
@@ -309,6 +310,7 @@ part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell
 
 follow(
   (now) => {
+    if (now.setup) return drawSetup(now.setup);
     const first = state === null;
     state = now;
     if (part("notice").dataset.lost) {
@@ -319,6 +321,7 @@ follow(
     if (first) box.focus();
   },
   () => {
+    if (document.body.dataset.mode === "setup") return lost();
     part("notice").dataset.lost = "yes";
     shell.tell("VEGA does not answer. This window waits for it.");
   },

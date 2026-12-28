@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -23,6 +25,8 @@ pub struct Setup<'a> {
     pub programs: Programs,
     pub supplies: &'a Supplies,
     pub json: bool,
+    pub only: Option<BTreeSet<String>>,
+    pub lock: PathBuf,
 }
 
 enum Outcome {
@@ -38,7 +42,8 @@ fn listed(check: &Check) -> Value {
         "state": if check.ok { "ok" } else { "missing" },
         "detail": check.detail,
         "command": check.command,
-        "by": if check.can_fix { "vega" } else { "you" },
+        "run": check.run,
+        "by": if check.can_fix || check.comes_later { "vega" } else { "you" },
         "needed": check.needed,
     })
 }
@@ -57,6 +62,30 @@ impl Setup<'_> {
             self.supplies,
         )
         .checks
+    }
+
+    fn covers(&self, gap: Gap) -> bool {
+        let named = json!(gap);
+        self.only
+            .as_ref()
+            .is_none_or(|only| named.as_str().is_some_and(|gap| only.contains(gap)))
+    }
+
+    fn fix_in_turn(&self, gap: Gap) -> (Vec<Check>, Outcome) {
+        let turn = File::create(&self.lock).and_then(|file| file.lock().map(|()| file));
+        let _turn = match turn {
+            Ok(turn) => turn,
+            Err(why) => return (self.look(), Outcome::Failed(why.to_string())),
+        };
+        let found = self.look();
+        if found.iter().any(|check| check.gap == gap && check.ok) {
+            return (found, Outcome::Done);
+        }
+        if !found.iter().any(|check| check.gap == gap && check.can_fix) {
+            let why = "it changed while VEGA waited, and is now yours to do".to_owned();
+            return (found, Outcome::Failed(why));
+        }
+        self.fix(gap)
     }
 
     fn fix(&self, gap: Gap) -> (Vec<Check>, Outcome) {
@@ -110,8 +139,12 @@ impl Setup<'_> {
             .collect();
         say(parts(&found), lines)?;
         while mode != Mode::List && !(mode == Mode::Yes && waits_for_a_person(&found)) {
-            let fixable =
-                |check: &&Check| !check.ok && check.can_fix && !refused.contains(&check.gap);
+            let fixable = |check: &&Check| {
+                !check.ok
+                    && check.can_fix
+                    && !refused.contains(&check.gap)
+                    && self.covers(check.gap)
+            };
             let Some(next) = found.iter().find(fixable) else {
                 break;
             };
@@ -133,7 +166,7 @@ impl Setup<'_> {
                 json!({"event": "doing", "part": gap}),
                 format!("{}: {}\n", next.title, next.command),
             )?;
-            let (now, outcome) = self.fix(gap);
+            let (now, outcome) = self.fix_in_turn(gap);
             found = now;
             match outcome {
                 Outcome::Done => {

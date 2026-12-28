@@ -24,8 +24,8 @@ The installer:
 It installs into `--config PATH`, else `FLEET_CONFIG`, else Fleet's per-user
 config. Run it again at any time: it changes only what is missing.
 
-Fleet must be running: thurbox starts `fleet up`; with the fleet-only install, run
-`fleet up` yourself. With a coding agent's own screen, Claude Code asks once whether to trust the `workspace/` folder: answer it in VEGA's
+Fleet must be running: thurbox starts `fleet up`, and so does `vega start` for
+VEGA's own program; otherwise, with the fleet-only install, run `fleet up` yourself. With a coding agent's own screen, Claude Code asks once whether to trust the `workspace/` folder: answer it in VEGA's
 session, since Fleet never does; VEGA starts once you do.
 
 Update with `git pull`: VEGA reads its instructions from this checkout.

@@ -1,245 +1,16 @@
 #![cfg(target_os = "linux")]
 
+#[path = "support/machine.rs"]
+mod machine;
 mod support;
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::os::unix::fs::symlink;
+use std::thread;
+use std::time::Duration;
 
+use machine::{Machine, Ran, THURSTACK, write};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-
-const SYSTEM: [&str; 34] = [
-    "sh",
-    "bash",
-    "env",
-    "curl",
-    "sha256sum",
-    "git",
-    "tmux",
-    "jq",
-    "cat",
-    "grep",
-    "sed",
-    "mkdir",
-    "cp",
-    "mv",
-    "rm",
-    "ln",
-    "chmod",
-    "uname",
-    "mktemp",
-    "dirname",
-    "basename",
-    "tr",
-    "cut",
-    "head",
-    "touch",
-    "ls",
-    "id",
-    "awk",
-    "readlink",
-    "cmp",
-    "test",
-    "printf",
-    "sort",
-    "tail",
-];
-
-const THURSTACK: &str = r#"#!/bin/sh
-set -eu
-echo "$*" >>"$HOME/thurstack-ran"
-bin=$HOME/.local/bin
-mkdir -p "$bin"
-for skill in thurstack fleet-worker; do
-	folders=.agents
-	if [ -x "$bin/claude" ]; then folders=".agents .claude"; fi
-	for folder in $folders; do
-		mkdir -p "$HOME/$folder/skills/$skill"
-		echo "$skill" >"$HOME/$folder/skills/$skill/SKILL.md"
-	done
-done
-command -v fleet >/dev/null || ln -sfn "$TEST_FLEET" "$bin/fleet"
-if [ -f "$HOME/gh-is-down" ]; then
-	echo "failed     gh: could not look up its latest release"
-	echo "setup: some steps failed" >&2
-	exit 1
-fi
-printf '#!/bin/sh\nexit 1\n' >"$bin/gh"
-chmod +x "$bin/gh"
-if [ -f "$HOME/.config/fleet/config.toml" ]; then
-	echo "failed     Fleet config left as it was; answer yes, or run setup again with --edit-config"
-	trap 'echo "setup: some steps failed; fix them and run setup again" >&2; exit 1' EXIT
-fi
-if [ -f "$HOME/no-libatomic" ]; then
-	fleet init >/dev/null
-	echo "failed     : run 'sudo apt-get install -y -qq libatomic1', or run setup again with --sudo"
-	trap 'echo "setup: some steps failed; fix them and run setup again" >&2; exit 1' EXIT
-fi
-case $(command -v node >/dev/null && node --version) in v24*) exit 0 ;; esac
-if [ -f "$HOME/node-is-broken" ]; then
-	printf '#!/bin/sh\nexit 127\n' >"$bin/node"
-	chmod +x "$bin/node"
-	exit 0
-fi
-cat >"$bin/node" <<'NODE'
-#!/bin/sh
-case $1 in *.js) echo 0.120.1 ;; *) echo v24.24.0 ;; esac
-NODE
-cat >"$bin/npm" <<'NPM'
-#!/bin/sh
-echo "$*" >>"$HOME/npm-ran"
-folder=node_modules/@agentclientprotocol/claude-agent-acp/dist
-[ "$1" = ci ] && [ -f package-lock.json ] && mkdir -p "$folder" && echo "" >"$folder/index.js"
-NPM
-chmod +x "$bin/node" "$bin/npm"
-echo "installed  everything"
-"#;
-
-const CLAUDE: &str = r#"#!/bin/bash
-echo ran >>"$HOME/claude-ran"
-if [ -f "$HOME/claude-is-down" ]; then
-	echo "downloads.claude.ai did not answer" >&2
-	exit 1
-fi
-mkdir -p "$HOME/.local/bin"
-cat >"$HOME/.local/bin/claude" <<'AGENT'
-#!/bin/sh
-case $* in
---version) echo "2.1.358 (Claude Code)" ;;
-"auth status") [ -f "$HOME/signed-in" ] ;;
-esac
-AGENT
-chmod +x "$HOME/.local/bin/claude"
-"#;
-
-struct Machine {
-    dir: tempfile::TempDir,
-    sha256: String,
-}
-
-struct Ran {
-    code: Option<i32>,
-    events: Vec<Value>,
-    said: String,
-}
-
-fn real(name: &str) -> PathBuf {
-    let path = std::env::var_os("PATH").expect("a PATH");
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|file| file.is_file())
-        .unwrap_or_else(|| panic!("this test needs {name}"))
-}
-
-fn write(path: &Path, text: &str) {
-    fs::write(path, text).expect("the file is written");
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("it can run");
-}
-
-impl Machine {
-    fn without(missing: &[&str]) -> Self {
-        let dir = tempfile::tempdir().expect("a temporary directory");
-        let bin = dir.path().join("bin");
-        fs::create_dir_all(&bin).expect("the folder");
-        fs::create_dir_all(dir.path().join("home")).expect("the home");
-        for name in SYSTEM.iter().filter(|name| !missing.contains(name)) {
-            symlink(real(name), bin.join(name)).expect("the program is linked");
-        }
-        write(&bin.join("apt-get"), "#!/bin/sh\nexit 1\n");
-        symlink(env!("CARGO_BIN_EXE_vega"), bin.join("vega")).expect("vega is linked");
-        write(&dir.path().join("thurstack.sh"), THURSTACK);
-        write(&dir.path().join("claude.sh"), CLAUDE);
-        let sha256 = Sha256::digest(THURSTACK)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        Self { dir, sha256 }
-    }
-
-    fn new() -> Self {
-        Self::without(&[])
-    }
-
-    fn home(&self) -> PathBuf {
-        self.dir.path().join("home")
-    }
-
-    fn url(&self, file: &str) -> String {
-        format!("file://{}", self.dir.path().join(file).display())
-    }
-
-    fn command(&self, program: &str) -> Command {
-        let mut command = Command::new(program);
-        command
-            .env_clear()
-            .env("HOME", self.home())
-            .env("PATH", self.dir.path().join("bin"))
-            .env("TEST_FLEET", support::fleet_bin())
-            .env("TEST_THURSTACK_URL", self.url("thurstack.sh"))
-            .env("TEST_THURSTACK_SHA256", &self.sha256)
-            .env("TEST_CLAUDE_URL", self.url("claude.sh"))
-            .env(
-                "TEST_INSTALLER",
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../install.sh"),
-            )
-            .current_dir(self.home());
-        command
-    }
-
-    fn setup(&self, flags: &[&str]) -> Ran {
-        let out = self
-            .command(env!("CARGO_BIN_EXE_vega-test-setup"))
-            .arg("setup")
-            .args(flags)
-            .output()
-            .expect("setup runs");
-        let said = String::from_utf8_lossy(&out.stdout).into_owned();
-        let events = said
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect();
-        Ran {
-            code: out.status.code(),
-            events,
-            said: said + &String::from_utf8_lossy(&out.stderr),
-        }
-    }
-
-    fn times(&self, file: &str) -> usize {
-        fs::read_to_string(self.home().join(file)).map_or(0, |ran| ran.lines().count())
-    }
-
-    fn vega_task(&self) -> Option<Value> {
-        let fleet = support::fleet_bin();
-        let out = self
-            .command(&fleet.to_string_lossy())
-            .args(["get", "task", "vega"])
-            .output()
-            .expect("fleet runs");
-        serde_json::from_slice(&out.stdout).ok()
-    }
-}
-
-impl Ran {
-    fn of(&self, event: &str) -> Vec<&str> {
-        self.events
-            .iter()
-            .filter(|said| said["event"] == event)
-            .filter_map(|said| said["part"].as_str())
-            .collect()
-    }
-
-    fn part(&self, name: &str) -> &Value {
-        let last = self.events.last().expect("setup ends with the parts");
-        assert_eq!(last["event"], "parts", "{}", self.said);
-        last["parts"]
-            .as_array()
-            .and_then(|parts| parts.iter().find(|part| part["part"] == name))
-            .unwrap_or_else(|| panic!("no part {name}: {}", self.said))
-    }
-}
 
 #[test]
 fn one_yes_brings_a_bare_machine_to_a_vega_that_only_misses_the_sign_in() {
@@ -399,6 +170,7 @@ fn a_fleet_that_is_too_old_is_the_persons_to_update() {
     assert_eq!(fleet["by"], "you");
     assert!(ran.said.contains("3.45.0"), "{}", ran.said);
     assert!(!ran.said.contains("run: VEGA's installer"), "{}", ran.said);
+    assert!(!ran.said.contains("run: thurstack's"), "{}", ran.said);
     assert_eq!(machine.times("thurstack-ran"), 0);
 }
 
@@ -419,8 +191,15 @@ fn a_shell_that_misses_the_home_programs_is_told_how_to_find_them() {
     let ran = machine.setup(&["--yes"]);
     let line = "export PATH=\"$HOME/.local/bin:$PATH\"";
     assert!(ran.said.contains(line), "{}", ran.said);
-    assert!(ran.said.contains("window-url"), "{}", ran.said);
-    assert!(ran.said.contains("Fleet is not running"), "{}", ran.said);
+    assert!(ran.said.contains("vega start"), "{}", ran.said);
+
+    let bin = machine.home().join(".local/bin");
+    symlink(env!("CARGO_BIN_EXE_vega"), bin.join("vega")).expect("vega is linked");
+    for name in ["fleet", "claude", "node", "npm", "gh"] {
+        fs::rename(bin.join(name), machine.dir.path().join("bin").join(name)).expect("system-wide");
+    }
+    let ran = machine.setup(&["--yes"]);
+    assert!(ran.said.contains(line), "{}", ran.said);
 }
 
 #[test]
@@ -633,4 +412,58 @@ fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
     .expect("the entry");
     let ran = machine.setup(&["--json"]);
     assert_eq!(ran.part("plugin")["state"], "ok", "{}", ran.said);
+}
+
+#[test]
+fn a_part_that_changes_while_setup_waits_for_its_turn_is_looked_at_again() {
+    let machine = Machine::new();
+    fs::create_dir_all(machine.home().join(".config/vega")).expect("the folder");
+    let lock = fs::File::create(machine.home().join(".config/vega/setup.lock")).expect("the lock");
+    lock.lock().expect("another setup is at work");
+    let ran = thread::scope(|both| {
+        let waits = both.spawn(|| machine.setup(&["--yes", "--json", "--only", "fleet"]));
+        thread::sleep(Duration::from_secs(1));
+        tools_of_a_person(&machine, &[("fleet", "echo fleet 3.44.2")]);
+        lock.unlock().expect("its end");
+        waits.join().expect("setup runs")
+    });
+    assert_eq!(ran.of("doing"), ["fleet"], "{}", ran.said);
+    assert_eq!(ran.of("failed"), ["fleet"], "{}", ran.said);
+    assert_eq!(machine.times("thurstack-ran"), 0);
+}
+
+#[test]
+fn what_another_setup_installed_meanwhile_is_not_installed_again() {
+    let machine = Machine::new();
+    let installer = machine.dir.path().join("claude.sh");
+    let at_once = fs::read_to_string(&installer).expect("the installer");
+    write(&installer, &at_once.replacen('\n', "\nsleep 1\n", 1));
+    thread::scope(|both| {
+        for _ in 0..2 {
+            both.spawn(|| machine.setup(&["--yes", "--json", "--only", "agent"]));
+        }
+    });
+    assert_eq!(machine.times("claude-ran"), 1);
+}
+
+#[test]
+fn where_vega_does_not_install_fleet_its_installer_is_a_command_to_copy() {
+    let machine = Machine::new();
+    let out = machine
+        .command(env!("CARGO_BIN_EXE_vega-test-setup"))
+        .args(["setup", "--json"])
+        .env(
+            "FLEET_CONFIG",
+            machine.dir.path().join("elsewhere/fleet.toml"),
+        )
+        .output()
+        .expect("setup runs");
+    let listed: Value = serde_json::from_slice(&out.stdout).expect("the parts");
+    let mut parts = listed["parts"].as_array().expect("a list").iter();
+    let fleet = parts.find(|part| part["part"] == "fleet").expect("Fleet");
+    let run = fleet["run"].as_str().expect("a command");
+    assert!(
+        run.starts_with("curl ") && run.ends_with("--fleet-only"),
+        "{run}"
+    );
 }

@@ -51,9 +51,26 @@ On Arch the packages are `gcc`, `pkgconf` and `webkit2gtk-4.1`. Rust comes from
 [rustup](https://rustup.rs). A link to a site opens with `xdg-open`, from the
 package `xdg-utils`.
 
-It holds no logic and keeps nothing: it opens the page `vega serve` serves,
-wakes the Task through Fleet when it is paused, and follows VEGA to its new
-address after a restart.
+It holds no logic and keeps nothing: it opens the page `vega serve` serves and
+follows VEGA to its new address after a restart. When no VEGA answers, it runs
+`vega start` from its own folder, from PATH or from `VEGA_BIN`, for as long as
+the window is open:
+
+```text
+your VEGA is there ──▶ Fleet is started if it is down, the Task is woken ──▶ the conversation
+no VEGA yet ──▶ what is missing ──"Set up"──▶ what only you can do ──▶ the conversation
+```
+
+The first screen lists everything one press covers, does it as
+[`vega setup --yes`](#set-up-a-machine) does, and shows a command to copy for
+what is left to you, such as a system package or the sign-in. It goes on by itself
+once that is done. Close the window at any time: setup ends after the part it is
+at, and the next start goes on from there. `vega start` prints the address of the
+same page for a browser, on a machine without the window.
+
+A VEGA whose Task is there is woken without a look at the rest, so an agent that
+is no longer signed in shows in the conversation, not here. Where no service
+runs Fleet, `vega start` starts `fleet up`, which ends with your computer.
 
 ```text
 quiet      your conversation, the number of workers, one box to write in
@@ -151,7 +168,8 @@ containers. The window itself is not tested in WSL yet. What it needs there:
 ## The window's address
 
 `vega serve` writes its address to `window-url` in VEGA's home, readable by you
-alone, and removes it when it ends. The path holds a random token; without it
+alone, and removes it when it ends. Until VEGA runs, `vega start` does the same
+for the first screen. The path holds a random token; without it
 every address is a 404. A request must name this machine as its host, and an
 action must also come from the same origin.
 
@@ -163,9 +181,10 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `ask`, `drop`, `comment`, `leave` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `ask`, `drop`, `comment`, `leave`; on the first screen `install` |
 
-Closing a window stops nothing.
+Closing a window stops nothing in VEGA. The first screen ends with the window
+that started it; another open window takes it over.
 
 ## Plans and pages of workers
 
@@ -368,10 +387,12 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 
 | Command, option or variable | Effect |
 | --- | --- |
+| `vega start` | opens VEGA: wakes it, or serves the [first screen](#the-window) until it is set up |
 | `vega serve` | runs VEGA |
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
+| `vega setup --yes --only PART,PART` | the yes covers only these parts, named as in the JSON list |
 | `vega where` | what `vega serve` would be here |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |

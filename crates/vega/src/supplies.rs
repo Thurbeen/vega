@@ -10,6 +10,7 @@ use crate::core::finishes;
 use crate::text::clean;
 
 const DOWNLOAD_WAIT: Duration = Duration::from_secs(120);
+const WAKE_WAIT: Duration = Duration::from_secs(90);
 const INSTALL_WAIT: Duration = Duration::from_secs(1800);
 const THURSTACK: &str = "c0836d03269524cf9760c2e3cbbf7820f03648fd";
 const THURSTACK_SETUP: &str = "c77736e32292a66ae665b86ef9da0ab4252e906b226d563871f6b0ecf85d23f4";
@@ -33,6 +34,7 @@ pub struct Supplies {
     pub thurstack: Script,
     pub claude: Script,
     pub installer: PathBuf,
+    pub wake_wait: Duration,
 }
 
 impl Supplies {
@@ -53,6 +55,7 @@ impl Supplies {
                 sha256: None,
             },
             installer: beside.unwrap_or_default(),
+            wake_wait: WAKE_WAIT,
         }
     }
 

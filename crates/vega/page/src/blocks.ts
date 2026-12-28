@@ -76,7 +76,7 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-function code(text: string): HTMLElement {
+export function code(text: string): HTMLElement {
   const press: HTMLButtonElement = button(
     "copy",
     () => void copy(text).then((done) => (press.textContent = done ? "Copied" : "Select and copy")),

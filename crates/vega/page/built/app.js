@@ -3,10 +3,10 @@
   // src/dom.ts
   function h(tag, attributes = {}, ...children) {
     const element = document.createElement(tag);
-    for (const [name2, value] of Object.entries(attributes)) {
-      if (typeof value === "function") element.addEventListener(name2, value);
-      else if (value === true) element.setAttribute(name2, "");
-      else if (typeof value === "string") element.setAttribute(name2, value);
+    for (const [name3, value] of Object.entries(attributes)) {
+      if (typeof value === "function") element.addEventListener(name3, value);
+      else if (value === true) element.setAttribute(name3, "");
+      else if (typeof value === "string") element.setAttribute(name3, value);
     }
     element.append(...children.filter((child) => !!child));
     return element;
@@ -69,15 +69,15 @@
   async function planNow(key) {
     return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
-  function openPage(key, shown2, refused) {
+  function openPage(key, shown3, refused) {
     const held = new EventSource(`page/${key}`);
-    held.onmessage = (event) => shown2(event.data);
+    held.onmessage = (event) => shown3(event.data);
     held.onerror = () => {
       if (held.readyState === EventSource.CLOSED) refused();
     };
     return () => held.close();
   }
-  function follow(seen, lost) {
+  function follow(seen, lost2) {
     let state2 = null;
     const events = new EventSource("events");
     events.onmessage = (event) => {
@@ -85,7 +85,7 @@
       state2 = { ...rest, log: [...state2?.log.slice(0, from2) ?? [], ...log] };
       seen(state2);
     };
-    events.onerror = lost;
+    events.onerror = lost2;
   }
 
   // src/ask.ts
@@ -281,15 +281,15 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     }
   }
   function drawAsked(document2, reading2, all2, desk) {
-    const shown2 = document2 ? { task: document2.task, id: document2.id } : null;
-    if (!same(shown2, open)) {
+    const shown3 = document2 ? { task: document2.task, id: document2.id } : null;
+    if (!same(shown3, open)) {
       leaveReader();
-      open = shown2;
+      open = shown3;
       here.hidden = true;
     }
-    if (shown2 && !same(shown2, typedOn)) {
+    if (shown3 && !same(shown3, typedOn)) {
       typed = "";
-      typedOn = shown2;
+      typedOn = shown3;
     }
     now = reading2;
     shell = desk;
@@ -486,7 +486,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`)
     );
     if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
-    if (plan.sending || plan.changing) card.querySelectorAll("button").forEach((press) => press.disabled = true);
+    if (plan.sending || plan.changing) card.querySelectorAll("button").forEach((press2) => press2.disabled = true);
     return card;
   }
   function planCard(plan, desk) {
@@ -569,7 +569,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     );
   }
   function endedCard(ended, desk) {
-    const tell = (why) => desk.tell(why);
+    const tell2 = (why) => desk.tell(why);
     const text = `${ended.task} ended as ${ended.outcome}. Look at why and tell me what you suggest.`;
     const aside = () => act({ op: "aside", ended: ended.key });
     return h(
@@ -584,9 +584,9 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
         false,
         "Ask VEGA what to do",
         "VEGA reads why and suggests a next step.",
-        () => void act({ op: "say", text }).then(async (why) => tell(why || await aside()))
+        () => void act({ op: "say", text }).then(async (why) => tell2(why || await aside()))
       ),
-      option("B", false, false, "Set it aside", "It leaves this list. Fleet keeps the Task.", () => void aside().then(tell))
+      option("B", false, false, "Set it aside", "It leaves this list. Fleet keeps the Task.", () => void aside().then(tell2))
     );
   }
   function downCard(state2, desk) {
@@ -678,8 +678,8 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     return asked3 ? all2.filter((command) => command.name.startsWith(asked3[1] ?? "")) : [];
   }
   function ownCommand(own, typed2) {
-    const [, name2, said = ""] = /^\/(\S+)\s+(.*)$/s.exec(typed2) ?? [];
-    return [own.find((command) => command.name === name2)?.run, said.trim()];
+    const [, name3, said = ""] = /^\/(\S+)\s+(.*)$/s.exec(typed2) ?? [];
+    return [own.find((command) => command.name === name3)?.run, said.trim()];
   }
 
   // src/blocks.ts
@@ -743,12 +743,12 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     }
   }
   function code(text) {
-    const press = button(
+    const press2 = button(
       "copy",
-      () => void copy(text).then((done) => press.textContent = done ? "Copied" : "Select and copy"),
+      () => void copy(text).then((done) => press2.textContent = done ? "Copied" : "Select and copy"),
       "Copy"
     );
-    return h("div", { class: "code" }, text, press);
+    return h("div", { class: "code" }, text, press2);
   }
   var DRAWINGS = {
     heading: ({ level, spans }, around2) => h(HEADINGS[Math.min(level, HEADINGS.length) - 1] ?? "h4", {}, ...inline(spans, around2)),
@@ -767,14 +767,14 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     code: ({ text }) => code(text),
     table: ({ rows }, around2) => {
       const [head2 = [], ...body] = rows;
-      const row = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
+      const row2 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
       const titled = head2.some((cell) => words(cell).trim());
       const pictures = body.length > 0 && body.flat().every(([only, more]) => only?.kind === "image" && !more);
       if (pictures) {
         const cells = body.flatMap((r) => r.map((cell, at) => h("div", {}, words(head2[at] ?? []), ...inline(cell, around2))));
         return h("div", { class: "pictures" }, ...cells);
       }
-      return h("div", { class: "scroll" }, h("table", {}, titled && row(head2, "th"), ...body.map((r) => row(r, "td"))));
+      return h("div", { class: "scroll" }, h("table", {}, titled && row2(head2, "th"), ...body.map((r) => row2(r, "td"))));
     },
     flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at) => [at > 0 && h("i", {}, "→"), h("span", {}, node)])),
     rule: () => h("hr"),
@@ -824,7 +824,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
-    const list = () => shell3.pop(
+    const list2 = () => shell3.pop(
       h("b", {}, "In this plan"),
       ...plan.items.map((item, at) => {
         const said = answerInWords(plan, item);
@@ -838,22 +838,22 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       })
     );
     const strip = plan.items.map((item, at) => {
-      const press = button(mark(item), () => jump(item.id));
-      press.title = `${at + 1} · ${name(item)}`;
-      press.setAttribute("aria-label", `Decision ${at + 1}, ${name(item)}`);
-      return press;
+      const press2 = button(mark(item), () => jump(item.id));
+      press2.title = `${at + 1} · ${name(item)}`;
+      press2.setAttribute("aria-label", `Decision ${at + 1}, ${name(item)}`);
+      return press2;
     });
     return [
       h("span", { class: "marks" }, ...strip),
       h("span", {}, `${done} of ${plan.items.length} answered`),
       ...now2 ? [button("step now", () => jump(now2.id), `now ${plan.items.indexOf(now2) + 1} · ${name(now2)}`)] : [],
-      button("link", list, `all ${plan.items.length}`)
+      button("link", list2, `all ${plan.items.length}`)
     ];
   }
   function after(others, shell3) {
     const [first] = others;
     if (!first) return null;
-    const list = () => shell3.pop(
+    const list2 = () => shell3.pop(
       h("b", {}, "After this plan, in order"),
       ...others.map(
         (one, at) => h(
@@ -868,7 +868,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     );
     return button(
       "after",
-      list,
+      list2,
       h("small", {}, "after this plan"),
       h(
         "span",
@@ -1000,11 +1000,11 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     redraw(part("done"), [done, others[0]?.who], () => {
       if (!done) return [];
       const total = count(done.items.length, "answer");
-      const press = button("go-send", () => void send(done, shell3).then((sent) => sent && shell3.close()), done.sending ? "Sending" : `Send ${total}`);
-      press.disabled = done.sending || done.changing;
+      const press2 = button("go-send", () => void send(done, shell3).then((sent) => sent && shell3.close()), done.sending ? "Sending" : `Send ${total}`);
+      press2.disabled = done.sending || done.changing;
       const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
       const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
-      return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
+      return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press2];
     });
     const place = part("document");
     place.hidden = !!copy2;
@@ -1038,6 +1038,85 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       drawAsked(artifact, content ? asked3 : null, state2.asked, shell3);
     });
     return true;
+  }
+
+  // src/setup.ts
+  var VEGA_ON_THIS_MACHINE = /^http:\/\/127\.0\.0\.1:\d+\//;
+  var NAMES = {
+    agent: "Claude Code, the agent",
+    fleet: "Fleet, which runs the workers",
+    tools: "Tools for the workers",
+    store: "Fleet's store",
+    adapter: "The link from VEGA to Claude Code",
+    forge: "gh, to open pull requests",
+    vega: "VEGA itself, a Task in Fleet",
+    "sign-in": "Sign in to Claude Code"
+  };
+  var NO_ANSWER = "VEGA does not answer. This page waits for it.";
+  var told = "";
+  function name2(one) {
+    return NAMES[one.part] ?? one.title;
+  }
+  function press(label) {
+    return button("go-send", () => {
+      tell("");
+      void act({ op: "install" }).then(tell);
+    }, label);
+  }
+  function lost() {
+    tell(NO_ANSWER);
+  }
+  function tell(why) {
+    told = why;
+    part("setup-notice").textContent = why;
+  }
+  function list(setup) {
+    const missing = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
+    return h("ul", {}, ...missing.map((one, at) => row(one, setup, missing.slice(0, at).some((before) => before.command === one.command))));
+  }
+  function row(one, { step, doing }, said) {
+    const now2 = doing?.part === one.part;
+    const state2 = now2 ? "installing" : one.state === "ok" ? "ready" : "";
+    const dot = now2 ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
+    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name2(one)), step === "ask" && !said && h("small", {}, one.part === "vega" ? one.detail : one.command)), h("small", {}, state2));
+  }
+  function shown(setup) {
+    const { step, part: named, why } = setup;
+    if (step === "ask") {
+      const asRoot = setup.parts.some((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
+      return [
+        h("h1", {}, "VEGA needs a few things first"),
+        h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
+        list(setup),
+        press("Set up")
+      ];
+    }
+    if (step === "working") {
+      return [h("h1", {}, "Setting up"), list(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
+    }
+    if (step === "person" && named) {
+      return [
+        h("h1", {}, name2(named)),
+        h("p", {}, named.detail),
+        named.run ? code(named.run) : h("p", {}, named.command),
+        h("p", { class: "dim" }, `${named.run ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`)
+      ];
+    }
+    if (step === "failed") {
+      return [
+        h("h1", {}, named ? `${name2(named)}: this did not work` : "VEGA could not start"),
+        h("p", {}, why),
+        h("p", { class: "dim" }, "What is done stays done."),
+        press("Try again")
+      ];
+    }
+    return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs.")];
+  }
+  function drawSetup(setup) {
+    document.body.dataset.mode = "setup";
+    if (setup.next && VEGA_ON_THIS_MACHINE.test(setup.next)) return location.replace(setup.next);
+    if (told === NO_ANSWER) tell("");
+    redraw(part("setup"), setup, () => [h("div", {}, ...shown(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
   }
 
   // src/talk.ts
@@ -1083,16 +1162,16 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
         return folded("error", ...split(entry.text));
     }
   }
-  var shown = [];
+  var shown2 = [];
   function drawTalk(place, state2) {
     const atEnd = place.scrollHeight - place.scrollTop - place.clientHeight < 60;
     const wanted = state2.log.map((entry) => JSON.stringify(entry));
     let same2 = 0;
-    while (same2 < shown.length && shown[same2]?.entry === wanted[same2]) same2 += 1;
-    for (const { node } of shown.slice(same2)) node.remove();
+    while (same2 < shown2.length && shown2[same2]?.entry === wanted[same2]) same2 += 1;
+    for (const { node } of shown2.slice(same2)) node.remove();
     place.querySelectorAll(".passing").forEach((node) => node.remove());
     const fresh = state2.log.slice(same2).map((entry, at) => ({ entry: wanted[same2 + at] ?? "", node: drawEntry(entry) }));
-    shown = [...shown.slice(0, same2), ...fresh];
+    shown2 = [...shown2.slice(0, same2), ...fresh];
     place.append(...fresh.map(({ node }) => node));
     if (state2.busy) {
       const working = state2.stopping ? "VEGA is stopping" : "VEGA is working";
@@ -1159,8 +1238,8 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const { what } = open2;
     return what === "plan" ? state?.plans.find((plan) => open2.what === "plan" && plan.key === open2.key) : void 0;
   }
-  function moveOn(shown2, item) {
-    const plan = state?.plans.find((one) => one.key === shown2.key) ?? shown2;
+  function moveOn(shown3, item) {
+    const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
     const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
     goTo(plan, left?.id ?? item.id);
     render(true);
@@ -1186,19 +1265,19 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const now2 = state;
     if (!now2) return;
     const names = [.../* @__PURE__ */ new Set([...now2.workers.map((worker) => worker.name), ...now2.artifacts.map((artifact) => artifact.task)])];
-    const rows = names.flatMap((name2) => {
-      const worker = now2.workers.find((one) => one.name === name2);
+    const rows = names.flatMap((name3) => {
+      const worker = now2.workers.find((one) => one.name === name3);
       const about2 = worker ? [worker.repository, worker.state].filter(Boolean).join(" · ") : "ended";
-      const bad = now2.ended.some((one) => one.task === name2);
+      const bad = now2.ended.some((one) => one.task === name3);
       return [
         h(
           "div",
           { class: "entry" },
           h("i", { class: `dot${bad ? " bad" : worker?.state === "asks" ? " waits" : ""}` }),
-          h("span", {}, h("b", {}, name2), " ", h("small", {}, about2)),
+          h("span", {}, h("b", {}, name3), " ", h("small", {}, about2)),
           h("span", { class: "end" }, worker?.merges ?? "")
         ),
-        ...now2.artifacts.filter((artifact) => artifact.task === name2).map(
+        ...now2.artifacts.filter((artifact) => artifact.task === name3).map(
           (artifact) => button(
             "entry",
             () => shell2.show({ what: "artifact", task: artifact.task, id: artifact.id }),
@@ -1218,7 +1297,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const first = wait.find((one) => one.key === top) ?? (inUse ? wait.find((one) => one.key === shownFirst) : void 0) ?? wait[0];
     shownFirst = first?.key ?? null;
     const rest = wait.filter((one) => one !== first);
-    const shown2 = all ? rest : rest.slice(0, ROWS);
+    const shown3 = all ? rest : rest.slice(0, ROWS);
     const before = known;
     known = new Set(wait.map((one) => one.key));
     redraw(part("dock"), [state.plans, state.ended, state.requests, state.agent === "down", first?.key, all, picked], () => {
@@ -1226,16 +1305,16 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       if (first && before && !before.has(first.key)) card?.classList.add("arrives");
       return [
         card,
-        ...shown2.map(
+        ...shown3.map(
           (one) => button("row", () => {
             top = one.key;
             render();
           }, h("b", {}, one.who), ` · ${one.about}`)
         ),
-        rest.length > shown2.length && button("row", () => {
+        rest.length > shown3.length && button("row", () => {
           all = true;
           render();
-        }, `and ${rest.length - shown2.length} more wait`)
+        }, `and ${rest.length - shown3.length} more wait`)
       ];
     });
   }
@@ -1284,11 +1363,11 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     return matching(commands(state, OWN), box.value);
   }
   function drawSlash() {
-    const list = offered();
-    marked = Math.min(marked, Math.max(0, list.length - 1));
-    part("slash").hidden = !list.length;
+    const list2 = offered();
+    marked = Math.min(marked, Math.max(0, list2.length - 1));
+    part("slash").hidden = !list2.length;
     part("slash").replaceChildren(
-      ...list.map(
+      ...list2.map(
         (command, at) => button(at === marked ? "on" : "", () => run(command), h("b", {}, `/${command.name}`), h("span", {}, command.about))
       )
     );
@@ -1337,11 +1416,11 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     drawChips();
   });
   box.addEventListener("keydown", (event) => {
-    const list = offered();
+    const list2 = offered();
     if (event.isComposing) return;
-    if (list.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    if (list2.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      marked = (marked + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length;
+      marked = (marked + (event.key === "ArrowDown" ? 1 : list2.length - 1)) % list2.length;
       drawSlash();
     } else if (event.key === "ArrowUp" && !box.value) {
       event.preventDefault();
@@ -1349,7 +1428,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       fit();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      const command = list[marked];
+      const command = list2[marked];
       const [ours, said] = ownCommand(OWN, box.value);
       if (command) run(command);
       else if (ours) {
@@ -1378,6 +1457,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
   part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell2.tell));
   follow(
     (now2) => {
+      if (now2.setup) return drawSetup(now2.setup);
       const first = state === null;
       state = now2;
       if (part("notice").dataset.lost) {
@@ -1388,6 +1468,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       if (first) box.focus();
     },
     () => {
+      if (document.body.dataset.mode === "setup") return lost();
       part("notice").dataset.lost = "yes";
       shell2.tell("VEGA does not answer. This window waits for it.");
     }

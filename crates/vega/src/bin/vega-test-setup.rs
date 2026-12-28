@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use std::time::Duration;
 
 use vega::supplies::{Script, Supplies};
 
@@ -18,6 +19,7 @@ fn main() -> ExitCode {
             sha256: None,
         },
         installer: named("TEST_INSTALLER").into(),
+        wake_wait: Duration::from_secs(5),
     };
     match vega::cli::run_with(&args, &supplies) {
         Ok(said) => {
