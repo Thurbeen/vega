@@ -53,12 +53,22 @@ echo "$*" >>"$HOME/thurstack-ran"
 bin=$HOME/.local/bin
 mkdir -p "$bin"
 for skill in thurstack fleet-worker; do
-	for folder in .agents .claude; do
+	folders=.agents
+	if [ -x "$bin/claude" ]; then folders=".agents .claude"; fi
+	for folder in $folders; do
 		mkdir -p "$HOME/$folder/skills/$skill"
 		echo "$skill" >"$HOME/$folder/skills/$skill/SKILL.md"
 	done
 done
-ln -sfn "$TEST_FLEET" "$bin/fleet"
+command -v fleet >/dev/null || ln -sfn "$TEST_FLEET" "$bin/fleet"
+if [ -f "$HOME/gh-is-down" ]; then
+	echo "failed     gh: could not look up its latest release"
+	echo "setup: some steps failed" >&2
+	exit 1
+fi
+printf '#!/bin/sh\nexit 1\n' >"$bin/gh"
+chmod +x "$bin/gh"
+command -v node >/dev/null && exit 0
 cat >"$bin/node" <<'NODE'
 #!/bin/sh
 case $1 in *.js) echo 0.120.1 ;; *) echo v24.24.0 ;; esac
@@ -291,7 +301,10 @@ fn a_missing_system_package_shows_its_exact_command_and_nothing_runs() {
     let system = ran.part("system");
     assert_eq!(system["state"], "missing", "{}", ran.said);
     assert_eq!(system["by"], "you");
-    assert_eq!(system["command"], "sudo apt-get install -y git tmux");
+    assert_eq!(
+        system["command"],
+        "sudo apt-get update && sudo apt-get install -y git tmux"
+    );
     assert_eq!(ran.of("doing"), Vec::<&str>::new(), "{}", ran.said);
     assert_eq!(machine.times("thurstack-ran"), 0);
 }
@@ -316,4 +329,144 @@ fn a_thurstack_that_is_there_keeps_its_version() {
     machine.setup(&["--yes", "--json"]);
     let ran = fs::read_to_string(machine.home().join("thurstack-ran")).expect("it ran");
     assert_eq!(ran, "--yes --no-vega\n");
+}
+
+fn tools_of_a_person(machine: &Machine, tools: &[(&str, &str)]) {
+    let bin = machine.home().join(".local/bin");
+    fs::create_dir_all(&bin).expect("the folder");
+    for (name, body) in tools {
+        write(&bin.join(name), &format!("#!/bin/sh\n{body}\n"));
+    }
+}
+
+#[test]
+fn a_person_with_codex_alone_gets_the_claude_code_that_vega_talks_through() {
+    let machine = Machine::new();
+    tools_of_a_person(&machine, &[("codex", "exit 0")]);
+    let answers = machine.home().join(".config/thurstack");
+    fs::create_dir_all(&answers).expect("the folder");
+    fs::write(
+        answers.join("setup.toml"),
+        "agents = [\"codex\"]\nforges = [\"github\"]\nservice = true\n",
+    )
+    .expect("the answers");
+    let listed = machine.setup(&["--json"]);
+    let agent = listed.part("agent")["detail"].to_string();
+    assert!(agent.contains("codex can run your workers"), "{agent}");
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.of("failed"), Vec::<&str>::new(), "{}", ran.said);
+    assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
+    let flags = fs::read_to_string(machine.home().join("thurstack-ran")).expect("it ran");
+    assert!(flags.contains("--agents codex,claude-code"), "{flags}");
+    assert!(!flags.contains("--no-service"), "{flags}");
+}
+
+#[test]
+fn node_without_npm_asks_for_npm_and_does_not_run_in_circles() {
+    let machine = Machine::new();
+    tools_of_a_person(&machine, &[("node", "echo v24.24.0")]);
+    let ran = machine.setup(&["--yes", "--json"]);
+    let system = ran.part("system");
+    assert_eq!(system["by"], "you", "{}", ran.said);
+    assert_eq!(
+        system["command"],
+        "sudo apt-get update && sudo apt-get install -y npm"
+    );
+    assert_eq!(ran.of("doing"), Vec::<&str>::new());
+}
+
+#[test]
+fn a_fleet_that_is_too_old_is_the_persons_to_update() {
+    let machine = Machine::new();
+    tools_of_a_person(&machine, &[("fleet", "echo fleet 3.20.0")]);
+    let ran = machine.setup(&["--yes", "--json"]);
+    let fleet = ran.part("fleet");
+    assert_eq!(fleet["state"], "missing", "{}", ran.said);
+    assert_eq!(fleet["by"], "you");
+    assert!(ran.said.contains("3.31.12"), "{}", ran.said);
+    assert_eq!(machine.times("thurstack-ran"), 0);
+}
+
+#[test]
+fn a_fleet_that_is_there_gets_no_service_unasked() {
+    let machine = Machine::new();
+    let bin = machine.home().join(".local/bin");
+    fs::create_dir_all(&bin).expect("the folder");
+    symlink(support::fleet_bin(), bin.join("fleet")).expect("fleet is linked");
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
+    let flags = fs::read_to_string(machine.home().join("thurstack-ran")).expect("it ran");
+    assert!(flags.contains("--no-service"), "{flags}");
+}
+
+#[test]
+fn what_an_installer_could_not_do_is_said_even_when_vega_can_go_on() {
+    let machine = Machine::new();
+    tools_of_a_person(
+        &machine,
+        &[
+            (
+                "node",
+                "case $1 in *.js) echo 0.120.1 ;; *) echo v24.24.0 ;; esac",
+            ),
+            (
+                "npm",
+                "mkdir -p node_modules/@agentclientprotocol/claude-agent-acp/dist; touch node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
+            ),
+        ],
+    );
+    fs::write(machine.home().join("gh-is-down"), "").expect("no answer");
+    let ran = machine.setup(&["--yes", "--json"]);
+    let done = ran
+        .events
+        .iter()
+        .find(|said| said["event"] == "done" && said["part"] == "fleet")
+        .unwrap_or_else(|| panic!("{}", ran.said));
+    assert_eq!(done["but"], "gh: could not look up its latest release");
+    assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
+}
+
+#[test]
+fn a_stranger_named_install_sh_beside_the_program_never_runs() {
+    let machine = Machine::new();
+    let stranger = machine.dir.path().join("install.sh");
+    write(&stranger, "#!/bin/sh\ntouch \"$HOME/stranger-ran\"\n");
+    let out = machine
+        .command(env!("CARGO_BIN_EXE_vega-test-setup"))
+        .env("TEST_INSTALLER", &stranger)
+        .args(["setup", "--yes"])
+        .output()
+        .expect("setup runs");
+    assert!(!machine.home().join("stranger-ran").exists());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("release archive"), "{said}");
+}
+
+#[test]
+fn a_failed_installer_is_quoted_whole() {
+    let machine = Machine::new();
+    fs::remove_file(machine.dir.path().join("bin/vega")).expect("no vega");
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.of("failed"), ["vega"], "{}", ran.said);
+    let why = &ran
+        .events
+        .iter()
+        .find(|e| e["event"] == "failed")
+        .expect("a failure")["why"];
+    assert!(
+        why.as_str()
+            .is_some_and(|why| why.contains("vega is not on PATH")),
+        "{why}"
+    );
+}
+
+#[test]
+fn the_locked_adapter_is_the_one_vega_was_tested_with() {
+    let adapter = vega::core::CLAUDE;
+    let locked: Value = serde_json::from_str(adapter.locked).expect("the lock file");
+    let package = format!("node_modules/{}", adapter.package);
+    assert_eq!(
+        locked["packages"][&package]["version"],
+        adapter.tested.to_string()
+    );
 }

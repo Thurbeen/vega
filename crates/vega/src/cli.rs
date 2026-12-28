@@ -196,7 +196,7 @@ fn programs(home: &Home) -> Programs {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn with_home_programs(args: &[String]) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let Some(bin) = std::env::home_dir().map(|home| home.join(".local/bin")) else {
@@ -217,7 +217,7 @@ fn with_home_programs(args: &[String]) -> Result<(), String> {
     Err(why.to_string())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn with_home_programs(_args: &[String]) -> Result<(), String> {
     Ok(())
 }

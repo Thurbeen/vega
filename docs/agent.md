@@ -190,18 +190,24 @@ folder, unless `VEGA_HOME` is set, so two VEGAs never share an inbox.
 ## Set up a machine
 
 On Linux, `vega setup --yes` installs what is missing, into your home folder, and
-stops at your sign-in. What is there already is used and not changed. Run it
+stops at your sign-in. It uses the programs you have and does not update them. Run it
 again after a failure: it looks at the machine each time and does only what is
 still missing.
 
 | Part | How it gets there |
 | --- | --- |
-| git, tmux, curl | your package manager. VEGA prints the command with `sudo` for you to run, and does nothing else before. As root it runs it |
-| Claude Code | [Anthropic's installer](https://code.claude.com/docs/en/setup), unmodified |
-| Fleet, jq, Node, gh, thurstack | thurstack's setup script, at the version and checksum written in this release. A thurstack you have keeps its version |
+| git, tmux, curl, and npm when your Node came without it | your package manager. VEGA prints the command with `sudo` for you to run, and does nothing else before. As root it runs it |
+| Claude Code | [Anthropic's installer](https://code.claude.com/docs/en/setup), unmodified and as Anthropic serves it that day: VEGA pins no checksum for it. With Codex alone it is still installed, since VEGA itself talks through Claude Code |
+| Fleet, jq, Node, gh, thurview, thurstack | thurstack's setup script, at the version and checksum written in this release. It also adds thurstack and your forges to Fleet's config and, where systemd runs, starts a new Fleet as your user service. It records its answers in `~/.config/thurstack/setup.toml`, with `vega = false`: this setup installs VEGA |
 | the Fleet config | `fleet init` |
 | the adapter | `npm ci`, from the lock file in this release |
 | the Task | the `install.sh` beside the program, as with `--harness vega` |
+
+A thurstack you have keeps its version, and a Fleet you have gets no service
+unless you chose one before. A Fleet older than 3.31.12 is yours to update,
+because your workers run on it: setup says so and stops. When an installer did
+only part of its work, setup goes on and says what is left. A missing `gh`
+sign-in is listed and does not count as a failure.
 
 The Task needs the files of a release archive beside `vega`, so unpack the
 archive in a folder of its own and link the program into `~/.local/bin`:

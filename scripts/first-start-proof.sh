@@ -17,6 +17,7 @@ in_the_container() {
 	else
 		apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null 2>&1
 	fi
+	rm -rf /var/lib/apt/lists/* /var/lib/pacman/sync/*
 	useradd -m ada
 	cat >/start.sh <<'AS_ADA'
 set -eu
@@ -31,7 +32,7 @@ AS_ADA
 	echo "asks for: $needs"
 	test -n "$needs"
 	if grep -q '"event":"doing"' /first; then echo "it did something before the packages were there"; exit 1; fi
-	DEBIAN_FRONTEND=noninteractive sh -c "${needs#sudo }" >/dev/null 2>&1
+	DEBIAN_FRONTEND=noninteractive sh -c "${needs//sudo /}" >/dev/null 2>&1
 	sed -i '/^mkdir\|^tar\|^ln/d' /start.sh
 	as_ada /start.sh >/second 2>&1
 	grep '"event":"\(doing\|done\|failed\)"' /second || true

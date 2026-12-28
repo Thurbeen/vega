@@ -14,6 +14,9 @@ const INSTALL_WAIT: Duration = Duration::from_secs(1800);
 const THURSTACK: &str = "c0836d03269524cf9760c2e3cbbf7820f03648fd";
 const THURSTACK_SETUP: &str = "c77736e32292a66ae665b86ef9da0ab4252e906b226d563871f6b0ecf85d23f4";
 const NODE_THAT_NEEDS_NO_SYSTEM_LIBRARY: &str = "24.24.0";
+const FILES_OF_THE_INSTALLER: [&str; 2] = ["tasks/vega.json", "crates/vega/harness/vega.toml"];
+const PACMAN_LISTS: &str = "/var/lib/pacman/sync/core.db";
+const INSTALLER_SAYS: &str = "install.sh: ";
 const WORDS_KEPT: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -55,7 +58,17 @@ impl Supplies {
         run(Command::new("bash").arg(script.path()))
     }
 
-    pub fn install_fleet_and_tools(&self) -> Result<(), String> {
+    pub fn has_installer(&self) -> bool {
+        let folder = self.installer.parent();
+        self.installer.is_file()
+            && folder.is_some_and(|folder| {
+                FILES_OF_THE_INSTALLER
+                    .iter()
+                    .all(|file| folder.join(file).is_file())
+            })
+    }
+
+    pub fn install_fleet_and_tools(&self, has_fleet: bool) -> Result<(), String> {
         let script = self.thurstack.fetch()?;
         let mut command = Command::new("sh");
         command
@@ -64,6 +77,19 @@ impl Supplies {
             .env("THURSTACK_NODE_VERSION", NODE_THAT_NEEDS_NO_SYSTEM_LIBRARY);
         if !has_thurstack() {
             command.args(["--ref", THURSTACK]);
+        }
+        match recorded_answers() {
+            None if has_fleet => {
+                command.arg("--no-service");
+            }
+            None => {}
+            Some(answers) => {
+                let mut agents = answers.list("agents");
+                if !agents.iter().any(|agent| agent == "claude-code") {
+                    agents.push("claude-code".to_owned());
+                    command.args(["--agents", &agents.join(",")]);
+                }
+            }
         }
         run(&mut command)
     }
@@ -76,15 +102,18 @@ impl Supplies {
 }
 
 pub fn install_packages(packages: &[&str]) -> Result<(), String> {
-    let line = package_command(packages).ok_or("no package manager VEGA knows is here")?;
-    let (program, args) = line.split_first().ok_or("nothing to install")?;
-    if *program == "apt-get" {
-        run(Command::new(program).arg("update"))?;
+    let commands = package_commands(packages);
+    if commands.is_empty() {
+        return Err("no package manager VEGA knows is here".to_owned());
     }
-    run(Command::new(program).args(args))
+    commands.iter().try_for_each(|command| {
+        run(Command::new(command[0])
+            .args(&command[1..])
+            .env("DEBIAN_FRONTEND", "noninteractive"))
+    })
 }
 
-pub fn package_command<'a>(packages: &[&'a str]) -> Option<Vec<&'a str>> {
+pub fn package_commands<'a>(packages: &[&'a str]) -> Vec<Vec<&'a str>> {
     const MANAGERS: [&[&str]; 5] = [
         &["apt-get", "install", "-y"],
         &["dnf", "install", "-y"],
@@ -92,24 +121,68 @@ pub fn package_command<'a>(packages: &[&'a str]) -> Option<Vec<&'a str>> {
         &["zypper", "install", "-y"],
         &["apk", "add"],
     ];
-    let path = std::env::var_os("PATH")?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
     let here = |name: &str| std::env::split_paths(&path).any(|dir| dir.join(name).is_file());
-    let manager = MANAGERS.into_iter().find(|command| here(command[0]))?;
-    Some([manager, packages].concat())
+    let Some(manager) = MANAGERS.into_iter().find(|command| here(command[0])) else {
+        return Vec::new();
+    };
+    let mut commands = Vec::new();
+    match manager[0] {
+        "apt-get" => commands.push(vec!["apt-get", "update"]),
+        "pacman" if !Path::new(PACMAN_LISTS).exists() => commands.push(vec!["pacman", "-Sy"]),
+        _ => {}
+    }
+    commands.push([manager, packages].concat());
+    commands
+}
+
+fn user_folder(variable: &str, usual: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(usual)))
 }
 
 fn has_thurstack() -> bool {
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")));
-    data.is_some_and(|data| data.join("thurstack/checkout/.git").exists())
+    user_folder("XDG_DATA_HOME", ".local/share")
+        .is_some_and(|data| data.join("thurstack/checkout/.git").exists())
+}
+
+struct Answers(toml::Table);
+
+impl Answers {
+    fn list(&self, name: &str) -> Vec<String> {
+        self.0
+            .get(name)
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|value| Some(value.as_str()?.to_owned()))
+            .collect()
+    }
+}
+
+fn recorded_answers() -> Option<Answers> {
+    let file = user_folder("XDG_CONFIG_HOME", ".config")?.join("thurstack/setup.toml");
+    std::fs::read_to_string(file)
+        .ok()?
+        .parse()
+        .ok()
+        .map(Answers)
+}
+
+pub fn wants_github() -> bool {
+    recorded_answers()
+        .is_none_or(|answers| answers.list("forges").iter().any(|forge| forge == "github"))
 }
 
 impl Script {
     fn fetch(&self) -> Result<NamedTempFile, String> {
         let file = NamedTempFile::new().map_err(|why| why.to_string())?;
         let mut curl = Command::new("curl");
+        if self.url.starts_with("https:") {
+            curl.args(["--proto", "=https", "--proto-redir", "=https"]);
+        }
         curl.args(["-fsSL", "--retry", "3", "-o"])
             .arg(file.path())
             .arg(&self.url);
@@ -167,9 +240,12 @@ fn last_words(mut file: std::fs::File) -> Option<String> {
         .filter_map(|line| line.strip_prefix("failed "))
         .map(str::trim)
         .collect();
-    let last = said.lines().map(str::trim).rfind(|line| !line.is_empty());
+    let last = said
+        .rfind(INSTALLER_SAYS)
+        .map(|at| &said[at..])
+        .or_else(|| said.lines().map(str::trim).rfind(|line| !line.is_empty()));
     let words = if failed.is_empty() {
-        last?.to_owned()
+        last?.split_whitespace().collect::<Vec<_>>().join(" ")
     } else {
         failed.join("; ")
     };

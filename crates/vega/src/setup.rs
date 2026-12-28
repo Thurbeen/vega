@@ -25,6 +25,12 @@ pub struct Setup<'a> {
     pub json: bool,
 }
 
+enum Outcome {
+    Done,
+    DoneBut(String),
+    Failed(String),
+}
+
 fn listed(check: &Check) -> Value {
     json!({
         "part": check.gap,
@@ -53,7 +59,7 @@ impl Setup<'_> {
         .checks
     }
 
-    fn fix(&self, gap: Gap) -> Result<Vec<Check>, (Vec<Check>, String)> {
+    fn fix(&self, gap: Gap) -> (Vec<Check>, Outcome) {
         let ran = checks::fix(
             self.client,
             self.parent,
@@ -64,11 +70,14 @@ impl Setup<'_> {
             self.supplies,
         );
         let found = self.look();
-        match (found.iter().any(|check| check.gap == gap && check.ok), ran) {
-            (true, _) => Ok(found),
-            (false, Err(why)) => Err((found, why)),
-            (false, Ok(())) => Err((found, "it ran, and the part is still missing".to_owned())),
-        }
+        let closed = found.iter().any(|check| check.gap == gap && check.ok);
+        let outcome = match (closed, ran) {
+            (true, Ok(())) => Outcome::Done,
+            (true, Err(why)) => Outcome::DoneBut(why),
+            (false, Err(why)) => Outcome::Failed(why),
+            (false, Ok(())) => Outcome::Failed("it ran, and the part is still missing".to_owned()),
+        };
+        (found, outcome)
     }
 
     pub fn run(
@@ -103,7 +112,7 @@ impl Setup<'_> {
             let Some(next) = found.iter().find(fixable) else {
                 break;
             };
-            let gap = next.gap;
+            let (gap, needed) = (next.gap, next.needed);
             refused.insert(gap);
             if mode == Mode::Ask {
                 let ask = format!(
@@ -121,18 +130,22 @@ impl Setup<'_> {
                 json!({"event": "doing", "part": gap}),
                 format!("{}: {}\n", next.title, next.command),
             )?;
-            match self.fix(gap) {
-                Ok(now) => {
-                    found = now;
+            let (now, outcome) = self.fix(gap);
+            found = now;
+            match outcome {
+                Outcome::Done => {
                     say(json!({"event": "done", "part": gap}), "Done.\n".to_owned())?;
                 }
-                Err((now, why)) => {
-                    found = now;
+                Outcome::DoneBut(why) => say(
+                    json!({"event": "done", "part": gap, "but": why}),
+                    format!("Done, but not all of it worked: {why}\n"),
+                )?,
+                Outcome::Failed(why) => {
                     say(
                         json!({"event": "failed", "part": gap, "why": why}),
                         format!("That did not work: {why}\n"),
                     )?;
-                    if mode == Mode::Yes {
+                    if mode == Mode::Yes && needed {
                         break;
                     }
                 }
@@ -161,5 +174,5 @@ impl Setup<'_> {
 fn waits_for_a_person(found: &[Check]) -> bool {
     found
         .iter()
-        .any(|check| check.gap == Gap::System && !check.ok && !check.can_fix)
+        .any(|check| matches!(check.gap, Gap::System | Gap::Fleet) && !check.ok && !check.can_fix)
 }

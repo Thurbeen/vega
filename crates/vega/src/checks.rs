@@ -19,8 +19,8 @@ const INSTALL_FLEET: &str = if cfg!(windows) {
 } else {
     "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only (run it yourself)"
 };
-const THURSTACK_SETUP: &str =
-    "thurstack's setup script, for Fleet, jq, Node, gh and the skills, into your home folder";
+const THURSTACK_SETUP: &str = "thurstack's setup script. It puts Fleet, jq, Node, gh, thurview and the skills into your home folder, adds thurstack to Fleet's config, and with a new Fleet starts it as your user service";
+const FLEET_FROM: Version = Version(3, 31, 12);
 const MANAGED: bool = cfg!(target_os = "linux");
 const SYSTEM: [&str; 3] = ["curl", "git", "tmux"];
 const SKILLS: [&str; 2] = ["thurstack", "fleet-worker"];
@@ -106,29 +106,43 @@ fn system(programs: &Programs) -> Check {
             SYSTEM.join(", ")
         } else {
             format!(
-                "Fleet runs its workers in tmux, and works with git and curl. Missing: {}.",
+                "VEGA and Fleet need these from your system: {}.",
                 missing.join(", ")
             )
         },
         "",
     );
-    let install = supplies::package_command(&missing).map(|command| command.join(" "));
     if !system.ok {
-        system.can_fix = install.is_some() && is_root(programs);
-        system.command = match install {
-            Some(install) if system.can_fix => install,
-            Some(install) => format!("sudo {install}"),
-            None => "your system's package manager (run it yourself)".to_owned(),
+        let commands = supplies::package_commands(&missing);
+        system.can_fix = !commands.is_empty() && is_root(programs);
+        let sudo = if system.can_fix { "" } else { "sudo " };
+        let lines: Vec<String> = commands
+            .iter()
+            .map(|command| format!("{sudo}{}", command.join(" ")))
+            .collect();
+        system.command = if lines.is_empty() {
+            "your system's package manager (run it yourself)".to_owned()
+        } else {
+            lines.join(" && ")
         };
     }
     system
 }
 
 fn missing_packages(programs: &Programs) -> Vec<&'static str> {
+    let node_came_alone = has_node(programs) && programs.find("npm").is_none();
     SYSTEM
         .into_iter()
         .filter(|name| programs.find(name).is_none())
+        .chain(node_came_alone.then_some("npm"))
         .collect()
+}
+
+fn has_node(programs: &Programs) -> bool {
+    programs
+        .find("node")
+        .and_then(|node| Version::of(&mut Command::new(node)))
+        .is_some_and(|node| node >= NODE)
 }
 
 fn is_root(programs: &Programs) -> bool {
@@ -153,13 +167,9 @@ fn tools(programs: &Programs) -> Check {
                 .is_file()
         })
     };
-    let has_node = programs
-        .find("node")
-        .and_then(|node| Version::of(&mut Command::new(node)))
-        .is_some_and(|node| node >= NODE);
     let missing: Vec<&str> = [
         ("jq", programs.find("jq").is_some()),
-        ("Node", has_node && programs.find("npm").is_some()),
+        ("Node", has_node(programs)),
         (
             "thurstack's skills",
             has_skills(".agents") && has_skills(".claude"),
@@ -209,14 +219,26 @@ pub fn look(
         },
         INSTALL_FLEET,
     );
-    if managed && !fleet.ok {
-        fleet.can_fix = true;
-        fleet.command = THURSTACK_SETUP.to_owned();
+    if managed {
+        let number = fleet.detail.strip_prefix("fleet ").and_then(Version::read);
+        if number.is_some_and(|number| number < FLEET_FROM) {
+            fleet.ok = false;
+            fleet.detail = format!(
+                "VEGA needs Fleet {FLEET_FROM} or newer. {} is installed, and updating it is yours to do: your workers run on it.",
+                fleet.detail
+            );
+        } else if !fleet.ok {
+            fleet.can_fix = true;
+            fleet.command = THURSTACK_SETUP.to_owned();
+        }
     }
     let has_fleet = fleet.ok;
+    let keeps_fleet = !fleet.ok && !fleet.can_fix;
     checks.push(fleet);
     if managed {
-        checks.push(tools(programs));
+        let mut tools = tools(programs);
+        tools.can_fix &= !keeps_fleet;
+        checks.push(tools);
     }
 
     let tasks = client.tasks();
@@ -238,9 +260,14 @@ pub fn look(
                 crate::text::count(tasks.len(), "Task", "Tasks")
             )
         }
-        Err(_) if missing && guessed => {
+        Err(_) if missing && guessed && managed => {
             store.command = "fleet init".to_owned();
             store.can_fix = has_fleet;
+        }
+        Err(_) if missing && guessed => {
+            store.command =
+                "fleet init (run it yourself: this is Fleet's own config, VEGA does not write it)"
+                    .to_owned();
         }
         Err(_) if missing => store.can_fix = true,
         Err(why) => {
@@ -266,8 +293,15 @@ pub fn look(
         },
         "the agent's own installer (run it yourself)",
     );
-    if managed && !agent.ok {
+    if managed && programs.find(CLAUDE.agent).is_none() {
+        agent.ok = false;
         agent.can_fix = true;
+        agent.detail = match agents.first() {
+            Some(other) => format!(
+                "VEGA itself talks through Claude Code, and {other} can run your workers. Claude Code is not installed."
+            ),
+            None => "VEGA talks through Claude Code. It is not installed.".to_owned(),
+        };
         agent.command = "Claude Code's own installer, from https://claude.ai/install.sh".to_owned();
     }
     checks.insert(agent_at, agent);
@@ -306,21 +340,27 @@ pub fn look(
     }
     checks.push(sign_in);
 
-    let forge = programs
-        .find("gh")
-        .is_some_and(|gh| status_says_yes(&gh, &["auth", "status"]));
+    let gh = programs.find("gh");
+    let no_gh = gh.is_none();
+    let forge = gh.is_some_and(|gh| status_says_yes(&gh, &["auth", "status"]));
     let mut gh = check(
         Gap::Forge,
         "Forge access",
         forge,
         if forge {
             "gh is signed in, so workers can open draft pull requests".to_owned()
+        } else if no_gh {
+            "Workers open pull requests with gh. It is not installed.".to_owned()
         } else {
-            "Workers open pull requests with gh. It is missing or not signed in.".to_owned()
+            "Workers open pull requests with gh. It is not signed in.".to_owned()
         },
         "gh auth login (run it yourself in another terminal)",
     );
     gh.needed = false;
+    if managed && no_gh && !keeps_fleet && supplies::wants_github() {
+        gh.can_fix = true;
+        gh.command = THURSTACK_SETUP.to_owned();
+    }
     checks.push(gh);
 
     let mut vega = check(
@@ -332,9 +372,11 @@ pub fn look(
     );
     vega.command = format!("fleet apply the Task {} in this store", clean(parent));
     if let Ok(tasks) = &tasks {
-        vega.can_fix = scratch || (managed && supplies.installer.is_file());
+        vega.can_fix = scratch || (managed && supplies.has_installer());
         if vega.can_fix && !scratch {
             vega.command = format!("VEGA's installer, for the Task {}", clean(parent));
+        } else if managed {
+            vega.command = "the whole release archive of VEGA, unpacked in a folder of its own (this program is without its files)".to_owned();
         } else if !scratch {
             vega.command = "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)".to_owned();
         }
@@ -440,7 +482,9 @@ pub fn fix(
     match gap {
         Gap::System => supplies::install_packages(&missing_packages(programs)),
         Gap::Agent => supplies.install_claude(),
-        Gap::Fleet | Gap::Tools => supplies.install_fleet_and_tools(),
+        Gap::Fleet | Gap::Tools | Gap::Forge => {
+            supplies.install_fleet_and_tools(client.version().is_some())
+        }
         Gap::Store if guessed => client.init().map_err(|why| why.to_string()),
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),
