@@ -19,7 +19,7 @@ html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--body); font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; overflow: hidden; }
 button, input, textarea { font: inherit; }
 button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#compose textarea:focus-visible { outline: 0; border-color: var(--muted); }
+#compose textarea:focus-visible, #question:focus-visible { outline: 0; border-color: var(--muted); }
 .space { flex: 1; }
 .dim { color: var(--muted); }
 .link { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -130,6 +130,7 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #steps { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--card); font-size: 12.5px; color: var(--muted); }
 #steps b { color: var(--text); }
 .group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.ends { display: inline-flex; align-items: center; gap: 10px; }
 .step { font-size: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
 .step.now { border-color: var(--amber); background: var(--mark); font-weight: 650; }
 .step.answered { border-color: var(--green); color: var(--green); }
@@ -177,7 +178,8 @@ button.entry { cursor: pointer; }
   #document { padding: 16px 16px 50px; }
   #steps { position: relative; padding-right: 60px; gap: 4px 8px; }
   #steps .space { display: none; }
-  #steps .close { position: absolute; right: 14px; top: 8px; }
+  #steps:has(.ask-open) { padding-right: 130px; }
+  .ends { position: absolute; right: 14px; top: 8px; }
   .after { border-left: 0; padding-left: 0; width: 100%; max-width: none; flex-direction: row; gap: 6px; align-items: baseline; }
   .after .line { flex: 1; }
 }
@@ -209,9 +211,9 @@ button.entry { cursor: pointer; }
 .meta { display: flex; gap: 6px; align-items: center; }
 .mark { font-family: var(--display); font-size: 10.5px; border-radius: 999px; padding: 0 7px; border: 1px solid currentColor; color: var(--amber); }
 .mark.private { border-style: dashed; color: var(--muted); }
-.quote { border: 0; border-left: 3px solid var(--line); background: none; text-align: left; padding: 0 0 0 8px; color: var(--muted); font-size: 12px; font-style: italic; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.quote { border: 0; border-left: 3px solid var(--line); background: none; text-align: left; padding: 0 0 0 8px; color: var(--text); font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 button.quote { cursor: pointer; }
-button.quote:hover { border-left-color: var(--amber); color: var(--text); }
+button.quote:hover { border-left-color: var(--amber); }
 .mine { align-self: flex-end; max-width: 92%; background: var(--bg); border: 1px solid var(--line); border-radius: 10px 10px 3px 10px; padding: 6px 10px; white-space: pre-wrap; }
 .answer { line-height: 1.55; }
 .answer small { display: block; font-family: var(--display); font-size: 10.5px; margin-bottom: 1px; }
@@ -225,7 +227,7 @@ button.quote:hover { border-left-color: var(--amber); color: var(--text); }
 #asking { border-top: 1px solid var(--line); padding: 9px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
 #passage { display: flex; gap: 6px; font-size: 12px; color: var(--muted); }
 #passage:empty { display: none; }
-#passage span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: italic; }
+#passage span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hint { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
 #tabs { display: none; border-bottom: 1px solid var(--line); background: var(--card); }
 #tabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); padding: 6px; font-size: 12.5px; cursor: pointer; }

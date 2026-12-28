@@ -247,8 +247,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     h("span", { class: "space" }),
     after(others, shell),
     from && button("link", () => shell.show({ what: "plan", key: from.key }), "Back to the plan"),
-    askButton(),
-    button("link close", () => shell.close(), "Close"),
+    h("span", { class: "ends" }, askButton(), button("link close", () => shell.close(), "Close")),
   ]);
 
   const done = plan && !next(plan) ? plan : undefined;

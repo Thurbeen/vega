@@ -51,11 +51,13 @@ let quoted: Passage | null = null;
 let selected: Passage | null = null;
 let isAsking = false;
 let isDragging = false;
-let showsTheEnd = false;
+let hasWidth = false;
+let followsTheEnd = true;
 const comments = new Map<string, string>();
 const costs = new Set<string>();
 const onTheirWay = new Set<string>();
 
+const stream = part("stream");
 const question = part<HTMLTextAreaElement>("question");
 const here = button("ask-here", () => openPane(selected), "Ask");
 here.hidden = true;
@@ -100,7 +102,7 @@ function openPane(about: Passage | null): void {
   if (about) quoted = about;
   isOpen = true;
   tab = "pane";
-  showsTheEnd = true;
+  followsTheEnd = true;
   here.hidden = true;
   prepareReader();
   shell?.redraw();
@@ -265,8 +267,6 @@ function message(reading: Reading, exchange: Exchange): (Node | null | false | u
 function drawStream(): void {
   if (!now) return;
   const reading = now;
-  const stream = part("stream");
-  const atEnd = stream.scrollHeight - stream.scrollTop - stream.clientHeight < NEAR_THE_END;
   const items = new Map([...stream.children].map((item) => [(item as HTMLElement).dataset.exchange ?? "", item as HTMLElement]));
   const wanted = asked.map((exchange) => {
     const { id } = exchange;
@@ -280,8 +280,15 @@ function drawStream(): void {
   shown.forEach((item, place) => {
     if (stream.children[place] !== item) stream.insertBefore(item, stream.children[place] ?? null);
   });
-  if (atEnd || showsTheEnd) stream.scrollTop = stream.scrollHeight;
-  showsTheEnd = false;
+  keepTheEnd();
+}
+
+function keepTheEnd(): void {
+  if (followsTheEnd) stream.scrollTop = stream.scrollHeight;
+}
+
+function isAtTheEnd(): boolean {
+  return stream.scrollHeight - stream.scrollTop - stream.clientHeight < NEAR_THE_END;
 }
 
 function drawFrame(): void {
@@ -317,8 +324,13 @@ function drawFrame(): void {
   });
 }
 
+function setWidth(width: number): void {
+  hasWidth = true;
+  part("review").style.setProperty("--pane", `${width}px`);
+}
+
 function drawWidth(width: number | null): void {
-  if (width !== null && !isDragging) part("review").style.setProperty("--pane", `${width}px`);
+  if (width !== null && !hasWidth) setWidth(width);
 }
 
 export function drawAsked(document: Document | undefined, reading: Reading | null, all: Exchange[], width: number | null, desk: Desk): void {
@@ -348,7 +360,7 @@ async function ask(): Promise<void> {
   const { at, quote } = quoted ?? { at: 0, quote: "" };
   isAsking = true;
   question.readOnly = true;
-  showsTheEnd = true;
+  followsTheEnd = true;
   const why = await act({ op: "ask", task, artifact, revision, at, quote, text });
   isAsking = false;
   question.readOnly = false;
@@ -356,7 +368,7 @@ async function ask(): Promise<void> {
   if (why) return;
   question.value = "";
   quoted = null;
-  showsTheEnd = true;
+  followsTheEnd = true;
   drawFrame();
   drawStream();
 }
@@ -417,17 +429,17 @@ edge.addEventListener("pointerdown", (event) => {
   isDragging = true;
 });
 edge.addEventListener("pointermove", (event) => {
-  if (isDragging) part("review").style.setProperty("--pane", `${dragged(event)}px`);
+  if (isDragging) setWidth(dragged(event));
 });
 edge.addEventListener("pointerup", (event) => {
   if (!isDragging) return;
-  void act({ op: "pane", width: dragged(event) }).then((why) => {
-    isDragging = false;
-    shell?.tell(why);
-  });
+  isDragging = false;
+  void act({ op: "pane", width: dragged(event) }).then((why) => shell?.tell(why));
 });
 edge.addEventListener("pointercancel", () => (isDragging = false));
 
+stream.addEventListener("scroll", () => (followsTheEnd = isAtTheEnd()));
+new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
 part("tab-text").addEventListener("click", () => showTab("text"));
 part("tab-pane").addEventListener("click", () => showTab("pane"));

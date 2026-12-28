@@ -577,6 +577,19 @@ test("a passage an earlier revision had says so", async (t) => {
   await page.getByText("Revision 2 does not show this passage.").waitFor();
 });
 
+test("a smaller window keeps the end of the stream, and Ask beside Close", async (t) => {
+  const many = Array.from({ length: 12 }, (_, n) => exchange({ id: `x${n}` }));
+  const items = [decision("size"), decision("name"), decision("link"), decision("limit"), decision("retry")];
+  const plans = [plan("export-pipeline", items, { artifact: "plan", revision: 2 })];
+  const artifacts = [{ ...written, task: "export-pipeline" }];
+  const asked = many.map((one) => ({ ...one, task: "export-pipeline" }));
+  const { page, until } = await withPane(t, { asked, plans, artifacts });
+  await page.setViewportSize({ width: 560, height: 700 });
+  await until("the end of the stream", () => page.locator("#stream").evaluate((stream) => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 5));
+  const middle = async (name) => page.locator(name).evaluate((node) => (node.getBoundingClientRect().top + node.getBoundingClientRect().bottom) / 2);
+  assert.ok(Math.abs((await middle("#steps .ask-open")) - (await middle("#steps .close"))) < 6);
+});
+
 test("a small window shows the plan or the pane, and a quote leads to the plan", async (t) => {
   const { page, until } = await reviewing(t, { asked: [exchange()] }, long);
   await page.setViewportSize({ width: 560, height: 700 });

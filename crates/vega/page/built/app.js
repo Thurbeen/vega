@@ -153,10 +153,12 @@
   var selected = null;
   var isAsking = false;
   var isDragging = false;
-  var showsTheEnd = false;
+  var hasWidth = false;
+  var followsTheEnd = true;
   var comments = /* @__PURE__ */ new Map();
   var costs = /* @__PURE__ */ new Set();
   var onTheirWay = /* @__PURE__ */ new Set();
+  var stream = part("stream");
   var question = part("question");
   var here = button("ask-here", () => openPane(selected), "Ask");
   here.hidden = true;
@@ -194,7 +196,7 @@
     if (about) quoted = about;
     isOpen = true;
     tab = "pane";
-    showsTheEnd = true;
+    followsTheEnd = true;
     here.hidden = true;
     prepareReader();
     shell?.redraw();
@@ -345,8 +347,6 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function drawStream() {
     if (!now) return;
     const reading2 = now;
-    const stream = part("stream");
-    const atEnd = stream.scrollHeight - stream.scrollTop - stream.clientHeight < NEAR_THE_END;
     const items = new Map([...stream.children].map((item) => [item.dataset.exchange ?? "", item]));
     const wanted = asked.map((exchange) => {
       const { id } = exchange;
@@ -360,8 +360,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     shown3.forEach((item, place) => {
       if (stream.children[place] !== item) stream.insertBefore(item, stream.children[place] ?? null);
     });
-    if (atEnd || showsTheEnd) stream.scrollTop = stream.scrollHeight;
-    showsTheEnd = false;
+    keepTheEnd();
+  }
+  function keepTheEnd() {
+    if (followsTheEnd) stream.scrollTop = stream.scrollHeight;
+  }
+  function isAtTheEnd() {
+    return stream.scrollHeight - stream.scrollTop - stream.clientHeight < NEAR_THE_END;
   }
   function drawFrame() {
     const shows = isPaneOpen();
@@ -395,8 +400,12 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted.quote)}”`), forget2];
     });
   }
+  function setWidth(width) {
+    hasWidth = true;
+    part("review").style.setProperty("--pane", `${width}px`);
+  }
   function drawWidth(width) {
-    if (width !== null && !isDragging) part("review").style.setProperty("--pane", `${width}px`);
+    if (width !== null && !hasWidth) setWidth(width);
   }
   function drawAsked(document2, reading2, all2, width, desk) {
     const shown3 = document2 ? { task: document2.task, id: document2.id } : null;
@@ -424,7 +433,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const { at, quote } = quoted ?? { at: 0, quote: "" };
     isAsking = true;
     question.readOnly = true;
-    showsTheEnd = true;
+    followsTheEnd = true;
     const why = await act({ op: "ask", task, artifact, revision: revision2, at, quote, text });
     isAsking = false;
     question.readOnly = false;
@@ -432,7 +441,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (why) return;
     question.value = "";
     quoted = null;
-    showsTheEnd = true;
+    followsTheEnd = true;
     drawFrame();
     drawStream();
   }
@@ -485,16 +494,16 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     isDragging = true;
   });
   edge.addEventListener("pointermove", (event) => {
-    if (isDragging) part("review").style.setProperty("--pane", `${dragged(event)}px`);
+    if (isDragging) setWidth(dragged(event));
   });
   edge.addEventListener("pointerup", (event) => {
     if (!isDragging) return;
-    void act({ op: "pane", width: dragged(event) }).then((why) => {
-      isDragging = false;
-      shell?.tell(why);
-    });
+    isDragging = false;
+    void act({ op: "pane", width: dragged(event) }).then((why) => shell?.tell(why));
   });
   edge.addEventListener("pointercancel", () => isDragging = false);
+  stream.addEventListener("scroll", () => followsTheEnd = isAtTheEnd());
+  new ResizeObserver(keepTheEnd).observe(stream);
   onKeys(question, () => void ask(), closePane);
   part("tab-text").addEventListener("click", () => showTab("text"));
   part("tab-pane").addEventListener("click", () => showTab("pane"));
@@ -1157,8 +1166,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       h("span", { class: "space" }),
       after(others, shell3),
       from2 && button("link", () => shell3.show({ what: "plan", key: from2.key }), "Back to the plan"),
-      askButton(),
-      button("link close", () => shell3.close(), "Close")
+      h("span", { class: "ends" }, askButton(), button("link close", () => shell3.close(), "Close"))
     ]);
     const done = plan && !next(plan) ? plan : void 0;
     redraw(part("done"), [done, others[0]?.who], () => {
