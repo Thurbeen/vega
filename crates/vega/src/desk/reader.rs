@@ -226,7 +226,7 @@ impl Desk {
         Ok(())
     }
 
-    fn end_reader(&mut self, why: &str) {
+    pub(super) fn end_reader(&mut self, why: &str) {
         let Some(session) = self.readers.session.take() else {
             return;
         };

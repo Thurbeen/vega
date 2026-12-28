@@ -392,9 +392,10 @@ test("a question being typed outlives news from VEGA, and Escape closes only it"
 });
 
 test("a comment goes to the worker only after it was shown, changed and sent", async (t) => {
-  const { page, told, acts, settled } = await reviewing(t, { asked: [exchange()] });
+  const { page, told, acts, settled } = await reviewing(t, { asked: [exchange({ answer: "At most an hour. ".repeat(20) })] });
   await page.getByRole("button", { name: "Send as a comment to one" }).click();
   const box = page.locator(".comment textarea");
+  assert.equal(await box.evaluate((field) => field.scrollHeight <= field.clientHeight), true, "all of it is in sight");
   assert.match(await box.inputValue(), /For how long\?[^]*At most an hour\./);
   await settled();
   assert.deepEqual(acts, []);
@@ -448,19 +449,17 @@ test("an answer is text, never a page or a link", async (t) => {
   assert.notEqual(await page.title(), "owned");
 });
 
-test("closing the plan, or the window, ends its reader", async (t) => {
-  for (const close of [(page) => page.keyboard.press("Escape"), (page) => page.goto("about:blank")]) {
-    const { page, told } = await reviewing(t);
-    await page.locator("#document").focus();
-    await page.keyboard.press("?");
-    await page.keyboard.type("Who pays?");
-    await page.keyboard.press("Enter");
-    await told("ask");
-    await page.locator("input[name=ask]").waitFor({ state: "detached" });
-    await close(page);
-    const { task, artifact } = await told("leave");
-    assert.deepEqual({ task, artifact }, { task: "one", artifact: "plan" });
-  }
+test("closing the plan ends its reader", async (t) => {
+  const { page, told } = await reviewing(t);
+  await page.locator("#document").focus();
+  await page.keyboard.press("?");
+  await page.keyboard.type("Who pays?");
+  await page.keyboard.press("Enter");
+  await told("ask");
+  await page.locator("input[name=ask]").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  const { task, artifact } = await told("leave");
+  assert.deepEqual({ task, artifact }, { task: "one", artifact: "plan" });
 });
 
 test("a worker's own page is asked about as a whole", async (t) => {

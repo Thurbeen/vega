@@ -319,7 +319,12 @@ pub fn serve(config: Config) -> Result<String, String> {
         .map_err(|why| format!("VEGA's address could not be written: {why}"))?;
     let terminal = Terminal::open(msgs.clone());
     note("VEGA runs here. Its window shows the conversation; closing the window stops nothing.");
+    let mut watched = false;
     loop {
+        let was_watched = std::mem::replace(&mut watched, hub.is_watched());
+        if was_watched && !watched {
+            effects.extend(desk.update(Msg::Unwatched));
+        }
         hub.show(desk.view());
         while let Some(effect) = effects.pop_front() {
             match effect {

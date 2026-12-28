@@ -40,9 +40,6 @@
   }
 
   // src/server.ts
-  function leaveNow(leave) {
-    navigator.sendBeacon("act", new Blob([JSON.stringify(leave)], { type: "application/json" }));
-  }
   async function act(action) {
     try {
       const answer2 = await fetch("act", {
@@ -83,6 +80,8 @@
   // src/ask.ts
   var LONGEST_QUOTE = 600;
   var SHOWN_QUOTE = 90;
+  var LETTERS_IN_A_LINE = 80;
+  var MOST_LINES = 16;
   var now = null;
   var shell = null;
   var asked = [];
@@ -147,6 +146,10 @@
       input
     );
   }
+  function linesOf(text) {
+    const lines = text.split("\n").reduce((count2, line) => count2 + 1 + Math.floor(line.length / LETTERS_IN_A_LINE), 0);
+    return Math.min(MOST_LINES, lines + 1);
+  }
   function commentBox(reading2, exchange) {
     const { task, artifact, revision: revision2, quote, id } = exchange;
     const close = () => {
@@ -158,8 +161,9 @@
       shell?.tell(why);
       if (!why) close();
     };
-    const field = h("textarea", { name: `comment-${id}`, rows: "4", "aria-label": `Your comment to ${task}` });
+    const field = h("textarea", { name: `comment-${id}`, "aria-label": `Your comment to ${task}` });
     field.value = comments.get(id) ?? "";
+    field.rows = linesOf(field.value);
     typesIn(field, (text) => comments.set(id, text), (text) => void send2(text), close);
     return h("div", { class: "comment" }, h("small", {}, `Comment to ${task} `, ...about(reading2, quote), " · read it, change it, then Enter"), field);
   }
@@ -315,9 +319,6 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
   part("document").addEventListener("scroll", () => here.hidden = true);
   document.addEventListener("selectionchange", () => {
     if (getSelection()?.isCollapsed) here.hidden = true;
-  });
-  addEventListener("pagehide", () => {
-    if (reader) leaveNow({ op: "leave", task: reader.task, artifact: reader.artifact });
   });
 
   // src/cards.ts

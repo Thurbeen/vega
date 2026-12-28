@@ -110,7 +110,8 @@ you select a passage ──▶ question ──▶ reader: no tools, an empty fol
   `r<revision>.asked.json`, until the plan is answered. They are not in Fleet's
   record; a comment you send is. The worker's answer to it comes to the
   conversation.
-- A reader ends by itself after ten minutes without a question.
+- A reader also ends a few seconds after the last window closes, and after ten
+  minutes without a question.
 - It needs Claude as the agent, and uses the sign-in Claude already has.
   `--ask-model` names another model than `haiku`.
 - On a worker's own HTML page you ask about the whole page: the window cannot see

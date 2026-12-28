@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{
@@ -13,6 +14,8 @@ use support::{
 };
 
 const PLAN: &str = "# Export\n\n## Queue\n\nJobs wait in a table.\n";
+
+const GONE_IS_SEEN: Duration = Duration::from_secs(6);
 
 struct Vega {
     child: Child,
@@ -75,6 +78,20 @@ impl Vega {
         stream.read_to_string(&mut all).ok()?;
         let (head, body) = all.split_once("\r\n\r\n")?;
         Some((head.split(' ').nth(1)?.parse().ok()?, body.to_owned()))
+    }
+
+    fn window(&self) -> TcpStream {
+        let url = self.url();
+        let (host, base) = url
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split_once('/'))
+            .expect("an address");
+        let mut stream = TcpStream::connect(host).expect("vega listens");
+        let request = format!("GET /{base}events HTTP/1.1\r\nHost: {host}\r\n\r\n");
+        stream.write_all(request.as_bytes()).expect("it is asked");
+        let mut first = [0; 1];
+        stream.read_exact(&mut first).expect("events come");
+        stream
     }
 
     fn state(&self) -> Value {
@@ -657,4 +674,28 @@ fn the_reader_ends_when_its_artifact_is_closed() {
         text.contains("They wait in a table."),
         "it knows what was asked before: {text}"
     );
+}
+
+#[test]
+fn the_reader_ends_when_the_last_window_is_gone() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = with_the_plan(&scene);
+    let windows = [vega.window(), vega.window()];
+    vega.does(ask("where do jobs wait?"));
+    answered(&vega, 1);
+    vega.does(ask("take long over it"));
+    let [first, last] = windows;
+    drop(first);
+    std::thread::sleep(GONE_IS_SEEN);
+    assert_eq!(
+        vega.state()["asked"][1]["stage"],
+        "waiting",
+        "a window is left"
+    );
+    drop(last);
+    answered(&vega, 1);
+    vega.does(ask("where, again?"));
+    answered(&vega, 2);
+    assert_eq!(heard_by_readers(&scene).len(), 2, "a fresh one");
 }

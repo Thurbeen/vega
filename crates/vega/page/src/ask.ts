@@ -1,10 +1,12 @@
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
-import { act, leaveNow } from "./server.ts";
+import { act } from "./server.ts";
 import type { Exchange } from "./types.ts";
 
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 90;
+const LETTERS_IN_A_LINE = 80;
+const MOST_LINES = 16;
 
 export interface Reading {
   task: string;
@@ -93,6 +95,11 @@ function questionBox(reading: Reading, { at, quote }: Asking): HTMLElement {
   );
 }
 
+function linesOf(text: string): number {
+  const lines = text.split("\n").reduce((count, line) => count + 1 + Math.floor(line.length / LETTERS_IN_A_LINE), 0);
+  return Math.min(MOST_LINES, lines + 1);
+}
+
 function commentBox(reading: Reading, exchange: Exchange): HTMLElement {
   const { task, artifact, revision, quote, id } = exchange;
   const close = () => {
@@ -104,8 +111,9 @@ function commentBox(reading: Reading, exchange: Exchange): HTMLElement {
     shell?.tell(why);
     if (!why) close();
   };
-  const field = h("textarea", { name: `comment-${id}`, rows: "4", "aria-label": `Your comment to ${task}` });
+  const field = h("textarea", { name: `comment-${id}`, "aria-label": `Your comment to ${task}` });
   field.value = comments.get(id) ?? "";
+  field.rows = linesOf(field.value);
   typesIn(field, (text) => comments.set(id, text), (text) => void send(text), close);
   return h("div", { class: "comment" }, h("small", {}, `Comment to ${task} `, ...about(reading, quote), " · read it, change it, then Enter"), field);
 }
@@ -274,7 +282,4 @@ part("document").addEventListener("keyup", offerToAsk);
 part("document").addEventListener("scroll", () => (here.hidden = true));
 document.addEventListener("selectionchange", () => {
   if (getSelection()?.isCollapsed) here.hidden = true;
-});
-addEventListener("pagehide", () => {
-  if (reader) leaveNow({ op: "leave", task: reader.task, artifact: reader.artifact });
 });
