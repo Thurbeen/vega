@@ -39,17 +39,21 @@ message and tool call.
 
 ## The window
 
-`vega-window` is the desktop window, for Linux so far. Build it from a checkout,
-with `libwebkit2gtk-4.1-dev` (on Arch, `webkit2gtk-4.1`) installed:
+`vega-window` is the desktop window, for Linux so far. Build it from a checkout:
 
 ```sh
-cargo install --locked --path window
-vega-window                  # the Task vega; --task NAME for another
+sudo apt-get install build-essential pkg-config libwebkit2gtk-4.1-dev   # Debian 13, Ubuntu 24.04
+./window/build.sh            # names what is missing before it builds
+./window/target/release/vega-window   # the Task vega; --task NAME for another
 ```
+
+On Arch the packages are `gcc`, `pkgconf` and `webkit2gtk-4.1`. Rust comes from
+[rustup](https://rustup.rs). A link to a site opens with `xdg-open`, from the
+package `xdg-utils`.
 
 It holds no logic and keeps nothing: it opens the page `vega serve` serves,
 wakes the Task through Fleet when it is paused, and follows VEGA to its new
-address after a restart. A link to a site opens in your browser.
+address after a restart.
 
 ```text
 quiet      your conversation, the number of workers, one box to write in
@@ -66,12 +70,27 @@ a plan     it fills the window, each decision at its place in the text;
   Fleet has no link that says one Task waits for another.
 - Plans and decisions are read as [decisions.md](decisions.md) describes, so any
   worker, and any tool, can write them.
+- The brief Fleet starts VEGA with goes to the agent and is not shown in the
+  conversation.
 - `/` lists the commands the agent offers. `/raw` opens
   [Claude's own screen](#claudes-own-screen). A reason after it, as in
   `/raw to paste a picture`, is kept in Fleet as a Comment on VEGA's Task.
 - Text you have not sent is lost when VEGA restarts. Answers you gave to a plan
   and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
   until the question changes.
+
+### In WSL
+
+The build steps are tested on a clean Debian 13 and a clean Ubuntu 24.04, in
+containers. The window itself is not tested in WSL yet. What it needs there:
+
+- WSLg, the part of WSL 2 that shows Linux windows: `echo $DISPLAY` prints a value.
+- Fleet, its runtime and your coding agent installed and signed in inside WSL,
+  not in Windows. The window reads VEGA's address from its home there.
+- For a link to open in the browser of Windows: `xdg-utils` on Debian 13,
+  `xdg-utils` and `wslu` on Ubuntu 24.04.
+- If the window stays blank, start it with `WEBKIT_DISABLE_DMABUF_RENDERER=1`:
+  WebKitGTK then draws without sharing memory with the graphics card.
 
 ## The window's address
 

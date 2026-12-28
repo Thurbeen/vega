@@ -168,9 +168,10 @@ fn serve(task: String, asked: Asked) -> Result<String, String> {
         .map_err(|why| format!("VEGA could not read the folder it runs in: {why}"))?;
     desk::serve(Config {
         home,
-        fleet: Arc::new(fleet),
         agent: asked.agent,
         model: asked.model,
+        brief: fleet.brief(&task),
+        fleet: Arc::new(fleet),
         parent: task,
         role,
         resume: asked.resume,

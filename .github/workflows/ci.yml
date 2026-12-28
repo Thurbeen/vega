@@ -61,6 +61,7 @@ jobs:
               - '.github/workflows/cd.yml'
             gate:
               - 'install.sh'
+              - 'window/build.sh'
               - 'install.ps1'
               - 'tasks/**'
               - 'tests/**'

@@ -36,6 +36,7 @@ pub struct Config {
     pub model: String,
     pub parent: String,
     pub role: Role,
+    pub brief: String,
     pub resume: String,
     pub cwd: PathBuf,
     pub programs: Programs,
@@ -368,11 +369,14 @@ impl Desk {
         let queued: Vec<Value> = self
             .queued
             .iter()
+            .filter(|queued| !self.holds_the_brief(&queued.text))
             .map(|queued| json!({"text": queued.text}))
             .collect();
+        let told =
+            |entry: &&Arc<Entry>| entry.who != Who::You || !self.holds_the_brief(&entry.text);
         let asked: Vec<Value> = self.asked.iter().map(Asked::view).collect();
         View {
-            log: self.log.clone(),
+            log: self.log.iter().filter(told).cloned().collect(),
             rest: json!({
                 "agent": agent,
                 "name": self.agent_name(),
@@ -392,6 +396,12 @@ impl Desk {
             plans: self.plans_whole(),
             documents: self.documents(),
         }
+    }
+
+    fn holds_the_brief(&self, text: &str) -> bool {
+        let mut words = text.split_whitespace();
+        let mut brief = self.cfg.brief.split_whitespace().peekable();
+        brief.peek().is_some() && brief.all(|word| words.next() == Some(word))
     }
 
     pub fn log(&self) -> &[Arc<Entry>] {

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::{Scene, bare_scene, worker};
-use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Verdict};
+use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Past, Verdict};
 use vega::desk::{Action, Config, Desk, Effect, Msg, Signal, Who};
 use vega::fleet::{Board, Role, Task};
 use vega::follow::{Loaded, Opened};
@@ -85,6 +85,7 @@ fn desk_as(scene: &Scene, role: Role, change: impl FnOnce(&mut Config)) -> Desk 
         model: String::new(),
         parent: "vega".to_owned(),
         role,
+        brief: String::new(),
         resume: String::new(),
         cwd: scene.dir.path().to_owned(),
         programs: support::programs(),
@@ -438,6 +439,36 @@ fn what_fleet_types_into_the_terminal_is_proven_word_for_word() {
     let effects = desk.update(Msg::Typed("the brief\n\nin two parts".to_owned()));
     assert_eq!(proofs(&effects), ["the brief\n\nin two parts"]);
     assert!(agent.sent()[0].ends_with("the brief\n\nin two parts"));
+}
+
+#[test]
+fn the_brief_of_vegas_own_task_reaches_the_agent_and_stays_out_of_the_conversation() {
+    let scene = bare_scene();
+    let brief = "You are VEGA.\n\nRead AGENTS.md.";
+    let given = format!("{brief}\n\n--- Amendment, generation 2\nSpeak plainly.");
+    let mut desk = desk_as(&scene, Role::Task, |config| config.brief = brief.to_owned());
+    desk.start();
+    desk.update(Msg::Typed(given.clone()));
+    assert_eq!(desk.view().rest["queued"], json!([]));
+    let (mut desk, agent, _) = attached(desk);
+    assert!(agent.sent()[0].ends_with(&given));
+    desk.update(done());
+    say(&mut desk, "You are VEGA?");
+    let mine = |desk: &Desk| -> Vec<String> {
+        let log = desk.view().log;
+        let mine = log.iter().filter(|entry| entry.who == Who::You);
+        mine.map(|entry| entry.text.clone()).collect()
+    };
+    assert_eq!(mine(&desk), ["You are VEGA?"]);
+
+    let mut again = desk_as(&scene, Role::Task, |config| {
+        config.brief = brief.to_owned();
+        config.resume = "earlier".to_owned();
+    });
+    again.start();
+    let past = [given, "hello".to_owned()].map(Past::Typed);
+    again.update(Msg::Agent(Event::Past(past.into())));
+    assert_eq!(mine(&again), ["hello"]);
 }
 
 #[test]

@@ -541,6 +541,12 @@ impl Client {
         Ok(tasks)
     }
 
+    pub fn brief(&self, name: &str) -> String {
+        let tasks = self.tasks().unwrap_or_default();
+        let own = tasks.into_iter().find(|task| task.name() == name);
+        own.map(|task| task.spec.brief).unwrap_or_default()
+    }
+
     pub fn archived(&self) -> Result<Vec<String>> {
         let raw = self.run(&["archive", "list", "--json"])?;
         let all: Vec<Value> = Self::parse("archive list", &raw)?;
