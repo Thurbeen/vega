@@ -5,7 +5,6 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -333,6 +332,8 @@ fn a_page_whose_wish_cannot_be_read_says_so() {
 #[cfg(unix)]
 #[test]
 fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
+    use std::process::Command;
+
     let pages = pages_of(&[("plan.html", "<p>one</p>")], "plan.html");
     pages.keep().expect("kept");
     let file = pages.worker_folder().join("plan.html");
