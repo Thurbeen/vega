@@ -1,16 +1,19 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
-use std::net::SocketAddr;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-use sha2::{Digest, Sha256};
 
 use crate::fleet::{self, Client, Decl, Task};
 use crate::home::make_private;
 use crate::markdown;
-use crate::web::{self, Asked, Exchange, Limits, Listener, Site};
+use crate::web;
+
+mod kinds;
+mod serve;
+
+use kinds::picture_kind;
+pub use serve::{FRAMES, Opened, Server, serve};
 
 const FILE_LIMIT: u64 = 16 << 20;
 const FOLDER_LIMIT: u64 = 64 << 20;
@@ -41,7 +44,7 @@ pub enum Error {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copy {
-    folder: String,
+    pub folder: String,
     pub main: PathBuf,
 }
 
@@ -281,142 +284,4 @@ fn copy_folder(found: &Folder, real: &Path, to: &Path) -> Result<(), Error> {
         fs::write(to.join(file), read(&real.join(file))?)?;
     }
     Ok(())
-}
-
-struct Pages {
-    dir: PathBuf,
-    secret: String,
-    origin: String,
-    framed_by: String,
-}
-
-#[derive(Debug)]
-pub struct Server(Listener<Pages>);
-
-pub fn serve(dir: PathBuf, framed_by: &str, limits: Limits) -> web::Result<Server> {
-    let secret = web::random_hex(32)?;
-    let framed_by = framed_by.to_owned();
-    let site = |addr: SocketAddr| Pages {
-        dir,
-        secret,
-        origin: format!("http://{addr}"),
-        framed_by,
-    };
-    Listener::open(limits, site).map(Server)
-}
-
-impl Server {
-    pub fn origin(&self) -> String {
-        self.0.site().origin.clone()
-    }
-
-    pub fn url(&self, copy: &Copy) -> String {
-        let site = self.0.site();
-        let name = copy.main.file_name().unwrap_or_default().to_string_lossy();
-        let file = if name == INDEX {
-            "".into()
-        } else {
-            escape(&name)
-        };
-        format!("{}{file}", site.base(&copy.folder))
-    }
-}
-
-fn escape(name: &str) -> String {
-    name.bytes()
-        .map(|b| match b {
-            b if b.is_ascii_alphanumeric() || b"._-".contains(&b) => char::from(b).to_string(),
-            b => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-impl Pages {
-    fn token(&self, folder: &str) -> String {
-        let sum = Sha256::digest(format!("{}\0{folder}\0{}", self.secret, self.secret).as_bytes());
-        sum[..16].iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    fn base(&self, folder: &str) -> String {
-        format!("{}/{}/{folder}/", self.origin, self.token(folder))
-    }
-
-    fn policy(&self, folder: &str) -> String {
-        let own = self.base(folder);
-        format!(
-            "sandbox allow-scripts; default-src 'none'; script-src {own} 'unsafe-inline'; style-src {own} 'unsafe-inline'; img-src {own} data:; font-src {own} data:; media-src {own} data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors {}",
-            self.framed_by
-        )
-    }
-}
-
-impl Site for Pages {
-    fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
-        let parts: Vec<&str> = asked.path.splitn(5, '/').collect();
-        let [token, task, artifact, revision, file] = parts[..] else {
-            return web::not_found(exchange);
-        };
-        let folder = format!("{task}/{artifact}/{revision}");
-        let whole = [task, artifact, revision].into_iter().all(plain);
-        if !whole || !web::same(token, &self.token(&folder)) || asked.request.method != "GET" {
-            return web::not_found(exchange);
-        }
-        let file = if file.is_empty() { INDEX } else { file };
-        let inside = !file.contains(['\\', ':', '\0'])
-            && Path::new(file)
-                .components()
-                .all(|part| matches!(part, Component::Normal(_)));
-        let raw = inside
-            .then(|| web::plain_file(&self.dir.join(&folder).join(file), FILE_LIMIT))
-            .flatten();
-        match raw {
-            Some(raw) => web::reply(
-                exchange,
-                200,
-                kind(file),
-                &raw,
-                &[
-                    ("Content-Security-Policy", &self.policy(&folder)),
-                    ("Access-Control-Allow-Origin", "null"),
-                    ("X-DNS-Prefetch-Control", "off"),
-                ],
-            ),
-            None => web::not_found(exchange),
-        }
-    }
-}
-
-fn extension(name: &str) -> String {
-    name.rsplit_once('.')
-        .map(|(_, ext)| ext.to_ascii_lowercase())
-        .unwrap_or_default()
-}
-
-fn picture_kind(name: &str) -> Option<&'static str> {
-    Some(match extension(name).as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        _ => return None,
-    })
-}
-
-fn kind(name: &str) -> &'static str {
-    if let Some(picture) = picture_kind(name) {
-        return picture;
-    }
-    match extension(name).as_str() {
-        "html" | "htm" => "text/html; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "json" => "application/json",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf" => "font/ttf",
-        "mp4" => "video/mp4",
-        "webm" => "video/webm",
-        _ => "text/plain; charset=utf-8",
-    }
 }

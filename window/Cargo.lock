@@ -3348,6 +3348,7 @@ dependencies = [
 name = "vega-window"
 version = "0.0.0-dev"
 dependencies = [
+ "serde_json",
  "tauri",
  "tauri-build",
  "tempfile",

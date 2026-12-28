@@ -11,6 +11,11 @@ const ASSETS = {
   "/app.js": ["built/app.js", "text/javascript"],
 };
 const EVENT_LAG = 80;
+const PAGE = '<p style="height:3000px">page</p><p id="b1">the second</p>';
+const TRICK = `<p style="height:3000px">double-click the ball</p><script>
+addEventListener("pointerdown", () => document.fullscreenElement && document.exitFullscreen());
+addEventListener("click", () => document.documentElement.requestFullscreen(), { once: true });
+</script>`;
 
 const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, fleetError: "",
@@ -30,10 +35,11 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, body = PAGE } = {}) {
   let state = { ...quiet, ...more };
   const acts = [];
   const streams = new Set();
+  const held = [];
   const event = () => `data: ${JSON.stringify({ from: 0, ...state })}\n\n`;
   const show = (next) => {
     state = { ...state, ...next };
@@ -54,6 +60,12 @@ async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
       response.writeHead(200, { "Content-Type": "text/event-stream" }).write(event());
       return streams.add(response);
     }
+    if (request.url.startsWith("/page/")) {
+      held.push(request.url);
+      response.on("close", () => held.splice(held.indexOf(request.url), 1));
+      return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: http://${request.headers.host}/worker${request.url}/\n\n`);
+    }
+    if (request.url.startsWith("/worker/")) return response.setHeader("Content-Type", "text/html").end(body);
     if (request.url === "/act") {
       const act = JSON.parse(Buffer.concat(await request.toArray()).toString());
       acts.push(act);
@@ -87,7 +99,7 @@ async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
     server.closeAllConnections();
     server.close();
   };
-  return { page, acts, show, told, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  return { page, acts, held, show, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 const several = {
@@ -320,6 +332,92 @@ test("Escape in a review closes the review and leaves VEGA at work", async (t) =
   await settled();
   assert.equal(await page.evaluate(() => document.body.dataset.mode), "quiet");
   assert.deepEqual(acts, []);
+});
+
+test("a page of a worker is open while it is read, and scrolls to its decision in place", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const { page, held, until } = await vega(t, { plans: [asked], artifacts: [htmlPlan] });
+  assert.deepEqual(held, []);
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  const inner = page.frameLocator("#page iframe");
+  await inner.locator("#b1").waitFor();
+  assert.deepEqual(held, ["/page/one/plan/1"]);
+  await inner.locator("body").evaluate((body) => { body.dataset.kept = "yes"; });
+  await page.getByRole("button", { name: /Decision 2/ }).click();
+  await until("the page to scroll", () => inner.locator("body").evaluate(() => scrollY > 1000));
+  assert.equal(await inner.locator("body").getAttribute("data-kept"), "yes");
+  await page.getByRole("button", { name: "Close" }).click();
+  await until("the page to close", () => held.length === 0);
+  assert.equal(await page.locator("#page iframe").count(), 0);
+});
+
+async function leftFullScreen(t, prepare = () => {}) {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const opened = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: TRICK });
+  const { page, until } = opened;
+  await page.evaluate(prepare);
+  await page.evaluate(() => document.addEventListener("fullscreenchange", () => (document.body.dataset.wasFull = "yes"), { once: true }));
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  const { x, y, width, height } = await page.locator("#page .over button").first().boundingBox();
+  const target = [x + width / 2, y + height / 2];
+  const full = () => page.evaluate(() => !!document.fullscreenElement);
+  const isShownFull = () => page.evaluate(() => !!document.fullscreenElement && document.body.dataset.wasFull === "yes");
+  await page.frameLocator("#page iframe").locator("p").click({ position: { x: 20, y: 20 } });
+  await until("the page to fill the screen", isShownFull);
+  await page.waitForTimeout(1200);
+  await page.mouse.click(...target);
+  await until("the page to leave full screen", async () => !(await full()));
+  return { ...opened, target };
+}
+
+test("a page that leaves full screen under a double-click does not get the second click answered", async (t) => {
+  const { page, acts, settled, until, target } = await leftFullScreen(t);
+  await page.mouse.click(...target);
+  await page.keyboard.press("Enter");
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.waitForTimeout(1500);
+  await page.mouse.click(...target);
+  await until("the answer", () => acts.length === 1);
+});
+
+test("a press that begins just after full screen answers nothing, however long it is held", async (t) => {
+  const { page, acts, settled, until, target } = await leftFullScreen(t);
+  await page.waitForTimeout(300);
+  await page.mouse.move(...target);
+  await page.mouse.down();
+  await page.waitForTimeout(1800);
+  await page.mouse.up();
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.locator("#page .over button").first().focus();
+  await page.keyboard.press("Enter");
+  await until("the answer of the keyboard", () => acts.length === 1);
+});
+
+test("a page that hangs the window does not shorten the pause", async (t) => {
+  const { page, acts, settled, target } = await leftFullScreen(t);
+  const hang = page.evaluate(() => {
+    const end = performance.now() + 2500;
+    while (performance.now() < end);
+  });
+  await new Promise((done) => setTimeout(done, 500));
+  await Promise.all([page.mouse.click(...target), hang]);
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("a click between the end of full screen and the news of it answers nothing", async (t) => {
+  const { page, acts, settled, until, target } = await leftFullScreen(t, () => {
+    const keepBack = (event) => document.fullscreenElement || event.stopImmediatePropagation();
+    window.addEventListener("fullscreenchange", keepBack, true);
+  });
+  await page.mouse.click(...target);
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.waitForTimeout(1500);
+  await page.mouse.click(...target);
+  await until("the answer", () => acts.length === 1);
 });
 
 const said = (text) => ({ kind: "para", spans: [{ kind: "text", text }] });

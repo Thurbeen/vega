@@ -34,13 +34,22 @@ fn task_asked(args: &[String]) -> Result<Option<String>, String> {
     }
 }
 
+fn is_page(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    url.scheme() == "http" && host.ends_with(".localhost") && !host.starts_with("tauri.")
+}
+
+fn stays_inside(url: &Url) -> bool {
+    matches!(url.scheme(), "tauri" | "about" | "blob" | "data")
+}
+
 fn is_vega(url: &Url) -> bool {
     url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
 }
 
 fn may_show(url: &Url) -> bool {
-    let own = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
-    own || is_vega(url) || url.as_str() == "about:blank"
+    let own = stays_inside(url) || url.host_str() == Some("tauri.localhost");
+    own || is_vega(url) || is_page(url)
 }
 
 fn open_outside(url: &Url) {

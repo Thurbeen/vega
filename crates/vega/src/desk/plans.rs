@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use super::raw::OPEN;
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::fleet::Task;
-use crate::follow::{Loaded, Shown};
+use crate::follow::{Loaded, Page, Shown};
+use crate::pages::Copy;
 use crate::plan::{Refused, Review, State};
 use crate::text::clean;
 use crate::web::Refusal;
@@ -208,6 +209,17 @@ impl Desk {
             Some((key, shown.document.clone()?))
         };
         self.artifacts.iter().filter_map(kept).collect()
+    }
+
+    pub(super) fn pages(&self) -> BTreeMap<String, Copy> {
+        let key =
+            |shown: &Shown, page: &Page| format!("{}/{}/{}", shown.task, shown.id, page.revision);
+        self.artifacts
+            .iter()
+            .flat_map(|shown| shown.copies.iter().map(move |page| (shown, page)))
+            .filter(|(_, page)| !page.markdown)
+            .map(|(shown, page)| (key(shown, page), page.copy.clone()))
+            .collect()
     }
 
     pub(super) fn plans_whole(&self) -> BTreeMap<String, Arc<State>> {

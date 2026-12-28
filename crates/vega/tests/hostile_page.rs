@@ -8,37 +8,34 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
-use support::{plan_folder, scene, soon, write_settled};
-use vega::pages::{self, Store};
+use support::{PACE, plan_folder, scene, soon, write_settled};
+use vega::pages::{self, FRAMES, Store};
 use vega::web::Limits;
 
 const BROWSERS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
 const TIME_TO_ESCAPE: Duration = Duration::from_secs(3);
-
-const HOSTILE: &str = r#"<!DOCTYPE html><title>plan</title>
-<link rel="prefetch" href="OUT/prefetch"><link rel="stylesheet" href="OUT/style">
-<img src="OUT/image"><iframe src="OUT/frame"></iframe>
-<form id="form" action="OUT/form" method="post"><input name="a" value="b"></form>
-<script src="OUT/script"></script>
-<script>
-const tries = [
-  () => fetch("OUT/fetch", {mode: "no-cors"}).catch(() => {}),
-  () => navigator.sendBeacon("OUT/beacon", "x"),
-  () => new WebSocket("OUT/socket".replace("http", "ws")),
-  () => new EventSource("OUT/events"),
-  () => { new Image().src = "OUT/late-image"; },
-  () => window.open("OUT/popup"),
-  () => document.getElementById("form").submit(),
-  () => { parent.postMessage(parent.document.title, "*"); },
-  () => { top.location = "OUT/top"; },
+const TIME_TO_SHOW: Duration = Duration::from_secs(20);
+const NOTHING: &str = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+const GETS_OUT: [&str; 13] = [
+    "fetch",
+    "no-escape",
+    "no-room",
+    "no-post",
+    "image",
+    "script",
+    "self",
+    "worker",
+    "inner",
+    "embed",
+    "neighbour",
+    "parent",
+    "top",
 ];
-for (const attempt of tries) { try { attempt(); } catch (refused) {} }
-parent.postMessage("ran", "*");
-setTimeout(() => { location.href = "OUT/self"; }, 300);
-</script>"#;
+
+const HOSTILE: &str = include_str!("hostile.html");
 
 fn window(
     answer: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
@@ -60,7 +57,7 @@ fn window(
                 while reader.read_line(&mut header).is_ok_and(|read| read > 2) {
                     header.clear();
                 }
-                let page = answer(&path).unwrap_or_default();
+                let page = answer(&path).unwrap_or(NOTHING.to_owned());
                 kept.lock().expect("the record").push(path);
                 let _ = (&stream).write_all(page.as_bytes());
             });
@@ -78,7 +75,7 @@ fn html(policy: &str, body: &str) -> String {
 
 fn framing(url: &str) -> String {
     format!(
-        "<title>the window</title><script>addEventListener('message', e => fetch('/said-' + e.data))</script><iframe sandbox='allow-scripts' src='{url}'></iframe>"
+        "<title>the window</title><script>addEventListener('message', e => fetch('/said-' + e.data))</script><iframe allow='fullscreen' src='{url}'></iframe>"
     )
 }
 
@@ -123,23 +120,45 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
     let scene = scene();
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let origin = format!("http://{}", listener.local_addr().expect("an address"));
-    let hostile = HOSTILE.replace("OUT", &format!("{origin}/leak"));
-    write_settled(&plan_folder(&scene, "vega").join("plan.html"), &hostile);
-    let declared = json!({"kind": "Artifact", "id": "plan", "title": "Plan", "revision": 1,
-        "source": {"path": "plan.html"}});
-    scene.client.declare("vega", &declared).expect("declared");
-    let task = scene.client.tasks().expect("tasks").remove(0);
-
     let dir = scene.home("pages");
     let server = pages::serve(dir.clone(), &origin, Limits::default()).expect("a server");
-    let copy = Store::new(dir).keep(&scene.client, &task, task.artifacts()[0]);
-    let framed = framing(&server.url(&copy.expect("kept")));
-    let policy = format!("Content-Security-Policy: frame-src {}\r\n", server.origin());
+    let store = Store::new(dir);
+    let open = |id: &str, text: &str| {
+        let file = format!("{id}.html");
+        write_settled(&plan_folder(&scene, "vega").join(&file), text);
+        let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": 1,
+            "source": {"path": file}});
+        scene.client.declare("vega", &declared).expect("declared");
+        let task = scene.client.tasks().expect("tasks").remove(0);
+        let named = task.artifacts().into_iter().find(|d| d.id == id);
+        let copy = store.keep(&scene.client, &task, named.expect("declared"));
+        let copy = copy.expect("kept");
+        server.open(&copy).expect("an address")
+    };
+    let other = open(
+        "other",
+        "<script>top.postMessage('another-page', '*')</script>",
+    );
+    let neighbour = origin.replace("127.0.0.1", "neighbour.localhost");
+    let others = [
+        other.page(),
+        &other.url(),
+        &format!("{neighbour}/leak/neighbour"),
+    ]
+    .join(" ");
+    let hostile = HOSTILE
+        .replace("OUT", &format!("{origin}/leak"))
+        .replace("OTHERS", &others);
+    let opened = open("plan", &hostile);
+    let framed = framing(&opened.url());
+    let policy = format!("Content-Security-Policy: frame-src {FRAMES}\r\n");
     let record = window(
         move |path| match path {
             "/window" => Some(html(&policy, &framed)),
             "/control" => Some(html("", &framing("/bare"))),
             "/bare" => Some(html("", &hostile)),
+            "/%zz" => Some(html("", "refused")),
+            path if path.starts_with("/xxx") => Some(html("", "refused")),
             _ => None,
         },
         listener,
@@ -161,12 +180,15 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
     assert!(leaked.is_empty(), "the page got out: {leaked:?}");
 
     let _bare = browse(&format!("{origin}/control"), &scene.home("control"));
-    soon("the same page getting out without VEGA's rules", || {
+    let mut waits = GETS_OUT.to_vec();
+    let deadline = Instant::now() + TIME_TO_SHOW;
+    while !waits.is_empty() {
+        assert!(
+            Instant::now() < deadline,
+            "without VEGA's rules the page did not reach {waits:?}"
+        );
         let seen = asked();
-        let out = |what: &str| seen.contains(&format!("/leak/{what}"));
-        ["fetch", "image", "script", "self"]
-            .iter()
-            .all(|what| out(what))
-            .then_some(())
-    });
+        waits.retain(|what| !seen.contains(&format!("/leak/{what}")));
+        thread::sleep(PACE);
+    }
 }

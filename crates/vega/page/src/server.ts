@@ -45,6 +45,15 @@ export async function planNow(key: string): Promise<Plan | undefined> {
   return (await read<State>("state"))?.plans.find((plan) => plan.key === key);
 }
 
+export function openPage(key: string, shown: (address: string) => void, refused: () => void): () => void {
+  const held = new EventSource(`page/${key}`);
+  held.onmessage = (event: MessageEvent<string>) => shown(event.data);
+  held.onerror = () => {
+    if (held.readyState === EventSource.CLOSED) refused();
+  };
+  return () => held.close();
+}
+
 export function follow(seen: (state: State) => void, lost: () => void): void {
   let state: State | null = null;
   const events = new EventSource("events");

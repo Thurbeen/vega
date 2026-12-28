@@ -69,6 +69,14 @@
   async function planNow(key) {
     return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
+  function openPage(key, shown3, refused) {
+    const held = new EventSource(`page/${key}`);
+    held.onmessage = (event) => shown3(event.data);
+    held.onerror = () => {
+      if (held.readyState === EventSource.CLOSED) refused();
+    };
+    return () => held.close();
+  }
   function follow(seen, lost2) {
     let state2 = null;
     const events = new EventSource("events");
@@ -613,6 +621,53 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     return [...down, ...requests, ...[...plans, ...ended].sort((a, b) => b.holds - a.holds)];
   }
 
+  // src/calm.ts
+  var TICKS_OF_CALM = 10;
+  var TICK = 100;
+  var INPUTS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "auxclick", "keydown", "keyup"];
+  function sourceOf2(event) {
+    const isPressedByKey = event.type === "click" && event.detail === 0;
+    return isPressedByKey || event.type.startsWith("key") ? "keyboard" : "pointer";
+  }
+  function ignoreInputMeantForAPage() {
+    let isPaused = false;
+    let timer = 0;
+    const ignoresPress = { keyboard: false, pointer: false };
+    const pause = () => {
+      window.clearTimeout(timer);
+      isPaused = true;
+      if (document.fullscreenElement) return;
+      document.documentElement.toggleAttribute("data-calm", true);
+      let ticks = TICKS_OF_CALM;
+      const tick = () => {
+        ticks -= 1;
+        if (ticks > 0) {
+          timer = window.setTimeout(tick, TICK);
+          return;
+        }
+        isPaused = false;
+        document.documentElement.toggleAttribute("data-calm", false);
+      };
+      timer = window.setTimeout(tick, TICK);
+    };
+    document.addEventListener("fullscreenchange", pause);
+    for (const input of INPUTS) {
+      window.addEventListener(
+        input,
+        (event) => {
+          const source = sourceOf2(event);
+          const isEarly = !!document.fullscreenElement || isPaused;
+          if (input === "pointerdown" || input === "keydown") ignoresPress[source] = isEarly;
+          if (!isEarly && !ignoresPress[source]) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (isEarly) pause();
+        },
+        true
+      );
+    }
+  }
+
   // src/commands.ts
   function commands(state2, own) {
     const offered2 = state2?.commands ?? [];
@@ -736,6 +791,8 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
   var current = null;
   var revision = null;
   var asked2 = null;
+  var closePage = () => {
+  };
   var shownIn = "";
   function forget() {
     current = null;
@@ -753,7 +810,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const slot = part("document").querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
     const frame = part("page").querySelector("iframe");
-    if (frame && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+    if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
   }
   function steps(plan, shell3, jump) {
     const now2 = next(plan);
@@ -856,21 +913,29 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
-  function drawPage(copy2, plan, item, shell3) {
+  function drawPage(task, artifact, copy2, plan, item, shell3) {
     const place = part("page");
     if (!copy2) {
-      place.replaceChildren();
+      leavePage();
       return;
     }
-    let frame = place.querySelector("iframe");
-    if (frame?.dataset.copy !== copy2.url) {
-      frame = h("iframe", { sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
-      frame.src = copy2.url;
+    if (place.querySelector("iframe")?.dataset.copy !== copy2.url) {
+      const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
+      closePage();
+      closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, (address) => {
+        frame.src = current ? `${address}#${current}` : address;
+      }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
       const about2 = h("p", { class: "about" }, "The worker's own page, in a frame that has no access to the window.", copy2.summary && ` r${copy2.revision}: ${copy2.summary}`);
       place.replaceChildren(frame, h("div", { class: "asked" }), h("div", { class: "over" }), about2);
     }
     const over = place.querySelector(".over");
     if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell3)] : []);
+  }
+  function leavePage() {
+    closePage();
+    closePage = () => {
+    };
+    part("page").replaceChildren();
   }
   function placeOf(plan, item) {
     return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
@@ -945,7 +1010,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     place.hidden = !!copy2;
     const asked3 = reading(state2, plan, artifact, copy2, shell3);
     keepTyping(part("page"), () => {
-      drawPage(copy2, plan, item, shell3);
+      drawPage(task, artifact, copy2, plan, item, shell3);
       if (copy2) drawAsked(artifact, asked3, state2.asked, shell3);
     });
     if (copy2) return true;
@@ -1290,7 +1355,10 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const others = waiting(state, shell2).filter((one) => open2.what !== "plan" || one.key !== open2.key);
     if (open2.what !== "nothing" && !drawReview(state, open2, others, shell2)) open2 = { what: "nothing" };
     const reviewing = open2.what !== "nothing";
-    if (!reviewing) leaveReader();
+    if (!reviewing) {
+      leavePage();
+      leaveReader();
+    }
     document.body.dataset.mode = reviewing ? "review" : "quiet";
     const { workers } = state;
     part("workers").textContent = count(workers.length, "worker");
@@ -1400,6 +1468,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       } else void say(box.value);
     }
   });
+  ignoreInputMeantForAPage();
   document.addEventListener("keydown", (event) => {
     if (askByKey(event)) return;
     if (event.key !== "Escape") return;
