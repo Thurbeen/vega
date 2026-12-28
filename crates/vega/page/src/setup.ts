@@ -71,7 +71,7 @@ function shown(setup: Setup): (Node | string | false)[] {
       h("h1", {}, name(named)),
       h("p", {}, named.detail),
       named.run ? code(named.run) : h("p", {}, named.command),
-      h("p", { class: "dim" }, `${named.run ? "Run it in a terminal. " : ""}This page goes on by itself once it is done.`),
+      h("p", { class: "dim" }, `${named.run ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`),
     ];
   }
   if (step === "failed") {

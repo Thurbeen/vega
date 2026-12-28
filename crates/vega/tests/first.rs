@@ -5,11 +5,12 @@ mod machine;
 mod support;
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
 use std::process::{Child, Stdio};
 use std::thread;
+use std::time::Duration;
 
 use machine::{Machine, write};
 use serde_json::{Value, json};
@@ -78,7 +79,7 @@ impl<'a> First<'a> {
             .command(env!("CARGO_BIN_EXE_vega-test-setup"))
             .args(["start", "--for-window"])
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .expect("vega start runs");
@@ -99,6 +100,11 @@ impl<'a> First<'a> {
             let state: Value = serde_json::from_str(&page(&url, "GET", "state", "")?.body).ok()?;
             (state["setup"]["step"] == step).then(|| state["setup"].clone())
         })
+    }
+
+    fn state(&self) -> Value {
+        let state = page(&self.url(), "GET", "state", "").expect("the first screen answers");
+        serde_json::from_str::<Value>(&state.body).expect("its state")["setup"].clone()
     }
 
     fn act(&self, op: &str) -> u16 {
@@ -274,7 +280,7 @@ fn a_second_window_takes_the_first_screen_over_when_the_first_one_closes() {
     one.until("ask");
     let before = one.url();
     let mut two = First::of_a_window(&machine);
-    thread::sleep(std::time::Duration::from_millis(600));
+    thread::sleep(Duration::from_millis(600));
     assert_eq!(two.child.try_wait().expect("it is followed"), None);
     assert_eq!(two.url(), before, "one first screen at a time");
     drop(one.child.stdin.take());
@@ -283,6 +289,57 @@ fn a_second_window_takes_the_first_screen_over_when_the_first_one_closes() {
     });
     two.until("ask");
     assert_ne!(two.url(), before);
+}
+
+#[test]
+fn a_second_window_that_closes_while_it_waits_leaves_nothing_behind() {
+    let machine = Machine::new();
+    let one = First::of_a_window(&machine);
+    one.until("ask");
+    let mut two = First::of_a_window(&machine);
+    thread::sleep(Duration::from_millis(600));
+    drop(two.child.stdin.take());
+    soon("its end", || two.child.try_wait().expect("followed"));
+    assert_eq!(one.state()["step"], "ask");
+}
+
+#[test]
+fn windows_opened_in_the_same_instant_share_one_first_screen() {
+    let machine = Machine::new();
+    let mut windows: Vec<First> = (0..8).map(|_| First::of_a_window(&machine)).collect();
+    windows[0].until("ask");
+    thread::sleep(Duration::from_secs(1));
+    for window in &mut windows {
+        drop(window.child.stdin.take());
+    }
+    let said = windows.iter_mut().map(|window| {
+        let mut said = String::new();
+        let out = window.child.stdout.as_mut().expect("what it says");
+        out.read_to_string(&mut said).expect("it is read");
+        said
+    });
+    assert_eq!(said.filter(|said| said.contains("http")).count(), 1);
+}
+
+#[test]
+fn a_part_that_becomes_vegas_after_the_yes_is_asked_for() {
+    let machine = Machine::new();
+    let fleet = machine.home().join(".local/bin/fleet");
+    fs::create_dir_all(machine.home().join(".local/bin")).expect("the folder");
+    write(&fleet, "#!/bin/sh\necho fleet 3.44.2\n");
+    let first = First::on(&machine);
+    assert_eq!(offered(&first.until("ask")), ["agent", "tools", "adapter"]);
+    first.act("install");
+    assert_eq!(first.until("person")["part"]["part"], "fleet");
+    fs::remove_file(&fleet).expect("the old Fleet");
+    symlink(fleet_bin(), &fleet).expect("the new Fleet");
+    let asks = first.until("ask");
+    let offers = offered(&asks);
+    assert!(
+        offers.contains(&"store") && offers.contains(&"vega"),
+        "{asks}"
+    );
+    assert!(!machine.home().join(".config/fleet/config.toml").exists());
 }
 
 #[test]
@@ -316,6 +373,6 @@ fn a_window_closed_during_an_install_lets_that_part_end_and_starts_no_other() {
     soon("the end of that part", || {
         (machine.times("claude-ran") == 1).then_some(())
     });
-    thread::sleep(std::time::Duration::from_secs(1));
+    thread::sleep(Duration::from_secs(1));
     assert_eq!(machine.times("thurstack-ran"), 0);
 }

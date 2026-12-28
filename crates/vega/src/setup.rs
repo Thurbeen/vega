@@ -81,6 +81,10 @@ impl Setup<'_> {
         if found.iter().any(|check| check.gap == gap && check.ok) {
             return (found, Outcome::Done);
         }
+        if !found.iter().any(|check| check.gap == gap && check.can_fix) {
+            let why = "it changed while VEGA waited, and is now yours to do".to_owned();
+            return (found, Outcome::Failed(why));
+        }
         self.fix(gap)
     }
 

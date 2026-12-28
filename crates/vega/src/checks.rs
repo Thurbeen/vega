@@ -288,6 +288,8 @@ pub fn look(
             fleet.can_fix = true;
             fleet.command = THURSTACK_SETUP.to_owned();
         }
+    } else if !fleet.ok {
+        fleet.run = without_words(INSTALL_FLEET);
     }
     let has_fleet = fleet.ok;
     let mut brings_node = false;
@@ -329,6 +331,7 @@ pub fn look(
             store.command =
                 "fleet init (run it yourself: this is Fleet's own config, VEGA does not write it)"
                     .to_owned();
+            store.run = "fleet init".to_owned();
         }
         Err(_) if missing => store.can_fix = true,
         Err(why) => {

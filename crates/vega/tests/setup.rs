@@ -6,6 +6,8 @@ mod support;
 
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::thread;
+use std::time::Duration;
 
 use machine::{Machine, Ran, THURSTACK, write};
 use serde_json::Value;
@@ -410,4 +412,58 @@ fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
     .expect("the entry");
     let ran = machine.setup(&["--json"]);
     assert_eq!(ran.part("plugin")["state"], "ok", "{}", ran.said);
+}
+
+#[test]
+fn a_part_that_changes_while_setup_waits_for_its_turn_is_looked_at_again() {
+    let machine = Machine::new();
+    fs::create_dir_all(machine.home().join(".config/vega")).expect("the folder");
+    let lock = fs::File::create(machine.home().join(".config/vega/setup.lock")).expect("the lock");
+    lock.lock().expect("another setup is at work");
+    let ran = thread::scope(|both| {
+        let waits = both.spawn(|| machine.setup(&["--yes", "--json", "--only", "fleet"]));
+        thread::sleep(Duration::from_secs(1));
+        tools_of_a_person(&machine, &[("fleet", "echo fleet 3.44.2")]);
+        lock.unlock().expect("its end");
+        waits.join().expect("setup runs")
+    });
+    assert_eq!(ran.of("doing"), ["fleet"], "{}", ran.said);
+    assert_eq!(ran.of("failed"), ["fleet"], "{}", ran.said);
+    assert_eq!(machine.times("thurstack-ran"), 0);
+}
+
+#[test]
+fn what_another_setup_installed_meanwhile_is_not_installed_again() {
+    let machine = Machine::new();
+    let installer = machine.dir.path().join("claude.sh");
+    let at_once = fs::read_to_string(&installer).expect("the installer");
+    write(&installer, &at_once.replacen('\n', "\nsleep 1\n", 1));
+    thread::scope(|both| {
+        for _ in 0..2 {
+            both.spawn(|| machine.setup(&["--yes", "--json", "--only", "agent"]));
+        }
+    });
+    assert_eq!(machine.times("claude-ran"), 1);
+}
+
+#[test]
+fn where_vega_does_not_install_fleet_its_installer_is_a_command_to_copy() {
+    let machine = Machine::new();
+    let out = machine
+        .command(env!("CARGO_BIN_EXE_vega-test-setup"))
+        .args(["setup", "--json"])
+        .env(
+            "FLEET_CONFIG",
+            machine.dir.path().join("elsewhere/fleet.toml"),
+        )
+        .output()
+        .expect("setup runs");
+    let listed: Value = serde_json::from_slice(&out.stdout).expect("the parts");
+    let mut parts = listed["parts"].as_array().expect("a list").iter();
+    let fleet = parts.find(|part| part["part"] == "fleet").expect("Fleet");
+    let run = fleet["run"].as_str().expect("a command");
+    assert!(
+        run.starts_with("curl ") && run.ends_with("--fleet-only"),
+        "{run}"
+    );
 }

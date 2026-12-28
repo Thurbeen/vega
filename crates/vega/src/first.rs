@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -16,6 +17,7 @@ use crate::home::Home;
 use crate::web::{self, Hub, Limits, Refusal};
 
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
+const TURN_FILE: &str = "first.lock";
 const TAKE_OVER_WITHIN: Duration = Duration::from_millis(500);
 const WAKE_AGAIN: Duration = Duration::from_millis(500);
 const TIME_TO_FOLLOW: Duration = Duration::from_secs(5);
@@ -73,13 +75,28 @@ pub fn run(
     wake_wait: Duration,
 ) -> Result<String, String> {
     let address = home.dir.join(ADDRESS_FILE);
-    while let Some(url) = web::address_that_answers(&address) {
-        if !for_window || !web::is_first_screen(&url) {
-            return Ok(url);
-        }
-        thread::sleep(TAKE_OVER_WITHIN);
-    }
     let (msgs, inbox) = mpsc::channel();
+    if for_window {
+        let msgs = msgs.clone();
+        thread::spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            let _ = msgs.send(Msg::Stop);
+        });
+    }
+    std::fs::create_dir_all(&home.dir).map_err(|why| why.to_string())?;
+    let turn = File::create(home.dir.join(TURN_FILE)).map_err(|why| why.to_string())?;
+    loop {
+        if let Some(url) = web::address_that_answers(&address) {
+            if !for_window || !web::is_first_screen(&url) {
+                return Ok(url);
+            }
+        } else if turn.try_lock().is_ok() {
+            break;
+        }
+        if inbox.recv_timeout(TAKE_OVER_WITHIN).is_ok() {
+            return Ok(String::new());
+        }
+    }
     let hub = Arc::new(Hub::default());
     let acts = msgs.clone();
     let act: web::Act = Box::new(move |action, done| drop(acts.send(Msg::Act(action, done))));
@@ -102,13 +119,6 @@ pub fn run(
         .map_err(|why| format!("the first screen's address could not be written: {why}"))?;
     println!("{}", window.url());
     ctrlc::set_handler(move || drop(msgs.send(Msg::Stop))).map_err(|why| why.to_string())?;
-    if for_window {
-        let msgs = first.msgs.clone();
-        thread::spawn(move || {
-            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            let _ = msgs.send(Msg::Stop);
-        });
-    }
     if first.has_its_task() {
         first.wake(&window.url());
     } else {
