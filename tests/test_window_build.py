@@ -25,7 +25,7 @@ class WindowBuild(unittest.TestCase):
         result = self.build(apt_get='', cargo='echo built')
         self.assertEqual((result.returncode, result.stdout), (1, ''))
         packages = 'build-essential pkg-config libwebkit2gtk-4.1-dev'
-        self.assertEqual(result.stderr, f'Nothing was built. Missing: {packages}. '
+        self.assertEqual(result.stderr, 'Nothing was built. Missing: build-essential, pkg-config, libwebkit2gtk-4.1-dev. '
                                         f'Run: sudo apt-get install {packages}\n')
 
     def test_only_what_is_missing_is_named(self):
@@ -34,10 +34,17 @@ class WindowBuild(unittest.TestCase):
         self.assertEqual(result.stderr, 'Nothing was built. Missing: webkit2gtk-4.1. '
                                         'Run: sudo pacman -S webkit2gtk-4.1\n')
 
+    def test_packages_and_rust_are_named_together(self):
+        result = self.build(cc='')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, 'Nothing was built. Missing: Rust, from https://rustup.rs. '
+                                        'Missing: pkg-config, webkit2gtk-4.1 with its development files. '
+                                        'Install them with your package manager.\n')
+
     def test_rust_is_named_when_it_is_missing(self):
         result = self.build(apt_get='', cc='', pkg_config='')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('Missing: Rust. Install it from https://rustup.rs', result.stderr)
+        self.assertIn('Nothing was built. Missing: Rust, from https://rustup.rs', result.stderr)
 
     def test_it_builds_when_nothing_is_missing(self):
         result = self.build(apt_get='', cc='', pkg_config='', cargo='echo "$@"')

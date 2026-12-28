@@ -70,8 +70,9 @@ a plan     it fills the window, each decision at its place in the text;
   Fleet has no link that says one Task waits for another.
 - Plans and decisions are read as [decisions.md](decisions.md) describes, so any
   worker, and any tool, can write them.
-- The brief Fleet starts VEGA with goes to the agent and is not shown in the
-  conversation.
+- The brief Fleet starts VEGA with goes to the agent and is not shown as a
+  message of yours. After a lost session Fleet repeats it in a note of its own,
+  which the window folds into one line.
 - `/` lists the commands the agent offers. `/raw` opens
   [Claude's own screen](#claudes-own-screen). A reason after it, as in
   `/raw to paste a picture`, is kept in Fleet as a Comment on VEGA's Task.

@@ -478,6 +478,8 @@ fn what_a_question_says_around_its_decisions_is_kept() {
     let short = [item("backup", "Backup", "", &[])];
     let warning = "2. dropped the backup, no way back (backup)";
     assert_eq!(plan::around(warning, &short, Source::List), warning);
+    let warning = "2. Backup dropped, no way back (backup)";
+    assert_eq!(plan::around(warning, &short, Source::List), warning);
     let repeated =
         "See plan.md.\n1. Go on (go-on): A yes\n2. Old table (old-table, delete): A keep";
     assert_eq!(

@@ -137,6 +137,7 @@ pub struct Task {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Board {
+    pub brief: String,
     pub workers: Vec<Task>,
     pub holds: BTreeMap<String, usize>,
 }
@@ -356,7 +357,12 @@ impl Board {
             .iter()
             .map(|task| (task.name().to_owned(), held_up(tasks, task.name())))
             .collect();
-        Self { workers, holds }
+        let own = tasks.iter().find(|task| task.name() == parent);
+        Self {
+            brief: own.map(|task| task.spec.brief.clone()).unwrap_or_default(),
+            workers,
+            holds,
+        }
     }
 
     pub fn at_work(&self) -> usize {
@@ -539,12 +545,6 @@ impl Client {
         tasks.iter_mut().for_each(Task::sanitise);
         tasks.sort_by(|a, b| a.name().cmp(b.name()));
         Ok(tasks)
-    }
-
-    pub fn brief(&self, name: &str) -> String {
-        let tasks = self.tasks().unwrap_or_default();
-        let own = tasks.into_iter().find(|task| task.name() == name);
-        own.map(|task| task.spec.brief).unwrap_or_default()
     }
 
     pub fn archived(&self) -> Result<Vec<String>> {

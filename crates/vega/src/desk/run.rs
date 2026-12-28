@@ -86,7 +86,7 @@ impl Runner {
         });
         let taken = matches!(opened, Err(inbox::Error::Taken));
         let inbox = opened
-            .map_err(|why| self.msgs.send(Msg::Trouble(why.to_string())))
+            .map_err(|why| drop(self.msgs.send(Msg::Trouble(why.to_string()))))
             .ok();
         if taken {
             return None;

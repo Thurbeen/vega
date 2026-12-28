@@ -170,7 +170,6 @@ fn serve(task: String, asked: Asked) -> Result<String, String> {
         home,
         agent: asked.agent,
         model: asked.model,
-        brief: fleet.brief(&task),
         fleet: Arc::new(fleet),
         parent: task,
         role,

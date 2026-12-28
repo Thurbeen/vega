@@ -36,7 +36,6 @@ pub struct Config {
     pub model: String,
     pub parent: String,
     pub role: Role,
-    pub brief: String,
     pub resume: String,
     pub cwd: PathBuf,
     pub programs: Programs,
@@ -400,7 +399,7 @@ impl Desk {
 
     fn holds_the_brief(&self, text: &str) -> bool {
         let mut words = text.split_whitespace();
-        let mut brief = self.cfg.brief.split_whitespace().peekable();
+        let mut brief = self.board.brief.split_whitespace().peekable();
         brief.peek().is_some() && brief.all(|word| words.next() == Some(word))
     }
 

@@ -207,8 +207,11 @@ pub fn around(text: &str, asked: &[QItem], source: Source) -> String {
         asked.iter().any(|item| {
             let id = item.id.to_lowercase();
             let question = item.question.to_lowercase();
-            let named = body.contains(&format!("({id})")) || body.contains(&format!("({id},"));
-            named && body.starts_with(question.trim_end_matches(['?', '.', ' ']))
+            let ends = ['?', '.', ' '];
+            body.strip_prefix(question.trim_end_matches(ends))
+                .and_then(|rest| rest.trim_start_matches(ends).strip_prefix('('))
+                .and_then(|rest| rest.strip_prefix(&id))
+                .is_some_and(|rest| rest.starts_with([')', ',']))
         })
     };
     let decides = |line: &str| {

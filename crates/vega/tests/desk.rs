@@ -85,7 +85,6 @@ fn desk_as(scene: &Scene, role: Role, change: impl FnOnce(&mut Config)) -> Desk 
         model: String::new(),
         parent: "vega".to_owned(),
         role,
-        brief: String::new(),
         resume: String::new(),
         cwd: scene.dir.path().to_owned(),
         programs: support::programs(),
@@ -446,9 +445,18 @@ fn the_brief_of_vegas_own_task_reaches_the_agent_and_stays_out_of_the_conversati
     let scene = bare_scene();
     let brief = "You are VEGA.\n\nRead AGENTS.md.";
     let given = format!("{brief}\n\n--- Amendment, generation 2\nSpeak plainly.");
-    let mut desk = desk_as(&scene, Role::Task, |config| config.brief = brief.to_owned());
-    desk.start();
+    let board = || {
+        let own = json!({"metadata": {"name": "vega"}, "spec": {"brief": brief}});
+        let own: Task = serde_json::from_value(own).expect("a Task");
+        let board = Board::build(&[own], "vega");
+        Msg::Board(Ok(Loaded {
+            board,
+            ..Loaded::default()
+        }))
+    };
+    let mut desk = task_desk(&scene);
     desk.update(Msg::Typed(given.clone()));
+    desk.update(board());
     assert_eq!(desk.view().rest["queued"], json!([]));
     let (mut desk, agent, _) = attached(desk);
     assert!(agent.sent()[0].ends_with(&given));
@@ -462,10 +470,10 @@ fn the_brief_of_vegas_own_task_reaches_the_agent_and_stays_out_of_the_conversati
     assert_eq!(mine(&desk), ["You are VEGA?"]);
 
     let mut again = desk_as(&scene, Role::Task, |config| {
-        config.brief = brief.to_owned();
         config.resume = "earlier".to_owned();
     });
     again.start();
+    again.update(board());
     let past = [given, "hello".to_owned()].map(Past::Typed);
     again.update(Msg::Agent(Event::Past(past.into())));
     assert_eq!(mine(&again), ["hello"]);
