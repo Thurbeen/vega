@@ -12,7 +12,9 @@ pub mod pack;
 pub mod pages;
 pub mod paths;
 pub mod plan;
+pub mod reader;
 pub mod setup;
+pub mod supplies;
 pub mod text;
 pub mod web;
 

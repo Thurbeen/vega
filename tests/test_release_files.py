@@ -1,4 +1,5 @@
 """End to end: the files a release publishes, packed and summed by scripts/ci."""
+import os
 import shutil
 import subprocess
 import tempfile
@@ -35,6 +36,18 @@ class ReleaseFiles(unittest.TestCase):
                                 text=True, capture_output=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout, f'vega-v0.1.0-{TARGET}.tar.gz: OK\n')
+
+    def test_the_archive_installs_vega_without_a_checkout(self):
+        folder = self.tmp / 'unpacked'
+        folder.mkdir()
+        subprocess.run(['tar', '-xzf', str(self.dist / f'vega-v0.1.0-{TARGET}.tar.gz'), '-C',
+                        str(folder), '--strip-components=1'], check=True, timeout=60)
+        packed = {str(p.relative_to(folder)) for p in folder.rglob('*') if p.is_file() or p.is_symlink()}
+        tracked = subprocess.run(['git', 'ls-files', 'workspace', 'tasks'], cwd=ROOT, text=True,
+                                 capture_output=True, check=True, timeout=60).stdout.split()
+        self.assertEqual(packed, {'vega', 'LICENSE', 'vega.toml', 'install.sh', 'install.ps1',
+                                  'crates/vega/harness/vega.toml', *tracked})
+        self.assertTrue(os.access(folder / 'install.sh', os.X_OK))
 
     def test_a_version_without_v_gives_the_same_name(self):
         (self.dist / 'vega-v0.1.0-sha256sums.txt').unlink()

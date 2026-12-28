@@ -59,23 +59,24 @@ fn runs(path: &Path) -> bool {
 }
 
 pub fn answers_yes(command: &mut Command, wait: Duration) -> bool {
-    let Ok(mut child) = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
+        .stderr(Stdio::null());
+    finishes(command, wait).unwrap_or(false)
+}
+
+pub fn finishes(command: &mut Command, wait: Duration) -> std::io::Result<bool> {
+    let mut child = command.spawn()?;
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
+            Ok(Some(status)) => return Ok(status.success()),
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return false;
+                return Err(std::io::ErrorKind::TimedOut.into());
             }
         }
     }

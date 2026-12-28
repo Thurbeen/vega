@@ -1,3 +1,4 @@
+import { askByKey, leaveReader } from "./ask.ts";
 import { answer, count, type Desk, waiting } from "./cards.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
@@ -154,7 +155,10 @@ function render(again = false): void {
   const others = waiting(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
   if (open.what !== "nothing" && !drawReview(state, open, others, shell)) open = { what: "nothing" };
   const reviewing = open.what !== "nothing";
-  if (!reviewing) leavePage();
+  if (!reviewing) {
+    leavePage();
+    leaveReader();
+  }
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
@@ -286,6 +290,7 @@ box.addEventListener("keydown", (event) => {
 });
 ignoreInputMeantForAPage();
 document.addEventListener("keydown", (event) => {
+  if (askByKey(event)) return;
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
   else if (open.what !== "nothing") shell.close();

@@ -16,6 +16,8 @@ pub struct Adapter {
     pub tested: Version,
     pub agent_from: Version,
     pub agent_env: &'static str,
+    pub wants: &'static str,
+    pub locked: &'static str,
 }
 
 pub const CLAUDE: Adapter = Adapter {
@@ -25,6 +27,8 @@ pub const CLAUDE: Adapter = Adapter {
     tested: Version(0, 120, 1),
     agent_from: Version(2, 1, 327),
     agent_env: "CLAUDE_CODE_EXECUTABLE",
+    wants: include_str!("../../adapter/package.json"),
+    locked: include_str!("../../adapter/package-lock.json"),
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,13 +79,19 @@ impl Adapter {
         let npm = programs.find("npm").ok_or("npm is not on PATH")?;
         let into = &programs.adapters;
         std::fs::create_dir_all(into).map_err(|why| why.to_string())?;
+        for (name, text) in [
+            ("package.json", self.wants),
+            ("package-lock.json", self.locked),
+        ] {
+            std::fs::write(into.join(name), text).map_err(|why| why.to_string())?;
+        }
         let mut command = Command::new(npm);
-        command.args(["install", "--prefix"]).arg(into).args([
+        command.current_dir(into).args([
+            "ci",
             "--omit=optional",
             "--ignore-scripts",
             "--no-audit",
             "--no-fund",
-            &self.wanted(),
         ]);
         if answers_yes(&mut command, INSTALL_WAIT) {
             Ok(())

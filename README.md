@@ -34,14 +34,15 @@ cd vega
 ```
 
 On Windows, in PowerShell 7: `./install.ps1`. That runs VEGA in your coding
-agent's own screen. To run [VEGA's own program](docs/agent.md) instead, put `vega`
-from a [release](https://github.com/Thurbeen/vega/releases) on PATH, run `vega setup` once (it needs Node 22 or
-newer, and asks before it installs the adapter Claude is driven through) and
-install with:
+agent's own screen.
 
-```sh
-./install.sh --harness vega
-```
+To run [VEGA's own program](docs/agent.md) instead, on Linux, unpack a
+[release](https://github.com/Thurbeen/vega/releases) and let it
+[set up the machine](docs/agent.md#set-up-a-machine): `vega setup --yes`
+installs what is missing, these requirements included. On Windows, put `vega`
+on PATH, run `vega setup` once (it needs Node 22 or newer, and asks before it
+installs the adapter Claude is driven through) and install with
+`./install.ps1 -Harness vega`.
 
 VEGA's own program is a 0.x pre-release for Linux and Windows. macOS is not
 supported in 0.1.0: the installer stops there when asked for `--harness vega`

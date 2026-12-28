@@ -8,18 +8,24 @@ use crate::desk::{self, Config};
 use crate::fleet::{Client, Role};
 use crate::home::Home;
 use crate::pages::Store;
-use crate::setup::Setup;
+use crate::setup::{Mode, Setup};
+use crate::supplies::Supplies;
 use crate::text::count;
 use crate::{demo, inbox, pack, paths, version};
 
+const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
+const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
 const USAGE: &str = "Commands: serve, setup, where, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
     agent: String,
     model: String,
+    ask_model: String,
     resume: String,
     task: Option<String>,
+    yes: bool,
+    json: bool,
     words: Vec<String>,
 }
 
@@ -30,6 +36,9 @@ fn env(name: &str) -> Option<String> {
 fn parse(args: &[String]) -> Result<Asked, String> {
     let mut asked = Asked {
         model: env("VEGA_MODEL").unwrap_or_default(),
+        ask_model: env("VEGA_ASK_MODEL")
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(|| desk::ASK_MODEL.to_owned()),
         task: env("VEGA_TASK").filter(|task| !task.is_empty()),
         ..Asked::default()
     };
@@ -57,8 +66,11 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         match name {
             "agent" => asked.agent = value()?,
             "model" => asked.model = value()?,
+            "ask-model" => asked.ask_model = value()?,
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
+            "yes" => asked.yes = true,
+            "json" => asked.json = true,
             "quiet" | "still" => return Err(went(arg)),
             _ => return Err(format!("unknown option: {arg}")),
         }
@@ -84,13 +96,17 @@ fn in_task() -> Option<String> {
 }
 
 pub fn run(args: &[String]) -> Result<String, String> {
+    run_with(args, &Supplies::released())
+}
+
+pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> {
     let asked = parse(args)?;
     let task = || paths::task_name(in_task(), asked.task.clone());
     let command = asked.words.first().map(String::as_str);
     match command {
         Some("version") => Ok(format!("vega {}", version())),
         Some("serve") => serve(task()?, asked),
-        Some("setup") => set_up(&task()?),
+        Some("setup") => set_up(&task()?, &asked, args, supplies),
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
@@ -177,6 +193,7 @@ fn serve(task: String, asked: Asked) -> Result<String, String> {
         home,
         agent: asked.agent,
         model: asked.model,
+        ask_model: asked.ask_model,
         fleet: Arc::new(fleet),
         parent: task,
         role,
@@ -194,16 +211,91 @@ fn programs(home: &Home) -> Programs {
     }
 }
 
-fn set_up(task: &str) -> Result<String, String> {
+fn has_home_programs() -> bool {
+    std::env::home_dir().is_some_and(|home| {
+        ["fleet", "claude", "node", "jq"]
+            .iter()
+            .any(|name| home.join(".local/bin").join(name).is_file())
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn with_home_programs(args: &[String]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let Some(bin) = std::env::home_dir().map(|home| home.join(".local/bin")) else {
+        return Ok(());
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let dirs: Vec<_> = std::env::split_paths(&path).collect();
+    if dirs.contains(&bin) {
+        return Ok(());
+    }
+    let path =
+        std::env::join_paths(std::iter::once(bin).chain(dirs)).map_err(|why| why.to_string())?;
+    let program = std::env::current_exe().map_err(|why| why.to_string())?;
+    let why = std::process::Command::new(program)
+        .args(args)
+        .env("PATH", path)
+        .env(HOME_PROGRAMS_ADDED, "yes")
+        .exec();
+    Err(why.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn with_home_programs(_args: &[String]) -> Result<(), String> {
+    Ok(())
+}
+
+fn set_up(
+    task: &str,
+    asked: &Asked,
+    args: &[String],
+    supplies: &Supplies,
+) -> Result<String, String> {
+    with_home_programs(args)?;
     let named = paths::fleet_config(&env, cfg!(windows))
         .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
+    let (client, home) = (client()?, home(task)?);
+    let address = home.dir.join(desk::ADDRESS_FILE);
     let setup = Setup {
-        client: &client()?,
+        client: &client,
         parent: task,
         guessed: named.guessed,
-        programs: programs(&home(task)?),
+        programs: programs(&home),
+        supplies,
+        json: asked.json,
     };
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
-    let asks = stdin.is_terminal() && stdout.is_terminal();
-    setup.run(asks, &mut stdin.lock(), &mut stdout.lock())
+    let mode = if asked.yes {
+        Mode::Yes
+    } else if !asked.json && stdin.is_terminal() && stdout.is_terminal() {
+        Mode::Ask
+    } else {
+        Mode::List
+    };
+    let ended = setup.run(mode, &mut stdin.lock(), &mut stdout.lock());
+    if asked.json {
+        return ended;
+    }
+    let in_reach = env(HOME_PROGRAMS_ADDED).is_none() || !has_home_programs();
+    let with_reach = |said: String| {
+        if in_reach {
+            said
+        } else {
+            format!("{said}\n{FIND_HOME_PROGRAMS}")
+        }
+    };
+    ended
+        .map(|said| {
+            let fleet = if client.fake() || client.manager_held() {
+                ""
+            } else {
+                "\nFleet is not running, and VEGA runs in it. Start it with: fleet up"
+            };
+            with_reach(format!(
+                "{said}{fleet}\nWhile VEGA runs, the address of its window is in {}",
+                address.display()
+            ))
+        })
+        .map_err(with_reach)
 }

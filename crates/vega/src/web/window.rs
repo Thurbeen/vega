@@ -1,7 +1,7 @@
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use crate::markdown;
 use crate::pages::{FRAMES, Reach, Server};
 use crate::text::clean_typed;
 
-const KEEP_ALIVE: Duration = Duration::from_secs(15);
+const KEEP_ALIVE: Duration = Duration::from_secs(2);
 const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/style.css");
 const SCRIPT: &str = include_str!("../../page/built/app.js");
@@ -41,6 +41,15 @@ struct Shown {
 pub struct Hub {
     shown: Mutex<Shown>,
     changed: Condvar,
+    windows: AtomicUsize,
+}
+
+struct Watching<'a>(&'a Hub);
+
+impl Drop for Watching<'_> {
+    fn drop(&mut self) {
+        self.0.windows.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Hub {
@@ -55,6 +64,15 @@ impl Hub {
             shown.version += 1;
             self.changed.notify_all();
         }
+    }
+
+    pub fn is_watched(&self) -> bool {
+        self.windows.load(Ordering::SeqCst) > 0
+    }
+
+    fn watch(&self) -> Watching<'_> {
+        self.windows.fetch_add(1, Ordering::SeqCst);
+        Watching(self)
     }
 
     fn now(&self) -> (Arc<View>, u64) {
@@ -254,6 +272,7 @@ impl Desk {
     }
 
     fn events(&self, exchange: Exchange, asked: &Asked<'_>) -> io::Result<()> {
+        let _watching = self.hub.watch();
         let chunked = asked.request.modern;
         let mut out = start_events(exchange, chunked)?;
         let (mut view, mut version) = self.hub.now();
