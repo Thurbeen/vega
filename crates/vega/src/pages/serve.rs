@@ -7,7 +7,7 @@ use super::{Copy, INDEX, plain};
 use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, Site};
 
 pub const FRAMES: &str = "http://*.localhost:*";
-const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms allow-modals";
+const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms";
 const MODEL_SCRIPT: &str = ".vega/model.js";
 const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");
