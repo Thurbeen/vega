@@ -7,7 +7,6 @@ mod support;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::thread;
-use std::time::Duration;
 
 use machine::{Machine, Ran, THURSTACK, write};
 use serde_json::Value;
@@ -420,12 +419,9 @@ fn a_part_that_changes_while_setup_waits_for_its_turn_is_looked_at_again() {
     fs::create_dir_all(machine.home().join(".config/vega")).expect("the folder");
     let lock = fs::File::create(machine.home().join(".config/vega/setup.lock")).expect("the lock");
     lock.lock().expect("another setup is at work");
-    let ran = thread::scope(|both| {
-        let waits = both.spawn(|| machine.setup(&["--yes", "--json", "--only", "fleet"]));
-        thread::sleep(Duration::from_secs(1));
+    let ran = machine.setup_that_once_doing(&["--yes", "--json", "--only", "fleet"], || {
         tools_of_a_person(&machine, &[("fleet", "echo fleet 3.44.2")]);
         lock.unlock().expect("its end");
-        waits.join().expect("setup runs")
     });
     assert_eq!(ran.of("doing"), ["fleet"], "{}", ran.said);
     assert_eq!(ran.of("failed"), ["fleet"], "{}", ran.said);
