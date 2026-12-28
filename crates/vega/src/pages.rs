@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::fleet::{self, Client, Decl, Task};
 use crate::home::make_private;
-use crate::plan::{self, Kind};
+use crate::markdown;
 use crate::web::{self, Asked, Exchange, Limits, Listener, Site};
 
 const FILE_LIMIT: u64 = 16 << 20;
@@ -122,17 +122,21 @@ impl Store {
                 Error::Source(why)
             }
         })?;
+        let whole = if real.is_dir() {
+            if !real.join(INDEX).is_file() {
+                return Err(Error::NoIndex);
+            }
+            Some(look_through(&real)?)
+        } else {
+            None
+        };
         make_private(&self.dir)?;
         let taken = tempfile::Builder::new()
             .prefix(TAKING)
             .tempdir_in(&self.dir)?;
-        if real.is_dir() {
-            if !real.join(INDEX).is_file() {
-                return Err(Error::NoIndex);
-            }
-            copy_folder(&real, taken.path())?;
-        } else {
-            copy_file(&real, &taken.path().join(declared?))?;
+        match whole {
+            Some(found) => copy_folder(&found, &real, taken.path())?,
+            None => copy_file(&real, &taken.path().join(declared?))?,
         }
         let place = self.dir.join(folder);
         make_private(place.parent().unwrap_or(&self.dir))?;
@@ -206,10 +210,9 @@ fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
     };
     fs::write(&copied.main, &raw)?;
     if copied.markdown() {
-        let blocks = plan::parse(&String::from_utf8_lossy(&raw));
-        let pictures = blocks.iter().filter(|block| block.kind == Kind::Image);
-        for picture in pictures.take(FILES) {
-            let named = picture.src.strip_prefix("./").unwrap_or(&picture.src);
+        let pictures = markdown::pictures(&String::from_utf8_lossy(&raw));
+        for picture in pictures.iter().take(FILES) {
+            let named = picture.strip_prefix("./").unwrap_or(picture);
             if picture_kind(named).is_none() || !plain(named) {
                 continue;
             }
@@ -255,6 +258,7 @@ fn look_through(real: &Path) -> Result<Folder, Error> {
                     Err(Error::Unsettled) => unsettled = true,
                     fits => fits?,
                 }
+                fs::File::open(entry.path())?;
                 found.files.push(dir.join(name));
             }
             if entries > FILES || size > FOLDER_LIMIT {
@@ -269,8 +273,7 @@ fn look_through(real: &Path) -> Result<Folder, Error> {
     }
 }
 
-fn copy_folder(real: &Path, to: &Path) -> Result<(), Error> {
-    let found = look_through(real)?;
+fn copy_folder(found: &Folder, real: &Path, to: &Path) -> Result<(), Error> {
     for dir in &found.dirs {
         fs::create_dir_all(to.join(dir))?;
     }

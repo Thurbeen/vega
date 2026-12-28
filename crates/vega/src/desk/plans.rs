@@ -1,11 +1,14 @@
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use super::raw::OPEN;
 use super::{Desk, Done, Effect, Who, conflict};
-use crate::follow::Loaded;
+use crate::fleet::Task;
+use crate::follow::{Loaded, Shown};
 use crate::plan::{Refused, Review, State};
 use crate::text::clean;
 use crate::web::Refusal;
@@ -15,6 +18,8 @@ impl From<Refused> for Refusal {
         conflict(why)
     }
 }
+
+type Asked<'a> = (&'a str, &'a str);
 
 impl Desk {
     pub(super) fn on_board(&mut self, loaded: Result<Loaded, String>) {
@@ -29,39 +34,65 @@ impl Desk {
         self.board = loaded.board;
         self.artifacts = loaded.artifacts;
         let mut before = std::mem::take(&mut self.reviews);
+        let order: Vec<String> = loaded.plans.iter().map(|o| o.key.clone()).collect();
         for opened in loaded.plans {
             let draft = self.cfg.home.draft(&opened.key);
             let fresh = Review::new(opened.state, Some(&draft));
-            let kept = before.remove(&opened.key);
-            let same = |kept: &Review| kept.sending() || kept.state() == fresh.state();
-            let review = kept.filter(same).unwrap_or(fresh);
+            let review = match before.remove(&opened.key) {
+                Some(mut kept) if kept.sending() => {
+                    kept.asked_anew(fresh.state().clone());
+                    kept
+                }
+                Some(kept) if kept.state() == fresh.state() => kept,
+                _ => fresh,
+            };
             self.reviews.insert(opened.key, review);
         }
         for closed in before.into_values() {
             closed.sent();
         }
+        let open = &self.reviews;
+        self.arrived.retain(|key| open.contains_key(key));
+        for key in order {
+            if !self.arrived.contains(&key) {
+                self.arrived.push(key);
+            }
+        }
     }
 
-    fn review(&mut self, plan: &str) -> Result<&mut Review, Refusal> {
-        self.reviews.get_mut(plan).ok_or_else(|| Refusal {
+    fn review(&mut self, (plan, version): Asked<'_>) -> Result<&mut Review, Refusal> {
+        let review = self.reviews.get_mut(plan).ok_or_else(|| Refusal {
             status: 404,
             why: "this question is no longer open".to_owned(),
-        })
+        })?;
+        review.shown_as(version)?;
+        Ok(review)
     }
 
-    pub(super) fn pick(&mut self, plan: &str, item: &str, key: &str) -> Result<(), Refusal> {
+    pub(super) fn pick(&mut self, plan: Asked<'_>, item: &str, key: &str) -> Result<(), Refusal> {
         Ok(self.review(plan)?.pick(item, key)?)
     }
 
-    pub(super) fn own_words(&mut self, plan: &str, item: &str, text: &str) -> Result<(), Refusal> {
+    pub(super) fn own_words(
+        &mut self,
+        plan: Asked<'_>,
+        item: &str,
+        text: &str,
+    ) -> Result<(), Refusal> {
         Ok(self.review(plan)?.answer_in_own_words(item, text)?)
     }
 
-    pub(super) fn send(&mut self, plan: String, shown: &BTreeMap<String, String>, done: Done) {
+    pub(super) fn send(
+        &mut self,
+        plan: String,
+        version: &str,
+        shown: &BTreeMap<String, String>,
+        done: Done,
+    ) {
         if self.raw {
             return self.out.push(Effect::Reply(done, Err(conflict(OPEN))));
         }
-        let ready = self.review(&plan).and_then(|review| {
+        let ready = self.review((&plan, version)).and_then(|review| {
             let outgoing = review.send(shown)?;
             Ok((review.state().task.clone(), outgoing))
         });
@@ -99,20 +130,90 @@ impl Desk {
     }
 
     pub(super) fn plans_view(&self) -> Vec<Value> {
-        let view = |(key, review): (&String, &Review)| {
+        let view = |key: &String| {
+            let review = self.reviews.get(key)?;
             let state = review.state();
-            json!({"key": key, "task": state.task, "question": state.question,
+            Some(
+                json!({"key": key, "version": state.version, "intro": state.intro, "holds": self.held_up_by(&state.task),
+                "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
                 "items": state.items, "picks": review.picks(), "own": review.own_words(),
-                "sending": review.sending()})
+                "sending": review.sending(), "changing": state.changing}),
+            )
         };
-        self.reviews.iter().map(view).collect()
+        let mut waiting: Vec<Value> = self.arrived.iter().filter_map(view).collect();
+        waiting.sort_by_key(|plan| Reverse(plan["holds"].as_u64()));
+        waiting
+    }
+
+    fn held_up_by(&self, task: &str) -> usize {
+        self.board.holds.get(task).copied().unwrap_or(1)
+    }
+
+    fn repository_of(&self, task: &str) -> String {
+        let named = |worker: &&Task| worker.name() == task;
+        let worker = self.board.workers.iter().find(named);
+        worker.map(Task::repository).unwrap_or_default()
+    }
+
+    pub(super) fn workers_view(&self) -> Vec<Value> {
+        let at_work = |task: &&Task| task.status.result.is_none();
+        let view = |task: &Task| {
+            json!({"name": task.name(), "repository": task.repository(),
+                "state": task.state(), "merges": task.merges()})
+        };
+        self.board
+            .workers
+            .iter()
+            .filter(at_work)
+            .map(view)
+            .collect()
+    }
+
+    pub(super) fn ended_view(&self) -> Vec<Value> {
+        let view = |task: &Task| {
+            let result = task.status.result.as_ref()?;
+            let badly = ["stuck", "failed"].contains(&result.outcome.as_str());
+            let key = ended_key(task);
+            (badly && !self.aside.contains(&key)).then(|| {
+                json!({"key": key, "task": task.name(), "repository": task.repository(),
+                    "outcome": result.outcome, "summary": result.summary,
+                    "holds": self.held_up_by(task.name())})
+            })
+        };
+        self.board.workers.iter().filter_map(view).collect()
+    }
+
+    pub(super) fn set_aside(&mut self, ended: &str) -> Result<(), Refusal> {
+        let known = self
+            .board
+            .workers
+            .iter()
+            .any(|task| ended_key(task) == ended);
+        if !known {
+            return Err(conflict("this worker has moved on"));
+        }
+        self.aside.insert(ended.to_owned());
+        Ok(())
+    }
+
+    pub(super) fn documents(&self) -> BTreeMap<String, PathBuf> {
+        let kept = |shown: &Shown| {
+            let key = format!("{}/{}", shown.task, shown.id);
+            Some((key, shown.document.clone()?))
+        };
+        self.artifacts.iter().filter_map(kept).collect()
     }
 
     pub(super) fn plans_whole(&self) -> BTreeMap<String, Arc<State>> {
         let whole = |(key, review): (&String, &Review)| (key.clone(), review.state_shared());
         self.reviews.iter().map(whole).collect()
     }
+}
+
+fn ended_key(task: &Task) -> String {
+    let generation = task.status.result.as_ref().map(|result| result.generation);
+    format!("{}.{}", task.metadata.uid, generation.unwrap_or_default())
 }
 
 fn record(review: &Review) -> String {
@@ -129,7 +230,9 @@ fn record(review: &Review) -> String {
         };
         let picked = item.options.iter().find(|option| option.key == *answer);
         let said = picked.map_or_else(|| answer.clone(), |o| format!("{} {}", o.key, o.label));
-        lines.push(format!("{}: {said}", clean(&item.title)));
+        let asked = clean(&item.question);
+        let colon = if asked.ends_with('?') { "" } else { ":" };
+        lines.push(format!("{asked}{colon} {said}"));
     }
     lines.join("\n")
 }

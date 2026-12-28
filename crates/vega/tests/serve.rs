@@ -8,7 +8,8 @@ use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
 use support::{
-    ADAPTER, PATIENCE, Scene, fleet_bin, plan_folder, scene, soon, stand_in_named, write_settled,
+    ADAPTER, PATIENCE, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
+    write_settled,
 };
 
 const PLAN: &str = "# Export\n\n## Queue\n\nJobs wait in a table.\n";
@@ -132,9 +133,9 @@ fn asks_about_its_plan(scene: &Scene) {
         .declare(
             "exporter",
             &json!({"kind": "Question", "id": "gate-1", "text": "see the plan", "items": [
-                {"id": "queue", "title": "Queue", "anchor": "Queue", "options": [
+                {"id": "queue", "question": "Queue", "anchor": "Queue", "options": [
                     {"key": "A", "label": "Table"}, {"key": "B", "label": "Streams"}]},
-                {"id": "name", "title": "Queue", "options": []}]}),
+                {"id": "name", "question": "Queue", "options": []}]}),
         )
         .expect("the question is declared");
 }
@@ -165,28 +166,139 @@ fn a_conversation_runs_over_the_window_address_and_waits_its_turn() {
 }
 
 #[test]
+fn the_window_learns_the_commands_the_agent_offers() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let state = vega.until("the commands", |state| state["commands"][1].is_object());
+    assert_eq!(state["commands"][0]["name"], "status-digest");
+}
+
+#[test]
+fn a_decision_block_of_a_plan_is_answered_by_its_id() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let block = r#"{"id": "large-exports", "question": "Above 50,000 rows?", "options": [{"key": "A", "label": "Refuse"}, {"key": "B", "label": "A job"}]}"#;
+    let plan = format!("# Export\n\n```decision\n{block}\n```\n");
+    fs::write(plan_folder(&scene, "exporter").join("plan.md"), plan).expect("the plan");
+    for declared in [
+        json!({"kind": "Artifact", "id": "plan", "title": "Export", "revision": 2,
+            "source": {"path": "plan.md", "media": "text/markdown"}, "questions": ["gate-2"]}),
+        json!({"kind": "Question", "id": "gate-2", "text": "The plan holds one decision."}),
+    ] {
+        scene
+            .client
+            .declare("exporter", &declared)
+            .expect("declared");
+    }
+    let vega = start(&scene, |_| {});
+    let asked = |plan: &Value| plan["question"] == "gate-2";
+    let state = vega.until("the plan", |state| {
+        state["plans"]
+            .as_array()
+            .is_some_and(|plans| plans.iter().any(asked))
+    });
+    let plans = state["plans"].as_array().expect("plans");
+    let plan = plans.iter().find(|plan| asked(plan)).expect("the plan");
+    assert_eq!(plan["items"][0]["id"], "large-exports");
+    let (key, version) = (&plan["key"], &plan["version"]);
+    vega.does(
+        json!({"op": "pick", "plan": key, "version": version, "item": "large-exports", "key": "B"}),
+    );
+    vega.does(
+        json!({"op": "send", "plan": key, "version": version, "answers": {"large-exports": "B"}}),
+    );
+    let told = scene.fleet(&["get", "task", "exporter"]);
+    assert!(told.contains("large-exports: B"), "{told}");
+}
+
+#[test]
+fn an_answer_to_an_older_text_of_a_question_is_neither_kept_nor_taken() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let ask = |text: &str| {
+        let question = json!({"kind": "Question", "id": "gate-table", "text": text});
+        let declared = scene.client.declare("exporter", &question);
+        declared.expect("declared");
+    };
+    ask("1. Old table: A keep it, B drop it\n2. Name: A orders, B sales");
+    let vega = start(&scene, |_| {});
+    let find = |state: &Value| {
+        let plans = state["plans"].as_array()?;
+        let asked = plans.iter().find(|plan| plan["question"] == "gate-table")?;
+        Some(asked.clone())
+    };
+    let state = vega.until("the question", |state| find(state).is_some());
+    let before = find(&state).expect("the question");
+    let pick = |plan: &Value| json!({"op": "pick", "plan": plan["key"], "version": plan["version"], "item": "1", "key": "A"});
+    vega.does(pick(&before));
+    ask("1. Old table: A drop it, B keep it\n2. Name: A orders, B sales");
+    let state = vega.until("the new text", |state| {
+        find(state).is_some_and(|plan| plan["version"] != before["version"])
+    });
+    let now = find(&state).expect("the question");
+    assert_eq!(now["items"][0]["options"][0]["label"], "drop it");
+    assert_eq!(now["picks"], json!({}));
+    let (status, why) = vega.act(pick(&before));
+    assert_eq!(status, 409, "{why}");
+    vega.does(pick(&now));
+}
+
+#[test]
+fn a_plan_being_read_stays_until_its_next_revision_is_whole() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = start(&scene, |_| {});
+    let revision = |state: &Value| state["plans"][0]["revision"].as_u64();
+    let first = revision(&vega.until("the plan", |state| revision(state).is_some()));
+    let next = first.expect("a revision") + 1;
+    let folder = plan_folder(&scene, "exporter");
+    fs::write(folder.join("plan.md"), "# Export, again\n").expect("the plan");
+    let question = vega.state()["plans"][0]["question"].clone();
+    let artifact = json!({"kind": "Artifact", "id": "plan", "title": "Export", "revision": next,
+        "source": {"path": "plan.md", "media": "text/markdown"}, "questions": [question]});
+    scene
+        .client
+        .declare("exporter", &artifact)
+        .expect("declared");
+    let state = vega.until("the plan being changed", |state| {
+        state["plans"][0]["changing"] == true
+    });
+    let (key, version) = (&state["plans"][0]["key"], &state["plans"][0]["version"]);
+    let pick = json!({"op": "pick", "plan": key, "version": version, "item": "queue", "key": "A"});
+    let (status, why) = vega.act(pick);
+    assert_eq!(status, 409, "{why}");
+    vega.until("the next revision", |state| {
+        let seen = revision(state);
+        assert!(seen.is_some(), "the plan left the window");
+        seen == Some(next)
+    });
+}
+
+#[test]
 fn the_answers_of_a_plan_reach_fleet_by_id_in_one_answer() {
     let scene = scene();
     asks_about_its_plan(&scene);
     let vega = start(&scene, |_| {});
     let state = vega.until("the plan", |state| state["plans"][0]["task"] == "exporter");
     let key = state["plans"][0]["key"].clone();
+    let version = state["plans"][0]["version"].clone();
     let (status, plan) = vega
         .ask("GET", &format!("plan/{}", key.as_str().expect("a key")), "")
         .expect("vega answers");
     assert_eq!(status, 200);
     assert!(plan.contains("Jobs wait in a table."), "{plan}");
 
-    vega.does(json!({"op": "pick", "plan": key, "item": "queue", "key": "B"}));
-    let (status, why) = vega.act(json!({"op": "send", "plan": key, "answers": {"queue": "B"}}));
+    vega.does(json!({"op": "pick", "plan": key, "version": version, "item": "queue", "key": "B"}));
+    let (status, why) =
+        vega.act(json!({"op": "send", "plan": key, "version": version, "answers": {"queue": "B"}}));
     assert_eq!(status, 409, "one decision is still open: {why}");
-    vega.does(json!({"op": "own", "plan": key, "item": "name", "text": "call it\noutbox, please"}));
+    vega.does(json!({"op": "own", "plan": key, "version": version, "item": "name", "text": "call it\noutbox, please"}));
     let (status, why) = vega.act(
-        json!({"op": "send", "plan": key, "answers": {"queue": "A", "name": "call it outbox, please"}}),
+        json!({"op": "send", "plan": key, "version": version, "answers": {"queue": "A", "name": "call it outbox, please"}}),
     );
     assert_eq!(status, 409, "what was shown is not what is kept: {why}");
     vega.does(
-        json!({"op": "send", "plan": key, "answers": {"queue": "B", "name": "call it outbox, please"}}),
+        json!({"op": "send", "plan": key, "version": version, "answers": {"queue": "B", "name": "call it outbox, please"}}),
     );
     let worker = scene.fleet(&["get", "task", "exporter"]);
     assert!(
@@ -276,4 +388,44 @@ fn vega_asks_fleet_nothing_while_nothing_changes() {
     let before = asked();
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert_eq!(asked(), before);
+}
+
+#[test]
+fn the_window_page_is_whole_and_takes_code_only_from_vega() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let url = vega.url();
+    let get = |route: &str| page(&url, "GET", route, "").expect("an answer");
+    let index = get("");
+    let policy = index
+        .head
+        .lines()
+        .find_map(|line| line.strip_prefix("Content-Security-Policy: "))
+        .expect("a policy");
+    assert!(policy.starts_with("default-src 'none'; script-src 'self'; style-src 'self'"));
+    let frames = policy.split("frame-src ").nth(1).expect("frames");
+    assert!(frames.starts_with("http://127.0.0.1:"), "{policy}");
+    assert!(!url.starts_with(frames.split(';').next().expect("an origin")));
+    for asset in ["style.css", "app.js"] {
+        assert!(index.body.contains(asset), "{asset}");
+        assert_eq!(get(asset).status, 200, "{asset}");
+    }
+}
+
+#[test]
+fn a_document_without_a_question_is_read_from_its_copy() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = start(&scene, |_| {});
+    vega.until("the copy", |state| {
+        !state["artifacts"][0]["copies"][0].is_null()
+    });
+    let (status, body) = vega
+        .ask("GET", "document/exporter/plan", "")
+        .expect("an answer");
+    assert_eq!(status, 200);
+    assert!(body.contains("Jobs wait in a table."), "{body}");
+    for wrong in ["document/exporter/other", "document/../plan"] {
+        assert_eq!(vega.ask("GET", wrong, "").expect("an answer").0, 404);
+    }
 }

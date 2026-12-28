@@ -37,7 +37,7 @@ pub(super) fn entries(past: Vec<Past>) -> Vec<Entry> {
             ),
         };
         if !text.trim().is_empty() {
-            log.push(Entry { who, text });
+            log.push(Entry::new(who, text));
         }
     }
     log

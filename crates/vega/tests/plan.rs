@@ -3,7 +3,8 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::json;
-use vega::plan::{self, Block, Choice, Kind, QItem, Refused, Review, State};
+use vega::markdown::{self, Block, Span};
+use vega::plan::{self, Choice, QItem, Refused, Review, State};
 
 const DOC: &str = "# Title\n\nIntro line\ncontinues here.\n\n## Queue\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```flow\nAPI -> Queue -> Worker\n```\n\n- one\n- two\n\n![chart](img/c.png)\n\n```\ncode\n```\n";
 
@@ -11,14 +12,14 @@ fn choice(key: &str, label: &str) -> Choice {
     Choice {
         key: key.to_owned(),
         label: label.to_owned(),
-        changes: String::new(),
+        then: String::new(),
     }
 }
 
 fn item(id: &str, title: &str, anchor: &str, options: &[(&str, &str)]) -> QItem {
     QItem {
         id: id.to_owned(),
-        title: title.to_owned(),
+        question: title.to_owned(),
         anchor: anchor.to_owned(),
         options: options.iter().map(|(k, l)| choice(k, l)).collect(),
         ..QItem::default()
@@ -43,7 +44,7 @@ fn state() -> State {
         artifact: "plan".to_owned(),
         revision: 2,
         question: "gate-approval-g1".to_owned(),
-        blocks: plan::parse(DOC),
+        blocks: markdown::parse(DOC).blocks,
         items: items(),
         ..State::default()
     }
@@ -54,107 +55,209 @@ fn review(draft: Option<&Path>) -> Review {
 }
 
 fn kinds(blocks: &[Block]) -> String {
-    let names: Vec<&str> = blocks.iter().map(|b| b.kind.name()).collect();
+    let shown = serde_json::to_value(blocks).expect("blocks are data");
+    let names: Vec<&str> = shown
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| block["kind"].as_str())
+        .collect();
     names.join(" ")
+}
+
+fn text(words: &str) -> Span {
+    Span::Text {
+        text: words.to_owned(),
+    }
+}
+
+fn slots<'a>(blocks: &'a [Block]) -> Vec<(usize, &'a str)> {
+    let slot = |(at, block): (usize, &'a Block)| match block {
+        Block::Decision { id } => Some((at, id.as_str())),
+        _ => None,
+    };
+    blocks.iter().enumerate().filter_map(slot).collect()
 }
 
 #[test]
 fn parse_keeps_every_kind_of_block() {
-    let blocks = plan::parse(DOC);
+    let blocks = markdown::parse(DOC).blocks;
     assert_eq!(
         kinds(&blocks),
-        "heading para heading table flow item item image code"
+        "heading para heading table flow list para code"
     );
-    assert_eq!(blocks[0].level, 1);
-    assert_eq!(blocks[1].text, "Intro line continues here.");
-    assert_eq!(blocks[2].level, 2);
-    assert_eq!(blocks[3].rows, [["A", "B"], ["1", "2"]]);
-    assert_eq!(blocks[3].text, "A | B\n1 | 2");
-    assert_eq!(blocks[4].nodes, ["API", "Queue", "Worker"]);
-    assert_eq!(blocks[7].text, "chart");
-    assert_eq!(blocks[7].src, "img/c.png");
-    assert_eq!(blocks[8].text, "code");
+    assert_eq!(blocks[1].plain(), "Intro line continues here.");
+    assert_eq!(blocks[3].plain(), "A | B\n1 | 2");
+    assert_eq!(blocks[5].plain(), "one\ntwo");
+    let picture = Span::Image {
+        alt: "chart".to_owned(),
+        src: "img/c.png".to_owned(),
+    };
+    assert_eq!(
+        blocks[6],
+        Block::Para {
+            spans: vec![picture]
+        }
+    );
+    assert_eq!(markdown::pictures(DOC), ["img/c.png"]);
+}
+
+#[test]
+fn words_keep_their_marks_and_lists_keep_their_depth() {
+    let blocks =
+        markdown::parse("**bold** `x` [a](https://a.test)\n\n3. one\n   - two\n\n     more\n")
+            .blocks;
+    assert_eq!(
+        serde_json::to_value(&blocks).expect("data"),
+        json!([
+            {"kind": "para", "spans": [
+                {"kind": "strong", "spans": [{"kind": "text", "text": "bold"}]},
+                {"kind": "text", "text": " "}, {"kind": "code", "text": "x"},
+                {"kind": "text", "text": " "},
+                {"kind": "link", "href": "https://a.test", "spans": [{"kind": "text", "text": "a"}]}]},
+            {"kind": "list", "start": 3, "items": [[
+                {"kind": "para", "spans": [{"kind": "text", "text": "one"}]},
+                {"kind": "list", "items": [[
+                    {"kind": "para", "spans": [{"kind": "text", "text": "two"}]},
+                    {"kind": "para", "spans": [{"kind": "text", "text": "more"}]}]]}]]}
+        ])
+    );
 }
 
 #[test]
 fn a_plan_written_on_windows_parses_the_same() {
-    assert_eq!(plan::parse(&DOC.replace('\n', "\r\n")), plan::parse(DOC));
+    assert_eq!(
+        markdown::parse(&DOC.replace('\n', "\r\n")),
+        markdown::parse(DOC)
+    );
 }
 
 #[test]
 fn hostile_markdown_stays_text_and_never_breaks_the_parser() {
-    let odd = [
-        "```",
-        "```flow",
-        "```flow\n->->\n",
-        "#",
-        "#######",
-        "|",
-        "||||",
-        "| --- |",
-        "![",
-        "![]()",
-        "![a](",
-        "- ",
-        "* ",
-        "\r\n\r",
-        "é|ü\n|é|\n|ü",
-        "\u{202e}# reversed",
-        "- \u{1f600}\n* \u{1f600}",
-        "\0\u{1b}[2J",
+    let deep = [
+        "> ".repeat(20_000),
+        "- ".repeat(20_000),
+        "[".repeat(20_000),
+        "*a ".repeat(20_000),
+        "| a ".repeat(4_000),
     ];
-    for markdown in odd {
-        let blocks = plan::parse(markdown);
-        let raw = serde_json::to_string(&blocks).expect("blocks are plain data");
-        let back: Vec<Block> = serde_json::from_str(&raw).expect("blocks read back");
-        assert_eq!(back, blocks, "{markdown:?}");
+    for markdown in deep {
+        let blocks = markdown::parse(&markdown).blocks;
+        serde_json::to_string(&blocks).expect("blocks are plain data");
     }
-    assert_eq!(plan::parse(&"#".repeat(4000))[0].level, 4000);
-    assert_eq!(plan::parse(&"| a ".repeat(4000))[0].rows[0].len(), 4000);
-
-    let blocks = plan::parse(
-        "<script>alert(1)</script>\n# <img src=x onerror=alert(1)>\n![x](javascript:alert(1))\n![a](b c)\n![a](b))\n| --- |\n```\n# not a heading\n| not | a table",
-    );
-    assert_eq!(kinds(&blocks), "para heading para table code");
-    assert_eq!(blocks[0].text, "<script>alert(1)</script>");
-    assert_eq!(blocks[1].text, "<img src=x onerror=alert(1)>");
-    assert_eq!(
-        blocks[2].text,
-        "![x](javascript:alert(1)) ![a](b c) ![a](b))"
-    );
-    assert!(blocks[3].rows.is_empty() && blocks[3].text.is_empty());
-    assert_eq!(blocks[4].text, "# not a heading\n| not | a table");
-    assert!(blocks.iter().all(|b| b.src.is_empty()));
-
-    let image = plan::parse("words\n![x](javascript:alert)\nmore");
-    assert_eq!(kinds(&image), "para image para");
-    assert_eq!(image[1].src, "javascript:alert");
+    let blocks = markdown::parse("<script>alert(1)</script>\n\nsee <img src=x onerror=alert(1)>");
+    assert_eq!(blocks.blocks[0].plain().trim(), "<script>alert(1)</script>");
+    assert_eq!(blocks.blocks[1].plain(), "see <img src=x onerror=alert(1)>");
 }
 
 #[test]
-fn a_question_points_at_the_part_of_the_plan_it_concerns() {
-    let r = review(None);
-    let s = r.state();
-    assert_eq!(s.items[0].block, Some(2), "the heading");
-    assert_eq!(s.items[1].block, Some(1), "the paragraph");
-}
-
-#[test]
-fn an_anchor_prefers_a_heading_and_an_unknown_one_points_nowhere() {
-    let blocks = plan::parse("Queue is mentioned first\n\n# Queue\n");
-    assert_eq!(plan::find(&blocks, "### queue  "), Some(1));
-    assert_eq!(plan::find(&blocks, "mentioned"), Some(0));
-    assert_eq!(plan::find(&blocks, "absent"), None);
-    assert_eq!(plan::find(&blocks, " # "), None);
-    let lost = Review::new(
-        State {
+fn a_link_that_is_no_web_address_loses_its_address() {
+    for href in [
+        "javascript:alert(1)",
+        "JavaScript:x",
+        "data:text/html,x",
+        "file:///etc",
+        "vbscript:x",
+    ] {
+        let blocks = markdown::parse(&format!("[words](<{href}>)")).blocks;
+        assert_eq!(
             blocks,
-            items: vec![item("i", "T", "absent", &[("A", "a")])],
-            ..State::default()
-        },
-        None,
+            [Block::Para {
+                spans: vec![text("words")]
+            }],
+            "{href}"
+        );
+    }
+    let kept = markdown::parse("[page](mock/index.html)").blocks;
+    assert!(matches!(&kept[..], [Block::Para { spans }]
+        if matches!(&spans[..], [Span::Link { href, .. }] if href == "mock/index.html")));
+}
+
+const DECIDED: &str = r#"# Export
+
+Above the limit:
+
+```decision
+{ "id": "large-exports", "question": "What happens above 50,000 rows?",
+  "options": [{ "key": "A", "label": "Refuse", "then": "Nothing to build." }, { "key": "B", "label": "A job" }],
+  "recommend": "B", "reason": "few shops" }
+```
+
+After it.
+"#;
+
+#[test]
+fn a_decision_block_is_a_decision_at_its_passage() {
+    let read = markdown::parse_plan(DECIDED);
+    assert_eq!(kinds(&read.blocks), "heading para decision para");
+    let decision = &read.decisions[0];
+    assert_eq!(decision.id, "large-exports");
+    assert_eq!(decision.question, "What happens above 50,000 rows?");
+    assert_eq!(decision.options[0].then, "Nothing to build.");
+    assert_eq!(decision.recommend, "B");
+}
+
+#[test]
+fn a_block_that_cannot_be_read_is_still_asked_and_answered_in_words() {
+    let twice = format!("{DECIDED}\n{DECIDED}");
+    let read = markdown::parse_plan(&twice);
+    let ids: Vec<&str> = read.decisions.iter().map(|d| d.id.as_str()).collect();
+    assert_eq!(ids, ["large-exports", "unreadable-2"]);
+    assert_eq!(
+        kinds(&read.blocks),
+        "heading para decision para heading para decision para"
     );
-    assert_eq!(lost.state().items[0].block, None);
+    for bad in [
+        "{ not json",
+        r#"{"question": "no id"}"#,
+        r#"{"id": "no-question"}"#,
+        r#"{"id": "two words", "question": "Q?"}"#,
+        r#"{"id": "q", "question": "Q?", "options": [{"key": "A", "label": "a"}, {"key": "A", "label": "b"}]}"#,
+    ] {
+        let read = markdown::parse_plan(&format!("```decision\n{bad}\n```\n"));
+        assert_eq!(kinds(&read.blocks), "decision", "{bad}");
+        assert_eq!(read.decisions[0].id, "unreadable-1");
+        assert!(read.decisions[0].question.ends_with(bad), "{bad}");
+        assert!(read.decisions[0].options.is_empty());
+    }
+}
+
+#[test]
+fn a_question_can_list_its_decisions() {
+    let listed = "Two things:\n\n```decisions\n[{\"id\": \"a\", \"question\": \"A, or not?\", \"anchor\": \"passage\"}, {\"id\": \"b\", \"question\": \"B?\"}]\n```\n";
+    let items = plan::decisions(listed).expect("a list");
+    assert_eq!(items[0].question, "A, or not?");
+    assert_eq!(items[0].anchor, "passage");
+    assert_eq!(items.len(), 2);
+    assert_eq!(plan::decisions("1. A: A x, B y"), None);
+    assert_eq!(plan::decisions(&listed.replace("\"b\"", "\"a\"")), None);
+}
+
+#[test]
+fn each_decision_stands_at_the_passage_it_quotes() {
+    let r = review(None);
+    let blocks = &r.state().blocks;
+    assert_eq!(slots(blocks), [(2, "ttl"), (9, "queue")]);
+    assert_eq!(blocks.len(), 10, "queue ends its section");
+}
+
+#[test]
+fn a_decision_that_quotes_nothing_known_stands_at_the_end() {
+    let items = [
+        item("lost", "T", "absent", &[]),
+        item("first", "T", "mentioned", &[]),
+        item("second", "T", "mentioned", &[]),
+    ];
+    let blocks = markdown::parse("Queue is mentioned\n\n# Queue\n").blocks;
+    let placed = plan::place(blocks, &items);
+    assert_eq!(slots(&placed), [(1, "first"), (2, "second"), (4, "lost")]);
+}
+
+#[test]
+fn a_block_of_a_decision_nobody_asks_is_not_drawn() {
+    let blocks = markdown::parse_plan(DECIDED).blocks;
+    let placed = plan::place(blocks, &[item("other", "T", "", &[])]);
+    assert_eq!(slots(&placed), [(3, "other")]);
 }
 
 #[test]
@@ -164,14 +267,13 @@ fn a_plain_text_question_still_gives_options() {
     );
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].id, "1");
-    assert_eq!(got[0].title, "Queue backend");
+    assert_eq!(got[0].question, "Queue backend");
     assert_eq!(
         got[0].options,
         [choice("A", "One table"), choice("B", "A stream log")]
     );
     assert_eq!(got[0].recommend, "A");
     assert_eq!(got[0].reason, "nothing new to operate");
-    assert_eq!(got[0].block, None);
     assert_eq!(
         got[1].options,
         [choice("A", "staged"), choice("B", "all at once")]
@@ -191,7 +293,7 @@ fn odd_plain_text_questions_are_read_like_the_reference_does() {
         [choice("A", "staged"), choice("B", "all at once")]
     );
     assert_eq!(
-        (got[1].title.as_str(), got[1].options.len()),
+        (got[1].question.as_str(), got[1].options.len()),
         ("Storage", 0)
     );
     assert_eq!(
@@ -200,7 +302,7 @@ fn odd_plain_text_questions_are_read_like_the_reference_does() {
     );
     assert_eq!(got[2].options, [choice("B", "fast")]);
     assert_eq!(
-        (got[3].title.as_str(), got[3].options.len()),
+        (got[3].question.as_str(), got[3].options.len()),
         ("Bare title", 0)
     );
     assert_eq!(got[4].options, [choice("A", "shallow")]);
@@ -237,13 +339,13 @@ fn a_draft_is_private_to_the_user() {
 fn hostile_question_items_are_cleaned_before_they_are_shown() {
     let mut hostile = vec![QItem {
         id: "a\u{1b}[2J".to_owned(),
-        title: "t\u{7}\nwo".to_owned(),
+        question: "t\u{7}\nwo".to_owned(),
         options: vec![choice("A\u{0}", "x\u{202e}y\u{7}")],
         ..QItem::default()
     }];
     plan::clean_items(&mut hostile);
     assert_eq!(hostile[0].id, "a[2J");
-    assert_eq!(hostile[0].title, "t wo");
+    assert_eq!(hostile[0].question, "t wo");
     assert_eq!(hostile[0].options, [choice("A", "xy")]);
 }
 
@@ -290,7 +392,7 @@ fn answers_on_their_way_do_not_change_until_fleet_says_what_became_of_them() {
 fn a_question_with_no_decisions_is_answered_in_plain_words() {
     let whole = QItem {
         id: plan::WHOLE_QUESTION.to_owned(),
-        title: "What now?".to_owned(),
+        question: "What now?".to_owned(),
         ..QItem::default()
     };
     let state = State {
@@ -331,17 +433,69 @@ fn a_draft_of_another_revision_or_a_torn_one_is_ignored() {
         fs::write(&draft, saved).expect("the draft is written");
         review(Some(&draft)).answers()
     };
-    let saved = |question: &str, revision: u64, key: &str| {
-        json!({"question": question, "revision": revision, "picks": {"queue": key}}).to_string()
+    let saved =
+        |version: &str, key: &str| json!({"version": version, "picks": {"queue": key}}).to_string();
+    let version = review(None).state().version.clone();
+    assert_eq!(read(&saved(&version, "A")), shown(&[("queue", "A")]));
+    assert!(read(&saved("another", "A")).is_empty());
+    assert!(read(&saved(&version, "Z")).is_empty());
+    assert!(read("{\"version\": \"").is_empty());
+}
+
+#[test]
+fn a_question_whose_options_change_is_another_version() {
+    let asked = |keep: &str, drop: &str| {
+        let text = format!("1. Old table: A {keep}, B {drop}");
+        let items = plan::items_from_text(&text);
+        let state = State {
+            items,
+            ..State::default()
+        };
+        Review::new(state, None).state().version.clone()
     };
+    assert_eq!(asked("keep it", "drop it"), asked("keep it", "drop it"));
+    assert_ne!(asked("keep it", "drop it"), asked("drop it", "keep it"));
+}
+
+#[test]
+fn what_a_question_says_around_its_decisions_is_kept() {
+    use plan::Source;
+    let list = "40 of 200 tables moved.\n\n```decisions\n[{\"id\": \"go-on\", \"question\": \"Go on?\"}]\n```\nIt can wait.";
+    let items = plan::decisions(list).expect("a list");
     assert_eq!(
-        read(&saved("gate-approval-g1", 2, "A")),
-        shown(&[("queue", "A")])
+        plan::around(list, &items, Source::List),
+        "40 of 200 tables moved.\n\nIt can wait."
     );
-    assert!(read(&saved("gate-approval-g1", 1, "A")).is_empty());
-    assert!(read(&saved("another", 2, "A")).is_empty());
-    assert!(read(&saved("gate-approval-g1", 2, "Z")).is_empty());
-    assert!(read("{\"question\": \"gate-approval-g1\", \"revi").is_empty());
+    let numbered = "It failed.\n1. Go on?: A yes, B no";
+    let items = plan::items_from_text(numbered);
+    assert_eq!(plan::around(numbered, &items, Source::Lines), "It failed.");
+    let asked = [("go-on", "Go on?"), ("old-table", "Old table?")]
+        .map(|(id, question)| item(id, question, "", &[]));
+    let steps = "Done so far:\n1. copied 40 tables\n2. deleted the old ones";
+    assert_eq!(plan::around(steps, &asked, Source::Elsewhere), steps);
+    let told = "1. copied 40 tables\n2. dropped the backup, no way back (go-on)";
+    assert_eq!(plan::around(told, &asked, Source::List), told);
+    let short = [item("backup", "Backup", "", &[])];
+    let warning = "2. dropped the backup, no way back (backup)";
+    assert_eq!(plan::around(warning, &short, Source::List), warning);
+    let warning = "2. Backup dropped, no way back (backup)";
+    assert_eq!(plan::around(warning, &short, Source::List), warning);
+    let repeated =
+        "See plan.md.\n1. Go on (go-on): A yes\n2. Old table (old-table, delete): A keep";
+    assert_eq!(
+        plan::around(repeated, &asked, Source::Elsewhere),
+        "See plan.md."
+    );
+    let broken = "```decisions\n[{\"id\": \"x\",}]\n```";
+    assert_eq!(plan::around(broken, &asked, Source::Elsewhere), broken);
+    assert_eq!(plan::around("What now?", &asked, Source::Whole), "");
+}
+
+#[test]
+fn a_decision_block_outside_a_plan_that_asks_stays_code() {
+    let read = markdown::parse(DECIDED);
+    assert_eq!(kinds(&read.blocks), "heading para code para");
+    assert!(read.decisions.is_empty());
 }
 
 #[test]
@@ -364,18 +518,14 @@ fn a_plan_reaches_the_window_as_plain_data() {
     let shown = serde_json::to_value(r.state()).expect("the plan is data");
     assert_eq!(
         shown["blocks"][0],
-        json!({"kind": "heading", "level": 1, "text": "Title"})
+        json!({"kind": "heading", "level": 1, "spans": [{"kind": "text", "text": "Title"}]})
     );
-    assert_eq!(
-        shown["blocks"][4]["nodes"],
-        json!(["API", "Queue", "Worker"])
-    );
+    assert_eq!(shown["blocks"][2], json!({"kind": "decision", "id": "ttl"}));
     assert_eq!(
         shown["items"][1],
-        json!({"id": "ttl", "title": "Lifetime", "anchor": "continues here",
-            "options": [{"key": "A", "label": "1 day"}], "block": 1})
+        json!({"id": "ttl", "question": "Lifetime", "anchor": "continues here",
+            "options": [{"key": "A", "label": "1 day"}]})
     );
-    assert_eq!(Kind::default(), Kind::Para);
 }
 
 #[test]

@@ -1,10 +1,14 @@
 use std::process::{Child, Command};
 use std::sync::mpsc::Receiver;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::json;
 
 use super::{Desk, Effect, Msg, Signal, Who, conflict};
 use crate::core::CLAUDE;
+use crate::fleet::Role;
+use crate::text::{cut, tidy_line};
 use crate::web::Refusal;
 
 const PACE: Duration = Duration::from_millis(50);
@@ -44,7 +48,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn open_own_screen(&mut self) -> Result<(), Refusal> {
+    pub(super) fn open_own_screen(&mut self, why: &str) -> Result<(), Refusal> {
         if let Some(why) = self.no_trip() {
             return Err(conflict(why));
         }
@@ -54,10 +58,25 @@ impl Desk {
             return Err(conflict("no agent runs"));
         };
         self.raw = true;
+        self.note_reason(why);
         self.log_replaced = self.log.len();
         self.signal(Signal::Working);
         self.out.push(Effect::OwnScreen { agent, options });
         Ok(())
+    }
+
+    fn note_reason(&mut self, why: &str) {
+        let why = tidy_line(why);
+        if why.is_empty() || self.cfg.role != Role::Task {
+            return;
+        }
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        let id = format!("raw-{}", since.unwrap_or_default().as_secs());
+        let text = format!("The user opened Claude's own screen: {}", cut(&why, 200));
+        self.out.push(Effect::Declare {
+            task: self.cfg.parent.clone(),
+            fact: json!({"kind": "Comment", "id": id, "text": text}),
+        });
     }
 
     pub(super) fn on_returned(&mut self, ended: Result<(), String>) {

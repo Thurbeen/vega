@@ -52,6 +52,7 @@ act() {
 	curl -fsS --max-time 30 -H "Origin: $origin" -H 'Content-Type: application/json' -d "$1" "${url}act"
 }
 shows() { window state | jq -e --arg text "$1" '[.log[].text | select(contains($text))] != []' >/dev/null; }
+brief_is_quiet() { window state | jq -e '[(.log[] | select(.who == "you")), .queued[] | .text | select(contains("You are VEGA on a scratch runtime"))] == []' >/dev/null; }
 conversation() { scratch fleet get task vega | jq -r '.status.conversation // empty'; }
 check() {
 	if eval "$2"; then
@@ -93,6 +94,11 @@ passes
 check "vega runs as the Fleet Task and reported its conversation" \
 	'until_true "[ \"\$(scratch fleet get task vega | jq -r .status.phase)\" = Briefed ] && [ -n \"\$(conversation)\" ]"'
 
+if [ "$agent" != claude ]; then
+	check "the agent answered the brief" 'until_true "shows Understood."'
+fi
+check "the brief is not shown as a message of yours" brief_is_quiet
+
 uid=$(scratch fleet get task vega | jq -r .metadata.uid)
 jq -n --arg uid "$uid" '{apiVersion:"fleet/v1alpha1",kind:"Task",metadata:{name:"probe-worker",labels:{"gateway.fleet.dev/parent":"vega","gateway.fleet.dev/parent-uid":$uid}},
 	spec:{harness:"probe",brief:"probe",workspace:[],dispatch:true}}' | scratch fleet apply -f - >/dev/null
@@ -123,5 +129,8 @@ passes
 after=$(vega_pane | cut -d' ' -f3)
 check "Fleet brought VEGA back after a kill" '[ -n "$after" ] && [ "$after" != "$before" ]'
 check "it resumed the same conversation" 'tr "\0" " " </proc/"$after"/cmdline | grep -q -- "--resume $talk"'
-check "the window has a new address and the earlier conversation" 'until_true "shows \"You are VEGA on a scratch runtime\""'
+check "the window has a new address, and the brief is still no message of yours" 'until_true "window state >/dev/null" && brief_is_quiet'
+if [ "$agent" = claude ]; then
+	check "the earlier conversation is back" 'until_true "shows \"typed in the window\""'
+fi
 echo "All checks passed on a scratch store, runtime and home under $root (removed now)."

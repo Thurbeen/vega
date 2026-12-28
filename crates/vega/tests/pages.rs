@@ -407,3 +407,30 @@ fn a_busy_fleet_does_not_put_off_a_page_that_is_whole() {
     });
     assert!(kept, "the page waited for a quiet Fleet");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_file_vega_cannot_read_is_refused_before_anything_is_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let pages = pages_of(
+        &[("site/index.html", "<h1>one</h1>"), ("site/key", "x")],
+        "site",
+    );
+    let locked = pages.worker_folder().join("site").join("key");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("the mode changes");
+    let store = pages.scene.home("pages");
+    fs::create_dir_all(&store).expect("the store");
+    let asked = pages.keep();
+    assert!(matches!(asked, Err(pages::Error::Io(_))), "{asked:?}");
+    let before = fs::metadata(&store)
+        .expect("the store")
+        .modified()
+        .expect("a time");
+    thread::sleep(Duration::from_millis(20));
+    pages.keep().expect_err("still refused");
+    let after = fs::metadata(&store)
+        .expect("the store")
+        .modified()
+        .expect("a time");
+    assert_eq!(before, after, "a refused folder was written");
+}

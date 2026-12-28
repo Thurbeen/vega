@@ -6,7 +6,7 @@ mod raw;
 mod run;
 mod terminal;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
@@ -18,12 +18,13 @@ use crate::core::{self, Agent, Programs};
 use crate::fleet::{Board, Client, Role};
 use crate::follow::{Loaded, Shown};
 use crate::home::{Home, Waiting};
+use crate::markdown::{self, Block};
 use crate::plan::{Outgoing, Review};
 use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
-pub use run::{Runner, serve};
+pub use run::{ADDRESS_FILE, Runner, serve};
 
 pub type Done = mpsc::Sender<Result<(), Refusal>>;
 
@@ -56,6 +57,31 @@ pub enum Who {
 pub struct Entry {
     pub who: Who,
     pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
+}
+
+impl Entry {
+    pub fn new(who: Who, text: String) -> Self {
+        let mut entry = Self {
+            who,
+            text,
+            blocks: Vec::new(),
+        };
+        entry.draw();
+        entry
+    }
+
+    fn draw(&mut self) {
+        if matches!(self.who, Who::Vega | Who::Arriving) {
+            self.blocks = markdown::parse(&self.text).blocks;
+        }
+    }
+
+    fn append(&mut self, more: &str) {
+        self.text.push_str(more);
+        self.draw();
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -63,6 +89,7 @@ pub struct View {
     pub log: Vec<Arc<Entry>>,
     pub rest: Value,
     pub plans: BTreeMap<String, Arc<crate::plan::State>>,
+    pub documents: BTreeMap<String, PathBuf>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -73,7 +100,10 @@ pub enum Action {
     },
     Stop {},
     Start {},
-    Raw {},
+    Raw {
+        #[serde(default)]
+        why: String,
+    },
     Decide {
         id: String,
         verdict: core::Verdict,
@@ -84,17 +114,23 @@ pub enum Action {
     },
     Pick {
         plan: String,
+        version: String,
         item: String,
         key: String,
     },
     Own {
         plan: String,
+        version: String,
         item: String,
         text: String,
     },
     Send {
         plan: String,
+        version: String,
         answers: BTreeMap<String, String>,
+    },
+    Aside {
+        ended: String,
     },
 }
 
@@ -161,6 +197,10 @@ pub enum Effect {
         outgoing: Outgoing,
         done: Done,
     },
+    Declare {
+        task: String,
+        fact: Value,
+    },
     Reply(Done, Result<(), Refusal>),
     Quit,
 }
@@ -178,6 +218,9 @@ pub struct Desk {
     artifacts: Vec<Shown>,
     fleet_error: String,
     reviews: BTreeMap<String, Review>,
+    arrived: Vec<String>,
+    aside: BTreeSet<String>,
+    commands: Vec<core::Command>,
     agent: Option<Box<dyn Agent>>,
     session: String,
     opened: String,
@@ -217,6 +260,9 @@ impl Desk {
             artifacts: Vec::new(),
             fleet_error: String::new(),
             reviews: BTreeMap::new(),
+            arrived: Vec::new(),
+            aside: BTreeSet::new(),
+            commands: Vec::new(),
             agent: None,
             opened: String::new(),
             mode: String::new(),
@@ -284,12 +330,27 @@ impl Desk {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
             Action::Start {} => self.start_again(),
-            Action::Raw {} => self.open_own_screen(),
+            Action::Raw { why } => self.open_own_screen(&why),
             Action::Decide { id, verdict } => self.decide(&id, verdict),
             Action::Answer { id, answers } => self.answer(&id, answers),
-            Action::Pick { plan, item, key } => self.pick(&plan, &item, &key),
-            Action::Own { plan, item, text } => self.own_words(&plan, &item, &text),
-            Action::Send { plan, answers } => return self.send(plan, &answers, done),
+            Action::Pick {
+                plan,
+                version,
+                item,
+                key,
+            } => self.pick((&plan, &version), &item, &key),
+            Action::Own {
+                plan,
+                version,
+                item,
+                text,
+            } => self.own_words((&plan, &version), &item, &text),
+            Action::Aside { ended } => self.set_aside(&ended),
+            Action::Send {
+                plan,
+                version,
+                answers,
+            } => return self.send(plan, &version, &answers, done),
         };
         self.out.push(Effect::Reply(done, acted));
     }
@@ -307,11 +368,14 @@ impl Desk {
         let queued: Vec<Value> = self
             .queued
             .iter()
+            .filter(|queued| !self.holds_the_brief(&queued.text))
             .map(|queued| json!({"text": queued.text}))
             .collect();
+        let told =
+            |entry: &&Arc<Entry>| entry.who != Who::You || !self.holds_the_brief(&entry.text);
         let asked: Vec<Value> = self.asked.iter().map(Asked::view).collect();
         View {
-            log: self.log.clone(),
+            log: self.log.iter().filter(told).cloned().collect(),
             rest: json!({
                 "agent": agent,
                 "name": self.agent_name(),
@@ -320,14 +384,23 @@ impl Desk {
                 "busy": self.busy,
                 "stopping": self.stopping,
                 "fleetError": self.fleet_error,
-                "workers": self.board.at_work(),
+                "workers": self.workers_view(),
+                "ended": self.ended_view(),
+                "commands": self.commands,
                 "requests": asked,
                 "queued": queued,
                 "plans": self.plans_view(),
                 "artifacts": self.artifacts,
             }),
             plans: self.plans_whole(),
+            documents: self.documents(),
         }
+    }
+
+    fn holds_the_brief(&self, text: &str) -> bool {
+        let mut words = text.split_whitespace();
+        let mut brief = self.board.brief.split_whitespace().peekable();
+        brief.peek().is_some() && brief.all(|word| words.next() == Some(word))
     }
 
     pub fn log(&self) -> &[Arc<Entry>] {
@@ -347,10 +420,7 @@ impl Desk {
     }
 
     fn say(&mut self, who: Who, text: &str) {
-        let said = Arc::new(Entry {
-            who,
-            text: clean_lines(text),
-        });
+        let said = Arc::new(Entry::new(who, clean_lines(text)));
         let arriving = self.log.last().is_some_and(|e| e.who == Who::Arriving);
         let at = self.log.len() - usize::from(arriving && !matches!(who, Who::You));
         self.log.insert(at, said);

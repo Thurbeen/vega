@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::asks::What;
 use super::{Asked, Desk, Effect, Entry, Queued, Signal, Who, conflict, past};
-use crate::core::{CLAUDE, Event, Options, Past};
+use crate::core::{CLAUDE, Command, Event, Options, Past};
 use crate::fleet::Role;
 use crate::home::Waiting;
 use crate::text::{clean, clean_lines, clean_typed, count, cut, quote};
@@ -172,12 +172,16 @@ impl Desk {
                 self.heard_at = now;
                 let text = clean_typed(&text);
                 match self.log.last_mut().filter(|e| e.who == Who::Arriving) {
-                    Some(arriving) => Arc::make_mut(arriving).text.push_str(&text),
-                    None => self.log.push(Arc::new(Entry {
-                        who: Who::Arriving,
-                        text,
-                    })),
+                    Some(arriving) => Arc::make_mut(arriving).append(&text),
+                    None => self.log.push(Arc::new(Entry::new(Who::Arriving, text))),
                 }
+            }
+            Event::Commands(commands) => {
+                let shown = commands.iter().map(|command| Command {
+                    name: clean(&command.name),
+                    about: cut(&clean(&command.about), 200),
+                });
+                self.commands = shown.collect();
             }
             Event::Mode(mode) => self.mode = clean(&mode),
             Event::Past(past) => self.on_past(past),

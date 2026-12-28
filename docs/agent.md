@@ -2,9 +2,8 @@
 
 `vega` runs VEGA as a program of its own, in place of a coding agent's screen.
 `vega serve` holds the conversation, reads Fleet and answers a window over
-HTTP on this machine. It draws nothing itself: the terminal screen of earlier
-releases is gone, and the desktop window that takes its place comes next. It is
-written in Rust, like Fleet and thurbox. It drives the coding agent you have
+HTTP on this machine: [the desktop window](#the-window) or any browser. The
+terminal screen of earlier releases is gone. It is written in Rust, like Fleet and thurbox. It drives the coding agent you have
 installed and signed in to, and holds no credentials.
 
 ```text
@@ -38,6 +37,62 @@ The conversation belongs to Claude and VEGA keeps no copy: when VEGA starts
 again, Fleet names the conversation and Claude hands back every earlier
 message and tool call.
 
+## The window
+
+`vega-window` is the desktop window, for Linux so far. Build it from a checkout:
+
+```sh
+sudo apt-get install build-essential pkg-config libwebkit2gtk-4.1-dev   # Debian 13, Ubuntu 24.04
+./window/build.sh            # names what is missing before it builds
+./window/target/release/vega-window   # the Task vega; --task NAME for another
+```
+
+On Arch the packages are `gcc`, `pkgconf` and `webkit2gtk-4.1`. Rust comes from
+[rustup](https://rustup.rs). A link to a site opens with `xdg-open`, from the
+package `xdg-utils`.
+
+It holds no logic and keeps nothing: it opens the page `vega serve` serves,
+wakes the Task through Fleet when it is paused, and follows VEGA to its new
+address after a restart.
+
+```text
+quiet      your conversation, the number of workers, one box to write in
+a question the card sits above the box; you answer it there
+a plan     it fills the window, each decision at its place in the text;
+           the top line says what is left, and one button sends all answers
+```
+
+- The question that holds up the most workers comes first: the worker that
+  asked, plus its own workers that have not ended. After that, the one that
+  reached VEGA first; Fleet's declarations carry no time. While
+  your pointer or your typing is on a card, it stays, and what arrives is a line
+  below it.
+  Fleet has no link that says one Task waits for another.
+- Plans and decisions are read as [decisions.md](decisions.md) describes, so any
+  worker, and any tool, can write them.
+- The brief Fleet starts VEGA with goes to the agent and is not shown as a
+  message of yours. After a lost session Fleet repeats it in a note of its own,
+  which the window folds into one line.
+- `/` lists the commands the agent offers. `/raw` opens
+  [Claude's own screen](#claudes-own-screen). A reason after it, as in
+  `/raw to paste a picture`, is kept in Fleet as a Comment on VEGA's Task.
+- Text you have not sent is lost when VEGA restarts. Answers you gave to a plan
+  and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
+  until the question changes.
+
+### In WSL
+
+The build steps are tested on a clean Debian 13 and a clean Ubuntu 24.04, in
+containers. The window itself is not tested in WSL yet. What it needs there:
+
+- WSLg, the part of WSL 2 that shows Linux windows: `echo $DISPLAY` prints a value.
+- Fleet, its runtime and your coding agent installed and signed in inside WSL,
+  not in Windows. The window reads VEGA's address from its home there.
+- For a link to open in the browser of Windows: `xdg-utils` on Debian 13,
+  `xdg-utils` and `wslu` on Ubuntu 24.04.
+- If the window stays blank, start it with `WEBKIT_DISABLE_DMABUF_RENDERER=1`:
+  WebKitGTK then draws without sharing memory with the graphics card.
+
 ## The window's address
 
 `vega serve` writes its address to `window-url` in VEGA's home, readable by you
@@ -49,8 +104,10 @@ action must also come from the same origin.
 | --- | --- |
 | `GET state` | the conversation, the requests of the agent, the open Questions and the Artifacts |
 | `GET events` | the same as server-sent events, on each change |
+| `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send` |
+| `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside` |
 
 Closing a window stops nothing.
 
@@ -77,8 +134,8 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   without hidden files and links: at most 512 files, 16 MB each, 64 MB in all.
 - A page runs in a sandbox: its scripts work, but it can reach only its own
   folder. It cannot fetch from a server, submit a form, read VEGA's address or
-  open another page. No header stops WebRTC, so a page in a browser that has it
-  can still send packets to a server it names.
+  open another page. No header stops WebRTC: `vega-window` turns it off, but in
+  a browser that has it a page can still send packets to a server it names.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
 
@@ -213,6 +270,17 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 FLEET_BIN=/path/to/fleet cargo nextest run --workspace
 cargo deny check
+```
+
+The window's page is TypeScript in `crates/vega/page`. Its bundle is committed,
+so `cargo build` needs no Node; CI refuses a bundle that is not fresh. The
+page's tests drive it in Chromium: `CHROME_BIN` names one that is not
+`/usr/bin/chromium`. The desktop shell is a workspace of its own, tested on a
+virtual screen:
+
+```sh
+(cd crates/vega/page && pnpm install && pnpm check && pnpm build && pnpm test)
+(cd window && cargo clippy --all-targets -- -D warnings && xvfb-run -a cargo test)
 ```
 
 `scripts/fleet-task-proof.sh` proves the program as the Task end to end, on a

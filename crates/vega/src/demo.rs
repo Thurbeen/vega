@@ -61,9 +61,9 @@ pub fn question() -> Value {
     let item = |id: &str, title: &str, anchor: &str, reason: &str, options: [[&str; 3]; 2]| {
         let options: Vec<Value> = options
             .iter()
-            .map(|[key, label, changes]| json!({"key": key, "label": label, "changes": changes}))
+            .map(|[key, label, then]| json!({"key": key, "label": label, "then": then}))
             .collect();
-        json!({"id": id, "title": title, "anchor": anchor, "recommend": "A", "reason": reason, "options": options})
+        json!({"id": id, "question": title, "anchor": anchor, "recommend": "A", "reason": reason, "options": options})
     };
     json!({"kind": "Question", "id": QUESTION,
     "text": "1. Queue backend: A Postgres table, B Redis Streams. Recommend A: nothing new to operate.\n\

@@ -7,6 +7,7 @@ pub mod fleet;
 pub mod follow;
 pub mod home;
 pub mod inbox;
+pub mod markdown;
 pub mod pages;
 pub mod paths;
 pub mod plan;

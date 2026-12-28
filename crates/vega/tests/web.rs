@@ -9,7 +9,7 @@ use vega::web::{self, Act, Hub, Limits, Refusal, Window};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const JSON: (&str, &str) = ("Content-Type", "application/json");
-const PICK: &str = r#"{"op":"pick","plan":"p","item":"i","key":"A"}"#;
+const PICK: &str = r#"{"op":"pick","plan":"p","version":"v","item":"i","key":"A"}"#;
 
 type Headers<'a> = Vec<(&'a str, &'a str)>;
 
@@ -35,10 +35,7 @@ impl Reply {
 }
 
 fn said(who: Who, text: &str) -> Arc<Entry> {
-    Arc::new(Entry {
-        who,
-        text: text.to_owned(),
-    })
+    Arc::new(Entry::new(who, text.to_owned()))
 }
 
 fn showing(log: Vec<Arc<Entry>>, busy: bool) -> View {
@@ -481,7 +478,7 @@ fn a_refused_request_changes_nothing() {
     );
     s.ask("GET", &format!("{act}?op=pick&item=i&key=A"), &[], "");
     assert_eq!(
-        s.act(r#"{"op":"pick","plan":"p","item":"i","key":"Z"}"#)
+        s.act(r#"{"op":"pick","plan":"p","version":"v","item":"i","key":"Z"}"#)
             .status,
         409
     );

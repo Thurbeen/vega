@@ -1,0 +1,134 @@
+export type Span =
+  | { kind: "text" | "code"; text: string }
+  | { kind: "strong" | "em" | "struck"; spans: Span[] }
+  | { kind: "link"; href: string; spans: Span[] }
+  | { kind: "image"; alt: string; src: string }
+  | { kind: "break" };
+
+export type Block =
+  | { kind: "heading"; level: number; spans: Span[] }
+  | { kind: "para"; spans: Span[] }
+  | { kind: "list"; start?: number; items: Block[][] }
+  | { kind: "quote"; blocks: Block[] }
+  | { kind: "code"; lang: string; text: string }
+  | { kind: "table"; rows: Span[][][] }
+  | { kind: "flow"; nodes: string[] }
+  | { kind: "rule" }
+  | { kind: "decision"; id: string };
+
+export interface Entry {
+  who: "you" | "answer" | "vega" | "tools" | "arriving" | "note" | "error";
+  text: string;
+  blocks?: Block[];
+}
+
+export interface Option {
+  key: string;
+  label: string;
+  then?: string;
+}
+
+export interface Decision {
+  id: string;
+  question: string;
+  options: Option[];
+  recommend?: string;
+  reason?: string;
+}
+
+export interface Plan {
+  key: string;
+  version: string;
+  task: string;
+  repository: string;
+  holds: number;
+  title: string;
+  intro: string;
+  artifact: string;
+  revision: number;
+  items: Decision[];
+  picks: Record<string, string>;
+  own: Record<string, string>;
+  sending: boolean;
+  changing: boolean;
+}
+
+export interface Ended {
+  key: string;
+  task: string;
+  repository: string;
+  outcome: string;
+  summary: string;
+  holds: number;
+}
+
+export interface Copy {
+  revision: number;
+  summary: string;
+  url: string;
+  markdown: boolean;
+}
+
+export interface Artifact {
+  task: string;
+  id: string;
+  title: string;
+  path: string;
+  revision: number;
+  summary: string;
+  links: string[];
+  copies: Copy[];
+  missing?: string;
+}
+
+export interface Permission {
+  id: string;
+  kind: "permission";
+  tool: string;
+  detail: string;
+  always: string | null;
+}
+
+export interface Ask {
+  header: string;
+  question: string;
+  several: boolean;
+  options: { label: string; name: string; recommended: boolean; description: string }[];
+}
+
+export interface AgentQuestion {
+  id: string;
+  kind: "question";
+  asks: Ask[];
+}
+
+export interface Worker {
+  name: string;
+  repository: string;
+  state: string;
+  merges: string;
+}
+
+export interface State {
+  log: Entry[];
+  agent: "starting" | "ready" | "down" | "raw";
+  name: string;
+  task: string;
+  busy: boolean;
+  stopping: boolean;
+  fleetError: string;
+  workers: Worker[];
+  ended: Ended[];
+  commands: { name: string; about: string }[];
+  requests: (Permission | AgentQuestion)[];
+  queued: { text: string }[];
+  plans: Plan[];
+  artifacts: Artifact[];
+}
+
+export type Change = State & { from: number };
+
+export type Open =
+  | { what: "nothing" }
+  | { what: "plan"; key: string }
+  | { what: "artifact"; task: string; id: string };

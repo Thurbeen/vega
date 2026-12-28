@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::{Scene, bare_scene, worker};
-use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Verdict};
+use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Past, Verdict};
 use vega::desk::{Action, Config, Desk, Effect, Msg, Signal, Who};
-use vega::fleet::{Board, Role};
+use vega::fleet::{Board, Role, Task};
 use vega::follow::{Loaded, Opened};
 use vega::home::Home;
-use vega::plan::{self, QItem, State};
+use vega::markdown;
+use vega::plan::{QItem, State};
 use vega::web::Refusal;
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -440,6 +441,45 @@ fn what_fleet_types_into_the_terminal_is_proven_word_for_word() {
 }
 
 #[test]
+fn the_brief_of_vegas_own_task_reaches_the_agent_and_stays_out_of_the_conversation() {
+    let scene = bare_scene();
+    let brief = "You are VEGA.\n\nRead AGENTS.md.";
+    let given = format!("{brief}\n\n--- Amendment, generation 2\nSpeak plainly.");
+    let board = || {
+        let own = json!({"metadata": {"name": "vega"}, "spec": {"brief": brief}});
+        let own: Task = serde_json::from_value(own).expect("a Task");
+        let board = Board::build(&[own], "vega");
+        Msg::Board(Ok(Loaded {
+            board,
+            ..Loaded::default()
+        }))
+    };
+    let mut desk = task_desk(&scene);
+    desk.update(Msg::Typed(given.clone()));
+    desk.update(board());
+    assert_eq!(desk.view().rest["queued"], json!([]));
+    let (mut desk, agent, _) = attached(desk);
+    assert!(agent.sent()[0].ends_with(&given));
+    desk.update(done());
+    say(&mut desk, "You are VEGA?");
+    let mine = |desk: &Desk| -> Vec<String> {
+        let log = desk.view().log;
+        let mine = log.iter().filter(|entry| entry.who == Who::You);
+        mine.map(|entry| entry.text.clone()).collect()
+    };
+    assert_eq!(mine(&desk), ["You are VEGA?"]);
+
+    let mut again = desk_as(&scene, Role::Task, |config| {
+        config.resume = "earlier".to_owned();
+    });
+    again.start();
+    again.update(board());
+    let past = [given, "hello".to_owned()].map(Past::Typed);
+    again.update(Msg::Agent(Event::Past(past.into())));
+    assert_eq!(mine(&again), ["hello"]);
+}
+
+#[test]
 fn a_vega_outside_its_task_reads_no_message_of_it_and_tells_fleet_nothing() {
     let scene = bare_scene();
     let desk = task_desk(&scene);
@@ -710,7 +750,7 @@ fn the_raw_agent_opens_only_between_turns() {
         config.agent = "claude".to_owned();
     }));
     say(&mut desk, "hello");
-    act(&mut desk, Action::Raw {}).expect_err("a turn runs");
+    act(&mut desk, Action::Raw { why: String::new() }).expect_err("a turn runs");
 }
 
 fn a_plan(revision: u64) -> Msg {
@@ -720,7 +760,7 @@ fn a_plan(revision: u64) -> Msg {
     };
     let item = |id: &str| QItem {
         id: id.to_owned(),
-        title: format!("About {id}"),
+        question: format!("About {id}"),
         options: vec![option("A"), option("B")],
         ..QItem::default()
     };
@@ -735,27 +775,40 @@ fn a_plan(revision: u64) -> Msg {
                 title: "Export plan".to_owned(),
                 artifact: "plan".to_owned(),
                 revision,
-                blocks: plan::parse("# Export plan\n"),
+                blocks: markdown::parse("# Export plan\n").blocks,
                 items: vec![item("queue"), item("name")],
+                ..State::default()
             },
         }],
     }))
 }
 
+fn shown_version(desk: &Desk) -> String {
+    let view = desk.view().rest;
+    let version = view["plans"][0]["version"].as_str().unwrap_or_default();
+    version.to_owned()
+}
+
 fn pick(desk: &mut Desk, item: &str, key: &str) -> Answered {
-    let (plan, item, key) = ("k".to_owned(), item.to_owned(), key.to_owned());
-    act(desk, Action::Pick { plan, item, key })
+    let action = Action::Pick {
+        plan: "k".to_owned(),
+        version: shown_version(desk),
+        item: item.to_owned(),
+        key: key.to_owned(),
+    };
+    act(desk, action)
 }
 
 fn send(desk: &mut Desk, shown: &[(&str, &str)]) -> (Vec<Effect>, Receiver<Answered>) {
     let owned = |(k, v): &(&str, &str)| ((*k).to_owned(), (*v).to_owned());
     let answers: BTreeMap<String, String> = shown.iter().map(owned).collect();
     let (tx, waits) = mpsc::channel();
-    let plan = "k".to_owned();
-    (
-        desk.update(Msg::Act(Action::Send { plan, answers }, tx)),
-        waits,
-    )
+    let action = Action::Send {
+        plan: "k".to_owned(),
+        version: shown_version(desk),
+        answers,
+    };
+    (desk.update(Msg::Act(action, tx)), waits)
 }
 
 #[test]
@@ -806,6 +859,29 @@ fn a_plan_is_sent_once_and_closes_only_when_fleet_took_the_answers() {
 }
 
 #[test]
+fn after_a_failed_send_the_question_asked_meanwhile_takes_over() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    desk.update(a_plan(1));
+    pick(&mut desk, "queue", "A").expect("offered");
+    pick(&mut desk, "name", "B").expect("offered");
+    let whole = [("queue", "A"), ("name", "B")];
+    let (_effects, _waits) = send(&mut desk, &whole);
+    desk.update(a_plan(2));
+    assert_eq!(desk.view().rest["plans"][0]["revision"], 1);
+    let (done, _answer) = mpsc::channel();
+    desk.update(Msg::Sent {
+        plan: "k".to_owned(),
+        error: Some("fleet is away".to_owned()),
+        done,
+    });
+    let now = &desk.view().rest["plans"][0];
+    assert_eq!((&now["revision"], &now["picks"]), (&json!(2), &json!({})));
+    let (effects, _waits) = send(&mut desk, &whole);
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Send { .. })));
+}
+
+#[test]
 fn an_answer_given_outside_closes_the_plan_and_a_new_revision_asks_again() {
     let scene = bare_scene();
     let mut desk = scratch_desk(&scene);
@@ -833,10 +909,129 @@ fn a_fleet_that_does_not_answer_is_named_and_what_was_read_stays() {
     assert_eq!(
         (
             &view.rest["fleetError"],
-            &view.rest["workers"],
+            &view.rest["workers"][0]["name"],
             view.plans.len()
         ),
-        (&json!("fleet is away"), &json!(1), 1)
+        (&json!("fleet is away"), &json!("exporter"), 1)
+    );
+}
+
+fn board(workers: &[Task], asking: &[&str]) -> Msg {
+    let open = |task: &&str| Opened {
+        key: format!("k-{task}"),
+        state: State {
+            task: (*task).to_owned(),
+            question: "gate".to_owned(),
+            items: vec![QItem {
+                id: "x".to_owned(),
+                question: "X?".to_owned(),
+                ..QItem::default()
+            }],
+            ..State::default()
+        },
+    };
+    Msg::Board(Ok(Loaded {
+        board: Board::build(workers, "vega"),
+        artifacts: Vec::new(),
+        plans: asking.iter().map(open).collect(),
+    }))
+}
+
+fn under(parent: &str, name: &str) -> Task {
+    let mut task = worker(name, json!({}));
+    task.metadata
+        .labels
+        .insert("gateway.fleet.dev/parent".to_owned(), parent.to_owned());
+    task
+}
+
+fn waiting(desk: &Desk) -> Vec<(String, u64)> {
+    let plans = desk.view().rest["plans"].clone();
+    let plans = plans.as_array().cloned().unwrap_or_default();
+    let shown = |plan: &Value| {
+        let task = plan["task"].as_str().unwrap_or_default().to_owned();
+        (task, plan["holds"].as_u64().unwrap_or_default())
+    };
+    plans.iter().map(shown).collect()
+}
+
+#[test]
+fn what_holds_up_most_comes_first_then_what_came_first() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let alone = [worker("alone", json!({}))];
+    desk.update(board(&alone, &["alone"]));
+    let all = [
+        worker("alone", json!({})),
+        worker("another", json!({})),
+        worker("lead", json!({})),
+        under("lead", "helper"),
+        under("helper", "helpers-helper"),
+    ];
+    desk.update(board(&all, &["another", "alone", "lead"]));
+    let expected = [("lead", 3), ("alone", 1), ("another", 1)];
+    assert_eq!(waiting(&desk), expected.map(|(t, n)| (t.to_owned(), n)));
+}
+
+#[test]
+fn a_worker_that_ended_badly_waits_until_the_user_sets_it_aside() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let ended = |generation: u64| {
+        let result = json!({"outcome": "stuck", "summary": "No token.", "generation": generation});
+        board(&[worker("docs", json!({"result": result}))], &[])
+    };
+    desk.update(ended(1));
+    let shown = desk.view().rest["ended"][0].clone();
+    assert_eq!(shown["summary"], "No token.");
+    let aside = |key: &Value| Action::Aside {
+        ended: key.as_str().unwrap_or_default().to_owned(),
+    };
+    act(&mut desk, aside(&shown["key"])).expect("set aside");
+    assert_eq!(desk.view().rest["ended"], json!([]));
+    desk.update(ended(2));
+    assert_eq!(desk.view().rest["ended"][0]["task"], "docs");
+    assert!(act(&mut desk, aside(&shown["key"])).is_err());
+}
+
+#[test]
+fn an_answer_reaches_the_window_formatted_while_it_arrives() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "hello");
+    desk.update(Msg::Agent(Event::Text("**bo".to_owned())));
+    desk.update(Msg::Agent(Event::Text("ld**".to_owned())));
+    let last = desk.log().last().expect("an answer").clone();
+    assert_eq!(last.who, Who::Arriving);
+    assert_eq!(
+        serde_json::to_value(&last.blocks).expect("data"),
+        json!([{"kind": "para", "spans": [
+            {"kind": "strong", "spans": [{"kind": "text", "text": "bold"}]}]}])
+    );
+}
+
+#[test]
+fn why_claudes_screen_was_opened_is_kept_in_fleet() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(desk_as(&scene, Role::Task, |config| {
+        config.agent = "claude".to_owned();
+    }));
+    desk.update(Msg::Agent(Event::Mode("auto".to_owned())));
+    say(&mut desk, "hello");
+    desk.update(done());
+    let (tx, _waits) = mpsc::channel();
+    let why = "to paste\na picture".to_owned();
+    let effects = desk.update(Msg::Act(Action::Raw { why }, tx));
+    let declared = effects.iter().find_map(|effect| match effect {
+        Effect::Declare { task, fact } => Some((task.as_str(), fact)),
+        _ => None,
+    });
+    let (task, fact) = declared.expect("a fact for Fleet");
+    assert_eq!((task, &fact["kind"]), ("vega", &json!("Comment")));
+    let text = fact["text"].as_str().expect("a text");
+    assert_eq!(
+        text,
+        "The user opened Claude's own screen: to paste a picture"
     );
 }
 
@@ -856,7 +1051,8 @@ fn the_raw_agent_waits_for_answers_on_their_way_to_fleet() {
     let Some(Effect::Send { done, .. }) = effects.pop() else {
         panic!("nothing goes to Fleet: {effects:?}");
     };
-    let refused = act(&mut desk, Action::Raw {}).expect_err("the answers are on their way");
+    let refused = act(&mut desk, Action::Raw { why: String::new() })
+        .expect_err("the answers are on their way");
     assert!(
         format!("{refused:?}").contains("on their way"),
         "{refused:?}"
@@ -866,7 +1062,7 @@ fn the_raw_agent_waits_for_answers_on_their_way_to_fleet() {
         error: None,
         done,
     });
-    act(&mut desk, Action::Raw {}).expect("Claude's own screen opens");
+    act(&mut desk, Action::Raw { why: String::new() }).expect("Claude's own screen opens");
     desk.update(a_plan(2));
     let (effects, waits) = send(&mut desk, &[]);
     let refused = reply_in(&effects, &waits)

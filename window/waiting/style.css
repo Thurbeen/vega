@@ -1,0 +1,5 @@
+:root { color-scheme: light dark; --bg: #f7f2ec; --text: #1f1614; --muted: #5f514c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #160a0b; --text: #f5e6e0; --muted: #b9a39c; } }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 24px; background: var(--bg); color: var(--text); font: 14.5px/1.6 system-ui, "Noto Sans", sans-serif; text-align: center; }
+h1 { font-size: 17px; margin: 0; }
+p { margin: 0; max-width: 60ch; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
