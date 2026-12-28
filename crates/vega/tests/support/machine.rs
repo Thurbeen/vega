@@ -110,6 +110,13 @@ cat >"$HOME/.local/bin/claude" <<'AGENT'
 case $* in
 --version) echo "2.1.358 (Claude Code)" ;;
 "auth status") [ -f "$HOME/signed-in" ] ;;
+"auth login")
+	echo "$*" >>"$HOME/login-ran"
+	echo "Paste this code: MARKED-FAKE-CODE"
+	echo "https://claude.example/?code=MARKED-FAKE-CODE" >&2
+	while [ ! -f "$HOME/browser-is-done" ]; do sleep 0.1; done
+	touch "$HOME/signed-in"
+	;;
 esac
 AGENT
 chmod +x "$HOME/.local/bin/claude"
