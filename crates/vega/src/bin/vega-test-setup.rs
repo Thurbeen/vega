@@ -20,7 +20,10 @@ fn main() -> ExitCode {
         installer: named("TEST_INSTALLER").into(),
     };
     match vega::cli::run_with(&args, &supplies) {
-        Ok(_) => ExitCode::SUCCESS,
+        Ok(said) => {
+            println!("{said}");
+            ExitCode::SUCCESS
+        }
         Err(why) => {
             eprintln!("{why}");
             ExitCode::from(2)

@@ -12,6 +12,8 @@ use crate::supplies::Supplies;
 use crate::text::count;
 use crate::{demo, inbox, paths, version};
 
+const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
+const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
 const USAGE: &str = "Commands: serve, setup, where, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
@@ -213,6 +215,7 @@ fn with_home_programs(args: &[String]) -> Result<(), String> {
     let why = std::process::Command::new(program)
         .args(args)
         .env("PATH", path)
+        .env(HOME_PROGRAMS_ADDED, "yes")
         .exec();
     Err(why.to_string())
 }
@@ -231,11 +234,13 @@ fn set_up(
     with_home_programs(args)?;
     let named = paths::fleet_config(&env, cfg!(windows))
         .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
+    let (client, home) = (client()?, home(task)?);
+    let address = home.dir.join(desk::ADDRESS_FILE);
     let setup = Setup {
-        client: &client()?,
+        client: &client,
         parent: task,
         guessed: named.guessed,
-        programs: programs(&home(task)?),
+        programs: programs(&home),
         supplies,
         json: asked.json,
     };
@@ -247,5 +252,29 @@ fn set_up(
     } else {
         Mode::List
     };
-    setup.run(mode, &mut stdin.lock(), &mut stdout.lock())
+    let ended = setup.run(mode, &mut stdin.lock(), &mut stdout.lock());
+    if asked.json {
+        return ended;
+    }
+    let in_reach = env(HOME_PROGRAMS_ADDED).is_none();
+    let with_reach = |said: String| {
+        if in_reach {
+            said
+        } else {
+            format!("{said}\n{FIND_HOME_PROGRAMS}")
+        }
+    };
+    ended
+        .map(|said| {
+            let fleet = if client.fake() || client.manager_held() {
+                ""
+            } else {
+                "\nFleet is not running, and VEGA runs in it. Start it with: fleet up"
+            };
+            with_reach(format!(
+                "{said}{fleet}\nWhile VEGA runs, the address of its window is in {}",
+                address.display()
+            ))
+        })
+        .map_err(with_reach)
 }

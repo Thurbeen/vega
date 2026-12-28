@@ -16,7 +16,7 @@ const THURSTACK_SETUP: &str = "c77736e32292a66ae665b86ef9da0ab4252e906b226d56387
 const NODE_THAT_NEEDS_NO_SYSTEM_LIBRARY: &str = "24.24.0";
 const LIBRARY_THIS_NODE_RUNS_WITHOUT: &str = "libatomic";
 const CONFIG_LEFT_ALONE: &str = "--edit-config";
-const BETWEEN_FAILURES: &str = "; ";
+const BETWEEN_FAILURES: &str = "\n";
 const FILES_OF_THE_INSTALLER: [&str; 2] = ["tasks/vega.json", "crates/vega/harness/vega.toml"];
 const PACMAN_LISTS: &str = "/var/lib/pacman/sync/core.db";
 const INSTALLER_SAYS: &str = "install.sh: ";
@@ -179,7 +179,7 @@ pub fn left_to_say(failures: &str, node_runs: bool) -> Option<String> {
         .filter(|failure| !failure.contains(CONFIG_LEFT_ALONE))
         .filter(|failure| !(node_runs && failure.contains(LIBRARY_THIS_NODE_RUNS_WITHOUT)))
         .collect();
-    (!left.is_empty()).then(|| left.join(BETWEEN_FAILURES))
+    (!left.is_empty()).then(|| left.join("; "))
 }
 
 struct Answers(toml::Table);
@@ -221,7 +221,7 @@ impl Script {
             .arg(file.path())
             .arg(&self.url);
         finish(&mut curl, DOWNLOAD_WAIT)
-            .map_err(|_| format!("{} could not be downloaded", self.url))?;
+            .map_err(|why| format!("{} could not be downloaded: {why}", self.url))?;
         if let Some(wanted) = &self.sha256 {
             let bytes = std::fs::read(file.path()).map_err(|why| why.to_string())?;
             let found: String = Sha256::digest(bytes)
@@ -278,10 +278,11 @@ fn last_words(mut file: std::fs::File) -> Option<String> {
         .rfind(INSTALLER_SAYS)
         .map(|at| &said[at..])
         .or_else(|| said.lines().map(str::trim).rfind(|line| !line.is_empty()));
-    let words = if failed.is_empty() {
-        last?.split_whitespace().collect::<Vec<_>>().join(" ")
+    let one_line = |said: &str| clean(&said.split_whitespace().collect::<Vec<_>>().join(" "));
+    Some(if failed.is_empty() {
+        one_line(last?)
     } else {
+        let failed: Vec<String> = failed.into_iter().map(one_line).collect();
         failed.join(BETWEEN_FAILURES)
-    };
-    Some(clean(&words))
+    })
 }

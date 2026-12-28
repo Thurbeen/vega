@@ -392,13 +392,34 @@ fn node_without_npm_asks_for_npm_and_does_not_run_in_circles() {
 #[test]
 fn a_fleet_that_is_too_old_is_the_persons_to_update() {
     let machine = Machine::new();
-    tools_of_a_person(&machine, &[("fleet", "echo fleet 3.20.0")]);
+    tools_of_a_person(&machine, &[("fleet", "echo fleet 3.37.1")]);
     let ran = machine.setup(&["--yes", "--json"]);
     let fleet = ran.part("fleet");
     assert_eq!(fleet["state"], "missing", "{}", ran.said);
     assert_eq!(fleet["by"], "you");
-    assert!(ran.said.contains("3.31.12"), "{}", ran.said);
+    assert!(ran.said.contains("3.38.0"), "{}", ran.said);
     assert_eq!(machine.times("thurstack-ran"), 0);
+}
+
+#[test]
+fn a_fleet_from_a_later_major_version_is_not_vegas_to_replace() {
+    let machine = Machine::new();
+    tools_of_a_person(&machine, &[("fleet", "echo fleet 4.0.0")]);
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.part("fleet")["state"], "missing", "{}", ran.said);
+    assert_eq!(ran.part("fleet")["by"], "you");
+    assert_eq!(machine.times("thurstack-ran"), 0);
+}
+
+#[test]
+fn a_shell_that_misses_the_home_programs_is_told_how_to_find_them() {
+    let machine = Machine::new();
+    fs::write(machine.home().join("signed-in"), "").expect("the sign-in");
+    let ran = machine.setup(&["--yes"]);
+    let line = "export PATH=\"$HOME/.local/bin:$PATH\"";
+    assert!(ran.said.contains(line), "{}", ran.said);
+    assert!(ran.said.contains("window-url"), "{}", ran.said);
+    assert!(ran.said.contains("Fleet is not running"), "{}", ran.said);
 }
 
 #[test]
@@ -542,17 +563,30 @@ fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
         .output()
         .expect("fleet runs");
     assert!(made.status.success());
+    let config = machine.home().join(".config/fleet/config.toml");
+    let before = fs::read_to_string(&config).expect("the config");
+    let listed = machine.setup(&["--json"]);
+    let told = listed.part("vega")["command"].to_string();
+    assert!(told.contains("[forge.hosts]"), "{told}");
     let command = |ran: &Ran| ran.part("plugin")["command"].to_string();
     for _ in 0..2 {
         let ran = machine.setup(&["--yes", "--json"]);
         let plugin = ran.part("plugin");
         assert_eq!(plugin["state"], "missing", "{}", ran.said);
         assert_eq!(plugin["needed"], false);
-        assert!(!ran.said.contains("--edit-config"), "{}", ran.said);
+        let partly = ran.events.iter().find(|event| !event["but"].is_null());
+        assert_eq!(partly, None, "{}", ran.said);
         assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
         assert!(command(&ran).contains("npx skills add"), "{plugin}");
     }
-    let config = machine.home().join(".config/fleet/config.toml");
+    let after = fs::read_to_string(&config).expect("the config");
+    let added = after
+        .strip_prefix(&before)
+        .expect("what was there stays as it was");
+    assert_eq!(
+        added,
+        "\n[forge.hosts]\n\"github.com\" = { kind = \"github\", cli = \"gh\" }\n"
+    );
     for script in [
         ".agents/skills/setup/scripts/setup.sh",
         ".local/share/thurstack/checkout/skills/setup/scripts/setup.sh",

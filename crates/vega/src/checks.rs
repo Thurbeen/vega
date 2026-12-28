@@ -20,7 +20,7 @@ const INSTALL_FLEET: &str = if cfg!(windows) {
     "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only (run it yourself)"
 };
 const THURSTACK_SETUP: &str = "thurstack's setup script. It puts Fleet, jq, Node, gh, thurview and the skills into your home folder, adds thurstack to Fleet's config, and with a new Fleet starts it as your user service";
-const FLEET_FROM: Version = Version(3, 31, 12);
+const FLEET_FROM: Version = Version(3, 38, 0);
 const MANAGED: bool = cfg!(target_os = "linux");
 const SYSTEM: [&str; 3] = ["curl", "git", "tmux"];
 const SKILLS: [&str; 2] = ["thurstack", "fleet-worker"];
@@ -169,7 +169,7 @@ fn plugin(config: &Path) -> Check {
         if ok {
             "Fleet runs thurstack's plugin".to_owned()
         } else {
-            "thurstack's playbooks run as a plugin of Fleet. Your Fleet config does not name it, and VEGA does not change a config you have.".to_owned()
+            "thurstack's playbooks run as a plugin of Fleet. Your Fleet config does not name it, and VEGA leaves adding it to you.".to_owned()
         },
         &supplies::thurstack_setup(),
     );
@@ -267,6 +267,8 @@ pub fn look(
                 "VEGA needs Fleet {FLEET_FROM} or newer. {} is installed, and updating it is yours to do: your workers run on it.",
                 fleet.detail
             );
+        } else if number.is_some() && !fleet.ok {
+            fleet.detail = format!("VEGA works with Fleet 3. {} is installed.", fleet.detail);
         } else if !fleet.ok {
             fleet.can_fix = true;
             fleet.command = THURSTACK_SETUP.to_owned();
@@ -414,15 +416,24 @@ pub fn look(
         "VEGA is itself one Task in Fleet. This store has none yet.".to_owned(),
         "",
     );
-    vega.command = format!("fleet apply the Task {} in this store", clean(parent));
+    let installs = managed && supplies.has_installer();
+    vega.command = if installs {
+        format!(
+            "VEGA's installer, for the Task {}. It adds [forge.hosts] to Fleet's config when that names no forge",
+            clean(parent)
+        )
+    } else {
+        format!("fleet apply the Task {} in this store", clean(parent))
+    };
     if let Ok(tasks) = &tasks {
-        vega.can_fix = scratch || (managed && supplies.has_installer());
-        if vega.can_fix && !scratch {
-            vega.command = format!("VEGA's installer, for the Task {}", clean(parent));
-        } else if managed {
-            vega.command = "the whole release archive of VEGA, unpacked in a folder of its own (this program is without its files)".to_owned();
-        } else if !scratch {
-            vega.command = "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)".to_owned();
+        vega.can_fix = scratch || installs;
+        if !vega.can_fix {
+            vega.command = if managed {
+                "./install.sh --harness vega in a checkout of VEGA, or this setup from the whole release archive, unpacked in a folder of its own (this program is without its files)"
+            } else {
+                "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)"
+            }
+            .to_owned();
         }
         if tasks.iter().any(|task| task.name() == parent) {
             vega.ok = true;
@@ -447,7 +458,7 @@ fn adapter(programs: &Programs, claude: &Path) -> Check {
         "Its adapter",
         false,
         String::new(),
-        &format!("npm install {} into VEGA's own folder", CLAUDE.wanted()),
+        &format!("npm ci of {} in VEGA's own folder", CLAUDE.wanted()),
     );
     let node = programs
         .find("node")
@@ -461,8 +472,7 @@ fn adapter(programs: &Programs, claude: &Path) -> Check {
             "VEGA talks to Claude through an adapter that runs on Node {} or newer. {has}.",
             NODE.0
         );
-        found.command =
-            "Node's own installer (run it yourself: VEGA does not install Node)".to_owned();
+        found.command = "Node's own installer (run it yourself)".to_owned();
         return found;
     }
     let runs = Version::of(&mut Command::new(claude));
