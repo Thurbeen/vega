@@ -1,9 +1,19 @@
 use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
 
+use serde_json::{Value, json};
+
 use crate::checks::{self, Check, Gap};
 use crate::core::Programs;
 use crate::fleet::Client;
+use crate::supplies::Supplies;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    List,
+    Ask,
+    Yes,
+}
 
 #[derive(Debug)]
 pub struct Setup<'a> {
@@ -11,71 +21,145 @@ pub struct Setup<'a> {
     pub parent: &'a str,
     pub guessed: bool,
     pub programs: Programs,
+    pub supplies: &'a Supplies,
+    pub json: bool,
+}
+
+fn listed(check: &Check) -> Value {
+    json!({
+        "part": check.gap,
+        "title": check.title,
+        "state": if check.ok { "ok" } else { "missing" },
+        "detail": check.detail,
+        "command": check.command,
+        "by": if check.can_fix { "vega" } else { "you" },
+        "needed": check.needed,
+    })
+}
+
+fn parts(found: &[Check]) -> Value {
+    json!({"event": "parts", "parts": found.iter().map(listed).collect::<Vec<_>>()})
 }
 
 impl Setup<'_> {
     fn look(&self) -> Vec<Check> {
-        checks::look(self.client, self.parent, self.guessed, &self.programs).checks
+        checks::look(
+            self.client,
+            self.parent,
+            self.guessed,
+            &self.programs,
+            self.supplies,
+        )
+        .checks
+    }
+
+    fn fix(&self, gap: Gap) -> Result<Vec<Check>, (Vec<Check>, String)> {
+        let ran = checks::fix(
+            self.client,
+            self.parent,
+            gap,
+            self.guessed,
+            "claude",
+            &self.programs,
+            self.supplies,
+        );
+        let found = self.look();
+        match (found.iter().any(|check| check.gap == gap && check.ok), ran) {
+            (true, _) => Ok(found),
+            (false, Err(why)) => Err((found, why)),
+            (false, Ok(())) => Err((found, "it ran, and the part is still missing".to_owned())),
+        }
     }
 
     pub fn run(
         &self,
-        asks: bool,
+        mode: Mode,
         answers: &mut impl BufRead,
         out: &mut impl Write,
     ) -> Result<String, String> {
         let written = |why: std::io::Error| why.to_string();
+        let mut say = |event: Value, text: String| {
+            if self.json {
+                writeln!(out, "{event}")
+            } else {
+                write!(out, "{text}")
+            }
+            .and_then(|()| out.flush())
+            .map_err(written)
+        };
         let mut refused: BTreeSet<Gap> = BTreeSet::new();
         let mut found = self.look();
-        for check in &found {
-            let mark = if check.ok { "ok     " } else { "missing" };
-            writeln!(out, "{mark}  {}: {}", check.title, check.detail).map_err(written)?;
-        }
-        loop {
-            let fixable = |check: &&Check| {
-                asks && !check.ok && check.can_fix && !refused.contains(&check.gap)
-            };
+        let lines: String = found
+            .iter()
+            .map(|check| {
+                let mark = if check.ok { "ok     " } else { "missing" };
+                format!("{mark}  {}: {}\n", check.title, check.detail)
+            })
+            .collect();
+        say(parts(&found), lines)?;
+        while mode != Mode::List && !(mode == Mode::Yes && waits_for_a_person(&found)) {
+            let fixable =
+                |check: &&Check| !check.ok && check.can_fix && !refused.contains(&check.gap);
             let Some(next) = found.iter().find(fixable) else {
                 break;
             };
             let gap = next.gap;
-            write!(
-                out,
-                "\n{}\nVEGA can do this: {}\nDo it now? [y/N] ",
-                next.detail, next.command
-            )
-            .and_then(|()| out.flush())
-            .map_err(written)?;
-            let mut said = String::new();
-            answers.read_line(&mut said).map_err(written)?;
             refused.insert(gap);
-            if !["y", "yes"].contains(&said.trim().to_lowercase().as_str()) {
-                continue;
+            if mode == Mode::Ask {
+                let ask = format!(
+                    "\n{}\nVEGA can do this: {}\nDo it now? [y/N] ",
+                    next.detail, next.command
+                );
+                say(Value::Null, ask)?;
+                let mut said = String::new();
+                answers.read_line(&mut said).map_err(written)?;
+                if !["y", "yes"].contains(&said.trim().to_lowercase().as_str()) {
+                    continue;
+                }
             }
-            let fixed = checks::fix(
-                self.client,
-                self.parent,
-                gap,
-                self.guessed,
-                "claude",
-                &self.programs,
-            );
-            match fixed {
-                Ok(()) => writeln!(out, "Done."),
-                Err(why) => writeln!(out, "That did not work: {why}"),
+            say(
+                json!({"event": "doing", "part": gap}),
+                format!("{}: {}\n", next.title, next.command),
+            )?;
+            match self.fix(gap) {
+                Ok(now) => {
+                    found = now;
+                    say(json!({"event": "done", "part": gap}), "Done.\n".to_owned())?;
+                }
+                Err((now, why)) => {
+                    found = now;
+                    say(
+                        json!({"event": "failed", "part": gap, "why": why}),
+                        format!("That did not work: {why}\n"),
+                    )?;
+                    if mode == Mode::Yes {
+                        break;
+                    }
+                }
             }
-            .map_err(written)?;
-            found = self.look();
+        }
+        if self.json && mode != Mode::List {
+            say(parts(&found), String::new())?;
         }
         let missing: Vec<String> = found
             .iter()
-            .filter(|check| !check.ok)
+            .filter(|check| check.needed && !check.ok)
             .map(Check::lack)
             .collect();
         if missing.is_empty() {
-            Ok("Everything VEGA needs is here.".to_owned())
+            Ok(if self.json {
+                String::new()
+            } else {
+                "Everything VEGA needs is here.".to_owned()
+            })
         } else {
             Err(missing.join("\n"))
         }
     }
+}
+
+fn waits_for_a_person(found: &[Check]) -> bool {
+    found
+        .iter()
+        .any(|check| check.gap == Gap::System && !check.ok && !check.can_fix)
 }

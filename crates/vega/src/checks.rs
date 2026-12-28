@@ -3,24 +3,34 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use serde::Serialize;
 use serde_json::json;
 
 use crate::core::{CLAUDE, NODE, Programs, Version, status_says_yes};
 use crate::fleet::Client;
+use crate::supplies::{self, Supplies};
 use crate::text::clean;
 
 pub const SCRATCH_STORE: &str =
     "version = 1\n[data]\ndir = \"data\"\n[runtime]\nkind = \"fake\"\ndir = \"fake-host\"\n";
 const AGENTS: [&str; 2] = ["claude", "codex"];
 const INSTALL_FLEET: &str = if cfg!(windows) {
-    "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.ps1))) -FleetOnly (run it yourself: VEGA installs nothing)"
+    "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.ps1))) -FleetOnly (run it yourself)"
 } else {
-    "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only (run it yourself: VEGA installs nothing)"
+    "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only (run it yourself)"
 };
+const THURSTACK_SETUP: &str =
+    "thurstack's setup script, for Fleet, jq, Node, gh and the skills, into your home folder";
+const MANAGED: bool = cfg!(target_os = "linux");
+const SYSTEM: [&str; 3] = ["curl", "git", "tmux"];
+const SKILLS: [&str; 2] = ["thurstack", "fleet-worker"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Gap {
+    System,
     Fleet,
+    Tools,
     Store,
     Agent,
     Adapter,
@@ -37,6 +47,7 @@ pub struct Check {
     pub command: String,
     pub ok: bool,
     pub can_fix: bool,
+    pub needed: bool,
 }
 
 impl Check {
@@ -68,6 +79,7 @@ fn check(gap: Gap, title: &str, ok: bool, detail: String, command: &str) -> Chec
         command: command.to_owned(),
         ok,
         can_fix: false,
+        needed: true,
     }
 }
 
@@ -84,10 +96,109 @@ fn shown(config: &Path) -> String {
     ))
 }
 
-pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -> Found {
+fn system(programs: &Programs) -> Check {
+    let missing = missing_packages(programs);
+    let mut system = check(
+        Gap::System,
+        "System packages",
+        missing.is_empty(),
+        if missing.is_empty() {
+            SYSTEM.join(", ")
+        } else {
+            format!(
+                "Fleet runs its workers in tmux, and works with git and curl. Missing: {}.",
+                missing.join(", ")
+            )
+        },
+        "",
+    );
+    let install = supplies::package_command(&missing).map(|command| command.join(" "));
+    if !system.ok {
+        system.can_fix = install.is_some() && is_root(programs);
+        system.command = match install {
+            Some(install) if system.can_fix => install,
+            Some(install) => format!("sudo {install}"),
+            None => "your system's package manager (run it yourself)".to_owned(),
+        };
+    }
+    system
+}
+
+fn missing_packages(programs: &Programs) -> Vec<&'static str> {
+    SYSTEM
+        .into_iter()
+        .filter(|name| programs.find(name).is_none())
+        .collect()
+}
+
+fn is_root(programs: &Programs) -> bool {
+    programs.find("id").is_some_and(|id| {
+        Command::new(id)
+            .arg("-u")
+            .output()
+            .is_ok_and(|said| said.stdout.trim_ascii() == b"0")
+    })
+}
+
+fn tools(programs: &Programs) -> Check {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let has_skills = |folder: &str| {
+        SKILLS.iter().all(|skill| {
+            home.join(folder)
+                .join("skills")
+                .join(skill)
+                .join("SKILL.md")
+                .is_file()
+        })
+    };
+    let has_node = programs
+        .find("node")
+        .and_then(|node| Version::of(&mut Command::new(node)))
+        .is_some_and(|node| node >= NODE);
+    let missing: Vec<&str> = [
+        ("jq", programs.find("jq").is_some()),
+        ("Node", has_node && programs.find("npm").is_some()),
+        (
+            "thurstack's skills",
+            has_skills(".agents") && has_skills(".claude"),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, here)| (!here).then_some(name))
+    .collect();
+    let mut tools = check(
+        Gap::Tools,
+        "thurstack and its tools",
+        missing.is_empty(),
+        if missing.is_empty() {
+            "jq, Node and the skills every worker runs".to_owned()
+        } else {
+            format!("Every worker runs them. Missing: {}.", missing.join(", "))
+        },
+        THURSTACK_SETUP,
+    );
+    tools.can_fix = !tools.ok;
+    tools
+}
+
+pub fn look(
+    client: &Client,
+    parent: &str,
+    guessed: bool,
+    programs: &Programs,
+    supplies: &Supplies,
+) -> Found {
     let mut checks = Vec::new();
+    let only_a_try = client.fake() || (!guessed && !client.config().exists());
+    let managed = MANAGED && !only_a_try;
+    if managed {
+        checks.push(system(programs));
+    }
+    let agent_at = checks.len();
     let version = client.version().unwrap_or_default();
-    checks.push(check(
+    let mut fleet = check(
         Gap::Fleet,
         "Fleet",
         version.starts_with("fleet 3."),
@@ -97,7 +208,16 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
             version
         },
         INSTALL_FLEET,
-    ));
+    );
+    if managed && !fleet.ok {
+        fleet.can_fix = true;
+        fleet.command = THURSTACK_SETUP.to_owned();
+    }
+    let has_fleet = fleet.ok;
+    checks.push(fleet);
+    if managed {
+        checks.push(tools(programs));
+    }
 
     let tasks = client.tasks();
     let scratch = client.fake();
@@ -119,9 +239,8 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
             )
         }
         Err(_) if missing && guessed => {
-            store.command =
-                "fleet init (run it yourself: this is Fleet's own config, VEGA does not write it)"
-                    .to_owned();
+            store.command = "fleet init".to_owned();
+            store.can_fix = has_fleet;
         }
         Err(_) if missing => store.can_fix = true,
         Err(why) => {
@@ -136,7 +255,7 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
         .filter_map(|name| Some(((*name).to_owned(), programs.find(name)?)))
         .collect();
     let agents: Vec<String> = found.iter().map(|(name, _)| name.clone()).collect();
-    checks.push(check(
+    let mut agent = check(
         Gap::Agent,
         "An agent",
         !found.is_empty(),
@@ -145,8 +264,13 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
         } else {
             format!("{} on this machine", agents.join(" and "))
         },
-        "the agent's own installer (run it yourself: VEGA installs nothing)",
-    ));
+        "the agent's own installer (run it yourself)",
+    );
+    if managed && !agent.ok {
+        agent.can_fix = true;
+        agent.command = "Claude Code's own installer, from https://claude.ai/install.sh".to_owned();
+    }
+    checks.insert(agent_at, agent);
 
     if let Some(claude) = programs.find(CLAUDE.agent) {
         checks.push(adapter(programs, &claude));
@@ -185,7 +309,7 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
     let forge = programs
         .find("gh")
         .is_some_and(|gh| status_says_yes(&gh, &["auth", "status"]));
-    checks.push(check(
+    let mut gh = check(
         Gap::Forge,
         "Forge access",
         forge,
@@ -195,7 +319,9 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
             "Workers open pull requests with gh. It is missing or not signed in.".to_owned()
         },
         "gh auth login (run it yourself in another terminal)",
-    ));
+    );
+    gh.needed = false;
+    checks.push(gh);
 
     let mut vega = check(
         Gap::Vega,
@@ -206,8 +332,10 @@ pub fn look(client: &Client, parent: &str, guessed: bool, programs: &Programs) -
     );
     vega.command = format!("fleet apply the Task {} in this store", clean(parent));
     if let Ok(tasks) = &tasks {
-        vega.can_fix = scratch;
-        if !scratch {
+        vega.can_fix = scratch || (managed && supplies.installer.is_file());
+        if vega.can_fix && !scratch {
+            vega.command = format!("VEGA's installer, for the Task {}", clean(parent));
+        } else if !scratch {
             vega.command = "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)".to_owned();
         }
         if tasks.iter().any(|task| task.name() == parent) {
@@ -307,16 +435,16 @@ pub fn fix(
     guessed: bool,
     harness: &str,
     programs: &Programs,
+    supplies: &Supplies,
 ) -> Result<(), String> {
     match gap {
-        Gap::Store if guessed => {
-            Err("VEGA does not write Fleet's own config: run fleet init".to_owned())
-        }
+        Gap::System => supplies::install_packages(&missing_packages(programs)),
+        Gap::Agent => supplies.install_claude(),
+        Gap::Fleet | Gap::Tools => supplies.install_fleet_and_tools(),
+        Gap::Store if guessed => client.init().map_err(|why| why.to_string()),
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),
-        Gap::Vega if !client.fake() => {
-            Err("VEGA creates its Task only in a scratch store on the fake runtime".to_owned())
-        }
+        Gap::Vega if !client.fake() => supplies.install_task(client.config(), parent),
         Gap::Vega => {
             let harness = if harness == "stand-in" {
                 "claude"

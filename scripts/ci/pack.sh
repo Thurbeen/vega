@@ -20,6 +20,8 @@ mkdir "$stage/$name"
 cp "$built/$binary" "$stage/$name/"
 cp "$root/LICENSE" "$stage/$name/"
 cp "$root/crates/vega/harness/vega.toml" "$stage/$name/"
+git -C "$root" ls-files -z install.sh install.ps1 crates/vega/harness tasks workspace |
+	tar -C "$root" --null -T - -cf - | tar -C "$stage/$name" -xf -
 case "$target" in
 *windows*)
 	if command -v zip >/dev/null; then
