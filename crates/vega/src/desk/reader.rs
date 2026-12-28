@@ -118,6 +118,9 @@ impl Desk {
                 self.readers.pages.insert(read, page);
             }
         }
+        for one in before.values().flat_map(|page| &page.asked) {
+            self.readers.asked_at.remove(&one.id);
+        }
     }
 
     fn is_answered(&self, shown: &Shown) -> bool {

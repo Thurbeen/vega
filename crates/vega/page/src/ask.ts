@@ -83,6 +83,11 @@ export function leaveReader(): void {
   prepared = "";
   tab = "text";
   here.hidden = true;
+  forgetIdlePassage();
+}
+
+function forgetIdlePassage(): void {
+  if (!question.value.trim()) quoted = "";
 }
 
 function prepareReader(): void {
@@ -108,6 +113,7 @@ export function closePane(): boolean {
   if (!isPaneOpen()) return false;
   isOpen = false;
   tab = "text";
+  forgetIdlePassage();
   shell?.redraw();
   part("document").focus({ preventScroll: true });
   return true;
@@ -221,16 +227,6 @@ function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
 function message(reading: Reading, exchange: Exchange): (Node | null | false | undefined)[] {
   const { id, stage, task, sent, quote, revision } = exchange;
   const { kind } = reading;
-  const subject = decisionAsked(quote) ?? reading.decisions.find((one) => one.id === reading.next);
-  const pass = () => {
-    comments.set(id, draft(kind, exchange));
-    drawStream();
-    document.querySelector<HTMLTextAreaElement>(`textarea[name="comment-${CSS.escape(id)}"]`)?.focus();
-  };
-  const showCost = () => {
-    if (!costs.delete(id)) costs.add(id);
-    drawStream();
-  };
   return [
     h(
       "div",
@@ -250,15 +246,33 @@ function message(reading: Reading, exchange: Exchange): (Node | null | false | u
     costs.has(id) && h("small", {}, costOf(exchange)),
     sent && h("small", {}, "Its answer comes to the conversation."),
     comments.has(id) && commentBox(exchange),
-    h(
-      "div",
-      { class: "acts" },
-      stage === "said" && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
-      stage !== "waiting" && !sent && !comments.has(id) && button("link", pass, stage === "said" ? `Make it a comment to ${task}` : `Ask ${task}`),
-      stage === "said" && button("link", showCost, "Cost"),
-      button("link", () => void act({ op: "drop", exchange: id }).then((why) => shell?.tell(why)), "Drop"),
-    ),
   ];
+}
+
+function offers(reading: Reading, exchange: Exchange): (Node | false | undefined)[] {
+  const { id, stage, task, sent, quote } = exchange;
+  const { kind } = reading;
+  const subject = decisionAsked(quote) ?? reading.decisions.find((one) => one.id === reading.next);
+  const pass = () => {
+    comments.set(id, draft(kind, exchange));
+    drawStream();
+    document.querySelector<HTMLTextAreaElement>(`textarea[name="comment-${CSS.escape(id)}"]`)?.focus();
+  };
+  const showCost = () => {
+    if (!costs.delete(id)) costs.add(id);
+    drawStream();
+  };
+  return [
+    stage === "said" && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
+    stage !== "waiting" && !sent && !comments.has(id) && button("link", pass, stage === "said" ? `Make it a comment to ${task}` : `Ask ${task}`),
+    stage === "said" && button("link", showCost, "Cost"),
+  ];
+}
+
+function emptyExchange(id: string): HTMLElement {
+  const drop = () => void act({ op: "drop", exchange: id }).then((why) => shell?.tell(why));
+  const acts = h("div", { class: "acts" }, h("div", { class: "offers" }), button("link", drop, "Drop"));
+  return h("div", { class: "exchange", "data-exchange": id }, h("div", { class: "told" }), acts);
 }
 
 function drawAnswer(item: HTMLElement, kind: string, exchange: Exchange): void {
@@ -275,9 +289,11 @@ function drawStream(): void {
   const items = new Map([...stream.children].map((item) => [(item as HTMLElement).dataset.exchange ?? "", item as HTMLElement]));
   const wanted = asked.map((exchange) => {
     const { id } = exchange;
-    const item = items.get(id) ?? h("div", { class: "exchange", "data-exchange": id });
+    const item = items.get(id) ?? emptyExchange(id);
     const settled = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
-    redraw(item, [reading, settled, comments.has(id), costs.has(id), onTheirWay.has(id)], () => message(reading, exchange));
+    const shows = [reading, settled, comments.has(id), costs.has(id), onTheirWay.has(id)];
+    redraw(item.querySelector<HTMLElement>(".told")!, shows, () => message(reading, exchange));
+    redraw(item.querySelector<HTMLElement>(".offers")!, shows, () => offers(reading, exchange));
     drawAnswer(item, reading.kind, exchange);
     return item;
   });

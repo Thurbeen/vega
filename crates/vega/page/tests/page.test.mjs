@@ -603,6 +603,9 @@ test("Drop can be pressed, and keeps the keyboard, while words arrive", async (t
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Drop");
   await page.mouse.up();
   assert.equal((await told("drop")).exchange, "x1");
+  show({ asked: [exchange()] });
+  await page.getByText("At most an hour.").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Drop", "once it is whole too");
 });
 
 test("the question of a decision that changed since lights nothing else", async (t) => {
@@ -641,6 +644,33 @@ test("a click on the edge changes nothing, and the arrow keys do", async (t) => 
   await page.keyboard.press("ArrowLeft");
   assert.equal((await told("pane")).width, 400);
   assert.equal(await page.locator("#edge").getAttribute("aria-valuenow"), "400");
+});
+
+test("a passage nobody typed a question about goes with the pane, and with the plan", async (t) => {
+  const { page, told } = await reviewing(t);
+  await select(page, "Jobs wait in a table.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.locator(".ends .close").click();
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  assert.equal(await page.locator("#passage").innerText(), "", "after the plan was closed");
+  await page.keyboard.press("Escape");
+  await select(page, "Jobs wait in a table.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await openPane(page);
+  assert.equal(await page.locator("#passage").innerText(), "");
+  await page.keyboard.type("What does it all cost?");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("ask")).quote, "");
+});
+
+test("a passage that looks like a Markdown link is found as it is", async (t) => {
+  const code = said("The worker calls handlers[0](event) for each row.");
+  const documents = new Proxy({}, { get: () => [...plannedBlocks, code] });
+  const { page } = await withPane(t, { asked: [exchange({ quote: "calls handlers[0](event) for each" })] }, { documents });
+  await page.getByRole("button", { name: /^calls handlers/ }).click();
+  assert.match(await page.locator(".lit").innerText(), /handlers/);
 });
 
 test("Escape keeps the passage of a question that is still being typed", async (t) => {

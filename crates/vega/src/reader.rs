@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::Usage;
 use crate::home::write_private;
-use crate::plan::QItem;
+use crate::plan::{QItem, as_written};
 use crate::text::{clean_lines, clean_typed, cut, tidy, tidy_line};
 use crate::web::{DOCUMENT_LIMIT, plain_file, random_hex};
 
@@ -308,6 +308,7 @@ impl Material {
                 .items
                 .iter()
                 .map(|item| (item.id.clone(), decision(item)))
+                .chain(as_written(text))
                 .collect(),
         })
     }
@@ -371,7 +372,7 @@ impl Material {
             quote: quote.to_owned(),
             decision: self
                 .decision_with(quote)
-                .filter(|_| part == Part::Decisions),
+                .filter(|_| matches!(part, Part::Artifact | Part::Decisions)),
         });
         exchange.stage = if exchange.answer.is_empty() {
             Stage::Silent

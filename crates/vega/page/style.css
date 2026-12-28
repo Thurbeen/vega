@@ -207,6 +207,7 @@ button.entry { cursor: pointer; }
 #stream { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 16px; zoom: var(--text-scale); outline: 0; }
 #stream > p { margin: 0; font-size: 13px; }
 .exchange { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; overflow-wrap: anywhere; }
+.told, .offers { display: contents; }
 .exchange small { font-size: 11px; color: var(--muted); }
 .exchange small.unsure { color: var(--amber); }
 .meta { display: flex; gap: 6px; align-items: center; }

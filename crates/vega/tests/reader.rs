@@ -413,3 +413,17 @@ fn a_source_from_the_decisions_names_its_decision() {
     assert_eq!(named.as_deref(), Some("queue"));
     assert_eq!(decision("Jobs wait in a table"), None);
 }
+
+#[test]
+fn a_source_from_a_decision_written_in_the_plan_names_it_too() {
+    let block = r#"{"id": "queue", "question": "Where do jobs wait?", "recommend": "A", "reason": "we run it already", "options": [{"key": "A", "label": "Postgres table"}]}"#;
+    let plan = format!("{PLAN}\n```decision\n{block}\n```\n\nEach job ends with an email.\n");
+    let given = material(&[&plan], &[]);
+    let decision = |source: &str| {
+        let answer = settled(&given, &format!("A.\nSOURCE: {source}"));
+        answer.source.expect("a source").decision
+    };
+    let quoted = r#""recommend": "A", "reason": "we run it already""#;
+    assert_eq!(decision(quoted).as_deref(), Some("queue"));
+    assert_eq!(decision("Each job ends with an email"), None);
+}

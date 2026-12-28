@@ -43,7 +43,11 @@ function blockOf(place: HTMLElement, node: Node): HTMLElement | null {
 }
 
 export function blockWith(quote: string): HTMLElement | null {
-  const wanted = lettersOf(quote.replace(MARKDOWN_ADDRESS, "]"));
+  return blockHolding(quote) ?? blockHolding(quote.replace(MARKDOWN_ADDRESS, "]"));
+}
+
+function blockHolding(quote: string): HTMLElement | null {
+  const wanted = lettersOf(quote);
   if (!wanted) return null;
   const { text, from } = lettersIn(part("document"));
   const first = from[text.indexOf(wanted)];
