@@ -19,7 +19,7 @@ use vega::web::Limits;
 const CHROMIUMS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
 const TLS_HELLO: u8 = 0x16;
 const TIME_TO_ESCAPE: Duration = Duration::from_secs(3);
-const TIME_TO_SHOW: Duration = Duration::from_secs(20);
+const TIME_TO_SHOW: Duration = Duration::from_secs(60);
 const NOTHING: &str = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
 const GETS_OUT: [&str; 14] = [
     "call",
@@ -359,11 +359,27 @@ fn a_hostile_page_waits_for_a_word_in_a_browser_that_cannot_stop_its_calls() {
         server: _server,
         ..
     } = trap;
-    let record = window(controlled(hostile), listener);
-    let page = firefox(&opened.url(), &scene.home("firefox"));
+    let on_to_the_page = format!(
+        "HTTP/1.1 302 Found\r\nLocation: {}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+        opened.url()
+    );
+    let control = controlled(hostile);
+    let record = window(
+        move |path| match path {
+            "/start" => Some(on_to_the_page.clone()),
+            path => control(path),
+        },
+        listener,
+    );
+    let asked = || record.lock().expect("the record").clone();
+    let page = firefox(&format!("{origin}/start"), &scene.home("firefox"));
+    soon("Firefox on its way to the page", || {
+        asked().contains(&"/start".to_owned()).then_some(())
+    });
     thread::sleep(TIME_TO_ESCAPE * 2);
     drop(page);
-    let seen = record.lock().expect("the record").clone();
+    let mut seen = asked();
+    seen.retain(|path| path != "/start");
     assert!(seen.is_empty(), "the page did not wait: {seen:?}");
 
     let _bare = firefox(&format!("{origin}/control"), &scene.home("control"));

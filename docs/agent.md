@@ -145,7 +145,9 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 - A page reaches only its own folder: not the network, not another page, not the
   window, not VEGA's address. It cannot open a window or leave its frame.
   After a page was full screen the window ignores clicks and keys until you pause
-  for a second, so a page cannot leave full screen under your double-click.
+  for a second, and the pointer says wait, so a page cannot leave full screen under
+  your double-click. The window is in plain sight for that second; a click after it
+  counts.
 - A page that needs a host asks for it in `vega.json`, beside its `index.html`:
   `{"reach": ["api.example.com"]}`, public names only, at most eight. Above the
   page the window shows one line, "This page asks to reach …", with `Once`,
