@@ -200,6 +200,7 @@
   var asked = [];
   var threads = [];
   var gone2 = /* @__PURE__ */ new Set();
+  var searched = 0;
   var filter = "all";
   var chosen = "reader";
   var whom = "reader";
@@ -363,17 +364,21 @@
     const before = `${exchange.question}
 
 A quick reader answered from the ${kind}: `;
-    return `${before}${fitting(exchange.answer, LONGEST_COMMENT - bytesOf(before))}`;
+    const room = LONGEST_COMMENT - bytesOf(before);
+    return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
   }
   function whoAnswers(kind, { firstWordMs }) {
     const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1e3).toFixed(1)} s`;
     return `quick reader · this ${kind} only${waited}`;
   }
+  function isGone(thread) {
+    return !!thread && thread.revision !== searched && searched === now?.revision && gone2.has(thread.id);
+  }
   function standing({ exchange, thread }, task) {
     if (!thread) return exchange?.sent ? `sent to ${task}` : "only you";
     const { id, state: state2, settledIn } = thread;
     if (state2 === "settled") return `✓ ${id} · settled${settledIn ? ` · dealt with in r${settledIn}` : ""}`;
-    if (gone2.has(id)) return `${id} · ${state2} · passage gone in r${now?.revision}`;
+    if (isGone(thread)) return `${id} · ${state2} · passage gone in r${now?.revision}`;
     return state2 === "open" ? `${id} · open · waits for ${task}` : `${id} · answered`;
   }
   function talk({ exchange, thread }) {
@@ -382,7 +387,7 @@ A quick reader answered from the ${kind}: `;
     const isTold = exchange && first && KINDS.some((kind) => inOneLine(first.text) === inOneLine(asComment(kind, exchange)));
     const said = isTold ? later : thread.said;
     return said.map(
-      ({ by, text }) => by === "you" ? h("div", { class: "mine" }, text) : h("div", { class: "answer" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text))
+      ({ by, text }) => by === "you" ? h("div", { class: "mine" }, text) : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text))
     );
   }
   function message(reading2, item) {
@@ -391,7 +396,7 @@ A quick reader answered from the ${kind}: `;
     const revision2 = (exchange ?? thread)?.revision;
     const quote = (exchange ?? thread)?.quote;
     const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
-    passage?.classList.toggle("gone", !!thread && gone2.has(thread.id));
+    passage?.classList.toggle("gone", isGone(thread));
     return [
       h(
         "div",
@@ -474,7 +479,7 @@ A quick reader answered from the ${kind}: `;
   function drawItem(reading2, item, place) {
     const { id, exchange, thread } = item;
     const settled2 = exchange?.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
-    const shows = [reading2, settled2, thread, !!thread && gone2.has(thread.id), costs.has(id)];
+    const shows = [reading2, settled2, thread, isGone(thread), costs.has(id)];
     keepingTheKeyboard(place, () => {
       redraw(place.querySelector(".told"), shows, () => message(reading2, item));
       redraw(place.querySelector(".offers"), shows, () => offers(reading2, item));
@@ -515,10 +520,11 @@ A quick reader answered from the ${kind}: `;
     stream.focus({ preventScroll: true });
   }
   function drawMarks(version) {
-    if (version === null) return;
+    if (version === null || !now) return;
     const found = drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
-    if ([...found].join() === [...gone2].join()) return;
+    if (searched === now.revision && [...found].join() === [...gone2].join()) return;
     gone2 = found;
+    searched = now.revision;
     if (isPaneOpen()) drawStream();
   }
   function keepTheEnd() {
@@ -651,7 +657,7 @@ A quick reader answered from the ${kind}: `;
     isAsking = true;
     question.readOnly = true;
     followsTheEnd = true;
-    if (whom === "reader") filter = "all";
+    if (whom === "reader" && !replyTo) filter = "all";
     const sent = { quoted, replyTo };
     const why = await send(text, now);
     isAsking = false;

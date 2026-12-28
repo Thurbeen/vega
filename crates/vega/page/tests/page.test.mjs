@@ -1024,6 +1024,38 @@ test("a passage that is gone is still gone after a visit to another page", async
   assert.equal(await page.locator(".quote.gone").count(), 1);
 });
 
+test("a passage is gone only from a revision that was searched for it", async (t) => {
+  const lost = thread({ revision: 1, quote: "an email with a link" });
+  const here = thread({ id: "t-2", quote: "a question that is not in the file" });
+  const { page, show, settled } = await withPane(t, { threads: [lost, here] });
+  const item = page.locator("[data-exchange=t-1]");
+  assert.match(await item.innerText(), /passage gone in r2/);
+  assert.doesNotMatch(await page.locator("[data-exchange=t-2]").innerText(), /gone/, "it is a comment on this revision");
+  const next = revised(3);
+  show({ plans: next.plans, artifacts: [{ ...written, revision: 3, copies: [{ ...written.copies[0], revision: 3, url: "about:blank#3", markdown: false }] }] });
+  await settled();
+  assert.match(await item.innerText(), /t-1 · open · waits for one/);
+  assert.equal(await page.locator(".quote.gone").count(), 0);
+});
+
+test("a reply leaves only the comments shown", async (t) => {
+  const answered = thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] });
+  const { page, told, settled } = await withPane(t, { threads: [answered], asked: [exchange()] });
+  await page.getByRole("button", { name: "Comments 1" }).click();
+  await page.getByRole("button", { name: "Reply" }).click();
+  await page.keyboard.type("Say so.");
+  await page.keyboard.press("Enter");
+  await told("reply");
+  await settled();
+  assert.equal(await page.getByRole("button", { name: "Comments 1" }).getAttribute("aria-pressed"), "true");
+});
+
+test("a question that leaves no room for its answer goes alone", async (t) => {
+  const { page, told } = await withPane(t, { asked: [exchange({ question: "ж".repeat(1990) })] });
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
+  assert.equal((await told("comment")).text, "ж".repeat(1990));
+});
+
 test("many comments on a long plan do not hold the window up", async (t) => {
   const words = (at) => `Paragraph ${at} says that the job number ${at} waits in a table until a worker takes it, and then it ends with an email.`;
   const long = Array.from({ length: 1200 }, (_, at) => said(words(at)));

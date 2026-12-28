@@ -52,6 +52,7 @@ let shell: Desk | null = null;
 let asked: Exchange[] = [];
 let threads: Thread[] = [];
 let gone = new Set<string>();
+let searched = 0;
 let filter: "all" | "comments" = "all";
 let chosen: Answerer = "reader";
 let whom: Answerer = "reader";
@@ -240,7 +241,8 @@ function fitting(text: string, room: number): string {
 function asComment(kind: string, exchange: Exchange): string {
   if (exchange.stage !== "said") return exchange.question;
   const before = `${exchange.question}\n\nA quick reader answered from the ${kind}: `;
-  return `${before}${fitting(exchange.answer, LONGEST_COMMENT - bytesOf(before))}`;
+  const room = LONGEST_COMMENT - bytesOf(before);
+  return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
 }
 
 function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
@@ -248,11 +250,15 @@ function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
   return `quick reader · this ${kind} only${waited}`;
 }
 
+function isGone(thread: Thread | undefined): boolean {
+  return !!thread && thread.revision !== searched && searched === now?.revision && gone.has(thread.id);
+}
+
 function standing({ exchange, thread }: Item, task: string): string {
   if (!thread) return exchange?.sent ? `sent to ${task}` : "only you";
   const { id, state, settledIn } = thread;
   if (state === "settled") return `✓ ${id} · settled${settledIn ? ` · dealt with in r${settledIn}` : ""}`;
-  if (gone.has(id)) return `${id} · ${state} · passage gone in r${now?.revision}`;
+  if (isGone(thread)) return `${id} · ${state} · passage gone in r${now?.revision}`;
   return state === "open" ? `${id} · open · waits for ${task}` : `${id} · answered`;
 }
 
@@ -264,7 +270,7 @@ function talk({ exchange, thread }: Item): Node[] {
   return said.map(({ by, text }) =>
     by === "you"
       ? h("div", { class: "mine" }, text)
-      : h("div", { class: "answer" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text)),
+      : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text)),
   );
 }
 
@@ -274,7 +280,7 @@ function message(reading: Reading, item: Item): Child[] {
   const revision = (exchange ?? thread)?.revision;
   const quote = (exchange ?? thread)?.quote;
   const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
-  passage?.classList.toggle("gone", !!thread && gone.has(thread.id));
+  passage?.classList.toggle("gone", isGone(thread));
   return [
     h(
       "div",
@@ -366,7 +372,7 @@ function items(): Item[] {
 function drawItem(reading: Reading, item: Item, place: HTMLElement): void {
   const { id, exchange, thread } = item;
   const settled = exchange?.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
-  const shows = [reading, settled, thread, !!thread && gone.has(thread.id), costs.has(id)];
+  const shows = [reading, settled, thread, isGone(thread), costs.has(id)];
   keepingTheKeyboard(place, () => {
     redraw(place.querySelector<HTMLElement>(".told")!, shows, () => message(reading, item));
     redraw(place.querySelector<HTMLElement>(".offers")!, shows, () => offers(reading, item));
@@ -410,10 +416,11 @@ function openComment(id: string): void {
 }
 
 export function drawMarks(version: string | null): void {
-  if (version === null) return;
+  if (version === null || !now) return;
   const found = drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
-  if ([...found].join() === [...gone].join()) return;
+  if (searched === now.revision && [...found].join() === [...gone].join()) return;
   gone = found;
+  searched = now.revision;
   if (isPaneOpen()) drawStream();
 }
 
@@ -558,7 +565,7 @@ async function ask(): Promise<void> {
   isAsking = true;
   question.readOnly = true;
   followsTheEnd = true;
-  if (whom === "reader") filter = "all";
+  if (whom === "reader" && !replyTo) filter = "all";
   const sent = { quoted, replyTo };
   const why = await send(text, now);
   isAsking = false;
