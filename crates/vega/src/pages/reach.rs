@@ -1,7 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use serde::Deserialize;
 
@@ -31,6 +32,30 @@ pub enum Mistake {
     TooMany,
 }
 
+#[derive(Debug, Default)]
+pub(super) struct Granted {
+    pub(super) reaches: Vec<String>,
+    pub(super) asks: Vec<String>,
+    pub(super) mistake: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Stops(Mutex<BTreeMap<String, u64>>);
+
+impl Stops {
+    fn all(&self) -> MutexGuard<'_, BTreeMap<String, u64>> {
+        self.0.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    pub(super) fn count(&self, task: &str) -> u64 {
+        self.all().get(task).copied().unwrap_or_default()
+    }
+
+    pub(super) fn stop(&self, task: &str) {
+        *self.all().entry(task.to_owned()).or_default() += 1;
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Asks {
@@ -45,9 +70,14 @@ fn is_label(label: &str) -> bool {
         && !label.ends_with('-')
 }
 
+fn is_port(port: &str) -> bool {
+    let digits = port.bytes().all(|b| b.is_ascii_digit());
+    digits && port.parse::<u16>().is_ok_and(|port| port > 0)
+}
+
 fn is_public_host(host: &str) -> bool {
     let (name, port) = match host.split_once(':') {
-        Some((name, port)) => (name, port.parse::<u16>().is_ok_and(|port| port > 0)),
+        Some((name, port)) => (name, is_port(port)),
         None => (host, true),
     };
     let last = name.rsplit('.').next().unwrap_or_default();

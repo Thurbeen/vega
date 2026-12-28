@@ -13,6 +13,7 @@ let current: string | null = null;
 let revision: number | null = null;
 let asked: string | null = null;
 let closePage = () => {};
+let latest = Symbol("none");
 
 export interface Shell extends Desk {
   show(open: Open): void;
@@ -152,7 +153,8 @@ function nothingToDraw(artifact: Artifact | undefined): Node[] {
   return nodes;
 }
 
-function askedBy({ asks }: Opened, reopen: (reach: Reach) => void): Node[] {
+function askedBy({ asks, mistake }: Opened, reopen: (reach: Reach) => void): Node[] {
+  if (mistake) return [h("p", {}, h("span", {}, `This page asks for the network, and VEGA cannot read what for: ${mistake}`))];
   if (!asks.length) return [];
   const no = button("link", () => no.parentElement?.remove(), "No");
   const what = h("span", {}, "This page asks to reach ", h("b", {}, asks.join(", ")));
@@ -183,7 +185,9 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
     const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy.url });
     const open = (reach: Reach) => {
       closePage();
+      const mine = (latest = Symbol(reach));
       closePage = openPage(`${task}/${artifact?.id}/${copy.revision}`, reach, (opened) => {
+        if (mine !== latest) return;
         frame.src = current ? `${opened.url}#${current}` : opened.url;
         asking.replaceChildren(...askedBy(opened, open));
         about.replaceChildren(...aboutPage(opened, copy, open));

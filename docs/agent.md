@@ -151,16 +151,18 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   page the window shows one line, "This page asks to reach …", with `Once`,
   `For this Task` and `No`. `For this Task` holds for the later revisions and the
   other pages of that Task, for the hosts named then; it is kept beside the
-  Task's pages, and `Stop` under the page ends it. An allowed host gets what the
+  Task's pages. `Stop` under the page ends it, in your browser too: a page that
+  had the permission is closed there. An allowed host gets what the
   page sends it, and may send it scripts.
 - `Open in your browser` opens the same address, under the same rules, in the
   browser of this machine. It stays until you close both. Answers are given in the
   window alone.
 - What the rules cannot stop depends on the browser. CSP does not cover WebRTC, or
-  a look-up of a host name. Chrome and Edge from version 152 stop both, by the
-  header `Connection-Allowlist`. `vega-window` on Linux turns WebRTC off; a look-up
-  can still carry a few words out there. A browser that can stop neither, such as
-  Firefox, shows a page only after you press a button that says so.
+  the look-up of a host name and the empty connection that may follow it. Chrome
+  and Edge from version 152 stop them by the header `Connection-Allowlist`.
+  `vega-window` on Linux turns WebRTC off; a look-up can still carry a few words
+  out there. A browser that can stop neither, such as Firefox, shows a page only
+  after you press a button that says so.
 - Chromium shows no PDF inside a sandboxed page. A PDF opens in `vega-window` on
   Linux and not in Chrome. On Windows, where the web view is Chromium too, it most
   likely does not either; that is not measured.
@@ -181,10 +183,11 @@ vega page pack FOLDER
 It fetches, with `curl` and over HTTPS only, what the page names in `src`,
 stylesheet links, `url()`, `import` and an import map, and what those files name
 in turn, into `FOLDER/packed/`. Then it writes the new addresses into the page.
-A file with an `integrity` attribute must match it. When one file does not come,
-the page stays as it was. An address that a script puts together itself is not
-seen: the command names the hosts that scripts still mention. Packing again
-fetches only what is new.
+A file with an `integrity` attribute must match it. When a file
+that the page itself names does not come, the page stays as it was; the command
+names what a library mentions and that did not come. An address that a script
+puts together itself is not seen: the command names the hosts that scripts still
+mention. Pack again after you name something new.
 
 ## Claude's own screen
 

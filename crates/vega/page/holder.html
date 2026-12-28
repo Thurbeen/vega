@@ -31,6 +31,15 @@ addEventListener("hashchange", () => { if (!frame.hidden) show(); });
 button.addEventListener("click", show);
 if (stopsCalls()) show();
 else asking.hidden = false;
-if (window.top === window) new EventSource("held");
+if (window.top === window) {
+  const held = new EventSource("held");
+  held.onerror = () => {
+    held.close();
+    frame.remove();
+    button.remove();
+    document.querySelector("p").textContent = "VEGA closed this page. Open it again from VEGA's window.";
+    asking.hidden = false;
+  };
+}
 </script>
 </html>

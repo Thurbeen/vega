@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -317,6 +318,38 @@ fn a_page_reaches_the_hosts_it_names_only_once_it_may() {
 }
 
 #[test]
+fn a_page_whose_wish_cannot_be_read_says_so() {
+    let page = ("site/index.html", "<p>page</p>");
+    let pages = pages_of(&[page, ("site/vega.json", r#"{"reach": ["*"]}"#)], "site");
+    let opened = pages.open_to(Reach::ForTask);
+    assert!(
+        opened
+            .mistake()
+            .is_some_and(|why| why.contains("vega.json"))
+    );
+    assert_eq!((opened.reaches().len(), opened.asks().len()), (0, 0));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
+    let pages = pages_of(&[("plan.html", "<p>one</p>")], "plan.html");
+    pages.keep().expect("kept");
+    let file = pages.worker_folder().join("plan.html");
+    fs::remove_file(&file).expect("removed");
+    let made = Command::new("mkfifo").arg(&file).status();
+    assert!(made.expect("mkfifo runs").success());
+    let old = ["-d", "2020-01-01"];
+    let aged = Command::new("touch").args(old).arg(&file).status();
+    assert!(aged.expect("touch runs").success());
+    pages.declare(2, "plan.html");
+    let (told, answer) = mpsc::channel();
+    thread::spawn(move || told.send(pages.keep_now().is_err()));
+    let refused = answer.recv_timeout(Duration::from_secs(10));
+    assert_eq!(refused, Ok(true), "VEGA waits for the pipe");
+}
+
+#[test]
 fn a_page_cannot_ask_for_this_machine_its_network_or_every_host() {
     let folder = tempfile::tempdir().expect("a folder");
     let asks = |hosts: &str| {
@@ -342,6 +375,7 @@ fn a_page_cannot_ask_for_this_machine_its_network_or_every_host() {
         "example.com;",
         "example.com 'unsafe-inline'",
         "example.com:0",
+        "example.com:+443",
         "example.com:x",
         "Example.com",
         "a..com",

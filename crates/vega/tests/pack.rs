@@ -8,9 +8,11 @@ use std::process::{Command, Output};
 const CURL: &str = r#"#!/bin/sh
 while [ $# -gt 1 ]; do
   [ "$1" = --output ] && out=$2
+  [ "$1" = --globoff ] && plain=yes
   shift
 done
 echo "$1" >> "$CDN/asked"
+case "$1" in *\[*) [ "$plain" ] || { echo "curl: (3) bad range" >&2; exit 3; };; esac
 name=$(printf %s "$1" | tr -c 'A-Za-z0-9.\n' _)
 [ -f "$CDN/$name" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
 tail -n +3 "$CDN/$name" > "$out"
@@ -282,4 +284,161 @@ fn a_folder_that_vega_could_not_show_is_named() {
     ]);
     let refused = cdn.pack(&page);
     assert!(!refused.status.success() && said(&refused).contains("localhost"));
+}
+
+fn packed(cdn: &Cdn, page: &Path) -> String {
+    let output = cdn.pack(page);
+    assert!(output.status.success(), "{}", said(&output));
+    said(&output)
+}
+
+fn script(url: &str, body: &str) -> (String, String) {
+    (url.to_owned(), body.to_owned())
+}
+
+fn scripts(served: &[(String, String)]) -> Cdn {
+    let cdn = Cdn::new(&[]);
+    for (url, body) in served {
+        cdn.serves(url, url, "text/javascript", body);
+    }
+    cdn
+}
+
+#[test]
+fn words_in_a_comment_or_a_message_of_a_library_are_not_its_imports() {
+    let body = r#"// will be loaded from 'https://nowhere.example/model.bin'
+/**
+ * import { A } from 'https://nowhere.example/doc.js';
+ */
+import { b } from './b.js';
+export { c } from "./c.js"
+import d, { e as f } from './d.js'; import './e.js';
+throw "write import x from './module' instead";
+new URL("./gone.wasm", import.meta.url);
+"#;
+    let mut served = vec![script("https://cdn.example/a.js", body)];
+    for name in ["b", "c", "d", "e"] {
+        served.push(script(&format!("https://cdn.example/{name}.js"), "1"));
+    }
+    let cdn = scripts(&served);
+    let page = cdn.page(&[(
+        "index.html",
+        r#"<script type=module src="https://cdn.example/a.js"></script>"#,
+    )]);
+    let told = packed(&cdn, &page);
+    for name in ["b", "c", "d", "e"] {
+        assert_eq!(read(&page, &format!("packed/cdn.example/{name}.js")), "1");
+    }
+    assert!(
+        !cdn.asked().iter().any(|url| url.contains("nowhere")),
+        "{:?}",
+        cdn.asked()
+    );
+    for left_out in [
+        "https://cdn.example/module",
+        "https://cdn.example/gone.wasm",
+    ] {
+        assert!(told.contains(left_out), "{told}");
+    }
+}
+
+#[test]
+fn an_addon_named_after_the_first_packing_comes_with_the_second() {
+    let cdn = scripts(&[
+        script("https://cdn.example/three/addons/a.js", "1"),
+        script("https://cdn.example/three/addons/b.js", "2"),
+    ]);
+    let page = cdn.page(&[
+        ("index.html", r#"<script type="importmap">{"imports": {"three/addons/": "https://cdn.example/three/addons/"}}</script>"#),
+        ("app.js", "import 'three/addons/a.js';"),
+    ]);
+    packed(&cdn, &page);
+    cdn.page(&[("app.js", "import 'three/addons/b.js';")]);
+    packed(&cdn, &page);
+    assert_eq!(read(&page, "packed/cdn.example/three/addons/b.js"), "2");
+    assert_eq!(
+        read(&page, "app.js"),
+        "import './packed/cdn.example/three/addons/b.js';"
+    );
+}
+
+#[test]
+fn every_address_gets_a_file_of_its_own_that_a_page_can_reach() {
+    let served = [
+        ("https://cdn.example/lib/", "a folder"),
+        ("https://cdn.example/lib/index.js", "its index"),
+        ("https://cdn.example/a/b.js", "one"),
+        ("https://cdn.example/a//b.js", "two"),
+        ("https://cdn.example/npm/chart.js", "chart"),
+        (
+            "https://cdn.example/npm/chart.js/dist/helpers.js",
+            "helpers",
+        ),
+        ("https://cdn.example/Inter[opsz,wght].js", "brackets"),
+        ("https://cdn.example/.hidden/x.js", "hidden"),
+    ];
+    let cdn = scripts(&served.map(|(url, body)| script(url, body)));
+    fs::remove_file(cdn.at("https___cdn.example_a__b.js")).expect("served apart");
+    cdn.serves(served[3].0, served[3].0, "text/javascript", served[3].1);
+    let tags = served.map(|(url, _)| format!("<script src=\"{url}\"></script>"));
+    let page = cdn.page(&[("index.html", &tags.concat())]);
+    packed(&cdn, &page);
+    let index = read(&page, "index.html");
+    let places: Vec<&str> = index
+        .split("src=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(places.len(), served.len());
+    for (place, (url, body)) in places.iter().zip(served) {
+        assert!(
+            place.starts_with("./packed/") && place.ends_with(".js"),
+            "{place}"
+        );
+        assert!(!place[2..].contains("/."), "{place} is hidden");
+        assert_eq!(read(&page, place), body, "{url}");
+    }
+}
+
+#[test]
+fn odd_but_common_markup_is_read_as_a_browser_reads_it() {
+    let picture = "https://img.example/w_300,h_200/p.jpg";
+    let sprite = "https://img.example/s.svg";
+    let cdn = Cdn::new(&[
+        (picture, "image/jpeg", "p"),
+        (sprite, "image/svg+xml", "s"),
+        ("https://cdn.example/a.js", "text/javascript", "1"),
+    ]);
+    let html = format!(
+        r##"<img srcset="{picture} 1x, {picture} 2x"><style>i {{ background: url({sprite}#icon) }}</style>
+<script src="https://cdn.example/a.js" integrity=""></script><script src="http://old.example/x.js"></script>
+<script type="importmap">{{"scopes": {{"https://cdn.example/lib/": {{"a": "https://cdn.example/a.js"}}}}}}</script>"##
+    );
+    let page = cdn.page(&[("index.html", &html)]);
+    let told = packed(&cdn, &page);
+    let index = read(&page, "index.html");
+    let local = "./packed/img.example/w_300_h_200/p.";
+    assert_eq!(index.matches(local).count(), 2, "{index}");
+    assert!(
+        index.contains(".jpg 1x, ./packed/") && index.contains(".jpg 2x"),
+        "{index}"
+    );
+    assert!(
+        index.contains("url(./packed/img.example/s.svg#icon)"),
+        "{index}"
+    );
+    assert!(
+        index.contains(r#"{"./packed/cdn.example/lib/": {"a": "./packed/cdn.example/a.js"}}"#),
+        "{index}"
+    );
+    assert!(told.contains("http://old.example/x.js"), "{told}");
+}
+
+#[test]
+fn a_broken_stylesheet_does_not_hold_up_the_packing() {
+    let cdn = Cdn::new(&[]);
+    let page = cdn.page(&[("index.html", ""), ("a.css", &"url( ".repeat(800_000))]);
+    let started = std::time::Instant::now();
+    packed(&cdn, &page);
+    assert!(started.elapsed().as_secs() < 20);
 }

@@ -1,12 +1,12 @@
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::kinds::{is_html, is_model, kind};
-use super::reach::{self, Reach};
+use super::reach::{self, Granted, Reach, Stops};
 use super::{ALLOWED, Copy, INDEX, plain};
 use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, POLICY, Rules, Site};
 
@@ -33,6 +33,7 @@ pub struct Server {
     files: Listener<Files>,
     framed_by: String,
     limits: Limits,
+    stops: Arc<Stops>,
 }
 
 pub fn serve(dir: PathBuf, framed_by: &str, limits: Limits) -> web::Result<Server> {
@@ -46,6 +47,7 @@ pub fn serve(dir: PathBuf, framed_by: &str, limits: Limits) -> web::Result<Serve
         files,
         framed_by: framed_by.to_owned(),
         limits,
+        stops: Arc::default(),
     })
 }
 
@@ -58,24 +60,40 @@ impl Server {
         format!("{}{}", self.files.site().base(&copy.folder), address(copy))
     }
 
-    fn reached(&self, copy: &Copy, reach: Reach) -> web::Result<[Vec<String>; 2]> {
+    fn granted(&self, copy: &Copy, reach: Reach) -> web::Result<Granted> {
         let dir = &self.files.site().dir;
-        let asked = reach::asked_by(&dir.join(&copy.folder)).unwrap_or_default();
-        let task = copy.folder.split('/').next().unwrap_or_default();
+        let task = task_of(copy);
         let kept = dir.join(task).join(ALLOWED);
-        match reach {
-            Reach::ForTask => reach::allow(&kept, &asked)?,
-            Reach::Never => reach::forget(&kept)?,
-            Reach::AsAllowed | Reach::Once => {}
+        if reach == Reach::Never {
+            reach::forget(&kept)?;
+            self.stops.stop(task);
+        }
+        let asked = match reach::asked_by(&dir.join(&copy.folder)) {
+            Ok(asked) => asked,
+            Err(why) => {
+                return Ok(Granted {
+                    mistake: Some(why.to_string()),
+                    ..Granted::default()
+                });
+            }
+        };
+        if reach == Reach::ForTask {
+            reach::allow(&kept, &asked)?;
         }
         let allowed = reach::allowed(&kept);
         let may = |host: &String| reach == Reach::Once || allowed.contains(host);
         let (reaches, asks) = asked.into_iter().partition(may);
-        Ok([reaches, asks])
+        Ok(Granted {
+            reaches,
+            asks,
+            mistake: None,
+        })
     }
 
     pub fn open(&self, copy: &Copy, reach: Reach) -> web::Result<Opened> {
-        let [reaches, asks] = self.reached(copy, reach)?;
+        let granted = self.granted(copy, reach)?;
+        let task = task_of(copy).to_owned();
+        let stops = Arc::clone(&self.stops);
         let names = [web::random_hex(16)?, web::random_hex(16)?];
         let [holder, page] = names.map(|name| format!("{name}.localhost"));
         let files = self.files.site().dir.join(&copy.folder);
@@ -86,12 +104,18 @@ impl Server {
             holder: holder.clone(),
             origin: format!("http://{page}"),
             framed_by: self.framed_by.clone(),
-            reaches,
-            asks,
+            granted,
+            stopped_before: stops.count(&task),
+            stops,
+            task,
             readers: Mutex::default(),
         })
         .map(Opened)
     }
+}
+
+fn task_of(copy: &Copy) -> &str {
+    copy.folder.split('/').next().unwrap_or_default()
 }
 
 fn main_of(copy: &Copy) -> String {
@@ -169,8 +193,10 @@ struct Page {
     holder: String,
     origin: String,
     framed_by: String,
-    reaches: Vec<String>,
-    asks: Vec<String>,
+    granted: Granted,
+    task: String,
+    stops: Arc<Stops>,
+    stopped_before: u64,
     readers: Mutex<Readers>,
 }
 
@@ -193,11 +219,19 @@ impl Opened {
     }
 
     pub fn reaches(&self) -> &[String] {
-        &self.0.site().reaches
+        &self.0.site().granted.reaches
     }
 
     pub fn asks(&self) -> &[String] {
-        &self.0.site().asks
+        &self.0.site().granted.asks
+    }
+
+    pub fn mistake(&self) -> Option<&str> {
+        self.0.site().granted.mistake.as_deref()
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.0.site().is_stopped()
     }
 
     pub fn stay_for_a_browser(self) {
@@ -216,7 +250,14 @@ impl Page {
         self.readers.lock().unwrap_or_else(|held| held.into_inner())
     }
 
+    fn is_stopped(&self) -> bool {
+        !self.granted.reaches.is_empty() && self.stops.count(&self.task) != self.stopped_before
+    }
+
     fn is_read_in_a_browser(&self) -> bool {
+        if self.is_stopped() {
+            return false;
+        }
         let readers = self.readers();
         let just_left = |left: Instant| left.elapsed() < COMES_BACK_WITHIN;
         readers.now > 0 || readers.last_left.is_some_and(just_left)
@@ -224,7 +265,7 @@ impl Page {
 
     fn held(&self, exchange: Exchange, asked: &Asked<'_>) {
         self.readers().now += 1;
-        let _ = web::hold_open(exchange, asked, "held");
+        let _ = web::hold_open(exchange, asked, "held", &|| !self.is_stopped());
         let mut readers = self.readers();
         readers.now -= 1;
         readers.last_left = Some(Instant::now());
@@ -256,7 +297,7 @@ impl Site for Page {
             origin,
             holder,
             framed_by,
-            reaches,
+            granted: Granted { reaches, .. },
             ..
         } = self;
         let outside: String = reaches

@@ -14,6 +14,7 @@ mod named;
 use named::{Role, Text, hosts_in_scripts, named};
 
 const PACKED: &str = "packed";
+const INDEX_OF_A_FOLDER: &str = "index";
 const SECONDS: &str = "300";
 const CURL: &str = "curl";
 
@@ -94,34 +95,62 @@ impl Address {
         })
     }
 
+    fn folder(&self) -> String {
+        let (path, _) = self.path.split_once('?').unwrap_or((&self.path, ""));
+        let mut place = format!("{PACKED}/{}/", self.host.replace(':', "_"));
+        let folders = path.trim_matches('/').split('/');
+        for folder in folders.filter(|_| path != "/") {
+            place.push_str(&plain_name(folder));
+            if !pages::is_unknown(folder) {
+                place.push('_');
+            }
+            place.push('/');
+        }
+        place
+    }
+
     fn place(&self) -> String {
         let (path, query) = self.path.split_once('?').unwrap_or((&self.path, ""));
-        let plain = |part: &str| {
-            let is_plain = |c: char| c.is_ascii_alphanumeric() || "._-@+".contains(c);
-            let name = part.replace(|c| !is_plain(c), "_");
-            if name.starts_with('.') {
-                format!("_{name}")
-            } else {
-                name
-            }
+        let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+        let folder = Self {
+            host: self.host.clone(),
+            path: format!("{folder}/"),
         };
-        let mut parts: Vec<String> = path.split('/').skip(1).map(plain).collect();
-        let changed = parts.join("/") != path.trim_start_matches('/');
-        if let Some(last) = parts.last_mut() {
-            if last.is_empty() && !path.ends_with('/') || path == "/" {
-                *last = "index".to_owned();
-            }
-            if !query.is_empty() || changed {
-                let sum = Sha256::digest(self.path.as_bytes());
-                let mark: String = sum[..4].iter().map(|b| format!("{b:02x}")).collect();
-                *last = match last.rsplit_once('.') {
-                    Some((name, ext)) => format!("{name}.{mark}.{ext}"),
-                    None => format!("{last}.{mark}"),
-                };
-            }
+        let place = folder.folder();
+        let mut name = plain_name(if file.is_empty() {
+            INDEX_OF_A_FOLDER
+        } else {
+            file
+        });
+        let as_it_is = format!("{PACKED}/{}{path}", self.host) == format!("{place}{name}");
+        if !query.is_empty() || !as_it_is {
+            let sum = Sha256::digest(self.path.as_bytes());
+            let mark: String = sum[..4].iter().map(|b| format!("{b:02x}")).collect();
+            name = match name.rsplit_once('.') {
+                Some((name, ext)) => format!("{name}.{mark}.{ext}"),
+                None => format!("{name}.{mark}"),
+            };
         }
-        let host = self.host.replace(':', "_");
-        format!("{PACKED}/{host}/{}", parts.join("/"))
+        format!("{place}{name}")
+    }
+
+    fn of_folder(local: &str) -> Option<Self> {
+        let rest = local.trim_start_matches("./").trim_start_matches("../");
+        let from = Self::parse(&format!(
+            "//{}",
+            rest.strip_prefix(PACKED)?.strip_prefix('/')?
+        ))?;
+        (from.folder() == rest).then_some(from)
+    }
+}
+
+fn plain_name(name: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "._-@+".contains(c);
+    let name = name.replace(|c| !is_plain(c), "_");
+    if name.is_empty() || name.starts_with('.') {
+        format!("_{name}")
+    } else {
+        name
     }
 }
 
@@ -198,6 +227,7 @@ struct Pack {
     places: BTreeMap<String, String>,
     fetched: Vec<Fetched>,
     prefixes: BTreeMap<String, Address>,
+    left_out: BTreeSet<String>,
 }
 
 impl Pack {
@@ -208,7 +238,13 @@ impl Pack {
     fn curl(&self, url: &str, to: &Path) -> Result<(String, Address), Error> {
         let limit = FILE_LIMIT.to_string();
         let asked = Command::new(CURL)
-            .args(["--fail", "--silent", "--show-error", "--location"])
+            .args([
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--globoff",
+            ])
             .args(["--proto", "=https", "--max-time", SECONDS])
             .args(["--max-filesize", &limit])
             .args(["--write-out", "%{content_type}\n%{url_effective}\n"])
@@ -302,7 +338,7 @@ impl Pack {
                 if let Some(place) = place {
                     let to = self.file(place);
                     let body = fs::read(&to).map_err(|why| Error::File(to, why))?;
-                    if !is_the_one(&body, value) {
+                    if !value.is_empty() && !is_the_one(&body, value) {
                         return Err(Error::NotTheOne(url));
                     }
                     edits.push((one.at.clone(), String::new()));
@@ -314,16 +350,27 @@ impl Pack {
             } else {
                 raw.to_owned()
             };
+            if raw.starts_with("http://") && base.is_none() {
+                self.left_out.insert(raw.clone());
+            }
             let Some(meant) = self.meant(&raw, &one.role, base) else {
                 continue;
             };
-            let is_prefix = matches!(&one.role, Role::Mapped { name } if name.ends_with('/'));
-            let place = if is_prefix {
-                meant.place()
-            } else {
-                self.fetch(meant)?
+            let is_folder = match &one.role {
+                Role::Mapped { name } => name.ends_with('/'),
+                Role::Scope => true,
+                _ => false,
             };
-            edits.push((one.at.clone(), from_file(file, &place)));
+            let is_named_by_a_library = base.is_some();
+            let place = match self.place_of(meant, is_folder) {
+                Err(Error::NotFetched { url, .. }) if is_named_by_a_library => {
+                    self.left_out.insert(url);
+                    continue;
+                }
+                place => place?,
+            };
+            let part = raw.find('#').map_or("", |at| &raw[at..]);
+            edits.push((one.at.clone(), format!("{}{part}", from_file(file, &place))));
         }
         edits.sort_by_key(|(at, _)| at.start);
         let (mut out, mut at) = (String::new(), 0);
@@ -338,11 +385,20 @@ impl Pack {
         Ok(out)
     }
 
+    fn place_of(&mut self, address: Address, is_folder: bool) -> Result<String, Error> {
+        if is_folder {
+            Ok(address.folder())
+        } else {
+            self.fetch(address)
+        }
+    }
+
     fn learn_prefixes(&mut self, html: &str) {
         for one in named(html, Text::Html) {
             if let Role::Mapped { name } = one.role
                 && name.ends_with('/')
-                && let Some(address) = Address::parse(&html[one.at])
+                && let raw = &html[one.at]
+                && let Some(address) = Address::parse(raw).or_else(|| Address::of_folder(raw))
             {
                 self.prefixes.insert(name, address);
             }
@@ -391,6 +447,7 @@ pub fn pack(folder: &Path) -> Result<String, Error> {
         places: BTreeMap::new(),
         fetched: Vec::new(),
         prefixes: BTreeMap::new(),
+        left_out: BTreeSet::new(),
     };
     for (_, _, text) in own.iter().filter(|(_, kind, _)| *kind == Text::Html) {
         pack.learn_prefixes(text);
@@ -430,6 +487,13 @@ pub fn pack(folder: &Path) -> Result<String, Error> {
     }
     let files = count(pack.fetched.len(), "file", "files");
     let mut told = format!("Packed {files} into {}.", folder.join(PACKED).display());
+    if !pack.left_out.is_empty() {
+        let left_out: Vec<String> = pack.left_out.into_iter().collect();
+        told.push_str(&format!(
+            "\nThese did not come, and are left as they were: {}.",
+            left_out.join(", ")
+        ));
+    }
     let waits: Vec<String> = outside
         .into_iter()
         .filter(|host| !allowed.contains(host))

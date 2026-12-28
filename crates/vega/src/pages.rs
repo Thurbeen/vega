@@ -223,8 +223,12 @@ fn revision_before(place: &Path) -> Option<PathBuf> {
 }
 
 fn same_bytes(one: &Path, other: &Path) -> io::Result<bool> {
-    let (mut one, mut other) = (fs::File::open(one)?, fs::File::open(other)?);
-    if one.metadata()?.len() != other.metadata()?.len() {
+    let (Some((mut one, size)), Some((mut other, other_size))) =
+        (web::whole_file(one), web::whole_file(other))
+    else {
+        return Ok(false);
+    };
+    if size != other_size {
         return Ok(false);
     }
     let (mut left, mut right) = (Vec::new(), Vec::new());

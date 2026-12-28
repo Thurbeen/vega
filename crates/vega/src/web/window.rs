@@ -241,10 +241,12 @@ impl Desk {
         let (Some(copy), Some(pages)) = (view.pages.get(key), self.pages.get()) else {
             return not_found(exchange);
         };
+        let reconnects = asked.request.only("Last-Event-ID").is_some();
+        let reach = if reconnects { Reach::AsAllowed } else { reach };
         match pages.open(copy, reach) {
             Ok(opened) => {
-                let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks()});
-                let _ = hold_open(exchange, asked, &told.to_string());
+                let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks(), "mistake": opened.mistake()});
+                let _ = hold_open(exchange, asked, &told.to_string(), &|| !opened.is_stopped());
                 opened.stay_for_a_browser();
             }
             Err(_) => refuse(exchange, 500, "no address for this page"),
@@ -320,13 +322,18 @@ fn start_events(exchange: Exchange, chunked: bool) -> io::Result<TcpStream> {
     Ok(out)
 }
 
-pub(crate) fn hold_open(exchange: Exchange, asked: &Asked<'_>, told: &str) -> io::Result<()> {
+pub(crate) fn hold_open(
+    exchange: Exchange,
+    asked: &Asked<'_>,
+    told: &str,
+    goes_on: &dyn Fn() -> bool,
+) -> io::Result<()> {
     let chunked = asked.request.modern;
     let mut out = start_events(exchange, chunked)?;
-    frame(&mut out, chunked, &event(told))?;
+    frame(&mut out, chunked, &format!("id: 1\n{}", event(told)))?;
     out.set_nonblocking(true)?;
     let mut ignored = [0; 64];
-    while !asked.closed.load(Ordering::SeqCst) {
+    while goes_on() && !asked.closed.load(Ordering::SeqCst) {
         match out.read(&mut ignored) {
             Ok(0) => return Ok(()),
             Ok(_) => {}

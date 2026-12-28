@@ -493,6 +493,7 @@
   var asked = null;
   var closePage = () => {
   };
+  var latest = /* @__PURE__ */ Symbol("none");
   function forget() {
     current = null;
     revision = null;
@@ -612,7 +613,8 @@
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
-  function askedBy({ asks }, reopen) {
+  function askedBy({ asks, mistake }, reopen) {
+    if (mistake) return [h("p", {}, h("span", {}, `This page asks for the network, and VEGA cannot read what for: ${mistake}`))];
     if (!asks.length) return [];
     const no = button("link", () => no.parentElement?.remove(), "No");
     const what = h("span", {}, "This page asks to reach ", h("b", {}, asks.join(", ")));
@@ -641,7 +643,9 @@
       const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
       const open2 = (reach) => {
         closePage();
+        const mine = latest = Symbol(reach);
         closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, reach, (opened) => {
+          if (mine !== latest) return;
           frame.src = current ? `${opened.url}#${current}` : opened.url;
           asking.replaceChildren(...askedBy(opened, open2));
           about.replaceChildren(...aboutPage(opened, copy2, open2));

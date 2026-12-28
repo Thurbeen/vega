@@ -24,6 +24,7 @@ pub(super) enum Role {
     Address,
     Import,
     Mapped { name: String },
+    Scope,
     Integrity { of: usize },
 }
 
@@ -69,7 +70,10 @@ fn in_css(text: &str, within: Range<usize>, found: &mut Vec<Named>) {
         let named = if part[inner..].starts_with(['"', '\'']) {
             quoted(part, inner)
         } else {
-            find(part, inner, ")").map(|end| inner..inner + part[inner..end].trim_end().len())
+            let Some(end) = find(part, inner, ")") else {
+                break;
+            };
+            Some(inner..inner + part[inner..end].trim_end().len())
         };
         if let Some(named) = named {
             at = named.end;
@@ -86,6 +90,48 @@ fn in_css(text: &str, within: Range<usize>, found: &mut Vec<Named>) {
     }
 }
 
+fn names_what_it_imports(clause: &str) -> bool {
+    let (mut outside, mut braces) = (String::new(), 0);
+    for c in clause.chars() {
+        match c {
+            '{' => braces += 1,
+            '}' => braces -= 1,
+            c if braces == 0 => outside.push(c),
+            _ => {}
+        }
+    }
+    let is_one = |name: &str| {
+        let words: Vec<&str> = name.split_whitespace().collect();
+        matches!(words[..], [] | [_] | ["*", "as", _])
+    };
+    braces == 0 && !clause.trim().is_empty() && outside.replace('*', " * ").split(',').all(is_one)
+}
+
+fn is_statement(before: &str, word: &str) -> bool {
+    if word.ends_with('(') {
+        return true;
+    }
+    let before = &before[..before.len() - word.len()];
+    let start = if word == "from" {
+        let of_a_clause =
+            |c: char| c.is_alphanumeric() || c.is_whitespace() || "_${},*".contains(c);
+        let run = before.trim_end_matches(of_a_clause).len();
+        let starts =
+            ["import", "export"].map(|start| before[run..].rfind(start).map(|at| (at, start)));
+        let Some((at, start)) = starts.into_iter().flatten().max() else {
+            return false;
+        };
+        if !names_what_it_imports(&before[run + at + start.len()..]) {
+            return false;
+        }
+        &before[..run + at]
+    } else {
+        before
+    };
+    let line = start.rsplit('\n').next().unwrap_or_default().trim();
+    !line.starts_with("//") && !line.starts_with('*') && !line.starts_with("/*")
+}
+
 fn leads(before: &str) -> Option<Role> {
     let before = before.trim_end();
     let is_word = |c: char| c.is_alphanumeric() || "_$.".contains(c);
@@ -94,7 +140,8 @@ fn leads(before: &str) -> Option<Role> {
             .strip_suffix(word)
             .is_some_and(|rest| !rest.ends_with(is_word))
     };
-    if LEADS_AN_IMPORT.into_iter().any(ends) {
+    let led = LEADS_AN_IMPORT.into_iter().find(|word| ends(word));
+    if led.is_some_and(|word| is_statement(before, word)) {
         Some(Role::Import)
     } else {
         ends("URL(").then_some(Role::Address)
@@ -139,7 +186,16 @@ fn in_import_map(text: &str, within: Range<usize>, found: &mut Vec<Named>) {
                 },
                 at: value,
             }),
-            _ => before = Some(value),
+            _ => {
+                let scope = &part[value.clone()];
+                if scope.starts_with("https://") && scope.ends_with('/') {
+                    found.push(Named {
+                        at: value.clone(),
+                        role: Role::Scope,
+                    });
+                }
+                before = Some(value);
+            }
         }
     }
 }
@@ -184,6 +240,30 @@ fn attributes(text: &str, mut at: usize) -> (Vec<Attribute>, usize) {
     }
 }
 
+fn in_srcset(text: &str, within: Range<usize>, found: &mut Vec<Named>) {
+    let mut at = within.start;
+    loop {
+        let rest = &text[at..within.end];
+        let start = at + rest.len()
+            - rest
+                .trim_start_matches(|c: char| c.is_whitespace() || c == ',')
+                .len();
+        let word = text[start..within.end]
+            .split_whitespace()
+            .next()
+            .unwrap_or_default();
+        let named = word.trim_end_matches(',');
+        if named.is_empty() {
+            return;
+        }
+        found.push(address(start..start + named.len()));
+        at = start + word.len();
+        if named.len() == word.len() {
+            at = find(&text[..within.end], at, ",").unwrap_or(within.end);
+        }
+    }
+}
+
 fn in_tag(tag: &str, text: &str, attributes: &[Attribute], found: &mut Vec<Named>) {
     let value = |name: &str| {
         let named = attributes.iter().find(|a| a.name == name);
@@ -201,15 +281,7 @@ fn in_tag(tag: &str, text: &str, attributes: &[Attribute], found: &mut Vec<Named
                 found.push(address(attribute.value.clone()));
             }
             "href" if loads => found.push(address(attribute.value.clone())),
-            "srcset" => {
-                let mut at = attribute.value.start;
-                for one in text[attribute.value.clone()].split(',') {
-                    let start = at + (one.len() - one.trim_start().len());
-                    let size = one.split_whitespace().next().map_or(0, str::len);
-                    found.push(address(start..start + size));
-                    at += one.len() + 1;
-                }
-            }
+            "srcset" => in_srcset(text, attribute.value.clone(), found),
             "style" => in_css(text, attribute.value.clone(), found),
             _ => {}
         }
