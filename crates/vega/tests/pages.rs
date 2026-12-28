@@ -229,7 +229,7 @@ fn an_open_page_runs_with_no_way_out_and_its_port_closes_with_it() {
     let own = one.page().trim_end_matches("/page.html");
     let rules = policy(one.page());
     for want in [
-        "sandbox allow-scripts allow-same-origin allow-forms allow-modals;".to_owned(),
+        "sandbox allow-scripts allow-same-origin allow-forms;".to_owned(),
         format!("default-src {own} data: blob: 'unsafe-inline' 'unsafe-eval';"),
         format!("form-action {own};"),
         format!(

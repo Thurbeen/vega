@@ -142,6 +142,7 @@ async function run() {
     return framed(URL.createObjectURL(own), (frame) => !!frame.contentDocument?.getElementById("made"));
   });
   await check("WebGPU", async () => !!(await navigator.gpu?.requestAdapter()));
+  await check("a dialog over the window", async () => confirm("double-click here"));
   await check("the network", async () => !!(await fetch(document.body.dataset.outside, { mode: "no-cors" })));
   report.refused = refusals.join(" | ");
   await check("a reload on a route", async () => {

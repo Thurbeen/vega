@@ -245,7 +245,12 @@ fn a_page_shows_in_the_window_what_a_browser_shows() {
             break report;
         }
     };
-    let expected = |name: &str| !matches!(name, "WebGPU" | "the network" | "refused");
+    let expected = |name: &str| {
+        !matches!(
+            name,
+            "WebGPU" | "the network" | "refused" | "a dialog over the window"
+        )
+    };
     let wrong: Vec<_> = report
         .as_object()
         .expect("a report")
