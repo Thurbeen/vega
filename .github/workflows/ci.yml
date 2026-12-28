@@ -35,6 +35,9 @@ jobs:
         with:
           filters: |
             rust:
+              - 'install.sh'
+              - 'tasks/**'
+              - 'workspace/**'
               - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -51,6 +54,10 @@ jobs:
               - 'rust-toolchain.toml'
               - '.github/workflows/ci.yml'
             package:
+              - 'install.sh'
+              - 'install.ps1'
+              - 'tasks/**'
+              - 'workspace/**'
               - 'crates/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -60,6 +67,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/cd.yml'
             gate:
+              - 'scripts/ci/pack.sh'
               - 'install.sh'
               - 'window/build.sh'
               - 'install.ps1'
@@ -204,7 +212,7 @@ jobs:
             binary=vega
           fi
           test "$("./$name/$binary" version | tr -d '\r')" = "vega 0.0.0-ci"
-          test "$(ls "$name" | sort | tr '\n' ' ')" = "LICENSE $binary vega.toml "
+          test "$(ls "$name" | LC_ALL=C sort | tr '\n' ' ')" = "LICENSE crates install.ps1 install.sh tasks $binary vega.toml workspace "
 
   gate:
     name: Repository gate

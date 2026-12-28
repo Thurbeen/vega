@@ -160,8 +160,9 @@ VEGA speaks version 1 of the Agent Client Protocol to
 [`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp),
 which runs the `claude` already on your PATH. It needs Node 22 or newer and
 claude 2.1.327 or newer. `vega setup` checks all three and, after a yes, runs
-`npm install` for the adapter version VEGA was tested with, into the `adapter`
-folder of VEGA's home. An adapter there wins over one on PATH.
+`npm ci` for the adapter version VEGA was tested with, into the `adapter`
+folder of VEGA's home. A lock file in the program names every package with its
+checksum. An adapter there wins over one on PATH.
 
 A missing or older adapter is one line in the conversation when VEGA starts:
 run `vega setup`, then start VEGA again. VEGA never signs you in or out and
@@ -186,11 +187,50 @@ folder, unless `VEGA_HOME` is set, so two VEGAs never share an inbox.
 
 `vega where` prints which case applies, in one sentence.
 
+## Set up a machine
+
+On Linux, `vega setup --yes` installs what is missing, into your home folder, and
+stops at your sign-in. It uses the programs you have and does not update them. Run it
+again after a failure: it looks at the machine each time and does only what is
+still missing.
+
+| Part | How it gets there |
+| --- | --- |
+| git, tmux, curl, and npm when your Node came without it | your package manager. VEGA prints the command with `sudo` for you to run, and does nothing else before. As root it runs it |
+| Claude Code | [Anthropic's installer](https://code.claude.com/docs/en/setup), unmodified and as Anthropic serves it that day: VEGA pins no checksum for it. With Codex alone it is still installed, since VEGA itself talks through Claude Code |
+| Fleet, jq, Node, gh, thurview, thurstack | thurstack's setup script, at the commit and checksum written in this release. That fixes the versions of thurstack and Node; Fleet, jq, gh and thurview are their latest releases that day. It also adds thurstack and your forges to Fleet's config and, where systemd runs, starts a new Fleet as your user service. It records its answers in `~/.config/thurstack/setup.toml`, with `vega = false`: this setup installs VEGA |
+| the Fleet config | `fleet init` |
+| the adapter | `npm ci`, from the lock file in this release |
+| the Task | the `install.sh` beside the program, as with `--harness vega`. It adds `[forge.hosts]` to a Fleet config that has none, and changes nothing else in a config you have |
+
+A thurstack you have keeps its version, and a Fleet you have gets no service
+unless you chose one before. A Fleet older than 3.45.0 is yours to update,
+because your workers run on it: setup says so and stops. When an installer did
+only part of its work, setup goes on and says what is left. A missing `gh`
+sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
+its command and does not count as a failure.
+
+The Task needs the files of a release archive beside `vega`, so unpack the
+archive in a folder of its own and link the program into `~/.local/bin`:
+
+```sh
+mkdir -p ~/.local/share/vega ~/.local/bin
+tar -xzf vega-v*-linux-musl.tar.gz -C ~/.local/share/vega --strip-components=1
+ln -s ~/.local/share/vega/vega ~/.local/bin/vega
+~/.local/bin/vega setup --yes
+```
+
+VEGA works in the `workspace` of that folder: keep it where it is. Do not run
+`install.sh` from a checkout after this: the Task is there, and the installer
+refuses a second folder for it.
+
 ## Run it as the Task
 
-Put `vega` on PATH, from a [release](https://github.com/Thurbeen/vega/releases)
-or with `cargo build --release -p vega`, run `vega setup` once for the
-[adapter](#claude-and-its-adapter), then:
+On Linux, [`vega setup --yes`](#set-up-a-machine) from the release archive did
+all of this. To run VEGA from a checkout, or on Windows, put `vega` alone on
+PATH, from a [release](https://github.com/Thurbeen/vega/releases) or with
+`cargo build --release -p vega`, run `vega setup` once for the
+[adapter](#claude-and-its-adapter), then in the checkout:
 
 ```sh
 ./install.sh --harness vega
@@ -253,7 +293,9 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | Command, option or variable | Effect |
 | --- | --- |
 | `vega serve` | runs VEGA |
-| `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access; it fixes a gap only after a yes, and nothing when no terminal can answer |
+| `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
+| `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
+| `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
 | `vega where` | what `vega serve` would be here |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |
@@ -282,6 +324,10 @@ virtual screen:
 (cd crates/vega/page && pnpm install && pnpm check && pnpm build && pnpm test)
 (cd window && cargo clippy --all-targets -- -D warnings && xvfb-run -a cargo test)
 ```
+
+`scripts/first-start-proof.sh ARCHIVE` proves `vega setup --yes` from nothing, with
+the real downloads, in clean Ubuntu, Debian and Arch containers. Nobody signs in
+there. It needs podman, or `CONTAINER_ENGINE=docker`.
 
 `scripts/fleet-task-proof.sh` proves the program as the Task end to end, on a
 scratch store, a scratch `runtime-mux` socket and a scratch home that it

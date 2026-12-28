@@ -190,7 +190,7 @@ pub fn own_screen(options: &Options) -> std::process::Command {
 
 pub use adapter::{CLAUDE, NODE};
 pub use codex::parse as parse_codex;
-pub use programs::{Programs, Version, status_says_yes};
+pub use programs::{Programs, Version, finishes, status_says_yes};
 
 pub fn tool_detail(input: &Value) -> String {
     let Some(fields) = input.as_object() else {
