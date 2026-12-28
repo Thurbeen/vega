@@ -9,7 +9,11 @@ export type Action =
   | { op: "pick"; plan: string; version: string; item: string; key: string }
   | { op: "own"; plan: string; version: string; item: string; text: string }
   | { op: "send"; plan: string; version: string; answers: Record<string, string> }
-  | { op: "aside"; ended: string };
+  | { op: "aside"; ended: string }
+  | { op: "ask"; task: string; artifact: string; revision: number; at: number; quote: string; text: string }
+  | { op: "drop"; exchange: string }
+  | { op: "comment"; task: string; artifact: string; revision: number; exchange: string; quote: string; text: string }
+  | { op: "leave"; task: string; artifact: string };
 
 export async function act(action: Action): Promise<string> {
   try {

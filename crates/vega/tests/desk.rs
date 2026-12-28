@@ -11,7 +11,7 @@ use support::{Scene, bare_scene, worker};
 use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Past, Verdict};
 use vega::desk::{Action, Config, Desk, Effect, Msg, Signal, Who};
 use vega::fleet::{Board, Role, Task};
-use vega::follow::{Loaded, Opened};
+use vega::follow::{Loaded, Opened, Page, Shown};
 use vega::home::Home;
 use vega::markdown;
 use vega::plan::{QItem, State};
@@ -83,6 +83,7 @@ fn desk_as(scene: &Scene, role: Role, change: impl FnOnce(&mut Config)) -> Desk 
         fleet: Arc::clone(&scene.client),
         agent: "stand-in".to_owned(),
         model: String::new(),
+        ask_model: String::new(),
         parent: "vega".to_owned(),
         role,
         resume: String::new(),
@@ -1072,4 +1073,179 @@ fn the_raw_agent_waits_for_answers_on_their_way_to_fleet() {
         format!("{refused:?}").contains("screen is open"),
         "{refused:?}"
     );
+}
+
+const MINUTE: Duration = Duration::from_secs(60);
+
+fn revisions(scene: &Scene, revisions: &[u64]) -> Msg {
+    let copies = revisions.iter().map(|revision| {
+        let main = scene.home(&format!("pages/plan/r{revision}/plan.md"));
+        fs::create_dir_all(main.parent().expect("a folder")).expect("the folder");
+        fs::write(&main, "# Export\n\nJobs wait in a table.\n").expect("the copy");
+        Page {
+            revision: *revision,
+            summary: String::new(),
+            url: String::new(),
+            markdown: true,
+            main,
+        }
+    });
+    let shown = Shown {
+        task: "exporter".to_owned(),
+        id: "plan".to_owned(),
+        title: "Export".to_owned(),
+        path: "plan.md".to_owned(),
+        revision: revisions.last().copied().unwrap_or_default(),
+        summary: String::new(),
+        questions: Vec::new(),
+        links: Vec::new(),
+        copies: copies.collect(),
+        missing: String::new(),
+        may_come: false,
+        document: None,
+    };
+    Msg::Board(Ok(Loaded {
+        board: Board::build(&[worker("exporter", json!({}))], "vega"),
+        artifacts: vec![shown],
+        plans: Vec::new(),
+    }))
+}
+
+struct Reading {
+    desk: Desk,
+    clock: Instant,
+}
+
+impl Reading {
+    fn new(scene: &Scene) -> Self {
+        let mut desk = desk_as(scene, Role::Scratch, |config| {
+            config.agent = "claude".to_owned();
+        });
+        desk.update(revisions(scene, &[1]));
+        Self {
+            desk,
+            clock: Instant::now(),
+        }
+    }
+
+    fn does(&mut self, msg: Msg) -> Vec<Effect> {
+        self.desk.update_at(msg, self.clock)
+    }
+
+    fn asks(&mut self, revision: u64, text: &str) -> Vec<Effect> {
+        let (done, _) = mpsc::channel();
+        self.does(Msg::Act(
+            Action::Ask {
+                task: "exporter".to_owned(),
+                artifact: "plan".to_owned(),
+                revision,
+                at: 0,
+                quote: String::new(),
+                text: text.to_owned(),
+            },
+            done,
+        ))
+    }
+
+    fn begins(&mut self, id: u64) -> (Recorder, Vec<Effect>) {
+        let agent = Recorder::default();
+        let effects = self.does(Msg::ReaderStarted(id, Box::new(agent.clone())));
+        (agent, effects)
+    }
+
+    fn passes(&mut self, time: Duration) -> Vec<Effect> {
+        self.clock += time;
+        self.does(Msg::Tick)
+    }
+
+    fn asked(&self) -> Vec<Value> {
+        let rest = self.desk.view().rest;
+        rest["asked"].as_array().cloned().unwrap_or_default()
+    }
+
+    fn stages(&self) -> Vec<Value> {
+        self.asked()
+            .iter()
+            .map(|one| one["stage"].clone())
+            .collect()
+    }
+}
+
+fn starts(effects: &[Effect]) -> usize {
+    let starts = |effect: &&Effect| matches!(effect, Effect::StartReader { .. });
+    effects.iter().filter(starts).count()
+}
+
+fn ends(effects: &[Effect]) -> usize {
+    let ends = |effect: &&Effect| matches!(effect, Effect::EndReader(_));
+    effects.iter().filter(ends).count()
+}
+
+fn reader_done(id: u64) -> Msg {
+    Msg::Reader(
+        id,
+        Event::Done {
+            session: String::new(),
+        },
+    )
+}
+
+#[test]
+fn a_reader_that_never_answers_is_ended_and_says_so() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    assert_eq!(starts(&reading.asks(1, "how long?")), 1);
+    reading.begins(1);
+    assert_eq!(ends(&reading.passes(MINUTE)), 0);
+    assert_eq!(ends(&reading.passes(MINUTE)), 1);
+    assert_eq!(reading.stages(), ["failed"]);
+}
+
+#[test]
+fn a_reader_nobody_asks_is_ended() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "how long?");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    reading.does(reader_done(1));
+    assert_eq!(ends(&reading.passes(9 * MINUTE)), 0);
+    assert_eq!(ends(&reading.passes(MINUTE)), 1);
+    assert_eq!(reading.stages(), ["said"]);
+}
+
+#[test]
+fn dropping_the_question_being_answered_lets_the_next_one_go() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "the first one");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    reading.does(reader_done(1));
+    reading.asks(1, "a long one");
+    reading.asks(1, "a short one");
+    let exchange = reading.asked()[1]["id"].as_str().expect("an id").to_owned();
+    let (done, _) = mpsc::channel();
+    let effects = reading.does(Msg::Act(Action::Drop { exchange }, done));
+    assert_eq!((ends(&effects), starts(&effects)), (1, 1));
+    let (agent, _) = reading.begins(2);
+    let [prompt] = &agent.sent()[..] else {
+        panic!("one prompt")
+    };
+    assert!(prompt.contains("a short one") && !prompt.contains("a long one"));
+    assert!(prompt.contains("An hour."), "it knows the answers so far");
+}
+
+#[test]
+fn a_reader_replaced_before_it_started_is_ended_and_its_question_says_so() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "about the first");
+    reading.does(revisions(&scene, &[1, 2]));
+    assert_eq!(starts(&reading.asks(2, "about the second")), 1);
+    let (late, effects) = reading.begins(1);
+    assert_eq!((ends(&effects), late.sent().len()), (1, 0));
+    assert_eq!(reading.stages(), ["failed", "waiting"]);
+    let (current, _) = reading.begins(2);
+    assert_eq!(current.sent().len(), 1);
 }

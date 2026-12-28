@@ -172,6 +172,12 @@ impl Home {
         Ok(dir)
     }
 
+    pub fn empty_folder(&self) -> io::Result<PathBuf> {
+        let dir = self.dir.join("reader");
+        make_private(&dir)?;
+        Ok(dir)
+    }
+
     pub fn adapters(&self) -> PathBuf {
         self.dir.join("adapter")
     }

@@ -42,6 +42,8 @@ pub struct Page {
     pub summary: String,
     pub url: String,
     pub markdown: bool,
+    #[serde(skip)]
+    pub main: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +121,7 @@ impl Reader {
                     summary: clean(&d.summary),
                     url: self.pages.url(&copy),
                     markdown: copy.markdown(),
+                    main: copy.main,
                 })
             })
             .collect();

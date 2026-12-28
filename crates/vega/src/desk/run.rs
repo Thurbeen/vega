@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::terminal::{Terminal, note};
-use super::{Config, Desk, Effect, Msg, Signal, raw};
+use super::{Config, Desk, Effect, Msg, Signal, raw, reader};
 use crate::fleet::{Client, Role};
 use crate::follow::{self, Reader};
 use crate::home::{Home, Queue};
@@ -190,6 +190,28 @@ impl Runner {
                     }
                 });
             }
+            Effect::StartReader { id, options } => self.start_reader(id, options),
+            Effect::EndReader(agent) => drop(thread::spawn(move || drop(agent))),
+            Effect::Comment {
+                comment,
+                exchange,
+                done,
+            } => {
+                let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());
+                thread::spawn(move || {
+                    let about = format!("--about={}", comment.about);
+                    let anchor = format!("--anchor={}", comment.quote);
+                    let flags = [about.as_str(), anchor.as_str()];
+                    let flags = &flags[..if comment.quote.is_empty() { 1 } else { 2 }];
+                    let sent = fleet.send(&comment.task, flags, &comment.text);
+                    let error = sent.err().map(|why| why.to_string());
+                    let _ = msgs.send(Msg::Commented {
+                        exchange,
+                        error,
+                        done,
+                    });
+                });
+            }
             Effect::Reply(done, answer) => drop(done.send(answer)),
             Effect::OwnScreen { .. } => {
                 let why = Err("this needs a terminal".to_owned());
@@ -197,6 +219,24 @@ impl Runner {
             }
             Effect::Quit => {}
         }
+    }
+
+    fn start_reader(&self, id: u64, options: core::Options) {
+        let msgs = self.msgs.clone();
+        thread::spawn(move || {
+            let (agent, events) = match reader::start(options) {
+                Ok(started) => started,
+                Err(why) => return drop(msgs.send(Msg::ReaderFailed(id, why.to_string()))),
+            };
+            if msgs.send(Msg::ReaderStarted(id, agent)).is_err() {
+                return;
+            }
+            for event in events {
+                if msgs.send(Msg::Reader(id, event)).is_err() {
+                    return;
+                }
+            }
+        });
     }
 
     fn start_agent(&self, name: &str, options: core::Options) {
@@ -279,7 +319,12 @@ pub fn serve(config: Config) -> Result<String, String> {
         .map_err(|why| format!("VEGA's address could not be written: {why}"))?;
     let terminal = Terminal::open(msgs.clone());
     note("VEGA runs here. Its window shows the conversation; closing the window stops nothing.");
+    let mut watched = false;
     loop {
+        let was_watched = std::mem::replace(&mut watched, hub.is_watched());
+        if was_watched && !watched {
+            effects.extend(desk.update(Msg::Unwatched));
+        }
         hub.show(desk.view());
         while let Some(effect) = effects.pop_front() {
             match effect {

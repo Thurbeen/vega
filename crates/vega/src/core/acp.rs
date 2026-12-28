@@ -10,7 +10,7 @@ use super::process::{Input, Process, spawn};
 use super::programs::Version;
 use super::replay::Replay;
 use super::{
-    Agent, Answer, Ask, Choice, Command, Error, Event, Options, Result, Verdict, tool_detail,
+    Agent, Answer, Ask, Choice, Command, Error, Event, Options, Result, Usage, Verdict, tool_detail,
 };
 
 const PROTOCOL: u64 = 1;
@@ -21,6 +21,8 @@ const SIGN_IN_NEEDED: i64 = -32000;
 const NO_SUCH_METHOD: i64 = -32601;
 const CANCELLED: i64 = -32800;
 const SESSION_ENDED: &str = "session has ended";
+const OPENS_A_FILE: char = '@';
+const OPENS_NOTHING: char = '\u{ff20}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
@@ -177,6 +179,18 @@ fn call_detail(call: &Value) -> String {
     }
 }
 
+fn used(update: &Value) -> Option<Usage> {
+    let all = update.get("cumulativeUsage")?;
+    let count = |name: &str| all.get(name).and_then(Value::as_u64).unwrap_or_default();
+    let cost = update.pointer("/cost/amount").and_then(Value::as_f64);
+    Some(Usage {
+        read: count("inputTokens"),
+        cached: count("cachedReadTokens"),
+        written: count("outputTokens"),
+        micro_dollars: (cost.unwrap_or_default() * 1e6).round() as u64,
+    })
+}
+
 fn why(error: &Value) -> String {
     let message = text(error, "/message");
     let more = first_text(error, &["/data/details", "/data/message", "/data"]);
@@ -242,7 +256,18 @@ impl Client {
         );
     }
 
+    fn sealed_params(&self) -> Value {
+        json!({"cwd": self.options.dir.to_string_lossy(), "mcpServers": [], "_meta": {
+            "systemPrompt": self.options.system,
+            "claudeCode": {"options": {"model": self.options.model, "title": "Quick question", "tools": [],
+                "strictMcpConfig": true, "settingSources": [], "persistSession": false,
+                "thinking": {"type": "disabled"}, "extraArgs": {"safe-mode": null}}}}})
+    }
+
     fn session_params(&self) -> Value {
+        if self.options.sealed {
+            return self.sealed_params();
+        }
         let mut own = Map::new();
         if !self.options.model.is_empty() {
             own.insert("model".to_owned(), self.options.model.clone().into());
@@ -413,6 +438,11 @@ impl Client {
     }
 
     fn prompt(&mut self, said: &str) {
+        let said = if self.options.sealed {
+            said.replace(OPENS_A_FILE, &OPENS_NOTHING.to_string())
+        } else {
+            said.to_owned()
+        };
         let params = json!({"sessionId": self.session, "prompt": [{"type": "text", "text": said}]});
         self.call(Call::Prompt, "session/prompt", &params);
     }
@@ -434,7 +464,10 @@ impl Client {
         }
         match text(update, "/sessionUpdate").as_str() {
             "agent_message_chunk" => {
-                let said = text(update, "/content/text");
+                let mut said = text(update, "/content/text");
+                if self.options.sealed {
+                    said = said.replace(OPENS_NOTHING, &OPENS_A_FILE.to_string());
+                }
                 if said.is_empty() {
                     return Vec::new();
                 }
@@ -451,6 +484,7 @@ impl Client {
                 tool: tool_name(update),
                 detail: call_detail(update),
             }],
+            "usage_update" => used(update).map(Event::Usage).into_iter().collect(),
             "current_mode_update" => {
                 self.mode = text(update, "/currentModeId");
                 vec![Event::Mode(self.mode.clone())]

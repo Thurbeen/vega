@@ -49,6 +49,7 @@ pub enum Event {
         id: String,
         asks: Vec<Ask>,
     },
+    Usage(Usage),
     Done {
         session: String,
     },
@@ -59,6 +60,26 @@ pub enum Event {
     Closed {
         why: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Usage {
+    pub read: u64,
+    pub cached: u64,
+    pub written: u64,
+    pub micro_dollars: u64,
+}
+
+impl Usage {
+    pub fn since(self, before: Self) -> Self {
+        Self {
+            read: self.read.saturating_sub(before.read),
+            cached: self.cached.saturating_sub(before.cached),
+            written: self.written.saturating_sub(before.written),
+            micro_dollars: self.micro_dollars.saturating_sub(before.micro_dollars),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +169,7 @@ pub struct Options {
     pub system: String,
     pub env: Vec<(String, String)>,
     pub tools: Vec<String>,
+    pub sealed: bool,
     pub programs: Programs,
 }
 
