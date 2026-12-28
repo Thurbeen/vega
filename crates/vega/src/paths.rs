@@ -63,6 +63,14 @@ pub fn task_name(fleet_task: Option<String>, chosen: Option<String>) -> Result<S
     }
 }
 
+pub fn start_command(task: &str) -> String {
+    if task == DEFAULT_TASK {
+        "vega start".to_owned()
+    } else {
+        format!("vega start --task {task}")
+    }
+}
+
 fn is_task_name(name: &str) -> bool {
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     name.len() <= 253

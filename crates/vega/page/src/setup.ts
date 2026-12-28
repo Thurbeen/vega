@@ -10,6 +10,7 @@ const NAMES: Record<string, string> = {
   fleet: "Fleet, which runs the workers",
   tools: "Tools for the workers",
   store: "Fleet's store",
+  service: "Fleet's service, to find your programs",
   adapter: "The link from VEGA to Claude Code",
   forge: "gh, to open pull requests",
   vega: "VEGA itself, a Task in Fleet",
@@ -94,7 +95,7 @@ function shown(setup: Setup): (Node | string | false)[] {
   }
   if (step === "person" && named) {
     const command = named.run ? code(named.run) : h("p", {}, named.command);
-    const opens = named.part === "system" && !!named.run;
+    const opens = ["system", "vega"].includes(named.part) && !!named.run;
     if (named.run === "claude auth login") return signIn(setup.signing, command);
     return [
       h("h1", {}, name(named)),
@@ -112,7 +113,7 @@ function shown(setup: Setup): (Node | string | false)[] {
       press("Try again"),
     ];
   }
-  return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs.")];
+  return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs. Until then, thurbox can show its session with no status.")];
 }
 
 export function drawSetup(setup: Setup): void {

@@ -73,6 +73,17 @@ A VEGA whose Task is there is woken without a look at the rest, so an agent that
 is no longer signed in shows in the conversation, not here. Where no service
 runs Fleet, `vega start` starts `fleet up`, which ends with your computer.
 
+Once VEGA answers, `vega start` says that it runs and which command opens it
+again. VEGA's own session in thurbox says the same. thurbox shows that session as
+"no status reported" from the moment its Task exists until Fleet has started it.
+
+Fleet's service searches the `PATH` it was installed with. When that misses the
+folder of `vega` or `claude`, no session of theirs can start. The first screen
+then lists the service as one more part: it runs `fleet service install` with
+your `PATH` added to the service's own, and restarts Fleet. A `fleet up` that no
+service runs is yours to stop. A new VEGA that Fleet gave up on before it held a
+conversation is shown with the command that removes it; VEGA then makes a new one.
+
 ```text
 quiet      your conversation, the number of workers, one box to write in
 a question the card sits above the box; you answer it there
@@ -322,6 +333,7 @@ still missing.
 | git, tmux, curl, and npm when your Node came without it | your package manager. VEGA prints the command with `sudo` for you to run, and does nothing else before. As root it runs it |
 | Claude Code | [Anthropic's installer](https://code.claude.com/docs/en/setup), unmodified and as Anthropic serves it that day: VEGA pins no checksum for it. With Codex alone it is still installed, since VEGA itself talks through Claude Code |
 | Fleet, jq, Node, gh, thurview, thurstack | thurstack's setup script, at the commit and checksum written in this release. That fixes the versions of thurstack and Node; Fleet, jq, gh and thurview are their latest releases that day. It also adds thurstack and your forges to Fleet's config and, where systemd runs, starts a new Fleet as your user service. It records its answers in `~/.config/thurstack/setup.toml`, with `vega = false`: this setup installs VEGA |
+| Fleet's service, when it misses the folder of `vega` or `claude` | `fleet service install` and `fleet service restart`, with your `PATH` added |
 | the Fleet config | `fleet init` |
 | the adapter | `npm ci`, from the lock file in this release |
 | the Task | the `install.sh` beside the program, as with `--harness vega`. It adds `[forge.hosts]` to a Fleet config that has none, and changes nothing else in a config you have |

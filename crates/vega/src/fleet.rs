@@ -113,6 +113,15 @@ pub struct Workspace {
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
+pub struct Condition {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub status: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Status {
     pub phase: String,
     pub session_state: String,
@@ -123,6 +132,61 @@ pub struct Status {
     pub threads: BTreeMap<String, Value>,
     pub result: Option<Outcome>,
     pub workspace: Option<Workspace>,
+    pub conditions: Vec<Condition>,
+}
+
+impl Status {
+    pub fn never_talked(&self) -> bool {
+        self.phase == "Spawned" && self.conversation.as_ref().is_none_or(String::is_empty)
+    }
+
+    pub fn is_lost(&self) -> bool {
+        self.session_state == "Lost"
+    }
+
+    pub fn is_given_up(&self) -> bool {
+        self.conditions.iter().any(|condition| {
+            condition.kind == "NeedsAttention"
+                && condition.status == "True"
+                && condition.reason == "CannotResume"
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Supervisor {
+    pub kind: String,
+    pub unit: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Manager {
+    pub held: bool,
+    pub holder: Option<String>,
+    pub supervisor: Option<Supervisor>,
+}
+
+impl Manager {
+    fn pid(&self) -> Option<u32> {
+        let name = self.holder.as_ref()?.strip_prefix("fleet-up-")?;
+        name.split_once('@')?.0.parse().ok()
+    }
+
+    pub fn searches(&self) -> Option<Vec<PathBuf>> {
+        let raw = fs::read(format!("/proc/{}/environ", self.pid()?)).ok()?;
+        let path = raw
+            .split(|byte| *byte == 0)
+            .find_map(|entry| entry.strip_prefix(b"PATH="))?;
+        let path = String::from_utf8_lossy(path);
+        Some(std::env::split_paths(path.as_ref()).collect())
+    }
+
+    pub fn unit(&self) -> Option<&str> {
+        let supervisor = self.supervisor.as_ref()?;
+        (supervisor.kind == "systemd").then(|| supervisor.unit.trim_end_matches(".service"))
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -626,11 +690,47 @@ impl Client {
     }
 
     pub fn manager_held(&self) -> bool {
+        self.manager().held
+    }
+
+    pub fn manager(&self) -> Manager {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Version {
+            manager: Option<Manager>,
+        }
         self.run(&["version", "--json"])
             .ok()
-            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
-            .and_then(|v| v.pointer("/manager/held").and_then(Value::as_bool))
-            .unwrap_or(false)
+            .and_then(|raw| serde_json::from_slice::<Version>(&raw).ok())
+            .and_then(|version| version.manager)
+            .unwrap_or_default()
+    }
+
+    pub fn renew_service(&self) -> Result<()> {
+        let manager = self.manager();
+        let Some(unit) = manager.unit() else {
+            return Ok(());
+        };
+        let own = std::env::var_os("PATH").unwrap_or_default();
+        let mut dirs: Vec<PathBuf> = std::env::split_paths(&own).collect();
+        for dir in manager.searches().unwrap_or_default() {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        let path = std::env::join_paths(dirs).map_err(io::Error::other)?;
+        self.run_in(
+            USUAL_WAIT,
+            &["service", "install", "--name", unit],
+            &[("PATH".to_owned(), path)],
+            None,
+        )?;
+        self.run_for(WAKE_WAIT, &["service", "restart", "--name", unit])?;
+        let deadline = Instant::now() + USUAL_WAIT;
+        while !self.manager_held() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(200));
+        }
+        Ok(())
     }
 
     pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {
