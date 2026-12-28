@@ -216,6 +216,7 @@
   var isDragging = false;
   var hasWidth = false;
   var followsTheEnd = true;
+  var keptSize = "";
   var costs = /* @__PURE__ */ new Set();
   var onTheirWay = /* @__PURE__ */ new Set();
   var stream = part("stream");
@@ -527,7 +528,11 @@ A quick reader answered from the ${kind}: `;
     searched = now.revision;
     if (isPaneOpen()) drawStream();
   }
+  function sizeOfStream() {
+    return `${stream.clientWidth}×${stream.clientHeight}`;
+  }
   function keepTheEnd() {
+    keptSize = sizeOfStream();
     if (followsTheEnd) stream.scrollTop = stream.scrollHeight;
   }
   function isAtTheEnd() {
@@ -746,7 +751,9 @@ A quick reader answered from the ${kind}: `;
   });
   edge.addEventListener("focus", tellWidth);
   edge.addEventListener("pointercancel", () => isDragging = false);
-  stream.addEventListener("scroll", () => followsTheEnd = isAtTheEnd());
+  stream.addEventListener("scroll", () => {
+    if (sizeOfStream() === keptSize) followsTheEnd = isAtTheEnd();
+  });
   new ResizeObserver(keepTheEnd).observe(stream);
   onKeys(question, () => void ask(), closePane);
   part("tab-text").addEventListener("click", () => showTab("text"));

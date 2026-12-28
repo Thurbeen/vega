@@ -1038,6 +1038,25 @@ test("a passage is gone only from a revision that was searched for it", async (t
   assert.equal(await page.locator(".quote.gone").count(), 0);
 });
 
+test("the stream keeps its end when a resize scrolls it", async (t) => {
+  const asked = Array.from({ length: 9 }, (_, at) => exchange({ id: `x${at}`, asked: at }));
+  const { page, settled } = await withPane(t, { asked });
+  const left = () => page.locator("#stream").evaluate((place) => place.scrollHeight - place.scrollTop - place.clientHeight);
+  await settled();
+  assert.ok((await left()) < 2);
+  await page.locator("#stream").evaluate((place) => {
+    place.style.maxHeight = "200px";
+    place.dispatchEvent(new Event("scroll"));
+  });
+  await settled();
+  assert.ok((await left()) < 2, `${await left()} pixels are left below`);
+  await page.locator("#stream").evaluate((place) => place.scrollTo(0, 0));
+  await settled();
+  await page.locator("#stream").evaluate((place) => (place.style.maxHeight = "240px"));
+  await settled();
+  assert.equal(await page.locator("#stream").evaluate((place) => place.scrollTop), 0, "who scrolled up stays there");
+});
+
 test("a reply leaves only the comments shown", async (t) => {
   const answered = thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] });
   const { page, told, settled } = await withPane(t, { threads: [answered], asked: [exchange()] });

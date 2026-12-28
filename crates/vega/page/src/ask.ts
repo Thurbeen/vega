@@ -68,6 +68,7 @@ let isAsking = false;
 let isDragging = false;
 let hasWidth = false;
 let followsTheEnd = true;
+let keptSize = "";
 const costs = new Set<string>();
 const onTheirWay = new Set<string>();
 
@@ -424,7 +425,12 @@ export function drawMarks(version: string | null): void {
   if (isPaneOpen()) drawStream();
 }
 
+function sizeOfStream(): string {
+  return `${stream.clientWidth}×${stream.clientHeight}`;
+}
+
 function keepTheEnd(): void {
+  keptSize = sizeOfStream();
   if (followsTheEnd) stream.scrollTop = stream.scrollHeight;
 }
 
@@ -664,7 +670,9 @@ edge.addEventListener("keydown", (event) => {
 edge.addEventListener("focus", tellWidth);
 edge.addEventListener("pointercancel", () => (isDragging = false));
 
-stream.addEventListener("scroll", () => (followsTheEnd = isAtTheEnd()));
+stream.addEventListener("scroll", () => {
+  if (sizeOfStream() === keptSize) followsTheEnd = isAtTheEnd();
+});
 new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
 part("tab-text").addEventListener("click", () => showTab("text"));
