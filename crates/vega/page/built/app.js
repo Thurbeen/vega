@@ -353,12 +353,12 @@
     return isPressedByKey || event.type.startsWith("key") ? "keyboard" : "pointer";
   }
   function ignoreInputMeantForAPage() {
-    let calmFrom = 0;
+    let isPaused = false;
     let timer = 0;
     const ignoresPress = { keyboard: false, pointer: false };
     const pause = () => {
       window.clearTimeout(timer);
-      calmFrom = Number.POSITIVE_INFINITY;
+      isPaused = true;
       if (document.fullscreenElement) return;
       document.documentElement.toggleAttribute("data-calm", true);
       let ticks = TICKS_OF_CALM;
@@ -368,7 +368,7 @@
           timer = window.setTimeout(tick, TICK);
           return;
         }
-        calmFrom = performance.now();
+        isPaused = false;
         document.documentElement.toggleAttribute("data-calm", false);
       };
       timer = window.setTimeout(tick, TICK);
@@ -379,7 +379,7 @@
         input,
         (event) => {
           const source = sourceOf(event);
-          const isEarly = !!document.fullscreenElement || event.timeStamp < calmFrom;
+          const isEarly = !!document.fullscreenElement || isPaused;
           if (input === "pointerdown" || input === "keydown") ignoresPress[source] = isEarly;
           if (!isEarly && !ignoresPress[source]) return;
           event.preventDefault();

@@ -147,7 +147,8 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   page was full screen the window ignores clicks and keys until you pause for a
   second, and the pointer says wait, so a page cannot leave full screen under your
   double-click. The window is in plain sight for that second; a click after it
-  counts. Two
+  counts. A list that a page opens (`<select>`) can lie over a button of the window:
+  do not double-click in one. Two
   things no header stops. A page can make the browser look up a host name or open
   a connection to it, with nothing sent over it: the name itself can carry a few
   words out. And WebRTC: `vega-window` turns it off, but in a browser that has it

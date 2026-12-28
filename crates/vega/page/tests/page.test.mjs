@@ -391,7 +391,7 @@ test("a press that begins just after full screen answers nothing, however long i
   await until("the answer of the keyboard", () => acts.length === 1);
 });
 
-test("a click that waits while the window hangs counts from when it was made", async (t) => {
+test("a page that hangs the window does not shorten the pause", async (t) => {
   const { page, acts, settled, target } = await leftFullScreen(t);
   const hang = page.evaluate(() => {
     const end = performance.now() + 2500;
