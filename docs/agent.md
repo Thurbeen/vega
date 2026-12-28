@@ -132,7 +132,8 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 - `vega pages prune` removes the pages of Tasks that Fleet no longer knows,
   neither live nor archived.
 - A Markdown file brings the pictures beside it. A folder brings its files,
-  without hidden files and links: at most 512 files, 16 MB each, 64 MB in all.
+  without hidden files and links: at most 5,000 files, 256 MB each, 1 GB in all. A file that
+  did not change between two revisions is stored once.
 - A page has an address of its own, `http://<random>.localhost:<port>/`, from
   the moment you open it until you close it. There it does what a page does in a
   browser: video and sound, 3D, WebAssembly, workers, storage, forms, its own

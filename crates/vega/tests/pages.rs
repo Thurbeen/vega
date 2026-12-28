@@ -1,13 +1,13 @@
 mod support;
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
@@ -448,6 +448,63 @@ fn plan_shown(loaded: &Loaded) -> Option<&Shown> {
     loaded.artifacts.first()
 }
 
+fn blank(file: &Path, size: u64) {
+    fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+    let opened = File::create(file).expect("a file");
+    opened.set_len(size).expect("a size");
+    let old = SystemTime::now() - Duration::from_secs(60);
+    opened.set_modified(old).expect("an old time");
+}
+
+#[test]
+fn a_large_folder_is_kept_and_what_is_over_the_limit_is_refused() {
+    let pages = pages_of(&[("site/index.html", "<p>page</p>")], "site");
+    let folder = pages.worker_folder().join("site");
+    for n in 0..4 {
+        blank(&folder.join(format!("film{n}.mp4")), 255 << 20);
+    }
+    for n in 0..4_000 {
+        write_settled(&folder.join(format!("tile{n}.txt")), "");
+    }
+    let kept = pages.keep().expect("kept");
+    assert_eq!(get(&format!("{kept}tile9.txt")).0, 200);
+
+    pages.declare(2, "site");
+    blank(&folder.join("film4.mp4"), 255 << 20);
+    assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
+    fs::remove_file(folder.join("film4.mp4")).expect("removed");
+    blank(&folder.join("film0.mp4"), (256 << 20) + 1);
+    assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_did_not_change_between_revisions_is_stored_once() {
+    use std::os::unix::fs::MetadataExt;
+    let files = [
+        ("site/index.html", "<p>one</p>"),
+        ("site/media/film.mp4", "the same film"),
+    ];
+    let pages = pages_of(&files, "site");
+    let one = pages.keep().expect("kept");
+    let folder = pages.worker_folder().join("site");
+    write_settled(&folder.join("index.html"), "<p>two</p>");
+    write_settled(&folder.join("media/film.mp4"), "the same film");
+    pages.declare(2, "site");
+    let two = pages.keep().expect("kept");
+    assert_eq!(get(&one).2, "<p>one</p>");
+    assert_eq!(get(&two).2, "<p>two</p>");
+    let worker = task(&pages.scene, "exporter");
+    let copy = pages.store.find(&worker, worker.artifacts()[0]);
+    let kept = copy.expect("a name").expect("a copy").main;
+    let kept = kept.parent().expect("a folder").to_owned();
+    let links = |file: &str| fs::metadata(kept.join(file)).expect("kept").nlink();
+    assert_eq!((links("media/film.mp4"), links("index.html")), (2, 1));
+
+    write_settled(&folder.join("media/film.mp4"), "a longer film, cut again");
+    assert_eq!(get(&format!("{two}media/film.mp4")).2, "the same film");
+}
+
 #[test]
 fn a_change_in_fleet_is_told_once_and_a_quiet_fleet_tells_nothing() {
     let pages = pages_of(
@@ -588,7 +645,7 @@ fn a_source_that_could_not_be_kept_is_tried_again_once_it_can_be() {
     let refused = pages.keep();
     allow(0o600);
     assert!(matches!(refused, Err(pages::Error::Io(_))), "{refused:?}");
-    write_settled(&file, &"x".repeat(17 << 20));
+    blank(&file, (256 << 20) + 1);
     assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
     write_settled(&file, "# Plan\n");
     pages.keep().expect("a copy");
