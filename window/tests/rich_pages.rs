@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use vega::fleet::Task;
-use vega::pages::{self, FRAMES, Opened, Server, Store};
+use vega::pages::{self, FRAMES, Opened, Reach, Server, Store};
 use vega::web::Limits;
 
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -218,7 +218,7 @@ impl Scene {
         .expect("a Task");
         let copy = Store::new(kept).find(&task, task.artifacts()[0]);
         let copy = copy.expect("a name").expect("a copy");
-        self.server.open(&copy).expect("an address")
+        self.server.open(&copy, Reach::AsAllowed).expect("an address")
     }
 
     fn show(&self, path: &str) {

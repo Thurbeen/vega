@@ -11,9 +11,11 @@ use crate::markdown;
 use crate::web;
 
 mod kinds;
+mod reach;
 mod serve;
 
 use kinds::picture_kind;
+pub use reach::{ASKS, Mistake, Reach, asked_by};
 pub use serve::{FRAMES, Opened, Server, serve};
 
 const FILE_LIMIT: u64 = 256 << 20;
@@ -22,6 +24,7 @@ const FILES: usize = 5_000;
 const PIECE: u64 = 64 << 10;
 const INDEX: &str = "index.html";
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
+const ALLOWED: &str = ".allowed.json";
 const TAKING: &str = ".taking-";
 
 #[derive(Debug, thiserror::Error)]

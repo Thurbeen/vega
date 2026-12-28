@@ -13,7 +13,7 @@ use serde_json::json;
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
 use vega::fleet::Task;
 use vega::follow::{self, Loaded, Reader, Shown};
-use vega::pages::{self, Opened, Server, Store};
+use vega::pages::{self, Opened, Reach, Server, Store};
 use vega::web::Limits;
 
 const FRAME: &str = "http://127.0.0.1:9";
@@ -87,11 +87,15 @@ impl Pages {
     }
 
     fn open(&self) -> Opened {
+        self.open_to(Reach::AsAllowed)
+    }
+
+    fn open_to(&self, reach: Reach) -> Opened {
         self.keep().expect("kept");
         let worker = task(&self.scene, "exporter");
         let copy = self.store.find(&worker, worker.artifacts()[0]);
         let copy = copy.expect("a name").expect("a copy");
-        self.server.open(&copy).expect("an address")
+        self.server.open(&copy, reach).expect("an address")
     }
 
     fn reader(&self) -> Reader {
@@ -281,6 +285,74 @@ fn every_answer_of_a_page_carries_its_rules() {
 }
 
 #[test]
+fn a_page_reaches_the_hosts_it_names_only_once_it_may() {
+    let page = ("site/index.html", "<p>page</p>");
+    let asks = ("site/vega.json", r#"{"reach": ["api.example.com"]}"#);
+    let pages = pages_of(&[page, asks], "site");
+    let policy = |opened: &Opened| ask(opened.page(), "").1;
+    let hosts = |opened: &Opened| (opened.reaches().to_vec(), opened.asks().to_vec());
+    let api = || vec!["api.example.com".to_owned()];
+
+    let first = pages.open();
+    assert_eq!(hosts(&first), (vec![], api()));
+    assert!(!policy(&first).contains("example.com"));
+    let once = pages.open_to(Reach::Once);
+    assert_eq!(hosts(&once), (api(), vec![]));
+    assert!(policy(&once).contains("https://api.example.com wss://api.example.com; frame-src"));
+    assert_eq!(hosts(&pages.open()), (vec![], api()));
+
+    pages.open_to(Reach::ForTask);
+    let more = r#"{"reach": ["api.example.com", "tiles.example.com:8443"]}"#;
+    write_settled(&pages.worker_folder().join("site/vega.json"), more);
+    pages.declare(2, "site");
+    let next = pages.open();
+    assert_eq!(
+        hosts(&next),
+        (api(), vec!["tiles.example.com:8443".to_owned()])
+    );
+    pages.open_to(Reach::Never);
+    assert_eq!(pages.open().reaches(), [""; 0]);
+}
+
+#[test]
+fn a_page_cannot_ask_for_this_machine_its_network_or_every_host() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let asks = |hosts: &str| {
+        let text = format!(r#"{{"reach": [{hosts}]}}"#);
+        fs::write(folder.path().join("vega.json"), text).expect("written");
+        pages::asked_by(folder.path())
+    };
+    assert_eq!(asks(r#""api.example.com""#).expect("a host").len(), 1);
+    for wrong in [
+        "*",
+        "*.example.com",
+        "localhost",
+        "x.localhost",
+        "127.0.0.1",
+        "[::1]",
+        "0x7f.1",
+        "nas",
+        "nas.local",
+        "router.lan",
+        "db.internal",
+        "https://example.com",
+        "example.com/x",
+        "example.com;",
+        "example.com 'unsafe-inline'",
+        "example.com:0",
+        "example.com:x",
+        "Example.com",
+        "a..com",
+        "",
+        "example.com.",
+    ] {
+        assert!(asks(&format!("{wrong:?}")).is_err(), "{wrong}");
+    }
+    let nine = [r#""a.example.com""#; 9].join(",");
+    assert!(asks(&nine).is_err());
+}
+
+#[test]
 fn a_reader_who_pauses_gets_every_byte_and_one_whose_page_closes_is_let_go() {
     let film: String = (0..2_000_000)
         .map(|n| char::from(b'a' + (n % 23) as u8))
@@ -300,7 +372,7 @@ fn a_reader_who_pauses_gets_every_byte_and_one_whose_page_closes_is_let_go() {
         ..Limits::default()
     };
     let server = pages::serve(pages.scene.home("pages"), FRAME, hurried).expect("a server");
-    let page = server.open(&copy).expect("an address");
+    let page = server.open(&copy, Reach::AsAllowed).expect("an address");
     let start = || {
         let host = page
             .page()

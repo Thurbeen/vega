@@ -63,9 +63,9 @@
   async function planNow(key) {
     return (await read("state"))?.plans.find((plan) => plan.key === key);
   }
-  function openPage(key, shown2, refused) {
-    const held = new EventSource(`page/${key}`);
-    held.onmessage = (event) => shown2(event.data);
+  function openPage(key, reach, shown2, refused) {
+    const held = new EventSource(`${reach}/${key}`);
+    held.onmessage = (event) => shown2(JSON.parse(event.data));
     held.onerror = () => {
       if (held.readyState === EventSource.CLOSED) refused();
     };
@@ -463,6 +463,7 @@
   // src/review.ts
   var CHIPS = 3;
   var ABOVE = 140;
+  var BROWSER_STARTS_WITHIN = 3e4;
   var read2 = /* @__PURE__ */ new Map();
   var current = null;
   var revision = null;
@@ -588,6 +589,23 @@
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
+  function askedBy({ asks }, reopen) {
+    if (!asks.length) return [];
+    const no = button("link", () => no.parentElement?.remove(), "No");
+    const what = h("span", {}, "This page asks to reach ", h("b", {}, asks.join(", ")));
+    return [h("p", {}, what, button("link", () => reopen("page-once"), "Once"), button("link", () => reopen("page-for-task"), "For this Task"), no)];
+  }
+  function aboutPage({ url, reaches }, copy2, reopen) {
+    const outside = h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
+    outside.addEventListener("click", () => {
+      const close = closePage;
+      closePage = () => void setTimeout(close, BROWSER_STARTS_WITHIN);
+    });
+    const own = "The worker's own page, in a frame that has no access to the window.";
+    return [
+      h("p", {}, h("span", {}, own, copy2.summary && ` r${copy2.revision}: ${copy2.summary}`), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside)
+    ];
+  }
   function drawPage(task, artifact, copy2, plan, item, shell2) {
     const place = part("page");
     if (!copy2) {
@@ -595,13 +613,19 @@
       return;
     }
     if (place.querySelector("iframe")?.dataset.copy !== copy2.url) {
+      const asking = h("div", { class: "about asks" });
+      const about = h("div", { class: "about" });
       const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
-      closePage();
-      closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, (address) => {
-        frame.src = current ? `${address}#${current}` : address;
-      }, () => shell2.tell("VEGA cannot open this page. Close it and open it again."));
-      const about = h("p", {}, "The worker's own page, in a frame that has no access to the window.", copy2.summary && ` r${copy2.revision}: ${copy2.summary}`);
-      place.replaceChildren(frame, h("div", { class: "over" }), about);
+      const open2 = (reach) => {
+        closePage();
+        closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, reach, (opened) => {
+          frame.src = current ? `${opened.url}#${current}` : opened.url;
+          asking.replaceChildren(...askedBy(opened, open2));
+          about.replaceChildren(...aboutPage(opened, copy2, open2));
+        }, () => shell2.tell("VEGA cannot open this page. Close it and open it again."));
+      };
+      open2("page");
+      place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
     }
     const over = place.querySelector(".over");
     if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell2)] : []);

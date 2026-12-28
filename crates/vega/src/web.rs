@@ -12,6 +12,7 @@ mod http;
 mod window;
 
 pub(crate) use http::{Exchange, Request};
+pub(crate) use window::hold_open;
 pub use window::{Act, Hub, Refusal, Window, open as open_window};
 
 const BODY_LIMIT: usize = 1 << 20;

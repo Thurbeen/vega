@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{
@@ -449,13 +451,22 @@ fn a_page_of_a_worker_has_an_address_for_as_long_as_the_window_shows_it() {
         line.clear();
         assert!(held.read_line(&mut line).expect("a line") > 0, "no address");
     }
-    let address = line.trim_start_matches("data: ").trim();
+    let told: Value = serde_json::from_str(line.trim_start_matches("data: ")).expect("JSON");
+    let address = told["url"].as_str().expect("an address");
     let host = address.trim_start_matches("http://").trim_end_matches('/');
     let port = host.rsplit(':').next().expect("a port").to_owned();
     let listens = || TcpStream::connect(format!("127.0.0.1:{port}")).is_ok();
     assert!(host.contains(".localhost:"), "{address}");
     assert!(listens());
+    let mut browser = TcpStream::connect(format!("127.0.0.1:{port}")).expect("it is served");
+    write!(browser, "GET /held HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("asked");
+    let mut first = [0; 12];
+    browser.read_exact(&mut first).expect("an answer");
+    assert_eq!(&first, b"HTTP/1.1 200");
     drop(held);
+    thread::sleep(Duration::from_secs(1));
+    assert!(listens(), "a browser still reads it");
+    drop(browser);
     soon("the port closed", || (!listens()).then_some(()));
     for wrong in ["page/exporter/plan/1", "page/exporter/mock/2", "page/mock"] {
         assert_eq!(vega.ask("GET", wrong, "").expect("an answer").0, 404);

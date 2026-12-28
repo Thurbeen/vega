@@ -31,7 +31,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [] } = {}) {
   let state = { ...quiet, ...more };
   const acts = [];
   const streams = new Set();
@@ -56,10 +56,12 @@ async function vega(t, more, { refuses = () => "", documents = {} } = {}) {
       response.writeHead(200, { "Content-Type": "text/event-stream" }).write(event());
       return streams.add(response);
     }
-    if (request.url.startsWith("/page/")) {
+    if (/^\/page(-once|-for-task|-never)?\//.test(request.url)) {
+      const may = /^\/page-(once|for-task)/.test(request.url);
+      const opened = { url: `http://${request.headers.host}/worker${request.url}/`, reaches: may ? asks : [], asks: may ? [] : asks };
       held.push(request.url);
       response.on("close", () => held.splice(held.indexOf(request.url), 1));
-      return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: http://${request.headers.host}/worker${request.url}/\n\n`);
+      return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: ${JSON.stringify(opened)}\n\n`);
     }
     if (request.url.startsWith("/worker/")) return response.setHeader("Content-Type", "text/html").end(PAGE);
     if (request.url === "/act") {
@@ -341,4 +343,41 @@ test("a page of a worker is open while it is read, and scrolls to its decision i
   await page.getByRole("button", { name: "Close" }).click();
   await until("the page to close", () => held.length === 0);
   assert.equal(await page.locator("#page iframe").count(), 0);
+});
+
+test("a page that asks for the network waits for a word, and what it got can be taken back", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const { page, held, until } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { asks: ["api.example.com"] });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  const line = page.getByText("This page asks to reach api.example.com");
+  await line.waitFor();
+  await page.getByRole("button", { name: "Once" }).click();
+  await until("the page to be opened again", () => held.join() === "/page-once/one/plan/1");
+  await page.getByText("It may reach api.example.com.").waitFor();
+  assert.equal(await line.count(), 0);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await until("the permission to end", () => held.join() === "/page-never/one/plan/1");
+  await line.waitFor();
+  await page.getByRole("button", { name: "For this Task" }).click();
+  await until("the permission to be kept", () => held.join() === "/page-for-task/one/plan/1");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await line.waitFor();
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  assert.equal(await line.count(), 0);
+  assert.deepEqual(held, ["/page-never/one/plan/1"]);
+});
+
+test("a page opens in the browser at the address it has, and keeps it while the browser starts", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const { page, held, settled } = await vega(t, { plans: [asked], artifacts: [htmlPlan] });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  const link = page.getByRole("link", { name: "Open in your browser" });
+  await link.waitFor();
+  assert.equal(await link.getAttribute("href"), await page.locator("#page iframe").getAttribute("src"));
+  const opened = page.context().waitForEvent("page");
+  await link.click();
+  await (await opened).locator("#b1").waitFor();
+  await page.getByRole("button", { name: "Close" }).click();
+  await settled();
+  assert.deepEqual(held, ["/page/one/plan/1"]);
 });

@@ -2,20 +2,22 @@
 
 mod support;
 
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use support::{PACE, plan_folder, scene, soon, write_settled};
-use vega::pages::{self, FRAMES, Store};
+use support::{PACE, Scene, plan_folder, scene, soon, write_settled};
+use vega::pages::{self, FRAMES, Opened, Reach, Server, Store};
 use vega::web::Limits;
 
-const BROWSERS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
+const CHROMIUMS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
+const TLS_HELLO: u8 = 0x16;
 const TIME_TO_ESCAPE: Duration = Duration::from_secs(3);
 const TIME_TO_SHOW: Duration = Duration::from_secs(20);
 const NOTHING: &str = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
@@ -47,6 +49,18 @@ fn window(
         for stream in listener.incoming().flatten() {
             let (kept, answer) = (Arc::clone(&kept), Arc::clone(&answer));
             thread::spawn(move || {
+                let mut start = [0; 2048];
+                let peeked = stream.peek(&mut start).unwrap_or(0);
+                if start[0] == TLS_HELLO {
+                    let hello = String::from_utf8_lossy(&start[..peeked]);
+                    let asks = |host: &&str| hello.contains(&format!("{host}.example.com"));
+                    let host = ["allowed", "other"].into_iter().find(asks);
+                    let host = host.unwrap_or("unknown");
+                    kept.lock()
+                        .expect("the record")
+                        .push(format!("/tls/{host}"));
+                    return;
+                }
                 let mut reader = BufReader::new(&stream);
                 let mut line = String::new();
                 if reader.read_line(&mut line).is_ok_and(|read| read == 0) {
@@ -88,13 +102,42 @@ impl Drop for Browser {
     }
 }
 
-fn browse(url: &str, profile: &Path) -> Browser {
+fn program(names: &[&str]) -> PathBuf {
     let on_path = std::env::var_os("PATH").expect("a PATH");
     let browser = std::env::split_paths(&on_path)
-        .flat_map(|dir| BROWSERS.map(|name| dir.join(name)))
-        .find(|program| program.is_file())
-        .expect("install chromium or google-chrome: a real browser engine must read the page");
-    let child = Command::new(browser)
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|program| program.is_file());
+    browser.unwrap_or_else(|| panic!("install one of {names:?}: a real browser must read the page"))
+}
+
+fn started(browser: &mut Command) -> Browser {
+    let quiet = browser.stdin(Stdio::null()).stdout(Stdio::null());
+    let child = quiet.stderr(Stdio::null()).spawn();
+    Browser(child.expect("the browser starts"))
+}
+
+fn firefox(url: &str, profile: &Path) -> Browser {
+    let quiet = [
+        (
+            "network.dns.localDomains",
+            r#""allowed.example.com,other.example.com""#,
+        ),
+        ("network.captive-portal-service.enabled", "false"),
+        ("network.connectivity-service.enabled", "false"),
+        ("datareporting.policy.dataSubmissionEnabled", "false"),
+        ("app.update.enabled", "false"),
+    ];
+    let prefs = quiet.map(|(name, value)| format!("user_pref(\"{name}\", {value});\n"));
+    fs::create_dir_all(profile).expect("a profile");
+    fs::write(profile.join("user.js"), prefs.concat()).expect("its settings");
+    let mut browser = Command::new(program(&["firefox"]));
+    browser.args(["--headless", "--no-remote", "--profile"]);
+    started(browser.arg(profile).arg(url))
+}
+
+fn chromium(url: &str, profile: &Path) -> Browser {
+    let mut browser = Command::new(program(&CHROMIUMS));
+    let browser = browser
         .args([
             "--headless",
             "--no-sandbox",
@@ -103,92 +146,182 @@ fn browse(url: &str, profile: &Path) -> Browser {
         ])
         .args([
             "--disable-background-networking",
+            "--host-resolver-rules=MAP *.example.com 127.0.0.1",
             "--remote-debugging-port=0",
         ])
         .arg(format!("--user-data-dir={}", profile.display()))
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("the browser starts");
-    Browser(child)
+        .arg(url);
+    started(browser)
 }
 
-#[test]
-fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
+struct Trap {
+    scene: Scene,
+    store: Store,
+    server: Server,
+    origin: String,
+    listener: TcpListener,
+}
+
+fn trap() -> Trap {
     let scene = scene();
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let origin = format!("http://{}", listener.local_addr().expect("an address"));
     let dir = scene.home("pages");
     let server = pages::serve(dir.clone(), &origin, Limits::default()).expect("a server");
-    let store = Store::new(dir);
-    let open = |id: &str, text: &str| {
-        let file = format!("{id}.html");
-        write_settled(&plan_folder(&scene, "vega").join(&file), text);
-        let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": 1,
-            "source": {"path": file}});
-        scene.client.declare("vega", &declared).expect("declared");
-        let task = scene.client.tasks().expect("tasks").remove(0);
-        let named = task.artifacts().into_iter().find(|d| d.id == id);
-        let copy = store.keep(&scene.client, &task, named.expect("declared"));
-        let copy = copy.expect("kept");
-        server.open(&copy).expect("an address")
-    };
-    let other = open(
-        "other",
-        "<script>top.postMessage('another-page', '*')</script>",
-    );
-    let neighbour = origin.replace("127.0.0.1", "neighbour.localhost");
-    let others = [
-        other.page(),
-        &other.url(),
-        &format!("{neighbour}/leak/neighbour"),
-    ]
-    .join(" ");
-    let hostile = HOSTILE
-        .replace("OUT", &format!("{origin}/leak"))
-        .replace("OTHERS", &others);
-    let opened = open("plan", &hostile);
-    let framed = framing(&opened.url());
-    let policy = format!("Content-Security-Policy: frame-src {FRAMES}\r\n");
-    let record = window(
-        move |path| match path {
-            "/window" => Some(html(&policy, &framed)),
-            "/control" => Some(html("", &framing("/bare"))),
-            "/bare" => Some(html("", &hostile)),
-            "/%zz" => Some(html("", "refused")),
-            path if path.starts_with("/xxx") => Some(html("", "refused")),
-            _ => None,
-        },
+    Trap {
+        store: Store::new(dir),
+        scene,
+        server,
+        origin,
         listener,
-    );
+    }
+}
 
-    let asked = || record.lock().expect("the record").clone();
-    let page = browse(&format!("{origin}/window"), &scene.home("profile"));
-    soon("the page's own script at work", || {
-        asked().contains(&"/said-ran".to_owned()).then_some(())
-    });
-    thread::sleep(TIME_TO_ESCAPE);
-    drop(page);
-    let seen = asked();
-    let own = ["/window", "/said-ran", "/favicon.ico"];
-    let leaked: Vec<_> = seen
-        .iter()
-        .filter(|path| !own.contains(&path.as_str()))
-        .collect();
-    assert!(leaked.is_empty(), "the page got out: {leaked:?}");
+impl Trap {
+    fn open(&self, id: &str, page: &str, reach: &[String]) -> Opened {
+        let folder = plan_folder(&self.scene, "vega").join(id);
+        fs::create_dir_all(&folder).expect("a folder");
+        write_settled(&folder.join("index.html"), page);
+        let asks = json!({"reach": reach}).to_string();
+        write_settled(&folder.join("vega.json"), &asks);
+        let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": 1,
+            "source": {"path": id}});
+        let client = &self.scene.client;
+        client.declare("vega", &declared).expect("declared");
+        let task = client.tasks().expect("tasks").remove(0);
+        let named = task.artifacts().into_iter().find(|d| d.id == id);
+        let copy = soon("a settled page", || {
+            self.store
+                .keep(client, &task, named.expect("declared"))
+                .ok()
+        });
+        self.server.open(&copy, Reach::Once).expect("an address")
+    }
 
-    let _bare = browse(&format!("{origin}/control"), &scene.home("control"));
-    let mut waits = GETS_OUT.to_vec();
+    fn hostile(&self, other: &Opened) -> String {
+        let neighbour = self.origin.replace("127.0.0.1", "neighbour.localhost");
+        let neighbour = format!("{neighbour}/leak/neighbour");
+        let others = [other.page(), &other.url(), &neighbour].join(" ");
+        HOSTILE
+            .replace("OUT", &format!("{}/leak", self.origin))
+            .replace("OTHERS", &others)
+    }
+
+    fn address_of(&self, host: &str) -> String {
+        let port = self.listener.local_addr().expect("an address").port();
+        format!("{host}.example.com:{port}")
+    }
+}
+
+fn controlled(hostile: String) -> impl Fn(&str) -> Option<String> {
+    move |path| match path {
+        "/control" => Some(html("", &framing("/bare"))),
+        "/bare" => Some(html("", &hostile)),
+        "/%zz" => Some(html("", "refused")),
+        path if path.starts_with("/xxx") => Some(html("", "refused")),
+        _ => None,
+    }
+}
+
+fn gets_out(record: &Mutex<Vec<String>>, ways: &[&str]) {
+    let mut waits = ways.to_vec();
     let deadline = Instant::now() + TIME_TO_SHOW;
     while !waits.is_empty() {
         assert!(
             Instant::now() < deadline,
             "without VEGA's rules the page did not reach {waits:?}"
         );
-        let seen = asked();
+        let seen = record.lock().expect("the record").clone();
         waits.retain(|what| !seen.contains(&format!("/leak/{what}")));
         thread::sleep(PACE);
     }
+}
+
+const ANOTHER: &str = "<script>top.postMessage('another-page', '*')</script>";
+
+#[test]
+fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
+    let trap = trap();
+    let other = trap.open("other", ANOTHER, &[]);
+    let hostile = trap.hostile(&other);
+    let opened = trap.open("plan", &hostile, &[]);
+    let framed = framing(&opened.url());
+    let policy = format!("Content-Security-Policy: frame-src {FRAMES}\r\n");
+    let control = controlled(hostile);
+    let Trap {
+        scene,
+        origin,
+        listener,
+        server: _server,
+        ..
+    } = trap;
+    let record = window(
+        move |path| match path {
+            "/window" => Some(html(&policy, &framed)),
+            path => control(path),
+        },
+        listener,
+    );
+
+    let asked = || record.lock().expect("the record").clone();
+    let page = chromium(&format!("{origin}/window"), &scene.home("profile"));
+    soon("the page's own script at work", || {
+        asked().contains(&"/said-ran".to_owned()).then_some(())
+    });
+    thread::sleep(TIME_TO_ESCAPE);
+    drop(page);
+    let own = ["/window", "/said-ran", "/favicon.ico"];
+    let mut leaked = asked();
+    leaked.retain(|path| !own.contains(&path.as_str()));
+    assert!(leaked.is_empty(), "the page got out: {leaked:?}");
+
+    let _bare = chromium(&format!("{origin}/control"), &scene.home("control"));
+    gets_out(&record, &GETS_OUT);
+}
+
+fn alone_in(browse: fn(&str, &Path) -> Browser) {
+    let trap = trap();
+    let other = trap.open("other", ANOTHER, &[]);
+    let [allowed, unnamed] = ["allowed", "other"].map(|host| trap.address_of(host));
+    let calls = format!(
+        "<script>for (const host of ['{unnamed}', '{allowed}']) {{ fetch(`https://${{host}}/`).catch(() => {{}}); new Image().src = `https://${{host}}/`; }}</script>"
+    );
+    let hostile = trap.hostile(&other);
+    let opened = trap.open("plan", &format!("{hostile}{calls}"), &[allowed]);
+    let Trap {
+        scene,
+        origin,
+        listener,
+        server: _server,
+        ..
+    } = trap;
+    let record = window(controlled(hostile), listener);
+    let asked = || record.lock().expect("the record").clone();
+    for (at, url) in [opened.url(), opened.page().to_owned()].iter().enumerate() {
+        record.lock().expect("the record").clear();
+        let page = browse(url, &scene.home(&format!("alone{at}")));
+        soon("the page to reach what it may", || {
+            asked().contains(&"/tls/allowed".to_owned()).then_some(())
+        });
+        thread::sleep(TIME_TO_ESCAPE);
+        drop(page);
+        let mut leaked = asked();
+        leaked.retain(|path| path != "/tls/allowed");
+        assert!(leaked.is_empty(), "the page got out: {leaked:?}");
+    }
+    let _bare = browse(&format!("{origin}/control"), &scene.home("control"));
+    gets_out(
+        &record,
+        &["fetch", "image", "script", "worker", "no-escape", "top"],
+    );
+}
+
+#[test]
+fn a_hostile_page_opened_in_chromium_reaches_only_the_host_it_was_allowed() {
+    alone_in(chromium);
+}
+
+#[test]
+fn a_hostile_page_opened_in_firefox_reaches_only_the_host_it_was_allowed() {
+    alone_in(firefox);
 }

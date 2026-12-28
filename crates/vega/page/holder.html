@@ -9,5 +9,6 @@ const frame = document.querySelector("iframe");
 const show = () => { frame.src = "ADDRESS" + location.hash; };
 addEventListener("hashchange", show);
 show();
+if (window.top === window) new EventSource("held");
 </script>
 </html>

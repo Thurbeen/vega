@@ -1,9 +1,13 @@
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::kinds::{is_html, is_model, kind};
-use super::{Copy, INDEX, plain};
+use super::reach::{self, Reach};
+use super::{ALLOWED, Copy, INDEX, plain};
 use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, Site};
 
 pub const FRAMES: &str = "http://*.localhost:*";
@@ -12,6 +16,9 @@ const MODEL_SCRIPT: &str = ".vega/model.js";
 const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");
 const HOLDER: &str = include_str!("../../page/holder.html");
+const HELD: &str = "held";
+const COMES_BACK_WITHIN: Duration = Duration::from_secs(5);
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const HTML: &str = "text/html; charset=utf-8";
 
 struct Files {
@@ -50,7 +57,24 @@ impl Server {
         format!("{}{}", self.files.site().base(&copy.folder), address(copy))
     }
 
-    pub fn open(&self, copy: &Copy) -> web::Result<Opened> {
+    fn reached(&self, copy: &Copy, reach: Reach) -> web::Result<[Vec<String>; 2]> {
+        let dir = &self.files.site().dir;
+        let asked = reach::asked_by(&dir.join(&copy.folder)).unwrap_or_default();
+        let task = copy.folder.split('/').next().unwrap_or_default();
+        let kept = dir.join(task).join(ALLOWED);
+        match reach {
+            Reach::ForTask => reach::allow(&kept, &asked)?,
+            Reach::Never => reach::forget(&kept)?,
+            Reach::AsAllowed | Reach::Once => {}
+        }
+        let allowed = reach::allowed(&kept);
+        let may = |host: &String| reach == Reach::Once || allowed.contains(host);
+        let (reaches, asks) = asked.into_iter().partition(may);
+        Ok([reaches, asks])
+    }
+
+    pub fn open(&self, copy: &Copy, reach: Reach) -> web::Result<Opened> {
+        let [reaches, asks] = self.reached(copy, reach)?;
         let names = [web::random_hex(16)?, web::random_hex(16)?];
         let [holder, page] = names.map(|name| format!("{name}.localhost"));
         let files = self.files.site().dir.join(&copy.folder);
@@ -61,6 +85,9 @@ impl Server {
             holder: holder.clone(),
             origin: format!("http://{page}"),
             framed_by: self.framed_by.clone(),
+            reaches,
+            asks,
+            readers: Mutex::default(),
         })
         .map(Opened)
     }
@@ -140,6 +167,15 @@ struct Page {
     holder: String,
     origin: String,
     framed_by: String,
+    reaches: Vec<String>,
+    asks: Vec<String>,
+    readers: Mutex<Readers>,
+}
+
+#[derive(Debug, Default)]
+struct Readers {
+    now: usize,
+    last_left: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -153,13 +189,49 @@ impl Opened {
     pub fn page(&self) -> &str {
         &self.0.site().address
     }
+
+    pub fn reaches(&self) -> &[String] {
+        &self.0.site().reaches
+    }
+
+    pub fn asks(&self) -> &[String] {
+        &self.0.site().asks
+    }
+
+    pub fn stay_for_a_browser(self) {
+        if self.0.site().is_read_in_a_browser() {
+            thread::spawn(move || {
+                while self.0.site().is_read_in_a_browser() {
+                    thread::sleep(LOOK_AGAIN);
+                }
+            });
+        }
+    }
 }
 
 impl Page {
+    fn readers(&self) -> MutexGuard<'_, Readers> {
+        self.readers.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn is_read_in_a_browser(&self) -> bool {
+        let readers = self.readers();
+        let just_left = |left: Instant| left.elapsed() < COMES_BACK_WITHIN;
+        readers.now > 0 || readers.last_left.is_some_and(just_left)
+    }
+
+    fn held(&self, exchange: Exchange, asked: &Asked<'_>) {
+        self.readers().now += 1;
+        let _ = web::hold_open(exchange, asked, "held");
+        let mut readers = self.readers();
+        readers.now -= 1;
+        readers.last_left = Some(Instant::now());
+    }
+
     fn hold(&self, exchange: Exchange) {
         let policy = format!(
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
-            self.origin, self.framed_by
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://{}; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
+            self.holder, self.origin, self.framed_by
         );
         let html = HOLDER
             .replace("SANDBOX", SANDBOX)
@@ -182,10 +254,15 @@ impl Site for Page {
             origin,
             holder,
             framed_by,
+            reaches,
             ..
         } = self;
+        let outside: String = reaches
+            .iter()
+            .map(|host| format!(" https://{host} wss://{host}"))
+            .collect();
         Some(format!(
-            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
+            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'{outside}; frame-src {origin} data: blob:; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
         ))
     }
 
@@ -196,11 +273,15 @@ impl Site for Page {
             return web::not_found(exchange);
         }
         if request.only("Host") == Some(&self.holder) {
-            return if asked.path.is_empty() {
-                self.hold(exchange)
-            } else {
-                web::not_found(exchange)
+            return match asked.path {
+                "" => self.hold(exchange),
+                HELD => self.held(exchange, asked),
+                _ => web::not_found(exchange),
             };
+        }
+        if request.only("Sec-Fetch-Dest") == Some("document") {
+            let holder = format!("http://{}/", self.holder);
+            return web::reply(exchange, 308, HTML, &[], &[("Location", &holder)]);
         }
         let headers = [("X-DNS-Prefetch-Control", "off")];
         if asked.path == MODEL_SCRIPT {
