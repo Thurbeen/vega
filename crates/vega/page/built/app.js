@@ -75,15 +75,17 @@
     const inside = node.parentElement?.closest("p, li, h1, h2, h3, h4, tr, blockquote, .code, .flow, .dec") ?? null;
     return inside && place.contains(inside) ? inside : null;
   }
-  function blockWith(quote) {
-    return blockHolding(quote) ?? blockHolding(quote.replace(MARKDOWN_ADDRESS, "]"));
-  }
-  function blockHolding(quote) {
-    const wanted = lettersOf(quote);
-    if (!wanted) return null;
+  function finder() {
     const { text, from: from2 } = lettersIn(part("document"));
-    const first = from2[text.indexOf(wanted)];
-    return first ? blockOf(part("document"), first.node) : null;
+    const holding = (quote) => {
+      const wanted = lettersOf(quote);
+      const first = wanted ? from2[text.indexOf(wanted)] : void 0;
+      return first ? blockOf(part("document"), first.node) : null;
+    };
+    return (quote) => holding(quote) ?? holding(quote.replace(MARKDOWN_ADDRESS, "]"));
+  }
+  function blockWith(quote) {
+    return finder()(quote);
   }
   function light(block) {
     block.scrollIntoView({ block: "center" });
@@ -141,6 +143,7 @@
   var STANDS_BESIDE = "p, li, h1, h2, h3, h4, blockquote, .dec";
   var drawnFor = "";
   var pins = [];
+  var gone = /* @__PURE__ */ new Set();
   function numberOf(id) {
     return id.replace(/^t-/, "");
   }
@@ -155,28 +158,32 @@
   }
   function pinOf({ id, state: state2 }, open3) {
     const pin = button(`pin ${state2}`, () => open3(id), state2 === "settled" ? "✓" : numberOf(id));
+    pin.dataset.thread = id;
     pin.setAttribute("aria-label", `Comment ${id}, ${state2}`);
     return pin;
   }
-  function drawPins(version, threads2, find, open3) {
+  function drawPins(version, threads2, cardAbout, open3) {
     const wanted = threads2.filter((one) => one.quote);
     const key = JSON.stringify([version, wanted.map(({ id, quote, state: state2 }) => [id, quote, state2])]);
-    if (key === drawnFor && pins.every((pin) => pin.isConnected)) return null;
+    if (key === drawnFor && pins.every((pin) => pin.isConnected)) return gone;
+    const held = document.activeElement?.closest(".pin")?.dataset.thread;
     drawnFor = key;
     part("document").querySelectorAll(".pins").forEach((holder) => holder.remove());
     pins = [];
-    const gone2 = /* @__PURE__ */ new Set();
+    gone = /* @__PURE__ */ new Set();
+    const blockWith2 = finder();
     for (const thread of wanted) {
-      const block = find(thread.quote) ?? blockWith(thread.quote);
+      const block = cardAbout(thread.quote) ?? blockWith2(thread.quote);
       if (!block) {
-        gone2.add(thread.id);
+        gone.add(thread.id);
         continue;
       }
       const pin = pinOf(thread, open3);
       holderIn(block).append(pin);
       pins.push(pin);
     }
-    return gone2;
+    pins.find((pin) => held && pin.dataset.thread === held)?.focus({ preventScroll: true });
+    return gone;
   }
 
   // src/ask.ts
@@ -186,13 +193,16 @@
   var WIDEST_SHARE = 0.45;
   var NEAR_THE_END = 60;
   var KEY_STEP = 20;
+  var KINDS = ["plan", "document"];
+  var LONGEST_COMMENT = 4e3;
   var now = null;
   var shell = null;
   var asked = [];
   var threads = [];
-  var gone = /* @__PURE__ */ new Set();
+  var gone2 = /* @__PURE__ */ new Set();
   var filter = "all";
-  var who = "reader";
+  var chosen = "reader";
+  var whom = "reader";
   var replyTo = "";
   var open = null;
   var typedOn = null;
@@ -241,8 +251,12 @@
     quoted = "";
     replyTo = "";
   }
-  function answerer() {
-    return now?.reads ? who : "worker";
+  function turnTo(wanted) {
+    chosen = wanted;
+    whom = wanted;
+  }
+  function settleWhom({ reads }) {
+    if (!question.value.trim()) whom = reads ? chosen : "worker";
   }
   function prepareReader() {
     if (!now?.reads) return;
@@ -280,6 +294,7 @@
     return press2;
   }
   function askAboutDecision(asks) {
+    if (now?.reads) turnTo("reader");
     openPane(inOneLine(asks));
   }
   function decisionAsked(quote) {
@@ -334,11 +349,21 @@
     const dollars = (usage.microDollars / 1e6).toFixed(4);
     return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
   }
+  function bytesOf(text) {
+    return new TextEncoder().encode(text).length;
+  }
+  function fitting(text, room) {
+    if (bytesOf(text) <= room) return text;
+    const signs = [...text];
+    while (signs.length && bytesOf(signs.join("")) > room - bytesOf("…")) signs.pop();
+    return `${signs.join("")}…`;
+  }
   function asComment(kind, exchange) {
     if (exchange.stage !== "said") return exchange.question;
-    return `${exchange.question}
+    const before = `${exchange.question}
 
-A quick reader answered from the ${kind}: ${exchange.answer}`;
+A quick reader answered from the ${kind}: `;
+    return `${before}${fitting(exchange.answer, LONGEST_COMMENT - bytesOf(before))}`;
   }
   function whoAnswers(kind, { firstWordMs }) {
     const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1e3).toFixed(1)} s`;
@@ -348,13 +373,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (!thread) return exchange?.sent ? `sent to ${task}` : "only you";
     const { id, state: state2, settledIn } = thread;
     if (state2 === "settled") return `✓ ${id} · settled${settledIn ? ` · dealt with in r${settledIn}` : ""}`;
-    if (gone.has(id)) return `${id} · ${state2} · passage gone in r${now?.revision}`;
+    if (gone2.has(id)) return `${id} · ${state2} · passage gone in r${now?.revision}`;
     return state2 === "open" ? `${id} · open · waits for ${task}` : `${id} · answered`;
   }
-  function talk(kind, { exchange, thread }) {
+  function talk({ exchange, thread }) {
     if (!thread) return [];
     const [first, ...later] = thread.said;
-    const isTold = exchange && first && inOneLine(first.text) === inOneLine(asComment(kind, exchange));
+    const isTold = exchange && first && KINDS.some((kind) => inOneLine(first.text) === inOneLine(asComment(kind, exchange)));
     const said = isTold ? later : thread.said;
     return said.map(
       ({ by, text }) => by === "you" ? h("div", { class: "mine" }, text) : h("div", { class: "answer" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text))
@@ -366,7 +391,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const revision2 = (exchange ?? thread)?.revision;
     const quote = (exchange ?? thread)?.quote;
     const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
-    passage?.classList.toggle("gone", !!thread && gone.has(thread.id));
+    passage?.classList.toggle("gone", !!thread && gone2.has(thread.id));
     return [
       h(
         "div",
@@ -384,7 +409,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       ),
       exchange && sourceOf(kind, exchange),
       exchange && costs.has(exchange.id) && h("small", {}, costOf(exchange)),
-      ...talk(kind, item)
+      ...talk(item)
     ];
   }
   async function makeComment(kind, exchange) {
@@ -425,8 +450,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function drawAnswer(item, kind, exchange) {
     const arrives = exchange.stage === "waiting" && exchange.answer !== "";
     const said = answerOf(kind, exchange);
-    const who2 = whoAnswers(kind, exchange);
-    redraw(item.querySelector(".who"), who2, () => [who2]);
+    const who = whoAnswers(kind, exchange);
+    redraw(item.querySelector(".who"), who, () => [who]);
     redraw(item.querySelector(".arriving"), [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
   }
   function keepingTheKeyboard(item, draw2) {
@@ -449,7 +474,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function drawItem(reading2, item, place) {
     const { id, exchange, thread } = item;
     const settled2 = exchange?.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
-    const shows = [reading2, settled2, thread, !!thread && gone.has(thread.id), costs.has(id)];
+    const shows = [reading2, settled2, thread, !!thread && gone2.has(thread.id), costs.has(id)];
     keepingTheKeyboard(place, () => {
       redraw(place.querySelector(".told"), shows, () => message(reading2, item));
       redraw(place.querySelector(".offers"), shows, () => offers(reading2, item));
@@ -487,11 +512,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const item = items().find(({ thread }) => thread?.id === id);
     const place = [...stream.children].find((one) => one.dataset.exchange === item?.id);
     if (place) light(place);
+    stream.focus({ preventScroll: true });
   }
   function drawMarks(version) {
-    const found = version === null ? /* @__PURE__ */ new Set() : drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
-    if (!found || [...found].join() === [...gone].join()) return;
-    gone = found;
+    if (version === null) return;
+    const found = drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
+    if ([...found].join() === [...gone2].join()) return;
+    gone2 = found;
     if (isPaneOpen()) drawStream();
   }
   function keepTheEnd() {
@@ -545,8 +572,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       dealt.length > 0 && h("span", {}, h("b", {}, `Revision ${revision2} dealt with ${dealt.length} comment${dealt.length === 1 ? "" : "s"}`), ` (${dealt.join(", ")}).`)
     ]);
   }
-  function drawQuestion({ kind, task, reads }) {
-    const whom = answerer();
+  function drawQuestion(reading2) {
+    const { kind, task, reads } = reading2;
+    settleWhom(reading2);
     const isComment = replyTo !== "" || whom === "worker";
     question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
     question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
@@ -564,15 +592,15 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
       return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget2];
     });
-    const turnTo = (wanted) => () => {
-      who = wanted;
+    const chooses = (wanted) => () => {
+      turnTo(wanted);
       drawFrame();
       question.focus({ preventScroll: true });
     };
-    part("who").hidden = !reads || replyTo !== "";
+    part("who").hidden = replyTo !== "" || !reads && whom === "worker";
     redraw(part("who"), [kind, task, whom], () => [
-      choice("", whom === "reader", turnTo("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
-      choice("", whom === "worker", turnTo("worker"), h("b", {}, task), h("br"), "a comment")
+      choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+      choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment")
     ]);
   }
   function setWidth(width) {
@@ -597,9 +625,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       question.value = "";
       quoted = "";
       replyTo = "";
-      who = "reader";
+      turnTo("reader");
       filter = "all";
-      gone = /* @__PURE__ */ new Set();
+      gone2 = /* @__PURE__ */ new Set();
       typedOn = shown3;
     }
     now = reading2 ?? now;
@@ -615,7 +643,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function send(text, { task, artifact, revision: revision2 }) {
     if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
     const about = { task, artifact, revision: revision2, quote: quoted, text };
-    return answerer() === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
+    return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
   }
   async function ask() {
     const text = question.value;
@@ -623,23 +651,25 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     isAsking = true;
     question.readOnly = true;
     followsTheEnd = true;
+    if (whom === "reader") filter = "all";
+    const sent = { quoted, replyTo };
     const why = await send(text, now);
     isAsking = false;
     question.readOnly = false;
     shell?.tell(why);
     if (why) return;
     question.value = "";
-    quoted = "";
-    replyTo = "";
+    if (quoted === sent.quoted) quoted = "";
+    if (replyTo === sent.replyTo) replyTo = "";
     followsTheEnd = true;
     drawFrame();
     drawStream();
   }
   function selection() {
-    const chosen2 = getSelection();
-    const quote = inOneLine(chosen2?.toString() ?? "");
-    if (!chosen2?.rangeCount || !quote) return null;
-    const range = chosen2.getRangeAt(0);
+    const chosen3 = getSelection();
+    const quote = inOneLine(chosen3?.toString() ?? "");
+    if (!chosen3?.rangeCount || !quote) return null;
+    const range = chosen3.getRangeAt(0);
     return part("document").contains(range.startContainer) ? { quote, box: range.getBoundingClientRect() } : null;
   }
   function offerToAsk() {
@@ -650,7 +680,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (!found) return;
     if (isNew) prepareReader();
     const open3 = (wanted) => () => {
-      who = wanted;
+      turnTo(wanted);
       openPane(selected);
     };
     redraw(here, now?.reads, () => [now?.reads && button("", open3("reader"), "Ask"), button("", open3("worker"), "Comment")]);
@@ -724,7 +754,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
 
   // src/cards.ts
   var drafts = /* @__PURE__ */ new Map();
-  var chosen = /* @__PURE__ */ new Map();
+  var chosen2 = /* @__PURE__ */ new Map();
   var onTheirWay2 = /* @__PURE__ */ new Set();
   var settled = /* @__PURE__ */ new Map();
   var SHORT = 3;
@@ -810,8 +840,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       then && h("span", { class: "then" }, then)
     );
   }
-  function head(who2, holds) {
-    return h("div", { class: "who" }, h("span", {}, who2), holds > 1 && h("span", { class: "holds" }, `holds ${holds} workers`));
+  function head(who, holds) {
+    return h("div", { class: "who" }, h("span", {}, who), holds > 1 && h("span", { class: "holds" }, `holds ${holds} workers`));
   }
   function from(task, repository) {
     return repository ? `${task} · ${repository}` : task;
@@ -903,8 +933,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     );
   }
   function questionCard(request, desk) {
-    const picks = chosen.get(request.id) ?? request.asks.map(() => []);
-    chosen.set(request.id, picks);
+    const picks = chosen2.get(request.id) ?? request.asks.map(() => []);
+    chosen2.set(request.id, picks);
     const typed = (at) => drafts.get(`${request.id}/${at}`)?.trim() ?? "";
     const ready = () => request.asks.every((_, at) => picks[at]?.length || typed(at));
     const simple = request.asks.length === 1 && !request.asks[0]?.several;

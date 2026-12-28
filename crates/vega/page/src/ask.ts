@@ -11,6 +11,8 @@ const NARROWEST = 320;
 const WIDEST_SHARE = 0.45;
 const NEAR_THE_END = 60;
 const KEY_STEP = 20;
+const KINDS = ["plan", "document"];
+const LONGEST_COMMENT = 4000;
 
 interface Subject {
   id: string;
@@ -37,6 +39,7 @@ interface Item {
   thread?: Thread;
 }
 
+type Answerer = "reader" | "worker";
 type Child = Node | string | null | false | undefined;
 
 interface Document {
@@ -50,7 +53,8 @@ let asked: Exchange[] = [];
 let threads: Thread[] = [];
 let gone = new Set<string>();
 let filter: "all" | "comments" = "all";
-let who: "reader" | "worker" = "reader";
+let chosen: Answerer = "reader";
+let whom: Answerer = "reader";
 let replyTo = "";
 let open: Document | null = null;
 let typedOn: Document | null = null;
@@ -107,8 +111,13 @@ function forgetIdlePassage(): void {
   replyTo = "";
 }
 
-function answerer(): "reader" | "worker" {
-  return now?.reads ? who : "worker";
+function turnTo(wanted: Answerer): void {
+  chosen = wanted;
+  whom = wanted;
+}
+
+function settleWhom({ reads }: Reading): void {
+  if (!question.value.trim()) whom = reads ? chosen : "worker";
 }
 
 function prepareReader(): void {
@@ -151,6 +160,7 @@ export function askButton(): HTMLElement | null {
 }
 
 export function askAboutDecision(asks: string): void {
+  if (now?.reads) turnTo("reader");
   openPane(inOneLine(asks));
 }
 
@@ -216,9 +226,21 @@ function costOf({ usage }: Exchange): string {
   return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
 }
 
+function bytesOf(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function fitting(text: string, room: number): string {
+  if (bytesOf(text) <= room) return text;
+  const signs = [...text];
+  while (signs.length && bytesOf(signs.join("")) > room - bytesOf("…")) signs.pop();
+  return `${signs.join("")}…`;
+}
+
 function asComment(kind: string, exchange: Exchange): string {
   if (exchange.stage !== "said") return exchange.question;
-  return `${exchange.question}\n\nA quick reader answered from the ${kind}: ${exchange.answer}`;
+  const before = `${exchange.question}\n\nA quick reader answered from the ${kind}: `;
+  return `${before}${fitting(exchange.answer, LONGEST_COMMENT - bytesOf(before))}`;
 }
 
 function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
@@ -234,10 +256,10 @@ function standing({ exchange, thread }: Item, task: string): string {
   return state === "open" ? `${id} · open · waits for ${task}` : `${id} · answered`;
 }
 
-function talk(kind: string, { exchange, thread }: Item): Node[] {
+function talk({ exchange, thread }: Item): Node[] {
   if (!thread) return [];
   const [first, ...later] = thread.said;
-  const isTold = exchange && first && inOneLine(first.text) === inOneLine(asComment(kind, exchange));
+  const isTold = exchange && first && KINDS.some((kind) => inOneLine(first.text) === inOneLine(asComment(kind, exchange)));
   const said = isTold ? later : thread.said;
   return said.map(({ by, text }) =>
     by === "you"
@@ -271,7 +293,7 @@ function message(reading: Reading, item: Item): Child[] {
       ),
     exchange && sourceOf(kind, exchange),
     exchange && costs.has(exchange.id) && h("small", {}, costOf(exchange)),
-    ...talk(kind, item),
+    ...talk(item),
   ];
 }
 
@@ -384,11 +406,13 @@ function openComment(id: string): void {
   const item = items().find(({ thread }) => thread?.id === id);
   const place = [...stream.children].find((one) => (one as HTMLElement).dataset.exchange === item?.id);
   if (place) light(place as HTMLElement);
+  stream.focus({ preventScroll: true });
 }
 
 export function drawMarks(version: string | null): void {
-  const found = version === null ? new Set<string>() : drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
-  if (!found || [...found].join() === [...gone].join()) return;
+  if (version === null) return;
+  const found = drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
+  if ([...found].join() === [...gone].join()) return;
   gone = found;
   if (isPaneOpen()) drawStream();
 }
@@ -449,8 +473,9 @@ function drawDealt({ revision }: Reading): void {
   ]);
 }
 
-function drawQuestion({ kind, task, reads }: Reading): void {
-  const whom = answerer();
+function drawQuestion(reading: Reading): void {
+  const { kind, task, reads } = reading;
+  settleWhom(reading);
   const isComment = replyTo !== "" || whom === "worker";
   question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
   question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
@@ -468,15 +493,15 @@ function drawQuestion({ kind, task, reads }: Reading): void {
     const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
     return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget];
   });
-  const turnTo = (wanted: typeof who) => () => {
-    who = wanted;
+  const chooses = (wanted: Answerer) => () => {
+    turnTo(wanted);
     drawFrame();
     question.focus({ preventScroll: true });
   };
-  part("who").hidden = !reads || replyTo !== "";
+  part("who").hidden = replyTo !== "" || (!reads && whom === "worker");
   redraw(part("who"), [kind, task, whom], () => [
-    choice("", whom === "reader", turnTo("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
-    choice("", whom === "worker", turnTo("worker"), h("b", {}, task), h("br"), "a comment"),
+    choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+    choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment"),
   ]);
 }
 
@@ -505,7 +530,7 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
     question.value = "";
     quoted = "";
     replyTo = "";
-    who = "reader";
+    turnTo("reader");
     filter = "all";
     gone = new Set();
     typedOn = shown;
@@ -524,7 +549,7 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
 function send(text: string, { task, artifact, revision }: Reading): Promise<string> {
   if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
   const about = { task, artifact, revision, quote: quoted, text };
-  return answerer() === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
+  return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
 }
 
 async function ask(): Promise<void> {
@@ -533,14 +558,16 @@ async function ask(): Promise<void> {
   isAsking = true;
   question.readOnly = true;
   followsTheEnd = true;
+  if (whom === "reader") filter = "all";
+  const sent = { quoted, replyTo };
   const why = await send(text, now);
   isAsking = false;
   question.readOnly = false;
   shell?.tell(why);
   if (why) return;
   question.value = "";
-  quoted = "";
-  replyTo = "";
+  if (quoted === sent.quoted) quoted = "";
+  if (replyTo === sent.replyTo) replyTo = "";
   followsTheEnd = true;
   drawFrame();
   drawStream();
@@ -561,8 +588,8 @@ function offerToAsk(): void {
   here.hidden = !found;
   if (!found) return;
   if (isNew) prepareReader();
-  const open = (wanted: typeof who) => () => {
-    who = wanted;
+  const open = (wanted: Answerer) => () => {
+    turnTo(wanted);
     openPane(selected);
   };
   redraw(here, now?.reads, () => [now?.reads && button("", open("reader"), "Ask"), button("", open("worker"), "Comment")]);

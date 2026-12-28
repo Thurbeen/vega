@@ -970,6 +970,113 @@ test("a mark has its own room in a small window", async (t) => {
   assert.ok(pin >= text, `the mark at ${pin} stands beside the text, which ends at ${text}`);
 });
 
+test("a question typed for the reader never becomes a comment by itself", async (t) => {
+  const refuses = (act) => (act.op === "ask" ? "VEGA has no copy of this revision" : "");
+  const { page, show, told, settled, acts } = await withPane(t, {}, { refuses });
+  await page.keyboard.type("Is this worker any good?");
+  show({ reads: false });
+  await settled();
+  await page.keyboard.press("Enter");
+  await told("ask");
+  await settled();
+  assert.deepEqual(besides(acts, "read").map((act) => act.op), ["ask"]);
+  assert.equal(await question(page).inputValue(), "Is this worker any good?");
+  await page.getByRole("group", { name: "Who answers" }).getByRole("button", { name: /^one/ }).click();
+  await page.keyboard.press("Enter");
+  assert.equal((await told("comment")).text, "Is this worker any good?", "once it is chosen");
+});
+
+test("a reply chosen while a comment is on its way keeps its thread", async (t) => {
+  const slow = (act) => (act.op === "comment" ? new Promise((late) => setTimeout(() => late(""), 400)) : "");
+  const answered = thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] });
+  const { page, told } = await withPane(t, { threads: [answered] }, { refuses: slow });
+  await page.getByRole("group", { name: "Who answers" }).getByRole("button", { name: /^one/ }).click();
+  await page.keyboard.type("Who pays?");
+  await page.keyboard.press("Enter");
+  await told("comment");
+  await page.getByRole("button", { name: "Reply" }).click();
+  await page.waitForFunction(() => document.querySelector("#question").value === "");
+  await page.keyboard.type("Say so.");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("reply")).thread, "t-1");
+});
+
+test("a question asked while only comments show is shown", async (t) => {
+  const { page, show, told } = await withPane(t, { threads: [thread()] });
+  await page.getByRole("button", { name: "Comments 1" }).click();
+  await question(page).fill("Who pays?");
+  await question(page).press("Enter");
+  await told("ask");
+  show({ asked: [exchange({ question: "Who pays?" })] });
+  await page.locator("[data-exchange=x1]").getByText("Who pays?").waitFor();
+});
+
+test("a passage that is gone is still gone after a visit to another page", async (t) => {
+  const other = { ...written, id: "page", title: "Numbers", copies: [{ revision: 2, summary: "", url: "about:blank#n", markdown: false }] };
+  const lost = thread({ revision: 1, quote: "an email with a link" });
+  const documents = new Proxy({}, { get: () => [...plannedBlocks, { kind: "para", spans: [{ kind: "link", href: "page.html", spans: [{ kind: "text", text: "numbers" }] }] }] });
+  const { page, settled } = await withPane(t, { threads: [lost], artifacts: [written, { ...other, path: "page.html" }] }, { documents });
+  assert.equal(await page.locator(".quote.gone").count(), 1);
+  await page.locator("#document").getByText("numbers").click();
+  await page.getByRole("button", { name: "Back to the plan" }).click();
+  await page.locator("[data-exchange=t-1]").waitFor();
+  await settled();
+  assert.equal(await page.locator(".quote.gone").count(), 1);
+});
+
+test("many comments on a long plan do not hold the window up", async (t) => {
+  const words = (at) => `Paragraph ${at} says that the job number ${at} waits in a table until a worker takes it, and then it ends with an email.`;
+  const long = Array.from({ length: 1200 }, (_, at) => said(words(at)));
+  const documents = new Proxy({}, { get: () => [...plannedBlocks, ...long] });
+  const threads = Array.from({ length: 60 }, (_, at) => thread({ id: `t-${at + 1}`, quote: `the job number ${at * 20} waits` }));
+  const { page, show, settled } = await reviewing(t, { threads }, { documents });
+  await page.locator("#document .pin").nth(59).waitFor();
+  await page.evaluate(() => {
+    window.held = 0;
+    new PerformanceObserver((list) => list.getEntries().forEach((one) => (window.held = Math.max(window.held, one.duration)))).observe({ type: "longtask" });
+  });
+  show({ threads: threads.map((one, at) => (at ? one : { ...one, state: "answered" })) });
+  await page.locator("#document .pin.answered").waitFor();
+  await settled();
+  const held = await page.evaluate(() => window.held);
+  assert.ok(held < 200, `held up for ${held} ms`);
+});
+
+test("a long answer is shortened to what Fleet takes", async (t) => {
+  const { page, told } = await withPane(t, { asked: [exchange({ answer: "д".repeat(1500), question: "ж".repeat(900) })] });
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
+  const { text } = await told("comment");
+  assert.ok(Buffer.byteLength(text) <= 4000);
+  assert.ok(text.startsWith("ж".repeat(900)) && text.endsWith("д…"));
+});
+
+test("a question that became a comment on a plan is told once in the document too", async (t) => {
+  const words = "For how long?\n\nA quick reader answered from the document: At most an hour.";
+  const { page } = await withPane(t, { asked: [exchange({ sent: true, thread: "t-1" })], threads: [thread({ said: [you(words)] })] });
+  const item = await page.locator("[data-exchange=x1]").innerText();
+  assert.equal(item.match(/For how long/g).length, 1);
+});
+
+test("a mark keeps the keyboard when it is drawn again, and gives it to its comment", async (t) => {
+  const { page, show } = await reviewing(t, { threads: [thread()] });
+  await page.getByRole("button", { name: "Comment t-1, open" }).focus();
+  show({ threads: [thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] })] });
+  await page.locator("#document .pin.answered").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Comment t-1, answered");
+  await page.keyboard.press("Enter");
+  await page.locator("[data-exchange=t-1].lit").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "stream");
+});
+
+test("asking about a decision asks the reader, also after a comment", async (t) => {
+  const { page, told } = await withPane(t);
+  await page.getByRole("group", { name: "Who answers" }).getByRole("button", { name: /^one/ }).click();
+  await page.getByRole("button", { name: "Ask about this decision" }).click();
+  await page.keyboard.type("Why?");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("ask")).quote, "What about size?");
+});
+
 test("a reply goes to its thread", async (t) => {
   const answered = thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] });
   const { page, told, settled } = await withPane(t, { threads: [answered] });

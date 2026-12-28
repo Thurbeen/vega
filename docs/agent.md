@@ -127,6 +127,7 @@ a comment ──▶ t-1 · open ──▶ t-1 · answered ──▶ ✓ t-1 · s
 
 - The switch above the hint says who gets what you type: the quick reader, or the
   worker as a comment. A selected passage offers both, `Ask` and `Comment`.
+  What you typed for the reader never goes to the worker unless you turn the switch.
 - Questions and comments stand in one stream, in the order of their time. `only you`
   marks what has not left VEGA. A question you make a comment stays where you
   asked it, with the worker's replies under it. `Comments` shows them alone.

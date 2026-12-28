@@ -132,8 +132,10 @@ impl Desk {
     pub(super) fn threads_view(&self) -> Value {
         let threads = self.board.workers.iter().flat_map(|task| {
             let threads = task.status.threads.iter();
-            let shown =
-                threads.filter(|(_, one)| is_shown(&self.artifacts, task.name(), &one.artifact));
+            let shown = threads.filter(|(_, one)| {
+                let is_shown = is_shown(&self.artifacts, task.name(), &one.artifact);
+                is_shown && !one.messages.is_empty()
+            });
             shown.map(|(id, thread)| told(task, id, thread))
         });
         json!(threads.collect::<Vec<_>>())

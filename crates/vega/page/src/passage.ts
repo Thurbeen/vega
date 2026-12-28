@@ -42,16 +42,18 @@ function blockOf(place: HTMLElement, node: Node): HTMLElement | null {
   return inside && place.contains(inside) ? inside : null;
 }
 
-export function blockWith(quote: string): HTMLElement | null {
-  return blockHolding(quote) ?? blockHolding(quote.replace(MARKDOWN_ADDRESS, "]"));
+export function finder(): (quote: string) => HTMLElement | null {
+  const { text, from } = lettersIn(part("document"));
+  const holding = (quote: string) => {
+    const wanted = lettersOf(quote);
+    const first = wanted ? from[text.indexOf(wanted)] : undefined;
+    return first ? blockOf(part("document"), first.node) : null;
+  };
+  return (quote) => holding(quote) ?? holding(quote.replace(MARKDOWN_ADDRESS, "]"));
 }
 
-function blockHolding(quote: string): HTMLElement | null {
-  const wanted = lettersOf(quote);
-  if (!wanted) return null;
-  const { text, from } = lettersIn(part("document"));
-  const first = from[text.indexOf(wanted)];
-  return first ? blockOf(part("document"), first.node) : null;
+export function blockWith(quote: string): HTMLElement | null {
+  return finder()(quote);
 }
 
 export function light(block: HTMLElement): void {

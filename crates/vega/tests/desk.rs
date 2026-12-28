@@ -1336,3 +1336,23 @@ fn the_newest_question_is_the_last_whatever_revision_it_is_about() {
     let questions: Vec<_> = asked.iter().map(|one| &one["question"]).collect();
     assert_eq!(questions, ["older", "newer"]);
 }
+
+#[test]
+fn a_thread_whose_message_was_taken_back_is_not_told() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    let thread = |messages: Value| json!({"artifact": "plan", "revision": 1, "state": "resolved", "messages": messages});
+    let worker = json!({"metadata": {"name": "exporter"}, "status": {"threads": {
+        "t-1": thread(json!([])),
+        "t-2": thread(json!([{"at": 5, "text": "Why?", "declared": 0}])),
+    }}});
+    let worker = serde_json::from_value(worker).expect("a worker");
+    let Msg::Board(Ok(mut loaded)) = revisions(&scene, &[1]) else {
+        panic!("a board")
+    };
+    loaded.board.workers = vec![worker];
+    reading.does(Msg::Board(Ok(loaded)));
+    let threads = reading.desk.view().rest["threads"].clone();
+    assert_eq!(threads.as_array().map(Vec::len), Some(1), "{threads}");
+    assert_eq!(threads[0]["id"], "t-2");
+}
