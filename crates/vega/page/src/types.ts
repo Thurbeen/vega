@@ -93,6 +93,7 @@ export interface Exchange {
   answer: string;
   source: { part: "artifact" | "decisions" | "changes" | "brief"; quote: string } | null;
   usage: { read: number; cached: number; written: number; microDollars: number };
+  firstWordMs: number | null;
   sent: boolean;
 }
 
@@ -162,6 +163,7 @@ export interface State {
   artifacts: Artifact[];
   reads: boolean;
   asked: Exchange[];
+  paneWidth: number | null;
 }
 
 export type Change = State & { from: number };

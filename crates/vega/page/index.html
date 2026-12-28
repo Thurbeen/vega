@@ -18,8 +18,21 @@
 <main id="review">
   <div id="steps"></div>
   <div id="done"></div>
-  <div id="document" tabindex="-1"></div>
-  <div id="page"></div>
+  <div id="tabs" role="group" aria-label="What is shown"><button type="button" id="tab-text"></button><button type="button" id="tab-pane"></button></div>
+  <div id="beside">
+    <div id="document" tabindex="-1"></div>
+    <div id="page"></div>
+    <aside id="pane" aria-label="Ask about it" hidden>
+      <div id="edge"></div>
+      <div id="pane-top"></div>
+      <div id="stream" tabindex="-1"></div>
+      <div id="asking">
+        <div id="passage"></div>
+        <textarea id="question" rows="2"></textarea>
+        <div class="hint"><span>Enter asks. It decides and changes nothing.</span><span>Esc closes</span></div>
+      </div>
+    </aside>
+  </div>
 </main>
 <section id="conversation">
   <div id="talk" role="log" aria-label="Conversation with VEGA" tabindex="-1"></div>

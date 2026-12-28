@@ -11,6 +11,8 @@ export type Action =
   | { op: "send"; plan: string; version: string; answers: Record<string, string> }
   | { op: "aside"; ended: string }
   | { op: "ask"; task: string; artifact: string; revision: number; at: number; quote: string; text: string }
+  | { op: "read"; task: string; artifact: string; revision: number }
+  | { op: "pane"; width: number }
   | { op: "drop"; exchange: string }
   | { op: "comment"; task: string; artifact: string; revision: number; exchange: string; quote: string; text: string }
   | { op: "leave"; task: string; artifact: string };
