@@ -142,7 +142,9 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 - A file on its own opens too: video, sound, pictures and PDF in the viewer of
   the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
 - A page reaches only its own folder: not the network, not another page, not the
-  window, not VEGA's address. It cannot open a window or leave its frame. Two
+  window, not VEGA's address. It cannot open a window or leave its frame. After a
+  page was full screen the window ignores clicks and keys until you pause for a
+  second, so a page cannot leave full screen under your double-click. Two
   things no header stops. A page can make the browser look up a host name or open
   a connection to it, with nothing sent over it: the name itself can carry a few
   words out. And WebRTC: `vega-window` turns it off, but in a browser that has it
