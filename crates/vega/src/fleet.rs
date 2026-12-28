@@ -590,6 +590,14 @@ impl Client {
         Some(String::from_utf8_lossy(&raw).trim().to_owned())
     }
 
+    pub fn init(&self) -> Result<()> {
+        self.run(&["init"]).map(drop)
+    }
+
+    pub fn doctor(&self) -> Result<()> {
+        self.run(&["doctor"]).map(drop)
+    }
+
     pub fn manager_held(&self) -> bool {
         self.run(&["version", "--json"])
             .ok()

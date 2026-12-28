@@ -71,7 +71,8 @@ and to Claude's own screen.
 2. Have a profile for the workers, here `claude-second`, that runs `claude` with
    the same folder, and put the thurstack skills in that folder: the installer
    checks only `~/.claude/skills`.
-3. Set up and install a second VEGA:
+3. Set up and install a second VEGA. When setup offers to create its Task, answer
+   no: the installer creates it with your profile.
 
    ```sh
    CLAUDE_CONFIG_DIR=~/.claude-second vega --task vega-next setup

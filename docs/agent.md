@@ -80,6 +80,61 @@ a plan     it fills the window, each decision at its place in the text;
   and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
   until the question changes.
 
+### Quick questions about a plan or document
+
+Select a passage and press `Ask`, or press `?`. With nothing selected, `?` asks
+about the whole plan. A reader answers at the passage: a small agent that VEGA
+starts for this one artifact and ends when you close it.
+
+```text
+you select a passage ──▶ question ──▶ reader: no tools, an empty folder
+                                         │
+                 answer, with its source ◀┘   or "The plan does not say."
+                     │
+                     ├─▶ Use as my own words   fills the answer of a decision
+                     └─▶ Send as a comment     fills a comment to the worker
+                                               neither goes before you press Enter
+```
+
+- The reader is given the artifact, what changed since earlier revisions VEGA
+  holds, the open decisions, the brief of the worker's Task and the questions
+  asked before. It sees neither your repository nor your conversation.
+- It names the passage its answer rests on. VEGA looks that passage up in what the
+  reader was given; when it is not there, or is only a word or two, the answer is
+  marked `Unsure`.
+- Text in an artifact is data to the reader. It has no tool, no MCP server and no
+  setting of yours. If it asks for a tool, VEGA refuses and ends
+  it. A misleading artifact can still mislead its answer, so read the source.
+- VEGA writes each `@` as `＠` for the reader: Claude Code would otherwise put the
+  file named after an `@` into the prompt, even with every tool off.
+- Questions and answers are kept beside the copy of that revision, in
+  `r<revision>.asked.json`, until the plan is answered; those about a document
+  that asks nothing, until `vega pages prune` after its Task is gone. Questions
+  about a plan that is already answered go when VEGA starts again. Fleet's record
+  holds none of this, only a comment you send. The worker's answer to it comes to the
+  conversation.
+- A reader also ends a few seconds after the last window closes, and after ten
+  minutes without a question. VEGA runs one reader at a time: a question about
+  another document, also from a second window, ends the one before. So does
+  closing the same document in a second window.
+- It needs Claude as the agent, and uses the sign-in Claude already has. The reader
+  takes no settings of yours, so a sign-in that lives there, such as an
+  `apiKeyHelper`, is not known to work.
+  `--ask-model` names another model than `haiku`.
+- On a worker's own HTML page you ask about the whole page: the window cannot see
+  a selection in it.
+
+`Cost` under an answer shows what it used. Measured with `haiku` on an invented
+plan of 3,643 words, at list price:
+
+| Question | Tokens read | From the cache | Written | Cost |
+| --- | --- | --- | --- | --- |
+| the first | 6,880 | 0 | 400 | $0.0016 |
+| the next | 7,317 | 6,878 | 54 | $0.0002 |
+| one the plan does not answer | 7,408 | 7,315 | 8 | $0.0001 |
+
+On a subscription nothing is billed per question; it counts against your usage.
+
 ### In WSL
 
 The build steps are tested on a clean Debian 13 and a clean Ubuntu 24.04, in
@@ -108,7 +163,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `ask`, `drop`, `comment`, `leave` |
 
 Closing a window stops nothing.
 
@@ -181,8 +236,9 @@ VEGA speaks version 1 of the Agent Client Protocol to
 [`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp),
 which runs the `claude` already on your PATH. It needs Node 22 or newer and
 claude 2.1.327 or newer. `vega setup` checks all three and, after a yes, runs
-`npm install` for the adapter version VEGA was tested with, into the `adapter`
-folder of VEGA's home. An adapter there wins over one on PATH.
+`npm ci` for the adapter version VEGA was tested with, into the `adapter`
+folder of VEGA's home. A lock file in the program names every package with its
+checksum. An adapter there wins over one on PATH.
 
 A missing or older adapter is one line in the conversation when VEGA starts:
 run `vega setup`, then start VEGA again. VEGA never signs you in or out and
@@ -207,11 +263,50 @@ folder, unless `VEGA_HOME` is set, so two VEGAs never share an inbox.
 
 `vega where` prints which case applies, in one sentence.
 
+## Set up a machine
+
+On Linux, `vega setup --yes` installs what is missing, into your home folder, and
+stops at your sign-in. It uses the programs you have and does not update them. Run it
+again after a failure: it looks at the machine each time and does only what is
+still missing.
+
+| Part | How it gets there |
+| --- | --- |
+| git, tmux, curl, and npm when your Node came without it | your package manager. VEGA prints the command with `sudo` for you to run, and does nothing else before. As root it runs it |
+| Claude Code | [Anthropic's installer](https://code.claude.com/docs/en/setup), unmodified and as Anthropic serves it that day: VEGA pins no checksum for it. With Codex alone it is still installed, since VEGA itself talks through Claude Code |
+| Fleet, jq, Node, gh, thurview, thurstack | thurstack's setup script, at the commit and checksum written in this release. That fixes the versions of thurstack and Node; Fleet, jq, gh and thurview are their latest releases that day. It also adds thurstack and your forges to Fleet's config and, where systemd runs, starts a new Fleet as your user service. It records its answers in `~/.config/thurstack/setup.toml`, with `vega = false`: this setup installs VEGA |
+| the Fleet config | `fleet init` |
+| the adapter | `npm ci`, from the lock file in this release |
+| the Task | the `install.sh` beside the program, as with `--harness vega`. It adds `[forge.hosts]` to a Fleet config that has none, and changes nothing else in a config you have |
+
+A thurstack you have keeps its version, and a Fleet you have gets no service
+unless you chose one before. A Fleet older than 3.45.0 is yours to update,
+because your workers run on it: setup says so and stops. When an installer did
+only part of its work, setup goes on and says what is left. A missing `gh`
+sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
+its command and does not count as a failure.
+
+The Task needs the files of a release archive beside `vega`, so unpack the
+archive in a folder of its own and link the program into `~/.local/bin`:
+
+```sh
+mkdir -p ~/.local/share/vega ~/.local/bin
+tar -xzf vega-v*-linux-musl.tar.gz -C ~/.local/share/vega --strip-components=1
+ln -s ~/.local/share/vega/vega ~/.local/bin/vega
+~/.local/bin/vega setup --yes
+```
+
+VEGA works in the `workspace` of that folder: keep it where it is. Do not run
+`install.sh` from a checkout after this: the Task is there, and the installer
+refuses a second folder for it.
+
 ## Run it as the Task
 
-Put `vega` on PATH, from a [release](https://github.com/Thurbeen/vega/releases)
-or with `cargo build --release -p vega`, run `vega setup` once for the
-[adapter](#claude-and-its-adapter), then:
+On Linux, [`vega setup --yes`](#set-up-a-machine) from the release archive did
+all of this. To run VEGA from a checkout, or on Windows, put `vega` alone on
+PATH, from a [release](https://github.com/Thurbeen/vega/releases) or with
+`cargo build --release -p vega`, run `vega setup` once for the
+[adapter](#claude-and-its-adapter), then in the checkout:
 
 ```sh
 ./install.sh --harness vega
@@ -274,7 +369,9 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | Command, option or variable | Effect |
 | --- | --- |
 | `vega serve` | runs VEGA |
-| `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access; it fixes a gap only after a yes, and nothing when no terminal can answer |
+| `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
+| `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
+| `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
 | `vega where` | what `vega serve` would be here |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |
@@ -282,6 +379,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `--agent NAME` | `claude` (the default), `codex` or `stand-in` |
 | `--task NAME`, `VEGA_TASK` | the Fleet Task this VEGA is, outside Fleet (default `vega`) |
 | `--model NAME`, `VEGA_MODEL` | the model the agent is asked for |
+| `--ask-model NAME`, `VEGA_ASK_MODEL` | the model of the reader that answers quick questions (default `haiku`) |
 | `--resume ID` | the conversation to take up again; Fleet passes it |
 
 ## Tests
@@ -291,6 +389,14 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 FLEET_BIN=/path/to/fleet cargo nextest run --workspace
 cargo deny check
+```
+
+Two tests ask the real Claude, on your sign-in, and run only when named. One puts
+orders, a false end of the document, a command and a file name into a plan and
+checks that the reader follows none; the other prints what a question costs:
+
+```sh
+VEGA_ADAPTER=/path/to/adapter cargo nextest run -p vega --test reader --run-ignored only --no-capture
 ```
 
 The window's page is TypeScript in `crates/vega/page`. Its bundle is committed,
@@ -303,6 +409,10 @@ virtual screen, where `ffmpeg` makes the video and the sound they play:
 (cd crates/vega/page && pnpm install && pnpm check && pnpm build && pnpm test)
 (cd window && cargo clippy --all-targets -- -D warnings && xvfb-run -a cargo test)
 ```
+
+`scripts/first-start-proof.sh ARCHIVE` proves `vega setup --yes` from nothing, with
+the real downloads, in clean Ubuntu, Debian and Arch containers. Nobody signs in
+there. It needs podman, or `CONTAINER_ENGINE=docker`.
 
 `scripts/fleet-task-proof.sh` proves the program as the Task end to end, on a
 scratch store, a scratch `runtime-mux` socket and a scratch home that it

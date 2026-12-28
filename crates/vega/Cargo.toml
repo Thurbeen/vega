@@ -17,6 +17,11 @@ name = "vega-test-agent"
 path = "src/bin/vega-test-agent.rs"
 test = false
 
+[[bin]]
+name = "vega-test-setup"
+path = "src/bin/vega-test-setup.rs"
+test = false
+
 [lints]
 workspace = true
 

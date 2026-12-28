@@ -44,7 +44,7 @@ pub enum Error {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Copy {
-    folder: String,
+    pub folder: String,
     pub main: PathBuf,
 }
 
