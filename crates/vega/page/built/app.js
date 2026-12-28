@@ -173,7 +173,8 @@
     return a?.task === b?.task && a?.id === b?.id;
   }
   function inOneLine(text) {
-    return text.replace(/\s+/g, " ").trim().slice(0, LONGEST_QUOTE);
+    const line = text.replace(/\s+/g, " ").trim();
+    return [...line].slice(0, LONGEST_QUOTE).join("");
   }
   function short(text) {
     return text.length > SHOWN_QUOTE ? `${text.slice(0, SHOWN_QUOTE - 1)}…` : text;
@@ -232,18 +233,21 @@
     return now?.decisions.find((one) => quote && inOneLine(one.question) === quote);
   }
   function cardOf(decision) {
+    if (!decision) return null;
     return part("document").querySelector(`[data-decision="${CSS.escape(decision)}"]`);
   }
-  function goToPassage(quote, decision) {
+  function goTo(block) {
     tab = "text";
     drawFrame();
-    const block = decision && cardOf(decision) || blockWith(quote);
     if (block) light(block);
     else shell?.tell(`Revision ${now?.revision} does not show this passage.`);
   }
-  function quoteButton(text, before, decision) {
+  function quoteButton(text, before, find) {
     const shown3 = `${before}${short(text)}`;
-    return now?.onPage ? h("div", { class: "quote" }, shown3) : button("quote", () => goToPassage(text, decision), shown3);
+    return now?.onPage ? h("div", { class: "quote" }, shown3) : button("quote", () => goTo(find()), shown3);
+  }
+  function placeOf({ part: part2, quote, decision }) {
+    return part2 === "artifact" ? blockWith(quote) ?? cardOf(decision) : cardOf(decision) ?? blockWith(quote);
   }
   function linesOf(text) {
     const lines = text.split("\n").reduce((count2, line) => count2 + 1 + Math.floor(line.length / LETTERS_IN_A_LINE), 0);
@@ -295,7 +299,7 @@
     const from2 = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
     const before = `From ${from2[source.part]}: `;
     const isShown = source.part === "artifact" || source.part === "decisions";
-    return isShown ? quoteButton(source.quote, before, source.decision ?? null) : h("div", { class: "quote" }, `${before}${source.quote}`);
+    return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, `${before}${source.quote}`);
   }
   function costOf({ usage }) {
     const n = (count2) => count2.toLocaleString("en-US");
@@ -322,7 +326,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
         h("span", { class: `mark${sent ? "" : " private"}` }, sent ? `sent to ${task}` : "only you"),
         revision2 !== reading2.revision && h("small", {}, `in revision ${revision2}`)
       ),
-      quote ? quoteButton(quote, "", decisionAsked(quote)?.id ?? null) : null,
+      quote ? quoteButton(quote, "", () => cardOf(decisionAsked(quote)?.id) ?? blockWith(quote)) : null,
       h("div", { class: "mine" }, exchange.question),
       h(
         "div",
@@ -367,6 +371,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     redraw(item.querySelector(".who"), who, () => [who]);
     redraw(item.querySelector(".words"), [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
   }
+  function keepingTheKeyboard(item, draw2) {
+    const pressed = item.contains(document.activeElement) ? document.activeElement : null;
+    draw2();
+    if (!(pressed instanceof HTMLButtonElement) || pressed.isConnected) return;
+    const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed.textContent);
+    again?.focus({ preventScroll: true });
+  }
   function drawStream() {
     if (!now) return;
     const reading2 = now;
@@ -376,8 +387,10 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       const item = items.get(id) ?? emptyExchange(id);
       const settled2 = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
       const shows = [reading2, settled2, comments.has(id), costs.has(id), onTheirWay.has(id)];
-      redraw(item.querySelector(".told"), shows, () => message(reading2, exchange));
-      redraw(item.querySelector(".offers"), shows, () => offers(reading2, exchange));
+      keepingTheKeyboard(item, () => {
+        redraw(item.querySelector(".told"), shows, () => message(reading2, exchange));
+        redraw(item.querySelector(".offers"), shows, () => offers(reading2, exchange));
+      });
       drawAnswer(item, reading2.kind, exchange);
       return item;
     });
@@ -430,6 +443,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function setWidth(width) {
     hasWidth = true;
     edge.setAttribute("aria-valuenow", String(width));
+    edge.setAttribute("aria-valuemax", String(within(Infinity)));
     part("review").style.setProperty("--pane", `${width}px`);
   }
   function drawWidth(width) {
@@ -1010,7 +1024,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function next(plan) {
     return plan.items.find((item) => answer(plan, item) === null);
   }
-  function goTo(plan, id) {
+  function goTo2(plan, id) {
     current = id;
     const slot = part("document").querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
@@ -1134,7 +1148,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       place.replaceChildren(frame, h("div", { class: "over" }), about);
     }
     const over = place.querySelector(".over");
-    if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell3, asksAbout(item, canAsk))] : []);
+    if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf2(plan, item), shell3, asksAbout(item, canAsk))] : []);
   }
   function leavePage() {
     closePage();
@@ -1145,7 +1159,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function asksAbout(item, canAsk) {
     return canAsk ? () => askAboutDecision(item.question) : void 0;
   }
-  function placeOf(plan, item) {
+  function placeOf2(plan, item) {
     return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
   }
   function reading(state2, plan, artifact, page, shell3) {
@@ -1166,7 +1180,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
         if (!plan || !wanted) return;
         propose(plan, wanted, text);
         showText();
-        goTo(plan, id);
+        goTo2(plan, id);
         shell3.redraw();
         ownWordsBox(plan, wanted)?.focus();
       }
@@ -1194,7 +1208,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const from2 = plan ? void 0 : state2.plans.find((one) => one.task === task && one.artifact !== artifact?.id);
     const jump = (id) => {
       if (!plan) return;
-      goTo(plan, id);
+      goTo2(plan, id);
       shell3.redraw();
     };
     const asked3 = reading(state2, plan, artifact, copy2, shell3);
@@ -1238,7 +1252,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       shownIn = where;
       for (const one of plan?.items ?? []) {
         const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
-        if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), !!asked3], () => [decisionCard(plan, one, placeOf(plan, one), shell3, asksAbout(one, !!asked3))]);
+        if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf2(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), !!asked3], () => [decisionCard(plan, one, placeOf2(plan, one), shell3, asksAbout(one, !!asked3))]);
       }
     };
     keepTyping(place, () => {
@@ -1418,7 +1432,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       render();
       const plan = planOpen();
       const now2 = plan?.items.find((item) => answer(plan, item) === null);
-      if (plan && now2 && plan.items.some((item) => answer(plan, item) !== null)) goTo(plan, now2.id);
+      if (plan && now2 && plan.items.some((item) => answer(plan, item) !== null)) goTo2(plan, now2.id);
       part("document").focus({ preventScroll: true });
     },
     close() {
@@ -1448,7 +1462,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function moveOn(shown3, item) {
     const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
     const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-    goTo(plan, left?.id ?? item.id);
+    goTo2(plan, left?.id ?? item.id);
     render(true);
   }
   function closePop() {

@@ -643,6 +643,7 @@ test("a click on the edge changes nothing, and the arrow keys do", async (t) => 
   await page.getByRole("separator", { name: "Width of the pane" }).focus();
   await page.keyboard.press("ArrowLeft");
   assert.equal((await told("pane")).width, 400);
+  assert.equal(await page.locator("#edge").getAttribute("aria-valuemax"), String(Math.round((await page.evaluate(() => innerWidth)) * 0.45)));
   assert.equal(await page.locator("#edge").getAttribute("aria-valuenow"), "400");
 });
 
@@ -663,6 +664,46 @@ test("a passage nobody typed a question about goes with the pane, and with the p
   await page.keyboard.type("What does it all cost?");
   await page.keyboard.press("Enter");
   assert.equal((await told("ask")).quote, "");
+});
+
+test("a source from the text leads to the text, though a decision says it too", async (t) => {
+  const source = { part: "artifact", quote: "Jobs wait in a table", decision: "size" };
+  const { page } = await withPane(t, { asked: [exchange({ quote: "", source })] });
+  await page.getByRole("button", { name: /^From the plan/ }).click();
+  assert.equal(await page.locator(".lit").innerText(), "Jobs wait in a table.");
+});
+
+test("a source from a decision written in the plan leads to its card", async (t) => {
+  const source = { part: "artifact", quote: '"recommend": "A", "reason": "it is cheap"', decision: "size" };
+  const { page } = await withPane(t, { asked: [exchange({ quote: "", source })] });
+  await page.getByRole("button", { name: /^From the plan/ }).click();
+  assert.equal(await page.locator(".lit [data-decision=size], [data-decision=size].lit").count(), 1);
+});
+
+test("a button of an exchange keeps the keyboard when the exchange is drawn again", async (t) => {
+  const waiting = exchange({ stage: "waiting", answer: "At", source: null });
+  const { page, show } = await withPane(t, { asked: [waiting] });
+  const focused = () => page.evaluate(() => document.activeElement.textContent);
+  await page.locator("#stream button.quote").focus();
+  show({ asked: [exchange()] });
+  await page.getByText("At most an hour.").waitFor();
+  assert.match(await focused(), /wait in a table/);
+  await page.getByRole("button", { name: "Cost" }).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await focused(), "Cost");
+});
+
+test("a long passage is not cut inside a sign", async (t) => {
+  const long = `${"a".repeat(599)}😀 and more`;
+  const documents = new Proxy({}, { get: () => [...plannedBlocks, said(long)] });
+  const { page, told } = await reviewing(t, {}, { documents });
+  await page.getByText(long).evaluate((block) => getSelection().selectAllChildren(block));
+  await page.keyboard.press("?");
+  await page.keyboard.type("Why so long?");
+  await page.keyboard.press("Enter");
+  const { quote } = await told("ask");
+  assert.ok(quote.startsWith("aaa"));
+  assert.equal(quote.isWellFormed(), true);
 });
 
 test("a passage that looks like a Markdown link is found as it is", async (t) => {

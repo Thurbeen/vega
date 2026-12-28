@@ -81,6 +81,12 @@ export interface Artifact {
   missing?: string;
 }
 
+export interface Source {
+  part: "artifact" | "decisions" | "changes" | "brief";
+  quote: string;
+  decision?: string | null;
+}
+
 export interface Exchange {
   task: string;
   artifact: string;
@@ -90,7 +96,7 @@ export interface Exchange {
   question: string;
   stage: "waiting" | "said" | "silent" | "failed";
   answer: string;
-  source: { part: "artifact" | "decisions" | "changes" | "brief"; quote: string; decision?: string | null } | null;
+  source: Source | null;
   usage: { read: number; cached: number; written: number; microDollars: number };
   firstWordMs: number | null;
   sent: boolean;

@@ -2,7 +2,7 @@ import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { blockWith, light } from "./passage.ts";
 import { act } from "./server.ts";
-import type { Exchange } from "./types.ts";
+import type { Exchange, Source } from "./types.ts";
 
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
@@ -65,7 +65,8 @@ function same(a: Document | null, b: Document | null): boolean {
 }
 
 function inOneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim().slice(0, LONGEST_QUOTE);
+  const line = text.replace(/\s+/g, " ").trim();
+  return [...line].slice(0, LONGEST_QUOTE).join("");
 }
 
 function short(text: string): string {
@@ -134,21 +135,25 @@ function decisionAsked(quote: string): Subject | undefined {
   return now?.decisions.find((one) => quote && inOneLine(one.question) === quote);
 }
 
-function cardOf(decision: string): HTMLElement | null {
+function cardOf(decision: string | null | undefined): HTMLElement | null {
+  if (!decision) return null;
   return part("document").querySelector<HTMLElement>(`[data-decision="${CSS.escape(decision)}"]`);
 }
 
-function goToPassage(quote: string, decision: string | null): void {
+function goTo(block: HTMLElement | null): void {
   tab = "text";
   drawFrame();
-  const block = (decision && cardOf(decision)) || blockWith(quote);
   if (block) light(block);
   else shell?.tell(`Revision ${now?.revision} does not show this passage.`);
 }
 
-function quoteButton(text: string, before: string, decision: string | null): HTMLElement {
+function quoteButton(text: string, before: string, find: () => HTMLElement | null): HTMLElement {
   const shown = `${before}${short(text)}`;
-  return now?.onPage ? h("div", { class: "quote" }, shown) : button("quote", () => goToPassage(text, decision), shown);
+  return now?.onPage ? h("div", { class: "quote" }, shown) : button("quote", () => goTo(find()), shown);
+}
+
+function placeOf({ part, quote, decision }: Source): HTMLElement | null {
+  return part === "artifact" ? (blockWith(quote) ?? cardOf(decision)) : (cardOf(decision) ?? blockWith(quote));
 }
 
 function linesOf(text: string): number {
@@ -205,7 +210,7 @@ function sourceOf(kind: string, { stage, source }: Exchange): Node | null {
   const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
   const before = `From ${from[source.part]}: `;
   const isShown = source.part === "artifact" || source.part === "decisions";
-  return isShown ? quoteButton(source.quote, before, source.decision ?? null) : h("div", { class: "quote" }, `${before}${source.quote}`);
+  return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, `${before}${source.quote}`);
 }
 
 function costOf({ usage }: Exchange): string {
@@ -234,7 +239,7 @@ function message(reading: Reading, exchange: Exchange): (Node | null | false | u
       h("span", { class: `mark${sent ? "" : " private"}` }, sent ? `sent to ${task}` : "only you"),
       revision !== reading.revision && h("small", {}, `in revision ${revision}`),
     ),
-    quote ? quoteButton(quote, "", decisionAsked(quote)?.id ?? null) : null,
+    quote ? quoteButton(quote, "", () => cardOf(decisionAsked(quote)?.id) ?? blockWith(quote)) : null,
     h("div", { class: "mine" }, exchange.question),
     h(
       "div",
@@ -283,6 +288,14 @@ function drawAnswer(item: HTMLElement, kind: string, exchange: Exchange): void {
   redraw(item.querySelector<HTMLElement>(".words")!, [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
 }
 
+function keepingTheKeyboard(item: HTMLElement, draw: () => void): void {
+  const pressed = item.contains(document.activeElement) ? document.activeElement : null;
+  draw();
+  if (!(pressed instanceof HTMLButtonElement) || pressed.isConnected) return;
+  const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed.textContent);
+  again?.focus({ preventScroll: true });
+}
+
 function drawStream(): void {
   if (!now) return;
   const reading = now;
@@ -292,8 +305,10 @@ function drawStream(): void {
     const item = items.get(id) ?? emptyExchange(id);
     const settled = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
     const shows = [reading, settled, comments.has(id), costs.has(id), onTheirWay.has(id)];
-    redraw(item.querySelector<HTMLElement>(".told")!, shows, () => message(reading, exchange));
-    redraw(item.querySelector<HTMLElement>(".offers")!, shows, () => offers(reading, exchange));
+    keepingTheKeyboard(item, () => {
+      redraw(item.querySelector<HTMLElement>(".told")!, shows, () => message(reading, exchange));
+      redraw(item.querySelector<HTMLElement>(".offers")!, shows, () => offers(reading, exchange));
+    });
     drawAnswer(item, reading.kind, exchange);
     return item;
   });
@@ -350,6 +365,7 @@ function drawFrame(): void {
 function setWidth(width: number): void {
   hasWidth = true;
   edge.setAttribute("aria-valuenow", String(width));
+  edge.setAttribute("aria-valuemax", String(within(Infinity)));
   part("review").style.setProperty("--pane", `${width}px`);
 }
 
