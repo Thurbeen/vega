@@ -235,6 +235,14 @@ pub struct Material {
     parts: Vec<(Part, String)>,
 }
 
+fn written_by_others(part: Part, text: &str) -> String {
+    let is_a_change = |line: &&str| line.starts_with("- ") || line.starts_with("+ ");
+    match part {
+        Part::Changes => text.lines().filter(is_a_change).collect(),
+        _ => text.to_owned(),
+    }
+}
+
 fn letters(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
@@ -301,7 +309,7 @@ impl Material {
             return None;
         }
         let own = self.parts.iter().filter(|(part, _)| *part != Part::Earlier);
-        own.filter(|(_, text)| letters(text).contains(&wanted))
+        own.filter(|(part, text)| letters(&written_by_others(*part, text)).contains(&wanted))
             .map(|(part, _)| *part)
             .next()
     }

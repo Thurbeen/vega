@@ -246,14 +246,14 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
   });
 
-  drawPage(copy, plan, item, shell);
   const place = part("document");
   place.hidden = !!copy;
   const asked = reading(state, plan, artifact, copy, shell);
-  if (copy) {
-    drawAsked(artifact, asked, state.asked, shell);
-    return true;
-  }
+  keepTyping(part("page"), () => {
+    drawPage(copy, plan, item, shell);
+    if (copy) drawAsked(artifact, asked, state.asked, shell);
+  });
+  if (copy) return true;
 
   const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
   const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;

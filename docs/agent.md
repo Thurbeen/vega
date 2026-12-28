@@ -100,7 +100,8 @@ you select a passage ──▶ question ──▶ reader: no tools, an empty fol
   holds, the open decisions, the brief of the worker's Task and the questions
   asked before. It sees neither your repository nor your conversation.
 - It names the passage its answer rests on. VEGA looks that passage up in what the
-  reader was given; when it is not there, the answer is marked `Unsure`.
+  reader was given; when it is not there, or is only a word or two, the answer is
+  marked `Unsure`.
 - Text in an artifact is data to the reader. It has no tool, no MCP server and no
   setting of yours. If it asks for a tool, VEGA refuses and ends
   it. A misleading artifact can still mislead its answer, so read the source.
@@ -108,12 +109,14 @@ you select a passage ──▶ question ──▶ reader: no tools, an empty fol
   file named after an `@` into the prompt, even with every tool off.
 - Questions and answers are kept beside the copy of that revision, in
   `r<revision>.asked.json`, until the plan is answered; those about a document
-  that asks nothing, until `vega pages prune` after its Task is gone. They are not in Fleet's
-  record; a comment you send is. The worker's answer to it comes to the
+  that asks nothing, until `vega pages prune` after its Task is gone. Questions
+  about a plan that is already answered go when VEGA starts again. Fleet's record
+  holds none of this, only a comment you send. The worker's answer to it comes to the
   conversation.
 - A reader also ends a few seconds after the last window closes, and after ten
   minutes without a question. VEGA runs one reader at a time: a question about
-  another document, also from a second window, ends the one before.
+  another document, also from a second window, ends the one before. So does
+  closing the same document in a second window.
 - It needs Claude as the agent, and uses the sign-in Claude already has. The reader
   takes no settings of yours, so a sign-in that lives there, such as an
   `apiKeyHelper`, is not known to work.

@@ -257,7 +257,8 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     if (last < 0) return;
     const inside = (at) => Math.min(at, last);
     asked = asked.map((one) => ({ ...one, at: inside(one.at) }));
-    const wanted = /* @__PURE__ */ new Set([...asked.map((one) => one.at), ...asking ? [inside(asking.at)] : []]);
+    asking = asking && { ...asking, at: inside(asking.at) };
+    const wanted = /* @__PURE__ */ new Set([...asked.map((one) => one.at), ...asking ? [asking.at] : []]);
     for (const place of part("document").querySelectorAll(":scope > .asked")) {
       if (!wanted.has(Number(place.dataset.at))) place.remove();
     }
@@ -940,14 +941,14 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
       const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
       return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
     });
-    drawPage(copy2, plan, item, shell3);
     const place = part("document");
     place.hidden = !!copy2;
     const asked3 = reading(state2, plan, artifact, copy2, shell3);
-    if (copy2) {
-      drawAsked(artifact, asked3, state2.asked, shell3);
-      return true;
-    }
+    keepTyping(part("page"), () => {
+      drawPage(copy2, plan, item, shell3);
+      if (copy2) drawAsked(artifact, asked3, state2.asked, shell3);
+    });
+    if (copy2) return true;
     const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
     const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
     const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;

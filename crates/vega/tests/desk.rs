@@ -1218,10 +1218,13 @@ fn a_reader_nobody_asks_is_ended() {
 fn dropping_the_question_being_answered_lets_the_next_one_go() {
     let scene = bare_scene();
     let mut reading = Reading::new(&scene);
-    reading.asks(1, "a long one");
+    reading.asks(1, "the first one");
     reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    reading.does(reader_done(1));
+    reading.asks(1, "a long one");
     reading.asks(1, "a short one");
-    let exchange = reading.asked()[0]["id"].as_str().expect("an id").to_owned();
+    let exchange = reading.asked()[1]["id"].as_str().expect("an id").to_owned();
     let (done, _) = mpsc::channel();
     let effects = reading.does(Msg::Act(Action::Drop { exchange }, done));
     assert_eq!((ends(&effects), starts(&effects)), (1, 1));
@@ -1230,6 +1233,7 @@ fn dropping_the_question_being_answered_lets_the_next_one_go() {
         panic!("one prompt")
     };
     assert!(prompt.contains("a short one") && !prompt.contains("a long one"));
+    assert!(prompt.contains("An hour."), "it knows the answers so far");
 }
 
 #[test]

@@ -549,3 +549,29 @@ test("an answer joins the own words already typed", async (t) => {
   await settled();
   assert.equal(await page.locator("[data-slot=size] input").inputValue(), "my long words. At most an hour.");
 });
+
+test("a question being typed outlives a revision that is shorter", async (t) => {
+  let blocks = [...plannedBlocks, said("The rollout."), said("The last words.")];
+  const documents = new Proxy({}, { get: () => blocks });
+  const { page, show, settled } = await reviewing(t, {}, { documents });
+  await select(page, "The last words.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.keyboard.type("half a ");
+  blocks = plannedBlocks.slice(0, 2);
+  show(revised(3));
+  await settled();
+  await page.keyboard.type("question");
+  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
+});
+
+test("a question about a worker's own page outlives a new revision", async (t) => {
+  const { page, show, settled } = await vega(t, reviews["an HTML plan"][0], { documents: slotsOfFour });
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByRole("button", { name: "Ask about it" }).click();
+  await page.keyboard.type("half a ");
+  const copies = [...htmlPlan.copies, { ...htmlPlan.copies[0], revision: 2, url: "about:blank#2" }];
+  show({ plans: [plan("one", four, { artifact: "plan", revision: 2, version: "v2" })], artifacts: [{ ...htmlPlan, revision: 2, copies }] });
+  await settled();
+  await page.keyboard.type("question");
+  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
+});

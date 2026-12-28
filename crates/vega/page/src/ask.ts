@@ -214,7 +214,8 @@ function drawAll(): void {
   if (last < 0) return;
   const inside = (at: number) => Math.min(at, last);
   asked = asked.map((one) => ({ ...one, at: inside(one.at) }));
-  const wanted = new Set([...asked.map((one) => one.at), ...(asking ? [inside(asking.at)] : [])]);
+  asking = asking && { ...asking, at: inside(asking.at) };
+  const wanted = new Set([...asked.map((one) => one.at), ...(asking ? [asking.at] : [])]);
   for (const place of part("document").querySelectorAll<HTMLElement>(":scope > .asked")) {
     if (!wanted.has(Number(place.dataset.at))) place.remove();
   }

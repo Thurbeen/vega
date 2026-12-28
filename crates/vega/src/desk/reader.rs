@@ -412,7 +412,9 @@ impl Desk {
         let page = self.readers.pages.get(&session.read);
         let waits = |one: &Exchange| one.stage == Stage::Waiting;
         if page.is_some_and(|page| page.asked.iter().any(waits))
-            && let Err(why) = self.start_reader(session.read.clone(), session.material, now)
+            && let Err(why) = self
+                .given(&session.read)
+                .and_then(|material| self.start_reader(session.read.clone(), material, now))
         {
             self.fail_waiting(&session.read, &why);
         }

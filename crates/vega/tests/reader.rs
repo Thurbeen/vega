@@ -107,6 +107,9 @@ fn what_changed_between_revisions_is_told_by_line() {
     let given = material(&["Keep\nOld line\n", "Keep\nNew line\n"], &[]).opening();
     assert!(given.contains("- Old line\n+ New line"), "{given}");
     assert!(!given.contains("- Keep") && !given.contains("+ Keep"));
+    let revised = material(&["Keep\nOld line\n", "Keep\nNew line\n"], &[]);
+    let vegas_words = "It changed.\nSOURCE: Lines with - left, lines with + came.";
+    assert_eq!(settled(&revised, vegas_words).source, None);
 }
 
 #[test]
