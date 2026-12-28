@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -134,22 +134,9 @@ pub struct Task {
     pub altered: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Need {
-    pub task: String,
-    pub kind: String,
-    pub id: String,
-    pub text: String,
-    pub artifact: String,
-}
-
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Board {
     pub workers: Vec<Task>,
-    pub needs: Vec<Need>,
-    pub running: usize,
-    pub waiting: usize,
-    pub done: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,9 +146,75 @@ pub enum Role {
     Reader,
 }
 
+#[derive(Debug)]
+pub struct Watch {
+    lines: BufReader<ChildStdout>,
+    tasks: BTreeMap<String, Task>,
+    synced: bool,
+}
+
+#[derive(Debug)]
+pub struct Warnings(BufReader<ChildStderr>);
+
+impl Warnings {
+    pub fn unread_stores(self) -> impl Iterator<Item = String> {
+        let lines = self.0.lines().map_while(std::result::Result::ok);
+        lines.filter(|line| line.contains("could not read the Tasks"))
+    }
+}
+
+#[derive(Debug)]
+pub struct Watching {
+    pub child: Child,
+    pub watch: Watch,
+    pub warnings: Warnings,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Followed {
+    Changed {
+        object: Box<Task>,
+    },
+    Deleted {
+        name: String,
+    },
+    Synced {
+        names: Vec<String>,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+impl Watch {
+    pub fn next_change(&mut self) -> Result<Option<Vec<Task>>> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if self.lines.read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            match Client::parse("watch", line.as_bytes())? {
+                Followed::Changed { mut object } => {
+                    object.sanitise();
+                    self.tasks.insert(object.name().to_owned(), *object);
+                }
+                Followed::Deleted { name } => drop(self.tasks.remove(&name)),
+                Followed::Synced { names } => {
+                    self.tasks.retain(|name, _| names.contains(name));
+                    self.synced = true;
+                }
+                Followed::Unknown => continue,
+            }
+            if self.synced {
+                return Ok(Some(self.tasks.values().cloned().collect()));
+            }
+        }
+    }
+}
+
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
-const ATTACH_WAIT: Duration = Duration::from_secs(75);
 const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 
@@ -186,6 +239,17 @@ impl Task {
             .max_by_key(|d| d.revision)
     }
 
+    pub fn artifacts(&self) -> Vec<&Decl> {
+        let mut latest: BTreeMap<&str, &Decl> = BTreeMap::new();
+        for d in self.status.declared.iter().filter(|d| d.kind == "Artifact") {
+            let kept = latest.entry(&d.id).or_insert(d);
+            if d.revision >= kept.revision {
+                *kept = d;
+            }
+        }
+        latest.into_values().collect()
+    }
+
     pub fn state(&self) -> String {
         if let Some(result) = &self.status.result {
             return result.outcome.clone();
@@ -200,6 +264,11 @@ impl Task {
             return "starting".to_owned();
         }
         self.status.session_state.to_lowercase()
+    }
+
+    pub fn runs_elsewhere(&self) -> bool {
+        let workspace = self.status.workspace.as_ref();
+        workspace.is_some_and(|w| !w.host.is_empty() && w.host != "local")
     }
 
     fn sanitise(&mut self) {
@@ -237,49 +306,18 @@ impl Task {
 
 impl Board {
     pub fn build(tasks: &[Task], parent: &str) -> Self {
-        let mut board = Self::default();
-        for task in tasks {
-            let child = task
-                .metadata
-                .labels
-                .get(PARENT_LABEL)
-                .is_some_and(|p| p == parent);
-            if task.name() == parent || !child {
-                continue;
-            }
-            let need = |kind: &str, id: &str, text: &str, artifact: &str| Need {
-                task: task.name().to_owned(),
-                kind: kind.to_owned(),
-                id: id.to_owned(),
-                text: text.to_owned(),
-                artifact: artifact.to_owned(),
-            };
-            for d in task.status.declared.iter().filter(|d| d.kind == "Page") {
-                board.needs.push(need("page", &d.id, &d.text, ""));
-            }
-            for q in task.open_questions() {
-                let artifact = task.artifact(&q.id).map_or("", |a| a.id.as_str());
-                board.needs.push(need("question", &q.id, &q.text, artifact));
-            }
-            let state = task.state();
-            match &task.status.result {
-                _ if state == "asks" => board.waiting += 1,
-                Some(result) => {
-                    board.done += 1;
-                    if state != "shipped" {
-                        board.needs.push(need(&state, "", &result.summary, ""));
-                    }
-                }
-                None => board.running += 1,
-            }
-            board.workers.push(task.clone());
+        let ours = |task: &&Task| {
+            let label = task.metadata.labels.get(PARENT_LABEL);
+            task.name() != parent && label.is_some_and(|named| named == parent)
+        };
+        Self {
+            workers: tasks.iter().filter(ours).cloned().collect(),
         }
-        board.needs.sort_by_key(|n| match n.kind.as_str() {
-            "page" => 0,
-            "question" => 1,
-            _ => 2,
-        });
-        board
+    }
+
+    pub fn at_work(&self) -> usize {
+        let at_work = |task: &&Task| task.status.result.is_none();
+        self.workers.iter().filter(at_work).count()
     }
 
     pub fn digest(&self) -> String {
@@ -459,6 +497,44 @@ impl Client {
         Ok(tasks)
     }
 
+    pub fn archived(&self) -> Result<Vec<String>> {
+        let raw = self.run(&["archive", "list", "--json"])?;
+        let all: Vec<Value> = Self::parse("archive list", &raw)?;
+        let uid = |one: &Value| one.get("uid").and_then(Value::as_str).map(str::to_owned);
+        all.iter()
+            .map(|one| {
+                uid(one).ok_or_else(|| Error::Unreadable {
+                    verb: "archive list".to_owned(),
+                    why: "an archived Task has no uid".to_owned(),
+                })
+            })
+            .collect()
+    }
+
+    pub fn watch(&self) -> Result<Watching> {
+        let mut child = Command::new(&self.bin)
+            .arg("--config")
+            .arg(&self.config)
+            .args(["watch", "--json"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(Error::Start)?;
+        let lines = child.stdout.take().ok_or(Error::NotAFile)?;
+        let warnings = child.stderr.take().ok_or(Error::NotAFile)?;
+        let watch = Watch {
+            lines: BufReader::new(lines),
+            tasks: BTreeMap::new(),
+            synced: false,
+        };
+        Ok(Watching {
+            child,
+            watch,
+            warnings: Warnings(BufReader::new(warnings)),
+        })
+    }
+
     pub fn version(&self) -> Option<String> {
         let raw = self.run(&["--version"]).ok()?;
         Some(String::from_utf8_lossy(&raw).trim().to_owned())
@@ -470,28 +546,6 @@ impl Client {
             .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
             .and_then(|v| v.pointer("/manager/held").and_then(Value::as_bool))
             .unwrap_or(false)
-    }
-
-    pub fn attach(&self, task: &str) -> Result<Vec<String>> {
-        let raw = self.run_for(ATTACH_WAIT, &["attach", task, "--wake", "--json"])?;
-        let answer: Value = Self::parse("attach", &raw)?;
-        let argv: Vec<String> = answer
-            .pointer("/stream/argv")
-            .and_then(Value::as_array)
-            .map(|argv| {
-                argv.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if argv.is_empty() {
-            return Err(Error::Unreadable {
-                verb: "attach".to_owned(),
-                why: "no way to open the session was named".to_owned(),
-            });
-        }
-        Ok(argv)
     }
 
     pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {
@@ -580,7 +634,7 @@ impl Client {
         let Some(task) = tasks.iter().find(|t| t.name() == parent) else {
             return (
                 Role::Reader,
-                format!("This store has no Task {parent} yet: the first run creates it."),
+                format!("This store has no Task {parent} yet: VEGA's installer creates it."),
             );
         };
         if self.fake() {
@@ -610,12 +664,9 @@ impl Client {
     }
 }
 
-pub fn read_workspace_file(
-    roots: &[PathBuf],
-    path: &str,
-    limit: u64,
-) -> Result<(Vec<u8>, PathBuf)> {
-    let inside: PathBuf = Path::new(path)
+pub fn in_workspace(roots: &[PathBuf], path: &str) -> Result<PathBuf> {
+    let named = Path::new(path);
+    let inside: PathBuf = named
         .components()
         .filter_map(|part| match part {
             std::path::Component::Normal(name) => Some(name),
@@ -627,28 +678,16 @@ pub fn read_workspace_file(
         let Ok(root) = fs::canonicalize(root) else {
             continue;
         };
-        let Ok(real) = fs::canonicalize(root.join(&inside)) else {
-            continue;
-        };
-        if !real.starts_with(&root) || real == root {
-            last = Error::Outside;
-            continue;
+        let whole = Some(named).filter(|named| named.is_absolute());
+        let found = whole
+            .and_then(|named| fs::canonicalize(named).ok())
+            .filter(|real| real.starts_with(&root))
+            .or_else(|| fs::canonicalize(root.join(&inside)).ok());
+        match found {
+            Some(real) if real.starts_with(&root) && real != root => return Ok(real),
+            Some(_) => last = Error::Outside,
+            None => {}
         }
-        let Ok(info) = fs::symlink_metadata(&real) else {
-            continue;
-        };
-        if !info.is_file() || info.len() > limit {
-            last = Error::NotAFile;
-            continue;
-        }
-        let mut raw = Vec::new();
-        let Ok(file) = fs::File::open(&real) else {
-            continue;
-        };
-        if file.take(limit).read_to_end(&mut raw).is_err() {
-            continue;
-        }
-        return Ok((raw, real));
     }
     Err(last)
 }

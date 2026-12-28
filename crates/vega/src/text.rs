@@ -2,6 +2,14 @@ pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+pub fn cut(s: &str, most: usize) -> String {
+    if s.chars().count() <= most {
+        return s.to_owned();
+    }
+    let kept: String = s.chars().take(most.saturating_sub(1)).collect();
+    format!("{kept}…")
+}
+
 pub fn clean(s: &str) -> String {
     strip(s, false)
 }

@@ -17,7 +17,9 @@ The installer:
    agent the workers run;
 4. adds `[forge.hosts]` for `github.com` and `gitlab.com` when the config has
    none and `gh` or `glab` is on PATH, so workers can declare their changes;
-5. applies the Task, which works in this checkout's `workspace/`.
+5. applies the Task, which works in this checkout's `workspace/`. With a profile
+   that runs `vega` it also sets `keepAlive`, so Fleet does not pause VEGA for
+   idleness.
 
 It installs into `--config PATH`, else `FLEET_CONFIG`, else Fleet's per-user
 config. Run it again at any time: it changes only what is missing.
@@ -47,13 +49,13 @@ Each VEGA follows only the workers it started: they carry its name in their
 `FLEET_TASK`, which Fleet gives every session. The installer labels each
 VEGA `vega.fleet.dev/by` with its own name, so no VEGA lists another as a
 worker; run it again once on a VEGA installed before that label existed. Talk to it with
-`fleet send vega-next "MESSAGE"`, or `vega --task vega-next open`.
+`fleet send vega-next "MESSAGE"`.
 
 ## Several Claude accounts
 
 Claude Code keeps an account, and its skills, in the folder `CLAUDE_CONFIG_DIR`
 names. A Fleet harness profile can set it, and VEGA hands it on to the adapter
-and to Claude's own screen (`alt+r`).
+and to Claude's own screen.
 
 1. Copy `crates/vega/harness/vega.toml` to `harnesses/vega-second.toml` beside
    the Fleet config. Change `name`, and add `env` under the `[launch]` it has:
@@ -63,7 +65,7 @@ and to Claude's own screen (`alt+r`).
 
    [launch]
    env = { CLAUDE_CONFIG_DIR = "/home/you/.claude-second" }
-   args = ["--quiet", "run"]
+   args = ["serve"]
    ```
 
 2. Have a profile for the workers, here `claude-second`, that runs `claude` with

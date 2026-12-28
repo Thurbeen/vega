@@ -1,22 +1,22 @@
-use std::collections::BTreeMap;
-use std::io::{IsTerminal, Write};
+use std::collections::BTreeSet;
+use std::io::IsTerminal;
 use std::sync::Arc;
-use std::thread;
 
-use crate::fleet::Client;
+use crate::core::Programs;
+use crate::desk::{self, Config};
+use crate::fleet::{Client, Role};
 use crate::home::Home;
-use crate::logo::{self, Depth, Size, State};
-use crate::tui::{self, Config, GUARD, PACE, TICK};
+use crate::pages::Store;
+use crate::setup::Setup;
+use crate::text::count;
 use crate::{demo, inbox, paths, version};
 
-const STATE_FRAMES: u32 = 26;
+const USAGE: &str = "Commands: serve, setup, where, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
     agent: String,
     model: String,
-    quiet: bool,
-    still: bool,
     resume: String,
     task: Option<String>,
     words: Vec<String>,
@@ -26,15 +26,9 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-fn set(name: &str) -> bool {
-    env(name).is_some_and(|value| !value.is_empty())
-}
-
 fn parse(args: &[String]) -> Result<Asked, String> {
     let mut asked = Asked {
         model: env("VEGA_MODEL").unwrap_or_default(),
-        quiet: set("VEGA_QUIET"),
-        still: set("VEGA_REDUCED_MOTION") || set("NO_MOTION"),
         task: env("VEGA_TASK").filter(|task| !task.is_empty()),
         ..Asked::default()
     };
@@ -64,12 +58,17 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "model" => asked.model = value()?,
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
-            "quiet" => asked.quiet = true,
-            "still" => asked.still = true,
+            "quiet" | "still" => return Err(went(arg)),
             _ => return Err(format!("unknown option: {arg}")),
         }
     }
     Ok(asked)
+}
+
+fn went(gone: &str) -> String {
+    format!(
+        "`vega {gone}` went with VEGA's terminal screen: `vega serve` runs VEGA. A harness profile that still names it, harnesses/vega.toml beside the Fleet config, is replaced by the one in crates/vega/harness/vega.toml. {USAGE}"
+    )
 }
 
 fn client() -> Result<Client, String> {
@@ -89,13 +88,16 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let command = asked.words.first().map(String::as_str);
     match command {
         Some("version") => Ok(format!("vega {}", version())),
-        None | Some("run" | "setup") => screen(task()?, asked),
+        Some("serve") => serve(task()?, asked),
+        Some("setup") => set_up(&task()?),
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
-        Some("logo") => show_logo(&asked.words[1..], asked.still),
-        Some("open") => open(&task()?),
-        Some(other) => Err(format!("unknown command: {other}")),
+        Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
+        Some("pages") => Err("pages takes `prune`".to_owned()),
+        Some(gone @ ("run" | "open" | "logo")) => Err(went(gone)),
+        Some(other) => Err(format!("unknown command: {other}. {USAGE}")),
+        None => Err(USAGE.to_owned()),
     }
 }
 
@@ -114,77 +116,20 @@ fn post(words: &[String]) -> Result<String, String> {
     Ok(String::new())
 }
 
-fn open(task: &str) -> Result<String, String> {
-    let argv = client()?.attach(task).map_err(|why| why.to_string())?;
-    if !std::io::stdin().is_terminal() {
-        return Err("this needs a terminal".to_owned());
-    }
-    tui::open(&argv).map_err(|why| why.to_string())??;
-    Ok("VEGA keeps running. `vega open` comes back to it.".to_owned())
-}
-
-fn mark(frame: u32, state: State, label: &str, sizes: bool, depth: Depth) -> Vec<String> {
-    let mut lines = vec![String::new(), format!("  FORGE  {label}"), String::new()];
-    let indented = |size| {
-        logo::render(size, frame, state, depth)
-            .into_iter()
-            .map(|line| format!("  {line}"))
+fn prune(client: &Client, task: &str) -> Result<String, String> {
+    let unknown = |why: crate::fleet::Error| {
+        format!("nothing was removed, since Fleet did not say which Tasks it knows: {why}")
     };
-    lines.extend(indented(Size::Large));
-    lines.push(String::new());
-    if sizes {
-        lines.extend(indented(Size::Compact));
-        lines.push(String::new());
-        lines.push(format!("  {}", logo::line(frame, state, depth)));
-        lines.push(String::new());
-    }
-    lines
-}
-
-fn show_logo(words: &[String], still: bool) -> Result<String, String> {
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let sizes = match words[..] {
-        ["svg"] | ["svg", "forge"] => return Ok(logo::svg(&logo::REFERENCE, false)),
-        ["svg", "animated"] | ["svg", "forge", "animated"] => {
-            return Ok(logo::svg(&logo::REFERENCE, true));
-        }
-        [] | ["forge"] => false,
-        ["sizes"] | ["forge", "sizes"] => true,
-        _ => {
-            return Err(
-                "logo takes `sizes`, or `svg` and then `animated`: VEGA has one mark".to_owned(),
-            );
-        }
-    };
-    let terminal = std::io::stdout().is_terminal();
-    let depth = logo::depth(|name| env(name).unwrap_or_default(), terminal);
-    if still || !terminal {
-        return Ok(mark(logo::STILL_FRAME, State::Calm, "", sizes, depth).join("\n"));
-    }
-    let mut out = std::io::stdout();
-    let mut frame = 0;
-    let shown = |out: &mut std::io::Stdout, text: &str| {
-        out.write_all(text.as_bytes())
-            .and_then(|()| out.flush())
-            .map_err(|why| why.to_string())
-    };
-    shown(&mut out, "\x1b[?25l\x1b[2J")?;
-    let acts = std::iter::once((State::Calm, "waking", logo::START_FRAMES))
-        .chain(State::ALL.map(|state| (state, state.name(), STATE_FRAMES)));
-    let mut played = Ok(());
-    'acts: for (state, label, frames) in acts {
-        for _ in 0..frames {
-            let lines = mark(frame, state, label, sizes, depth);
-            played = shown(&mut out, &format!("\x1b[H{}\x1b[J", lines.join("\x1b[K\n")));
-            if played.is_err() {
-                break 'acts;
-            }
-            frame += 1;
-            thread::sleep(TICK);
-        }
-    }
-    let _ = shown(&mut out, "\x1b[?25h");
-    played.map(|()| String::new())
+    let live = client.tasks().map_err(unknown)?;
+    let mut known: BTreeSet<String> = client.archived().map_err(unknown)?.into_iter().collect();
+    known.extend(live.into_iter().map(|task| task.metadata.uid));
+    let removed = Store::new(home(task)?.pages())
+        .prune(&known)
+        .map_err(|why| why.to_string())?;
+    let tasks = count(removed, "Task", "Tasks");
+    Ok(format!(
+        "Removed the pages of {tasks} that Fleet no longer knows."
+    ))
 }
 
 fn seed(task: &str, kind: Option<&str>) -> Result<String, String> {
@@ -199,55 +144,59 @@ fn seed(task: &str, kind: Option<&str>) -> Result<String, String> {
     ))
 }
 
-fn screen(task: String, asked: Asked) -> Result<String, String> {
-    let resume = match asked.words.first().map(String::as_str) {
-        Some("run") => asked.resume,
-        _ => String::new(),
-    };
-    let named = paths::fleet_config(&env, cfg!(windows))
-        .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
-    let bin = std::env::var_os("FLEET_BIN");
-    let fleet = Arc::new(Client::new(&named.path, bin).map_err(|why| why.to_string())?);
-    let dir = paths::vega_home(&env, cfg!(windows), &task).unwrap_or_default();
+fn home(task: &str) -> Result<Home, String> {
+    let dir = paths::vega_home(&env, cfg!(windows), task).unwrap_or_default();
     let dir = std::path::absolute(&dir).unwrap_or(dir);
-    let mut home = Home::open(&dir).map_err(|why| why.to_string())?;
-    let again = asked.words.first().map(String::as_str) == Some("setup");
-    let in_task = in_task();
-    if in_task.as_deref() == Some(task.as_str()) && !home.state.setup_done {
-        home.state.setup_done = true;
-        home.state.first_task = true;
-        if home.profile.agent.is_empty() {
-            home.profile.agent = "claude".to_owned();
-        }
-        home.save().map_err(|why| why.to_string())?;
+    Home::open(&dir).map_err(|why| why.to_string())
+}
+
+fn serve(task: String, asked: Asked) -> Result<String, String> {
+    let fleet = client()?;
+    let (role, place) = fleet.where_am_i(&task, in_task().as_deref());
+    if role == Role::Reader {
+        return Err(place);
     }
-    if again {
-        home.state.setup_done = false;
-        home.state.setup_step = 0;
+    let mut home = home(&task)?;
+    let programs = programs(&home);
+    if !home.lock() {
+        return Err(format!(
+            "VEGA already runs on this home: {}",
+            home.dir.display()
+        ));
     }
-    let terminal = std::io::stdout().is_terminal();
-    let depth = logo::depth(|name| env(name).unwrap_or_default(), terminal);
     let cwd = std::env::current_dir()
         .map_err(|why| format!("VEGA could not read the folder it runs in: {why}"))?;
-    let config = Config {
+    desk::serve(Config {
         home,
-        fleet,
+        fleet: Arc::new(fleet),
         agent: asked.agent,
         model: asked.model,
         parent: task,
-        quiet: asked.quiet,
-        still: asked.still || !terminal,
-        colour: depth != Depth::Plain,
-        guard: GUARD,
-        in_task,
-        resume,
+        role,
+        resume: asked.resume,
         cwd,
-        programs: BTreeMap::new(),
+        programs,
+    })
+}
+
+fn programs(home: &Home) -> Programs {
+    Programs {
         on_path: true,
+        adapters: home.adapters(),
+        ..Programs::default()
+    }
+}
+
+fn set_up(task: &str) -> Result<String, String> {
+    let named = paths::fleet_config(&env, cfg!(windows))
+        .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
+    let setup = Setup {
+        client: &client()?,
+        parent: task,
         guessed: named.guessed,
-        pace: PACE,
-        pictures: depth != Depth::Plain && !set("VEGA_NO_IMAGES"),
-        browser: !set("VEGA_NO_BROWSER"),
+        programs: programs(&home(task)?),
     };
-    tui::run(config).map_err(|why| format!("the screen could not be drawn: {why}"))
+    let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+    let asks = stdin.is_terminal() && stdout.is_terminal();
+    setup.run(asks, &mut stdin.lock(), &mut stdout.lock())
 }

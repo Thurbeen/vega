@@ -9,34 +9,10 @@ never does the work itself.
 
 [![VEGA's first run: a first Task is dispatched, asks a question in its plan, and delivers](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.gif)](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4)
 
-The same recording [as a video](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4).
-
-## Try it
-
-This is what the recording shows. It needs
-[Fleet v3](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet) and a
-signed-in `claude`, and it touches nothing of yours: the store and the home
-are scratch folders.
-
-On Linux or WSL (x86_64):
-
-```sh
-curl -fsSLO https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-v0.1.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf vega-v0.1.0-x86_64-unknown-linux-musl.tar.gz
-cd vega-v0.1.0-x86_64-unknown-linux-musl
-export VEGA_HOME=/tmp/vega-try/home
-export FLEET_CONFIG=/tmp/vega-try/fleet/fleet.toml
-./vega
-```
-
-The [releases](https://github.com/Thurbeen/vega/releases) also hold Linux
-arm64 and a Windows zip with `vega.exe`; set the same two variables to
-folders of your choice.
-
-Press Enter at every step. VEGA checks what it needs, keeps the default
-choices and runs one harmless first Task: press `alt+n` when it asks, `1` to
-pick, `s` then Enter to send. `ctrl+c` leaves, and `./vega` brings the
-conversation back. Remove it all with `rm -rf /tmp/vega-try`.
+The recording ([as a video](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4))
+shows release 0.1.0, whose terminal screen a desktop window now replaces.
+[docs/agent.md](docs/agent.md#try-it-safely) has a try-out in scratch folders
+that touches nothing of yours.
 
 ## Install
 
@@ -57,8 +33,8 @@ cd vega
 ```
 
 On Windows, in PowerShell 7: `./install.ps1`. That runs VEGA in your coding
-agent's own screen. To run it in VEGA's own screen, the one in the recording,
-put the downloaded `vega` on PATH, run `vega setup` once (it needs Node 22 or
+agent's own screen. To run [VEGA's own program](docs/agent.md) instead, put `vega`
+from a [release](https://github.com/Thurbeen/vega/releases) on PATH, run `vega setup` once (it needs Node 22 or
 newer, and asks before it installs the adapter Claude is driven through) and
 install with:
 
@@ -79,7 +55,6 @@ VEGA:
 
 ```sh
 thurbox                       # VEGA is the session vega
-vega open                     # VEGA's own program; alt+q or ctrl+] leaves it running
 fleet send vega "MESSAGE"     # or queue a message for it
 ```
 
@@ -112,9 +87,9 @@ More in [docs/how-it-works.md](docs/how-it-works.md).
 | Page | What it covers |
 | --- | --- |
 | [docs/install.md](docs/install.md) | The installer, step by step, and uninstalling |
-| [docs/agent.md](docs/agent.md) | VEGA's own program: what it does, options, limits. It is written in Rust, like Fleet and thurbox, and reuses thurbox's `term-stream` |
+| [docs/agent.md](docs/agent.md) | VEGA's own program: what it does, options, limits. It is written in Rust, like Fleet and thurbox |
 | [docs/how-it-works.md](docs/how-it-works.md) | Dispatch, Artifacts, labels, workspaces, and every file here |
-| [docs/contributing.md](docs/contributing.md) | Tests, the demo recording, releases |
+| [docs/contributing.md](docs/contributing.md) | Tests, releases |
 
 Keep personal additions in `workspace/CUSTOM.md` or
 `workspace/private/INSTRUCTIONS.md`; git ignores both. Never commit

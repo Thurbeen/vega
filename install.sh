@@ -182,6 +182,11 @@ need_harness() {
 	[ -z "$missing" ] || die "harness $1: $missing"
 }
 need_harness "$harness"
+serves=
+if [ "$harness" = vega ] ||
+	grep -Eqs '^[[:space:]]*program[[:space:]]*=[[:space:]]*"([^"]*/)?vega"' "$(dirname "$config")/harnesses/$harness.toml"; then
+	serves=true
+fi
 [ "$workers" != vega ] || die "workers never run vega: name a coding agent's harness"
 told=$workers
 [ -z "$told" ] || need_harness "$told"
@@ -230,9 +235,10 @@ fi
 
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
 manifest=$(jq -c --arg name "$name" --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
-	--arg workers "$([ "$harness" = "$workers" ] || printf '%s' "$workers")" \
+	--arg serves "$serves" --arg workers "$([ "$harness" = "$workers" ] || printf '%s' "$workers")" \
 	'.metadata.name = $name | .metadata.labels["vega.fleet.dev/by"] = $name | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
-	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end' \
+	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end
+	| if $serves != "" then .spec.keepAlive = true else . end' \
 	"$here/tasks/vega.json")
 
 add_profile() {
@@ -280,10 +286,12 @@ if get_vega; then
 $differs
   Run ./install.sh --uninstall first to replace it."
 	add_profile
-	if ! printf '%s' "$vega" | jq -e --arg name "$name" \
-		'.spec.dispatch and .metadata.labels["vega.fleet.dev/by"] == $name' >/dev/null; then
-		printf '%s' "$vega" | jq --arg name "$name" \
-			'.spec.dispatch = true | .metadata.labels["vega.fleet.dev/by"] = $name | del(.status)' |
+	if ! printf '%s' "$vega" | jq -e --arg name "$name" --arg serves "$serves" \
+		'.spec.dispatch and .metadata.labels["vega.fleet.dev/by"] == $name
+			and ($serves == "" or .spec.keepAlive == true)' >/dev/null; then
+		printf '%s' "$vega" | jq --arg name "$name" --arg serves "$serves" \
+			'.spec.dispatch = true | .metadata.labels["vega.fleet.dev/by"] = $name
+			| if $serves != "" then .spec.keepAlive = true else . end | del(.status)' |
 			fleet --config "$config" apply -f - >/dev/null
 	fi
 	echo "VEGA is already installed in $config."
@@ -302,13 +310,7 @@ fi
 echo
 echo "Talk to VEGA:"
 [ -z "$named" ] || echo "  export FLEET_CONFIG='$config'"
-if [ "$harness" = vega ]; then
-	if [ "$name" = vega ]; then
-		echo "  vega open                     # from any terminal; alt+q or ctrl+] leaves it running"
-	else
-		echo "  vega --task $name open         # from any terminal; alt+q or ctrl+] leaves it running"
-	fi
-fi
+[ -z "$serves" ] || echo "  the file window-url in VEGA's home holds the address its window reads"
 echo "  thurbox                       # VEGA is the session $name"
 echo "  fleet send $name \"MESSAGE\"     # or queue a message for it"
 if fleet_up_runs; then

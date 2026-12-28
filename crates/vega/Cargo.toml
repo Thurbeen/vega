@@ -1,6 +1,6 @@
 [package]
 name = "vega"
-description = "VEGA's own agent: one Mission Control for Fleet, in any terminal"
+description = "VEGA's own program: one Mission Control for Fleet, behind a window"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -24,18 +24,12 @@ workspace = true
 crossterm = "0.29"
 ctrlc = { version = "3.5.4", features = ["termination"] }
 getrandom = "0.4.4"
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
-pulldown-cmark = { version = "0.13.6", default-features = false }
-ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
-serde = { version = "1.0.230", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
-term-stream = { version = "=0.0.0-dev", git = "https://github.com/Thurbeen/thurbox", rev = "86ef9624f451236e4b3e827dcc24dfdb2cecb9e5" }
 thiserror = "2.0.21"
 toml = "1.2.3"
-unicode-width = "0.2"
-vt100 = "0.18.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

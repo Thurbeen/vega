@@ -19,8 +19,8 @@ fn refusal(status: u16, why: &'static str) -> Option<Refusal> {
 }
 
 #[derive(Debug)]
-pub(super) struct Request {
-    pub(super) method: String,
+pub(crate) struct Request {
+    pub(crate) method: String,
     pub(super) target: String,
     pub(super) modern: bool,
     pub(super) length: usize,
@@ -45,7 +45,7 @@ impl Request {
 }
 
 #[derive(Debug)]
-pub(super) struct Exchange {
+pub(crate) struct Exchange {
     stream: TcpStream,
     patience: Duration,
     deadline: Instant,
@@ -222,6 +222,11 @@ impl Exchange {
             }
         }
         Ok(body)
+    }
+
+    pub(super) fn renew(&mut self) {
+        let now = Instant::now();
+        self.deadline = now.checked_add(self.patience).unwrap_or(now);
     }
 
     pub(super) fn reply(mut self, status: u16, headers: &[(&str, &str)], body: &[u8]) {

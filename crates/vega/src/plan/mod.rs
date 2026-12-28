@@ -1,10 +1,12 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::text::clean;
 
 mod review;
 
-pub use review::{AskBack, Comment, Outgoing, Review, State, Subscription, quote};
+pub use review::{Outgoing, Refused, Review, State, WHOLE_QUESTION};
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -362,13 +364,25 @@ pub fn items_from_text(text: &str) -> Vec<QItem> {
 }
 
 pub fn resolve(blocks: &[Block], items: Vec<QItem>) -> Vec<QItem> {
-    items
-        .into_iter()
-        .map(|mut item| {
-            item.block = find(blocks, &item.anchor);
-            item
-        })
-        .collect()
+    let mut taken = BTreeSet::new();
+    let mut resolved = Vec::with_capacity(items.len());
+    for (index, mut item) in items.into_iter().enumerate() {
+        let named = if item.id.is_empty() {
+            (index + 1).to_string()
+        } else {
+            std::mem::take(&mut item.id)
+        };
+        let mut again = 1;
+        item.id.clone_from(&named);
+        while taken.contains(&item.id) {
+            again += 1;
+            item.id = format!("{named}-{again}");
+        }
+        taken.insert(item.id.clone());
+        item.block = find(blocks, &item.anchor);
+        resolved.push(item);
+    }
+    resolved
 }
 
 pub fn find(blocks: &[Block], anchor: &str) -> Option<usize> {

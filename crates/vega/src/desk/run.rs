@@ -1,0 +1,310 @@
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use super::terminal::{Terminal, note};
+use super::{Config, Desk, Effect, Msg, Signal, raw};
+use crate::fleet::{Client, Role};
+use crate::follow::{self, Reader};
+use crate::home::{Home, Queue};
+use crate::inbox::{self, Inbox};
+use crate::web::{self, Hub, Limits};
+use crate::{core, pages};
+
+const SIGNALS_KEPT: usize = 256;
+const TICK: Duration = Duration::from_millis(500);
+const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
+pub const ADDRESS_FILE: &str = "window-url";
+
+#[derive(Debug)]
+struct Line {
+    _inbox: Option<Inbox>,
+    signals: Sender<(Signal, String, Option<u64>)>,
+    backlog: Arc<AtomicUsize>,
+}
+
+#[derive(Debug)]
+struct Link {
+    home: PathBuf,
+    queue: Queue,
+    env: Vec<(String, OsString)>,
+    wanted: AtomicBool,
+    line: Mutex<Option<Line>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Runner {
+    fleet: Arc<Client>,
+    msgs: Sender<Msg>,
+    link: Option<Arc<Link>>,
+}
+
+impl Runner {
+    pub fn new(fleet: Arc<Client>, msgs: Sender<Msg>) -> Self {
+        Self {
+            fleet,
+            msgs,
+            link: None,
+        }
+    }
+
+    pub fn listening(mut self, home: &Home, env: Vec<(String, OsString)>) -> Self {
+        self.link = Some(Arc::new(Link {
+            home: home.dir.clone(),
+            queue: home.queue(),
+            env,
+            wanted: AtomicBool::new(false),
+            line: Mutex::new(None),
+        }));
+        self
+    }
+
+    pub fn close(&self) {
+        if let Some(link) = &self.link {
+            link.line
+                .lock()
+                .unwrap_or_else(|held| held.into_inner())
+                .take();
+        }
+    }
+
+    fn listen(&self, link: &Link) -> Option<Line> {
+        let msgs = self.msgs.clone();
+        let queue = link.queue.clone();
+        let opened = Inbox::open(&link.home, move |text| {
+            let arrived = queue.arrive(&text);
+            let kept = arrived.is_ok();
+            if let Ok(arrived) = arrived {
+                let _ = msgs.send(Msg::FleetMessage(arrived));
+            }
+            kept
+        });
+        let taken = matches!(opened, Err(inbox::Error::Taken));
+        let inbox = opened
+            .map_err(|why| self.msgs.send(Msg::Trouble(why.to_string())))
+            .ok();
+        if taken {
+            return None;
+        }
+        let (signals, queued) = mpsc::channel::<(Signal, String, Option<u64>)>();
+        let backlog = Arc::new(AtomicUsize::new(0));
+        let (waiting, msgs) = (Arc::clone(&backlog), self.msgs.clone());
+        let fleet = Arc::clone(&self.fleet);
+        let mut env = link.env.clone();
+        if let Some(inbox) = &inbox {
+            env.push((inbox::ADDRESS.to_owned(), inbox.address().into()));
+        }
+        let started = thread::Builder::new().spawn(move || {
+            for (state, payload, receipt) in queued {
+                if state != Signal::Prompt {
+                    waiting.fetch_sub(1, Ordering::Relaxed);
+                    let _ = fleet.signal(state.name(), &payload, &env);
+                    continue;
+                }
+                let told = fleet
+                    .signal(state.name(), &payload, &env)
+                    .or_else(|_| fleet.signal(state.name(), &payload, &env));
+                let _ = msgs.send(match told {
+                    Ok(()) => Msg::Told(receipt),
+                    Err(why) => Msg::Untold(receipt, why.to_string()),
+                });
+            }
+        });
+        if let Err(why) = started {
+            let _ = self.msgs.send(Msg::Trouble(format!(
+                "Fleet cannot be told VEGA's state: {why}"
+            )));
+            return None;
+        }
+        Some(Line {
+            _inbox: inbox,
+            signals,
+            backlog,
+        })
+    }
+
+    fn signal(&self, state: Signal, session: &str, prompt: &str, receipt: Option<u64>) {
+        let nobody = || {
+            if state == Signal::Prompt {
+                let _ = self.msgs.send(Msg::Told(receipt));
+            }
+        };
+        let Some(link) = &self.link else {
+            return nobody();
+        };
+        let mut line = link.line.lock().unwrap_or_else(|held| held.into_inner());
+        if line.is_none() && link.wanted.swap(false, Ordering::Relaxed) {
+            *line = self.listen(link);
+        }
+        let Some(line) = line.as_ref() else {
+            return;
+        };
+        let mut payload = serde_json::Map::new();
+        for (field, value) in [("session_id", session), ("prompt", prompt)] {
+            if !value.is_empty() {
+                payload.insert(field.to_owned(), value.into());
+            }
+        }
+        let payload = serde_json::Value::Object(payload).to_string();
+        if state == Signal::Prompt {
+            let _ = line.signals.send((state, payload, receipt));
+        } else if line.backlog.load(Ordering::Relaxed) < SIGNALS_KEPT {
+            line.backlog.fetch_add(1, Ordering::Relaxed);
+            let _ = line.signals.send((state, payload, None));
+        }
+    }
+
+    pub fn perform(&self, effect: Effect) {
+        match effect {
+            Effect::StartAgent { name, options } => self.start_agent(&name, options),
+            Effect::Send {
+                plan,
+                task,
+                outgoing,
+                done,
+            } => {
+                let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());
+                thread::spawn(move || {
+                    let answers = format!("--answers={}", outgoing.question);
+                    let sent = fleet.send(&task, &[&answers], &outgoing.text);
+                    let error = sent.err().map(|why| why.to_string());
+                    let _ = msgs.send(Msg::Sent { plan, error, done });
+                });
+            }
+            Effect::Signal {
+                state,
+                session,
+                prompt,
+                receipt,
+            } => self.signal(state, &session, &prompt, receipt),
+            Effect::Reply(done, answer) => drop(done.send(answer)),
+            Effect::OwnScreen { .. } => {
+                let why = Err("this needs a terminal".to_owned());
+                let _ = self.msgs.send(Msg::Returned(why));
+            }
+            Effect::Quit => {}
+        }
+    }
+
+    fn start_agent(&self, name: &str, options: core::Options) {
+        let (agent, events) = match core::start(name, options) {
+            Ok(started) => started,
+            Err(why) => {
+                let _ = self.msgs.send(Msg::AgentFailed(why.to_string()));
+                return;
+            }
+        };
+        if let Some(link) = &self.link {
+            link.wanted.store(true, Ordering::Relaxed);
+        }
+        if self.msgs.send(Msg::AgentStarted(agent)).is_err() {
+            return;
+        }
+        let msgs = self.msgs.clone();
+        thread::spawn(move || {
+            for event in events {
+                if msgs.send(Msg::Agent(event)).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+fn own_screen(terminal: &Terminal, options: &core::Options, inbox: &Receiver<Msg>) -> raw::Visited {
+    let visited = terminal.lend(|| raw::visit(&mut core::own_screen(options), inbox));
+    let Some(visited) = visited else {
+        return raw::Visited {
+            ended: Err("this VEGA has no terminal to show it in".to_owned()),
+            kept: Vec::new(),
+        };
+    };
+    note("Back from Claude's own screen.");
+    visited
+}
+
+pub fn serve(config: Config) -> Result<String, String> {
+    let plain = |why: &dyn std::fmt::Display| why.to_string();
+    let (msgs, inbox) = mpsc::channel();
+    let mut runner = Runner::new(Arc::clone(&config.fleet), msgs.clone());
+    let signals = std::env::var_os(SIGNAL_FILE).filter(|file| !file.is_empty());
+    if config.role == Role::Task
+        && let Some(file) = signals
+    {
+        runner = runner.listening(&config.home, vec![(SIGNAL_FILE.to_owned(), file)]);
+    }
+    let hub = Arc::new(Hub::default());
+    let acts = msgs.clone();
+    let act: web::Act = Box::new(move |action, done| drop(acts.send(Msg::Act(action, done))));
+    let mut window =
+        web::open_window(Arc::clone(&hub), act, Limits::default()).map_err(|why| plain(&why))?;
+    let kept = config.home.pages();
+    let pages = pages::serve(kept.clone(), &window.origin(), Limits::default())
+        .map_err(|why| plain(&why))?;
+    let store = pages::Store::new(kept);
+    store.sweep();
+    let reader = Reader {
+        client: Arc::clone(&config.fleet),
+        parent: config.parent.clone(),
+        store,
+        pages: Arc::new(pages),
+    };
+    let boards = msgs.clone();
+    let _following = follow::follow(reader, move |loaded| {
+        boards.send(Msg::Board(loaded)).is_ok()
+    })
+    .map_err(|why| plain(&why))?;
+    let stops = msgs.clone();
+    ctrlc::set_handler(move || drop(stops.send(Msg::Stop))).map_err(|why| plain(&why))?;
+    let address = config.home.dir.join(ADDRESS_FILE);
+    let mut desk = Desk::new(config);
+    let mut effects = VecDeque::from(desk.start());
+    hub.show(desk.view());
+    window
+        .publish(&address)
+        .map_err(|why| format!("VEGA's address could not be written: {why}"))?;
+    let terminal = Terminal::open(msgs.clone());
+    note("VEGA runs here. Its window shows the conversation; closing the window stops nothing.");
+    loop {
+        hub.show(desk.view());
+        while let Some(effect) = effects.pop_front() {
+            match effect {
+                Effect::Quit => {
+                    runner.close();
+                    return Ok("VEGA stands down. Your workers keep running in Fleet.".to_owned());
+                }
+                Effect::OwnScreen { .. } if desk.quitting() => {}
+                Effect::OwnScreen { mut agent, options } => {
+                    for effect in effects.drain(..) {
+                        runner.perform(effect);
+                    }
+                    agent.close();
+                    let visited = own_screen(&terminal, &options, &inbox);
+                    let stopped = visited.kept.iter().any(|msg| matches!(msg, Msg::Stop));
+                    if !stopped {
+                        effects.extend(desk.update(Msg::Returned(visited.ended)));
+                    }
+                    for msg in visited.kept {
+                        effects.extend(desk.update(msg));
+                    }
+                    hub.show(desk.view());
+                }
+                effect => runner.perform(effect),
+            }
+        }
+        let msg = match inbox.recv_timeout(TICK) {
+            Ok(msg) => msg,
+            Err(RecvTimeoutError::Timeout) => Msg::Tick,
+            Err(RecvTimeoutError::Disconnected) => Msg::Stop,
+        };
+        effects.extend(desk.update(msg));
+        while let Ok(more) = inbox.try_recv() {
+            effects.extend(desk.update(more));
+        }
+    }
+}

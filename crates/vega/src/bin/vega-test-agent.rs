@@ -197,7 +197,8 @@ fn own_screen(session: &str) -> io::Result<()> {
         }
     }
     if typed == "crash" {
-        crossterm::terminal::enable_raw_mode()?;
+        #[cfg(unix)]
+        leave_the_terminal_raw()?;
         std::process::abort();
     }
     let said = json!({"sessionUpdate": "user_message_chunk", "messageId": "own-screen",
@@ -206,6 +207,15 @@ fn own_screen(session: &str) -> io::Result<()> {
         let mut kept = OpenOptions::new().create(true).append(true).open(path)?;
         writeln!(kept, "{said}")?;
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn leave_the_terminal_raw() -> io::Result<()> {
+    use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+    let mut modes = tcgetattr(io::stdin())?;
+    modes.make_raw();
+    tcsetattr(io::stdin(), OptionalActions::Now, &modes)?;
     Ok(())
 }
 

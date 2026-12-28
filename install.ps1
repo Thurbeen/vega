@@ -174,6 +174,10 @@ if ($Harness -ceq 'vega') {
 }
 if ($workers -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
 
+$harnessFile = Join-Path (Split-Path -Parent $Config) "harnesses/$Harness.toml"
+$serves = $Harness -ceq 'vega' -or ((Test-Path -LiteralPath $harnessFile -PathType Leaf) -and
+    (Select-String -LiteralPath $harnessFile -Pattern '^\s*program\s*=\s*"([^"]*[/\\])?vega(\.exe)?"' -Quiet))
+
 $added = @()
 if (-not (Select-String -LiteralPath $Config -Pattern '^\s*(\[forge\.hosts|hosts\s*=|forge\.hosts)' -Quiet)) {
     $hosts = ''
@@ -212,6 +216,7 @@ $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::
 $wanted = [ordered]@{ FLEET_CONFIG = $Config }
 if ($Harness -cne $Workers) { $wanted.VEGA_WORKER_HARNESS = $Workers }
 $manifest.spec | Add-Member -NotePropertyName env -NotePropertyValue $wanted -Force
+if ($serves) { $manifest.spec | Add-Member -NotePropertyName keepAlive -NotePropertyValue $true -Force }
 
 function Add-Profile {
     if (-not $profilePath -or (Test-Path -LiteralPath $profilePath -PathType Leaf)) { return }
@@ -261,8 +266,10 @@ if ($vega) {
         Die "VEGA is already installed with another setup:`n$($differs -join "`n")`n  Run ./install.ps1 -Uninstall first to replace it."
     }
     Add-Profile
-    if (-not $vega.spec.dispatch -or $vega.metadata.labels.'vega.fleet.dev/by' -cne $Name) {
+    if (-not $vega.spec.dispatch -or $vega.metadata.labels.'vega.fleet.dev/by' -cne $Name -or
+        ($serves -and $vega.spec.keepAlive -ne $true)) {
         $vega.spec.dispatch = $true
+        if ($serves) { $vega.spec | Add-Member -NotePropertyName keepAlive -NotePropertyValue $true -Force }
         Set-Owner $vega.metadata
         $vega.PSObject.Properties.Remove('status')
         $r = Fleet @('--config', $Config, 'apply', '-f', '-') ($vega | ConvertTo-Json -Depth 20)
@@ -285,13 +292,7 @@ if ($profiled) { Write-Output "Added the harness profile $profiled." }
 Write-Output ''
 Write-Output 'Talk to VEGA:'
 if ($named) { Write-Output "  `$env:FLEET_CONFIG = '$Config'" }
-if ($Harness -ceq 'vega') {
-    if ($Name -ceq 'vega') {
-        Write-Output '  vega open                     # from any terminal; alt+q or ctrl+] leaves it running'
-    } else {
-        Write-Output "  vega --task $Name open         # from any terminal; alt+q or ctrl+] leaves it running"
-    }
-}
+if ($serves) { Write-Output "  the file window-url in VEGA's home holds the address its window reads" }
 Write-Output "  thurbox                       # VEGA is the session $Name"
 Write-Output "  fleet send $Name `"MESSAGE`"     # or queue a message for it"
 if (Test-FleetUp) {

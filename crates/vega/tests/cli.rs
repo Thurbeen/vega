@@ -58,52 +58,37 @@ fn seed_and_unknown_options_are_refused_plainly() {
 }
 
 #[test]
-fn open_repeats_why_fleet_cannot_open_vega_and_starts_nothing() {
-    let (code, out, err) = vega(&["open"]);
+fn vega_alone_says_its_commands_and_the_old_ones_say_where_they_went() {
+    let (code, out, err) = vega(&[]);
     assert_eq!((code, out.as_str()), (Some(2), ""));
-    assert!(
-        err.starts_with("vega: the fleet program could not be started"),
-        "{err}"
-    );
+    assert!(err.contains("Commands: serve, setup,"), "{err}");
+    let gone: [&[&str]; 5] = [
+        &["run"],
+        &["open"],
+        &["logo"],
+        &["--quiet", "run"],
+        &["--still", "logo"],
+    ];
+    for gone in gone {
+        let (code, _, err) = vega(gone);
+        assert_eq!(code, Some(2));
+        assert!(err.contains("went with VEGA's terminal screen"), "{err}");
+        assert!(err.contains("vega.toml"), "{err}");
+    }
 }
 
 #[test]
-fn logo_shows_the_one_mark_still_when_no_terminal_reads_it() {
-    let (code, out, err) = vega(&["logo"]);
-    assert_eq!(code, Some(0), "{err}");
-    let lines: Vec<&str> = out.lines().collect();
-    assert_eq!(&lines[..3], ["", "  FORGE  ", ""], "{out}");
-    let large = vega::logo::render(
-        vega::logo::Size::Large,
-        vega::logo::STILL_FRAME,
-        vega::logo::State::Calm,
-        vega::logo::Depth::Plain,
-    );
-    assert_eq!(lines.len(), 3 + large.len() + 1, "{out}");
-    for (shown, line) in lines[3..].iter().zip(&large) {
-        assert_eq!(*shown, format!("  {line}"));
-    }
-    assert!(!out.contains('\u{1b}'), "{out:?}");
+fn setup_lists_what_is_missing_and_changes_nothing_when_nobody_can_answer() {
+    let (code, out, err) = vega(&["setup"]);
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("missing  "), "{out}");
+    assert!(!out.contains("Do it now?"), "{out}");
+    assert!(!err.is_empty());
+}
 
-    let (_, sizes, _) = vega(&["logo", "forge", "sizes"]);
-    assert!(
-        sizes.starts_with(&out) && sizes.contains("◆ V E G A"),
-        "{sizes}"
-    );
-
-    let (code, svg, _) = vega(&["logo", "svg"]);
-    assert_eq!(code, Some(0));
-    assert_eq!(
-        svg.trim_end_matches('\n'),
-        vega::logo::svg(&vega::logo::REFERENCE, false)
-    );
-    let (_, moving, _) = vega(&["logo", "svg", "forge", "animated"]);
-    assert_eq!(
-        moving.trim_end_matches('\n'),
-        vega::logo::svg(&vega::logo::REFERENCE, true)
-    );
-
-    let (code, out, err) = vega(&["logo", "signal"]);
-    assert_eq!((code, out.as_str()), (Some(2), ""));
-    assert!(err.contains("VEGA has one mark"), "{err}");
+#[test]
+fn serve_without_fleet_says_so_and_leaves_no_address() {
+    let (code, _, err) = vega(&["serve"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("Fleet did not answer"), "{err}");
 }

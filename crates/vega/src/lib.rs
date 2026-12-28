@@ -1,15 +1,17 @@
+pub mod checks;
 pub mod cli;
 pub mod core;
 pub mod demo;
-pub mod first_light;
+pub mod desk;
 pub mod fleet;
+pub mod follow;
 pub mod home;
 pub mod inbox;
-pub mod logo;
+pub mod pages;
 pub mod paths;
 pub mod plan;
+pub mod setup;
 pub mod text;
-pub mod tui;
 pub mod web;
 
 pub use cli::run;

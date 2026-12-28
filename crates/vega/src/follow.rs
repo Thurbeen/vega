@@ -1,0 +1,339 @@
+use std::io;
+use std::process::Child;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::fleet::{Board, Client, Decl, Task};
+use crate::pages::{self, Server, Store};
+use crate::plan::{self, QItem, State, WHOLE_QUESTION};
+use crate::text::{clean, clean_lines, cut};
+
+const AGAIN: Duration = Duration::from_secs(2);
+const PLAN_LIMIT: u64 = 4 << 20;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Shown {
+    pub task: String,
+    pub id: String,
+    pub title: String,
+    pub revision: u64,
+    pub summary: String,
+    pub questions: Vec<String>,
+    pub links: Vec<String>,
+    pub copies: Vec<Page>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub missing: String,
+    #[serde(skip)]
+    pub may_come: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Page {
+    pub revision: u64,
+    pub summary: String,
+    pub url: String,
+    pub markdown: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub key: String,
+    pub state: State,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Loaded {
+    pub board: Board,
+    pub artifacts: Vec<Shown>,
+    pub plans: Vec<Opened>,
+}
+
+impl Loaded {
+    fn waits_for_a_file(&self) -> bool {
+        self.artifacts.iter().any(|shown| shown.may_come)
+    }
+}
+
+#[derive(Debug)]
+pub struct Reader {
+    pub client: Arc<Client>,
+    pub parent: String,
+    pub store: Store,
+    pub pages: Arc<Server>,
+}
+
+pub fn key(task: &Task, question: &str) -> String {
+    let named = format!("{}\0{}\0{question}", task.name(), task.metadata.uid);
+    let sum = Sha256::digest(named.as_bytes());
+    sum[..12].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn a_link(url: &str) -> bool {
+    let web = ["https://", "http://"].iter().any(|s| url.starts_with(s));
+    web && clean(url) == url && !url.contains(char::is_whitespace)
+}
+
+fn sendable(id: &str) -> bool {
+    !id.starts_with('-') && clean(id) == id
+}
+
+impl Reader {
+    fn shown(&self, task: &Task, latest: &Decl) -> Shown {
+        let kept = self.store.keep(&self.client, task, latest);
+        let copies = task
+            .status
+            .declared
+            .iter()
+            .filter(|d| d.kind == "Artifact" && d.id == latest.id)
+            .filter_map(|d| {
+                let copy = self.store.find(task, d).ok()??;
+                Some(Page {
+                    revision: d.revision,
+                    summary: clean(&d.summary),
+                    url: self.pages.url(&copy),
+                    markdown: copy.markdown(),
+                })
+            })
+            .collect();
+        let links = latest.renders.iter().map(|render| render.url.clone());
+        Shown {
+            task: task.name().to_owned(),
+            id: latest.id.clone(),
+            title: clean(&latest.title),
+            revision: latest.revision,
+            summary: clean(&latest.summary),
+            questions: latest.questions.clone(),
+            links: links.filter(|url| a_link(url)).collect(),
+            copies,
+            may_come: match kept {
+                Err(pages::Error::Unsettled) => true,
+                Err(pages::Error::Source(_) | pages::Error::NoIndex | pages::Error::Io(_)) => {
+                    task.status.result.is_none()
+                }
+                _ => false,
+            },
+            missing: match kept {
+                Err(why) if latest.source.is_some() => why.to_string(),
+                _ => String::new(),
+            },
+        }
+    }
+
+    fn opened(&self, task: &Task, question: &Decl) -> Option<Opened> {
+        if task.altered || question.altered || !sendable(&question.id) {
+            return None;
+        }
+        let mut state = State {
+            task: task.name().to_owned(),
+            question: question.id.clone(),
+            title: format!("Question from {}", task.name()),
+            items: question.items.clone(),
+            ..State::default()
+        };
+        if state.items.is_empty() {
+            state.items = plan::items_from_text(&question.text);
+        }
+        if state.items.is_empty() {
+            state.items.push(QItem {
+                id: WHOLE_QUESTION.to_owned(),
+                title: clean_lines(&question.text),
+                ..QItem::default()
+            });
+        }
+        if let Some(artifact) = task.artifact(&question.id) {
+            state.artifact.clone_from(&artifact.id);
+            state.title = clean(&artifact.title);
+            state.revision = artifact.revision;
+            let copy = self.store.find(task, artifact).ok().flatten();
+            let raw = copy
+                .filter(crate::pages::Copy::markdown)
+                .and_then(|copy| crate::web::plain_file(&copy.main, PLAN_LIMIT));
+            if let Some(raw) = raw {
+                state.blocks = plan::parse(&clean_lines(&String::from_utf8_lossy(&raw)));
+            }
+        }
+        if state.blocks.is_empty() {
+            state.blocks = plan::parse(&clean_lines(&question.text));
+        }
+        Some(Opened {
+            key: key(task, &question.id),
+            state,
+        })
+    }
+
+    pub fn read(&self, board: Board) -> Loaded {
+        let mut artifacts = Vec::new();
+        for task in &board.workers {
+            let latest = task.artifacts().into_iter().filter(|d| !d.altered);
+            artifacts.extend(latest.map(|d| self.shown(task, d)));
+        }
+        let plans = board
+            .workers
+            .iter()
+            .flat_map(|task| task.open_questions().into_iter().map(move |q| (task, q)))
+            .filter_map(|(task, question)| self.opened(task, question))
+            .collect();
+        Loaded {
+            board,
+            artifacts,
+            plans,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Watching {
+    child: Option<Child>,
+    stopped: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Held(Arc<Mutex<Watching>>);
+
+impl Held {
+    fn lock(&self) -> MutexGuard<'_, Watching> {
+        self.0.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn hold(&self, child: Child) -> bool {
+        let mut watching = self.lock();
+        watching.child = Some(child);
+        let stopped = watching.stopped;
+        drop(watching);
+        if stopped {
+            self.end();
+        }
+        !stopped
+    }
+
+    fn end(&self) {
+        if let Some(mut child) = self.lock().child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Following(Held);
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        self.0.lock().stopped = true;
+        self.0.end();
+    }
+}
+
+enum News {
+    Changed(Board),
+    Trouble(String),
+}
+
+fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> String {
+    let started = match client.watch() {
+        Ok(started) => started,
+        Err(why) => return why.to_string(),
+    };
+    if !held.hold(started.child) {
+        return String::new();
+    }
+    let (warnings, warned) = (started.warnings, news.clone());
+    thread::spawn(move || {
+        for why in warnings.unread_stores() {
+            if warned.send(News::Trouble(why)).is_err() {
+                return;
+            }
+        }
+    });
+    let mut watch = started.watch;
+    loop {
+        let tasks = match watch.next_change() {
+            Ok(Some(tasks)) => tasks,
+            Ok(None) => return "`fleet watch` ended".to_owned(),
+            Err(why) => return why.to_string(),
+        };
+        if news
+            .send(News::Changed(Board::build(&tasks, parent)))
+            .is_err()
+        {
+            return String::new();
+        }
+    }
+}
+
+fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded, String>) -> bool) {
+    let mut last: Option<Loaded> = None;
+    let mut trouble: Option<String> = None;
+    let mut look_again = Instant::now();
+    loop {
+        let waits = last.as_ref().is_some_and(Loaded::waits_for_a_file);
+        let next = if waits {
+            news.recv_timeout(look_again.saturating_duration_since(Instant::now()))
+        } else {
+            news.recv().map_err(RecvTimeoutError::from)
+        };
+        let board = match (next, &last) {
+            (Ok(News::Trouble(why)), _) => {
+                let why = cut(&clean(&why), 300);
+                if trouble.as_ref() != Some(&why) && !tell(Err(why.clone())) {
+                    return;
+                }
+                trouble = Some(why);
+                continue;
+            }
+            (Ok(News::Changed(board)), Some(last)) if trouble.is_none() && last.board == board => {
+                continue;
+            }
+            (Ok(News::Changed(board)), _) => board,
+            (Err(RecvTimeoutError::Timeout), Some(last)) if trouble.is_none() => last.board.clone(),
+            (Err(RecvTimeoutError::Timeout), _) => {
+                look_again = Instant::now() + AGAIN;
+                continue;
+            }
+            (Err(RecvTimeoutError::Disconnected), _) => return,
+        };
+        let loaded = reader.read(board);
+        look_again = Instant::now() + AGAIN;
+        let news = trouble.take().is_some() || last.as_ref() != Some(&loaded);
+        if news && !tell(Ok(loaded.clone())) {
+            return;
+        }
+        last = Some(loaded);
+    }
+}
+
+pub fn follow(
+    reader: Reader,
+    tell: impl Fn(Result<Loaded, String>) -> bool + Send + 'static,
+) -> io::Result<Following> {
+    let held = Held::default();
+    let (news, told) = mpsc::channel();
+    let (client, parent) = (Arc::clone(&reader.client), reader.parent.clone());
+    let watching = held.clone();
+    thread::Builder::new()
+        .name("vega-watch".to_owned())
+        .spawn(move || {
+            loop {
+                let why = watch(&client, &parent, &watching, &news);
+                watching.end();
+                if watching.lock().stopped || news.send(News::Trouble(why)).is_err() {
+                    return;
+                }
+                thread::sleep(AGAIN);
+            }
+        })?;
+    let telling = held.clone();
+    thread::Builder::new()
+        .name("vega-follow".to_owned())
+        .spawn(move || {
+            tell_all(&reader, &told, tell);
+            telling.lock().stopped = true;
+            telling.end();
+        })?;
+    Ok(Following(held))
+}
