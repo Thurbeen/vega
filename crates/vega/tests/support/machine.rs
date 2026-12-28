@@ -115,7 +115,7 @@ case $* in
 	echo "$*" >>"$HOME/login-ran"
 	echo "Paste this code: MARKED-FAKE-CODE"
 	echo "https://claude.example/?code=MARKED-FAKE-CODE" >&2
-	while [ ! -f "$HOME/browser-is-done" ]; do sleep 0.1; done
+	while [ -d "$HOME" ] && [ ! -f "$HOME/browser-is-done" ]; do sleep 0.1; done
 	touch "$HOME/signed-in"
 	;;
 esac
