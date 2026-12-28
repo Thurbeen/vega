@@ -3,15 +3,18 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Asked, Exchange, GUARDS, Limits, Listener, Result, Site, TICK, not_found, random_hex};
+use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Site, TICK};
 use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
+use super::{http, not_found, random_hex};
 use crate::desk::{Action, Entry, View};
 use crate::markdown;
+use crate::pages::{FRAMES, Server};
 use crate::text::clean_typed;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
@@ -92,7 +95,7 @@ struct Desk {
     token: String,
     hub: Arc<Hub>,
     act: Act,
-    pages: OnceLock<String>,
+    pages: OnceLock<Arc<Server>>,
 }
 
 #[derive(Debug)]
@@ -103,7 +106,7 @@ pub struct Window {
 
 pub fn open(hub: Arc<Hub>, act: Act, limits: Limits) -> Result<Window> {
     let token = random_hex(16)?;
-    let listener = Listener::open(limits, |_| Desk {
+    let listener = Listener::open(limits, LOOPBACK, |_| Desk {
         token,
         hub,
         act,
@@ -124,8 +127,8 @@ impl Window {
         format!("{}/s/{}/", self.origin(), self.listener.site().token)
     }
 
-    pub fn frame_pages_from(&self, origin: String) {
-        let _ = self.listener.site().pages.set(origin);
+    pub fn show_pages_of(&self, pages: Arc<Server>) {
+        let _ = self.listener.site().pages.set(pages);
     }
 
     pub fn publish(&mut self, file: &Path) -> io::Result<()> {
@@ -213,6 +216,10 @@ fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
 }
 
 impl Site for Desk {
+    fn policy(&self) -> Option<String> {
+        None
+    }
+
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
         let mut parts = asked.path.splitn(3, '/');
         let (Some("s"), Some(token), Some(route)) = (parts.next(), parts.next(), parts.next())
@@ -238,6 +245,7 @@ impl Site for Desk {
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
+                Some(("page", key)) => self.page(exchange, asked, key),
                 _ => not_found(exchange),
             },
             _ => not_found(exchange),
@@ -251,12 +259,14 @@ fn json_reply(exchange: Exchange, body: &[u8]) {
 
 impl Desk {
     fn asset(&self, exchange: Exchange, kind: &str, body: &str) {
-        let pages = self.pages.get().map_or("'none'", String::as_str);
+        let pictures = self
+            .pages
+            .get()
+            .map_or("'none'".to_owned(), |pages| pages.origin());
         let policy = format!(
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pages}; frame-src {pages}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pictures}; frame-src {FRAMES}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         );
-        let more = [("Content-Security-Policy", policy.as_str())];
-        reply(exchange, 200, kind, body.as_bytes(), &more);
+        reply(exchange.under(policy), 200, kind, body.as_bytes(), &[]);
     }
 
     fn document(&self, exchange: Exchange, key: &str) {
@@ -283,20 +293,21 @@ impl Desk {
         }
     }
 
+    fn page(&self, exchange: Exchange, asked: &Asked<'_>, key: &str) {
+        let (view, _) = self.hub.now();
+        let (Some(copy), Some(pages)) = (view.pages.get(key), self.pages.get()) else {
+            return not_found(exchange);
+        };
+        match pages.open(copy) {
+            Ok(opened) => drop(held_open(exchange, asked, &opened.url())),
+            Err(_) => refuse(exchange, 500, "no address for this page"),
+        }
+    }
+
     fn events(&self, exchange: Exchange, asked: &Asked<'_>) -> io::Result<()> {
         let _watching = self.hub.watch();
         let chunked = asked.request.modern;
-        let mut out = exchange.stream()?;
-        let mut head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n".to_owned();
-        for (name, value) in GUARDS {
-            head.push_str(&format!("{name}: {value}\r\n"));
-        }
-        head.push_str("Connection: close\r\n");
-        if chunked {
-            head.push_str("Transfer-Encoding: chunked\r\n");
-        }
-        head.push_str("\r\n");
-        out.write_all(head.as_bytes())?;
+        let mut out = start_events(exchange, chunked)?;
         let (mut view, mut version) = self.hub.now();
         frame(&mut out, chunked, &event(&change(&[], &view)?))?;
         let mut quiet = Instant::now();
@@ -346,6 +357,38 @@ impl Desk {
             Err(_) => refuse(exchange, 500, "VEGA gave no answer"),
         }
     }
+}
+
+fn start_events(exchange: Exchange, chunked: bool) -> io::Result<TcpStream> {
+    let mut out = exchange.stream()?;
+    let mut head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n".to_owned();
+    for (name, value) in GUARDS {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("Connection: close\r\n");
+    if chunked {
+        head.push_str("Transfer-Encoding: chunked\r\n");
+    }
+    head.push_str("\r\n");
+    out.write_all(head.as_bytes())?;
+    Ok(out)
+}
+
+fn held_open(exchange: Exchange, asked: &Asked<'_>, url: &str) -> io::Result<()> {
+    let chunked = asked.request.modern;
+    let mut out = start_events(exchange, chunked)?;
+    frame(&mut out, chunked, &event(url))?;
+    out.set_nonblocking(true)?;
+    let mut ignored = [0; 64];
+    while !asked.closed.load(Ordering::SeqCst) {
+        match out.read(&mut ignored) {
+            Ok(0) => return Ok(()),
+            Ok(_) => {}
+            Err(why) if http::waits(&why) => thread::sleep(TICK),
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(())
 }
 
 fn event(payload: &str) -> String {

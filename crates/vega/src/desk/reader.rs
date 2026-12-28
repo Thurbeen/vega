@@ -102,7 +102,7 @@ impl Desk {
                     artifact: shown.id.clone(),
                     revision: copy.revision,
                 };
-                let file = reader::file_beside(&copy.main);
+                let file = reader::file_beside(&copy.copy.main);
                 let kept = before.remove(&read).filter(|page| page.file == file);
                 let page = kept.unwrap_or_else(|| {
                     let asked = if self.is_answered(shown) {
@@ -150,7 +150,7 @@ impl Desk {
         let copies: Vec<(u64, PathBuf)> = shown
             .copies
             .iter()
-            .map(|copy| (copy.revision, copy.main.clone()))
+            .map(|copy| (copy.revision, copy.copy.main.clone()))
             .collect();
         let items: Vec<QItem> = self
             .reviews

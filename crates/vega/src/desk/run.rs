@@ -293,15 +293,16 @@ pub fn serve(config: Config) -> Result<String, String> {
         web::open_window(Arc::clone(&hub), act, Limits::default()).map_err(|why| plain(&why))?;
     let kept = config.home.pages();
     let pages = pages::serve(kept.clone(), &window.origin(), Limits::default())
+        .map(Arc::new)
         .map_err(|why| plain(&why))?;
     let store = pages::Store::new(kept);
     store.sweep();
-    window.frame_pages_from(pages.origin());
+    window.show_pages_of(Arc::clone(&pages));
     let reader = Reader {
         client: Arc::clone(&config.fleet),
         parent: config.parent.clone(),
         store,
-        pages: Arc::new(pages),
+        pages,
     };
     let boards = msgs.clone();
     let _following = follow::follow(reader, move |loaded| {
