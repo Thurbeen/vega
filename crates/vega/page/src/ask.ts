@@ -11,6 +11,7 @@ const MOST_LINES = 16;
 const NARROWEST = 320;
 const WIDEST_SHARE = 0.45;
 const NEAR_THE_END = 60;
+const KEY_STEP = 20;
 
 interface Subject {
   id: string;
@@ -34,11 +35,6 @@ interface Document {
   id: string;
 }
 
-interface Passage {
-  at: number;
-  quote: string;
-}
-
 let now: Reading | null = null;
 let shell: Desk | null = null;
 let asked: Exchange[] = [];
@@ -47,8 +43,8 @@ let typedOn: Document | null = null;
 let prepared = "";
 let isOpen = false;
 let tab: "text" | "pane" = "text";
-let quoted: Passage | null = null;
-let selected: Passage | null = null;
+let quoted = "";
+let selected = "";
 let isAsking = false;
 let isDragging = false;
 let hasWidth = false;
@@ -84,7 +80,6 @@ export function leaveReader(): void {
   if (open) void act({ op: "leave", task: open.task, artifact: open.id });
   open = null;
   now = null;
-  quoted = null;
   prepared = "";
   tab = "text";
   here.hidden = true;
@@ -97,7 +92,7 @@ function prepareReader(): void {
   void act({ op: "read", task, artifact, revision });
 }
 
-function openPane(about: Passage | null): void {
+function openPane(about: string): void {
   if (!now) return;
   if (about) quoted = about;
   isOpen = true;
@@ -113,7 +108,6 @@ export function closePane(): boolean {
   if (!isPaneOpen()) return false;
   isOpen = false;
   tab = "text";
-  quoted = null;
   shell?.redraw();
   part("document").focus({ preventScroll: true });
   return true;
@@ -121,30 +115,34 @@ export function closePane(): boolean {
 
 export function askButton(): HTMLElement | null {
   if (!now) return null;
-  const press = button("ask-open", () => void (closePane() || openPane(null)), "Ask", h("kbd", {}, "?"));
+  const press = button("ask-open", () => void (closePane() || openPane("")), "Ask", h("kbd", {}, "?"));
   press.setAttribute("aria-pressed", String(isPaneOpen()));
   return press;
 }
 
 export function askAboutDecision(asks: string): void {
-  openPane({ at: 0, quote: inOneLine(asks) });
+  openPane(inOneLine(asks));
 }
 
 function decisionAsked(quote: string): Subject | undefined {
   return now?.decisions.find((one) => quote && inOneLine(one.question) === quote);
 }
 
-function goToPassage(quote: string, at: number | null): void {
+function cardOf(decision: string): HTMLElement | null {
+  return part("document").querySelector<HTMLElement>(`[data-decision="${CSS.escape(decision)}"]`);
+}
+
+function goToPassage(quote: string, decision: string | null): void {
   tab = "text";
   drawFrame();
-  const block = blockWith(quote) ?? (at === null ? null : (blocks()[at] ?? null));
+  const block = (decision && cardOf(decision)) || blockWith(quote);
   if (block) light(block);
   else shell?.tell(`Revision ${now?.revision} does not show this passage.`);
 }
 
-function quoteButton(text: string, before: string, at: number | null): HTMLElement {
+function quoteButton(text: string, before: string, decision: string | null): HTMLElement {
   const shown = `${before}${short(text)}`;
-  return now?.onPage ? h("div", { class: "quote" }, shown) : button("quote", () => goToPassage(text, at), shown);
+  return now?.onPage ? h("div", { class: "quote" }, shown) : button("quote", () => goToPassage(text, decision), shown);
 }
 
 function linesOf(text: string): number {
@@ -201,7 +199,7 @@ function sourceOf(kind: string, { stage, source }: Exchange): Node | null {
   const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
   const before = `From ${from[source.part]}: `;
   const isShown = source.part === "artifact" || source.part === "decisions";
-  return isShown ? quoteButton(source.quote, before, null) : h("div", { class: "quote" }, `${before}${source.quote}`);
+  return isShown ? quoteButton(source.quote, before, source.decision ?? null) : h("div", { class: "quote" }, `${before}${source.quote}`);
 }
 
 function costOf({ usage }: Exchange): string {
@@ -224,7 +222,6 @@ function message(reading: Reading, exchange: Exchange): (Node | null | false | u
   const { id, stage, task, sent, quote, revision } = exchange;
   const { kind } = reading;
   const subject = decisionAsked(quote) ?? reading.decisions.find((one) => one.id === reading.next);
-  const arrives = stage === "waiting" && exchange.answer !== "";
   const pass = () => {
     comments.set(id, draft(kind, exchange));
     drawStream();
@@ -241,13 +238,13 @@ function message(reading: Reading, exchange: Exchange): (Node | null | false | u
       h("span", { class: `mark${sent ? "" : " private"}` }, sent ? `sent to ${task}` : "only you"),
       revision !== reading.revision && h("small", {}, `in revision ${revision}`),
     ),
-    quote ? quoteButton(quote, "", revision === reading.revision ? exchange.at : null) : null,
+    quote ? quoteButton(quote, "", decisionAsked(quote)?.id ?? null) : null,
     h("div", { class: "mine" }, exchange.question),
     h(
       "div",
       { class: `answer ${stage}` },
-      h("small", {}, whoAnswers(kind, exchange)),
-      h("div", { class: "words", role: "status", "aria-busy": String(stage === "waiting") }, answerOf(kind, exchange), arrives && h("i", { class: "cursor" })),
+      h("small", { class: "who" }),
+      h("div", { class: "words", role: "status", "aria-busy": String(stage === "waiting") }),
     ),
     sourceOf(kind, exchange),
     costs.has(id) && h("small", {}, costOf(exchange)),
@@ -264,6 +261,14 @@ function message(reading: Reading, exchange: Exchange): (Node | null | false | u
   ];
 }
 
+function drawAnswer(item: HTMLElement, kind: string, exchange: Exchange): void {
+  const arrives = exchange.stage === "waiting" && exchange.answer !== "";
+  const said = answerOf(kind, exchange);
+  const who = whoAnswers(kind, exchange);
+  redraw(item.querySelector<HTMLElement>(".who")!, who, () => [who]);
+  redraw(item.querySelector<HTMLElement>(".words")!, [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
+}
+
 function drawStream(): void {
   if (!now) return;
   const reading = now;
@@ -271,7 +276,9 @@ function drawStream(): void {
   const wanted = asked.map((exchange) => {
     const { id } = exchange;
     const item = items.get(id) ?? h("div", { class: "exchange", "data-exchange": id });
-    redraw(item, [reading, exchange, comments.has(id), costs.has(id), onTheirWay.has(id)], () => message(reading, exchange));
+    const settled = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
+    redraw(item, [reading, settled, comments.has(id), costs.has(id), onTheirWay.has(id)], () => message(reading, exchange));
+    drawAnswer(item, reading.kind, exchange);
     return item;
   });
   const none = h("p", { class: "dim" }, `Ask anything about this ${reading.kind}. What you ask stays with you until you make it a comment.`);
@@ -311,21 +318,22 @@ function drawFrame(): void {
   });
   question.placeholder = `Ask about this ${kind}`;
   question.setAttribute("aria-label", "Your question");
-  const subject = quoted && decisionAsked(quoted.quote);
+  const subject = decisionAsked(quoted);
   redraw(part("passage"), [quoted, subject?.name], () => {
     if (!quoted) return [];
     const forget = button("link", () => {
-      quoted = null;
+      quoted = "";
       drawFrame();
       question.focus({ preventScroll: true });
     }, "×");
     forget.setAttribute("aria-label", "Ask without this passage");
-    return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted.quote)}”`), forget];
+    return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`), forget];
   });
 }
 
 function setWidth(width: number): void {
   hasWidth = true;
+  edge.setAttribute("aria-valuenow", String(width));
   part("review").style.setProperty("--pane", `${width}px`);
 }
 
@@ -338,10 +346,10 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
   if (!same(shown, open)) {
     leaveReader();
     open = shown;
-    if (isOpen) tab = "text";
   }
   if (shown && !same(shown, typedOn)) {
     question.value = "";
+    quoted = "";
     typedOn = shown;
   }
   now = reading ?? now;
@@ -357,39 +365,34 @@ async function ask(): Promise<void> {
   const text = question.value;
   if (!now || !text.trim() || isAsking) return;
   const { task, artifact, revision } = now;
-  const { at, quote } = quoted ?? { at: 0, quote: "" };
+  const quote = quoted;
   isAsking = true;
   question.readOnly = true;
   followsTheEnd = true;
-  const why = await act({ op: "ask", task, artifact, revision, at, quote, text });
+  const why = await act({ op: "ask", task, artifact, revision, quote, text });
   isAsking = false;
   question.readOnly = false;
   shell?.tell(why);
   if (why) return;
   question.value = "";
-  quoted = null;
+  quoted = "";
   followsTheEnd = true;
   drawFrame();
   drawStream();
 }
 
-function blocks(): HTMLElement[] {
-  return [...part("document").children].filter((child): child is HTMLElement => child instanceof HTMLElement);
-}
-
-function selection(): (Passage & { box: DOMRect }) | null {
+function selection(): { quote: string; box: DOMRect } | null {
   const chosen = getSelection();
   const quote = inOneLine(chosen?.toString() ?? "");
   if (!chosen?.rangeCount || !quote) return null;
   const range = chosen.getRangeAt(0);
-  const at = blocks().findIndex((block) => block.contains(range.startContainer));
-  return at < 0 ? null : { at, quote, box: range.getBoundingClientRect() };
+  return part("document").contains(range.startContainer) ? { quote, box: range.getBoundingClientRect() } : null;
 }
 
 function offerToAsk(): void {
   const found = now && !now.onPage ? selection() : null;
-  const isNew = found && found.quote !== selected?.quote;
-  selected = found && { at: found.at, quote: found.quote };
+  const isNew = found && found.quote !== selected;
+  selected = found?.quote ?? "";
   here.hidden = !found;
   if (!found) return;
   if (isNew) prepareReader();
@@ -402,8 +405,7 @@ function offerToAsk(): void {
 export function askByKey(event: KeyboardEvent): boolean {
   if (event.key !== "?" || event.ctrlKey || event.metaKey || event.altKey || isField(event.target) || !now) return false;
   event.preventDefault();
-  const found = now.onPage ? null : selection();
-  openPane(found && { at: found.at, quote: found.quote });
+  openPane((!now.onPage && selection()?.quote) || "");
   return true;
 }
 
@@ -419,22 +421,41 @@ function showTab(shown: typeof tab): void {
 
 function dragged(event: PointerEvent): number {
   const wanted = part("pane").getBoundingClientRect().right - event.clientX;
-  return Math.round(Math.max(NARROWEST, Math.min(wanted, innerWidth * WIDEST_SHARE)));
+  return within(wanted);
+}
+
+function within(width: number): number {
+  return Math.round(Math.max(NARROWEST, Math.min(width, innerWidth * WIDEST_SHARE)));
+}
+
+function keepWidth(width: number): void {
+  setWidth(width);
+  void act({ op: "pane", width }).then((why) => shell?.tell(why));
 }
 
 const edge = part("edge");
+let wasDragged = false;
 edge.addEventListener("pointerdown", (event) => {
   event.preventDefault();
   edge.setPointerCapture(event.pointerId);
   isDragging = true;
+  wasDragged = false;
 });
 edge.addEventListener("pointermove", (event) => {
-  if (isDragging) setWidth(dragged(event));
+  if (!isDragging) return;
+  wasDragged = true;
+  setWidth(dragged(event));
 });
 edge.addEventListener("pointerup", (event) => {
   if (!isDragging) return;
   isDragging = false;
-  void act({ op: "pane", width: dragged(event) }).then((why) => shell?.tell(why));
+  if (wasDragged) keepWidth(dragged(event));
+});
+edge.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: KEY_STEP, ArrowRight: -KEY_STEP }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  keepWidth(within(part("pane").offsetWidth + step));
 });
 edge.addEventListener("pointercancel", () => (isDragging = false));
 

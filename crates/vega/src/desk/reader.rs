@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -84,13 +84,14 @@ impl Desk {
 
     pub(super) fn asked_view(&self) -> Value {
         let pages = self.readers.pages.iter();
-        let told: Vec<Told<'_>> = pages
+        let mut told: Vec<Told<'_>> = pages
             .flat_map(|(read, page)| {
                 page.asked
                     .iter()
                     .map(move |exchange| Told { read, exchange })
             })
             .collect();
+        told.sort_by_key(|one| one.exchange.asked);
         json!(told)
     }
 
@@ -137,6 +138,9 @@ impl Desk {
         for (read, page) in &mut self.readers.pages {
             let is_it = read.task == task && read.artifact == artifact;
             if is_it && !page.asked.is_empty() {
+                for one in &page.asked {
+                    self.readers.asked_at.remove(&one.id);
+                }
                 page.asked.clear();
                 let _ = reader::save(&page.file, &page.asked);
             }
@@ -211,7 +215,6 @@ impl Desk {
     pub(super) fn ask(
         &mut self,
         read: Read,
-        at: usize,
         quote: &str,
         text: &str,
         now: Instant,
@@ -227,7 +230,7 @@ impl Desk {
         if let Some(page) = self.readers.pages.get_mut(&read) {
             page.asked.push(Exchange {
                 id,
-                at,
+                asked: now_in_micros(),
                 quote: cut(&tidy_line(quote), LONGEST_QUESTION),
                 question: cut(&question, LONGEST_QUESTION),
                 ..Exchange::default()
@@ -564,6 +567,13 @@ fn note_first_word(
         let waited = now.saturating_duration_since(asked).as_millis();
         exchange.first_word_ms = u64::try_from(waited).ok();
     }
+}
+
+fn now_in_micros() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
+    })
 }
 
 const CLOSED: &str = "The document was closed before the reader answered. Ask again.";

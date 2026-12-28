@@ -432,7 +432,7 @@ const planned = {
 };
 const usage = { read: 13870, cached: 0, written: 605, microDollars: 2377 };
 const exchange = (more = {}) => ({
-  task: "one", artifact: "plan", revision: 2, id: "x1", at: 1, quote: "wait in a table", question: "For how long?",
+  task: "one", artifact: "plan", revision: 2, id: "x1", quote: "wait in a table", question: "For how long?",
   stage: "said", answer: "At most an hour.", source: { part: "artifact", quote: "for at most an hour" }, usage, firstWordMs: 1300, sent: false, ...more,
 });
 
@@ -500,8 +500,8 @@ test("a selection is asked about as a quote, and the plan's text is not moved", 
   assert.match(await page.locator("#passage").innerText(), /wait in a table/);
   await page.keyboard.type("For how long?");
   await page.keyboard.press("Enter");
-  const { at, quote, text, task, artifact, revision } = await told("ask");
-  assert.deepEqual({ at, text, task, artifact, revision }, { at: 1, text: "For how long?", task: "one", artifact: "plan", revision: 2 });
+  const { quote, text, task, artifact, revision } = await told("ask");
+  assert.deepEqual({ text, task, artifact, revision }, { text: "For how long?", task: "one", artifact: "plan", revision: 2 });
   assert.match(quote, /wait in a table/);
   show({ asked: [exchange({ quote })] });
   await page.locator("#stream").getByText("At most an hour.").waitFor();
@@ -590,6 +590,70 @@ test("a smaller window keeps the end of the stream, and Ask beside Close", async
   assert.ok(Math.abs((await middle("#steps .ask-open")) - (await middle("#steps .close"))) < 6);
 });
 
+test("Drop can be pressed, and keeps the keyboard, while words arrive", async (t) => {
+  const waiting = exchange({ stage: "waiting", answer: "At", source: null });
+  const { page, show, settled, told } = await withPane(t, { asked: [waiting] });
+  const drop = page.getByRole("button", { name: "Drop" });
+  await drop.focus();
+  const box = await drop.boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  show({ asked: [{ ...waiting, answer: "At most" }] });
+  await settled();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Drop");
+  await page.mouse.up();
+  assert.equal((await told("drop")).exchange, "x1");
+});
+
+test("the question of a decision that changed since lights nothing else", async (t) => {
+  const { page, settled } = await withPane(t, { asked: [exchange({ quote: "What about the old wording?" })] });
+  await page.getByRole("button", { name: "What about the old wording?" }).click();
+  await settled();
+  assert.equal(await page.locator(".lit").count(), 0);
+  assert.match(await page.locator("#notice").innerText(), /does not show this passage/);
+});
+
+test("a source from the decisions, and a question about one, lead to that decision", async (t) => {
+  const source = { part: "decisions", quote: "Recommended: A. it is cheap", decision: "size" };
+  const { page, until } = await withPane(t, { asked: [exchange({ quote: "What about size?", source })] });
+  const lit = () => page.locator(".lit [data-decision=size], [data-decision=size].lit").count();
+  await page.getByRole("button", { name: /^From the decisions/ }).click();
+  assert.equal(await lit(), 1);
+  await until("the light to go out", async () => (await page.locator(".lit").count()) === 0);
+  await page.locator("#stream").getByRole("button", { name: "What about size?" }).click();
+  assert.equal(await lit(), 1);
+});
+
+test("a source that holds a link of the Markdown leads to its place", async (t) => {
+  const source = { part: "artifact", quote: "wait in a [table](https://example.test/table)" };
+  const { page } = await withPane(t, { asked: [exchange({ quote: "", source })] });
+  await page.getByRole("button", { name: /^From the plan/ }).click();
+  assert.equal(await page.locator(".lit").innerText(), "Jobs wait in a table.");
+});
+
+test("a click on the edge changes nothing, and the arrow keys do", async (t) => {
+  const { page, settled, acts, told } = await withPane(t);
+  const { x, y } = await page.locator("#edge").boundingBox();
+  await page.mouse.click(x + 1, y + 100);
+  await settled();
+  assert.deepEqual(besides(acts, "read"), []);
+  await page.getByRole("separator", { name: "Width of the pane" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  assert.equal((await told("pane")).width, 400);
+  assert.equal(await page.locator("#edge").getAttribute("aria-valuenow"), "400");
+});
+
+test("Escape keeps the passage of a question that is still being typed", async (t) => {
+  const { page } = await reviewing(t);
+  await select(page, "Jobs wait in a table.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.keyboard.type("why this?");
+  await page.keyboard.press("Escape");
+  await openPane(page);
+  assert.equal(await question(page).inputValue(), "why this?");
+  assert.match(await page.locator("#passage").innerText(), /wait in a table/);
+});
+
 test("a small window shows the plan or the pane, and a quote leads to the plan", async (t) => {
   const { page, until } = await reviewing(t, { asked: [exchange()] }, long);
   await page.setViewportSize({ width: 560, height: 700 });
@@ -653,7 +717,7 @@ test("a decision is asked about from its card, and its answer goes back to it", 
 test("a question being typed outlives news from VEGA", async (t) => {
   const { page, show, settled } = await withPane(t);
   await page.keyboard.type("half a ");
-  show({ asked: [exchange({ at: 0 })] });
+  show({ asked: [exchange()] });
   await settled();
   await page.keyboard.type("question");
   assert.equal(await question(page).inputValue(), "half a question");

@@ -111,6 +111,9 @@ fn only_the_words_of_an_answer_are_shown_while_it_arrives() {
     assert_eq!(shown("A table.\nSOU"), "A table.");
     assert_eq!(shown("A table.\nSOURCE: \"Jobs wait"), "A table.");
     assert_eq!(shown("A table.\nSo says"), "A table.\nSo says");
+    assert_eq!(shown("A table. SOURCE"), "A table.");
+    assert_eq!(shown("A table. SO"), "A table.");
+    assert_eq!(shown("They use ISO"), "They use ISO");
     assert_eq!(shown("NOT"), "");
     assert_eq!(shown("NOT THERE"), "");
     assert_eq!(shown("I looked.\nNOT THERE."), "");
@@ -397,4 +400,16 @@ fn the_first_word_comes_soon() {
         fifth < Duration::from_millis(1500),
         "the fifth took {fifth:?}"
     );
+}
+
+#[test]
+fn a_source_from_the_decisions_names_its_decision() {
+    let given = material(&[PLAN], &[]);
+    let decision = |source: &str| {
+        let answer = settled(&given, &format!("A.\nSOURCE: {source}"));
+        answer.source.and_then(|source| source.decision)
+    };
+    let named = decision("Recommended: A. we run it already");
+    assert_eq!(named.as_deref(), Some("queue"));
+    assert_eq!(decision("Jobs wait in a table"), None);
 }

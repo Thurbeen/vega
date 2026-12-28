@@ -1,5 +1,6 @@
 import { part } from "./dom.ts";
 
+const MARKDOWN_ADDRESS = /\]\([^)]*\)/g;
 const LIT_FOR = 1600;
 const NOT_THE_TEXT = ".copy, .ask-decision";
 
@@ -42,7 +43,7 @@ function blockOf(place: HTMLElement, node: Node): HTMLElement | null {
 }
 
 export function blockWith(quote: string): HTMLElement | null {
-  const wanted = lettersOf(quote);
+  const wanted = lettersOf(quote.replace(MARKDOWN_ADDRESS, "]"));
   if (!wanted) return null;
   const { text, from } = lettersIn(part("document"));
   const first = from[text.indexOf(wanted)];

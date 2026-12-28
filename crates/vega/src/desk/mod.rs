@@ -150,7 +150,6 @@ pub enum Action {
         task: String,
         artifact: String,
         revision: u64,
-        at: usize,
         quote: String,
         text: String,
     },
@@ -421,7 +420,6 @@ impl Desk {
                 task,
                 artifact,
                 revision,
-                at,
                 quote,
                 text,
             } => {
@@ -430,7 +428,7 @@ impl Desk {
                     artifact,
                     revision,
                 };
-                self.ask(read, at, &quote, &text, now)
+                self.ask(read, &quote, &text, now)
             }
             Action::Read {
                 task,

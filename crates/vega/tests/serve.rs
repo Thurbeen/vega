@@ -509,7 +509,7 @@ fn a_document_without_a_question_is_read_from_its_copy() {
 }
 
 fn ask(text: &str) -> Value {
-    json!({"op": "ask", "task": "exporter", "artifact": "plan", "revision": 1, "at": 2,
+    json!({"op": "ask", "task": "exporter", "artifact": "plan", "revision": 1,
         "quote": "Jobs wait in a table.", "text": text})
 }
 

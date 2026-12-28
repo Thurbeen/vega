@@ -86,12 +86,11 @@ export interface Exchange {
   artifact: string;
   revision: number;
   id: string;
-  at: number;
   quote: string;
   question: string;
   stage: "waiting" | "said" | "silent" | "failed";
   answer: string;
-  source: { part: "artifact" | "decisions" | "changes" | "brief"; quote: string } | null;
+  source: { part: "artifact" | "decisions" | "changes" | "brief"; quote: string; decision?: string | null } | null;
   usage: { read: number; cached: number; written: number; microDollars: number };
   firstWordMs: number | null;
   sent: boolean;

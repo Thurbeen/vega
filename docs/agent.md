@@ -117,10 +117,11 @@ Ask, or a passage ──▶ question ──▶ reader: no tools, an empty folder
 ```
 
 - A click on the quote of a question, or on the source of an answer, goes to its
-  place in the plan. Escape closes the pane, a second one the plan.
-- Drag the edge of the pane between 320 pixels and 45% of the window. VEGA keeps
-  the width in `pane-width` in its home. In a window under 900 pixels the plan and
-  the pane take turns, with a tab for each.
+  place in the plan. On a worker's own HTML page they are plain text. Escape closes
+  the pane, a second one the plan.
+- Drag the edge of the pane between 320 pixels and 45% of the window, or move it with
+  the left and right arrow keys. VEGA keeps the width in `pane-width` in its home. In
+  a window under 900 pixels the plan and the pane take turns, with a tab for each.
 - The pane stays open for the next plan until you close it.
 - The reader is given the artifact, what changed since earlier revisions VEGA
   holds, the open decisions, the brief of the worker's Task and the questions

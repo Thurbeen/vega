@@ -1143,7 +1143,6 @@ impl Reading {
                 task: "exporter".to_owned(),
                 artifact: "plan".to_owned(),
                 revision,
-                at: 0,
                 quote: String::new(),
                 text: text.to_owned(),
             },
@@ -1321,4 +1320,19 @@ fn a_reader_replaced_before_it_started_is_ended_and_its_question_says_so() {
     assert_eq!(reading.stages(), ["failed", "waiting"]);
     let (current, _) = reading.begins(2);
     assert_eq!(current.sent().len(), 1);
+}
+
+#[test]
+fn the_newest_question_is_the_last_whatever_revision_it_is_about() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.does(revisions(&scene, &[1, 2]));
+    reading.asks(2, "older");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    reading.does(reader_done(1));
+    reading.asks(1, "newer");
+    let asked = reading.asked();
+    let questions: Vec<_> = asked.iter().map(|one| &one["question"]).collect();
+    assert_eq!(questions, ["older", "newer"]);
 }

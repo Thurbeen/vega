@@ -43,6 +43,7 @@
   }
 
   // src/passage.ts
+  var MARKDOWN_ADDRESS = /\]\([^)]*\)/g;
   var LIT_FOR = 1600;
   var NOT_THE_TEXT = ".copy, .ask-decision";
   function isLetter(sign) {
@@ -75,7 +76,7 @@
     return inside && place.contains(inside) ? inside : null;
   }
   function blockWith(quote) {
-    const wanted = lettersOf(quote);
+    const wanted = lettersOf(quote.replace(MARKDOWN_ADDRESS, "]"));
     if (!wanted) return null;
     const { text, from: from2 } = lettersIn(part("document"));
     const first = from2[text.indexOf(wanted)];
@@ -141,6 +142,7 @@
   var NARROWEST = 320;
   var WIDEST_SHARE = 0.45;
   var NEAR_THE_END = 60;
+  var KEY_STEP = 20;
   var now = null;
   var shell = null;
   var asked = [];
@@ -149,8 +151,8 @@
   var prepared = "";
   var isOpen = false;
   var tab = "text";
-  var quoted = null;
-  var selected = null;
+  var quoted = "";
+  var selected = "";
   var isAsking = false;
   var isDragging = false;
   var hasWidth = false;
@@ -180,7 +182,6 @@
     if (open) void act({ op: "leave", task: open.task, artifact: open.id });
     open = null;
     now = null;
-    quoted = null;
     prepared = "";
     tab = "text";
     here.hidden = true;
@@ -206,33 +207,35 @@
     if (!isPaneOpen()) return false;
     isOpen = false;
     tab = "text";
-    quoted = null;
     shell?.redraw();
     part("document").focus({ preventScroll: true });
     return true;
   }
   function askButton() {
     if (!now) return null;
-    const press2 = button("ask-open", () => void (closePane() || openPane(null)), "Ask", h("kbd", {}, "?"));
+    const press2 = button("ask-open", () => void (closePane() || openPane("")), "Ask", h("kbd", {}, "?"));
     press2.setAttribute("aria-pressed", String(isPaneOpen()));
     return press2;
   }
   function askAboutDecision(asks) {
-    openPane({ at: 0, quote: inOneLine(asks) });
+    openPane(inOneLine(asks));
   }
   function decisionAsked(quote) {
     return now?.decisions.find((one) => quote && inOneLine(one.question) === quote);
   }
-  function goToPassage(quote, at) {
+  function cardOf(decision) {
+    return part("document").querySelector(`[data-decision="${CSS.escape(decision)}"]`);
+  }
+  function goToPassage(quote, decision) {
     tab = "text";
     drawFrame();
-    const block = blockWith(quote) ?? (at === null ? null : blocks2()[at] ?? null);
+    const block = decision && cardOf(decision) || blockWith(quote);
     if (block) light(block);
     else shell?.tell(`Revision ${now?.revision} does not show this passage.`);
   }
-  function quoteButton(text, before, at) {
+  function quoteButton(text, before, decision) {
     const shown3 = `${before}${short(text)}`;
-    return now?.onPage ? h("div", { class: "quote" }, shown3) : button("quote", () => goToPassage(text, at), shown3);
+    return now?.onPage ? h("div", { class: "quote" }, shown3) : button("quote", () => goToPassage(text, decision), shown3);
   }
   function linesOf(text) {
     const lines = text.split("\n").reduce((count2, line) => count2 + 1 + Math.floor(line.length / LETTERS_IN_A_LINE), 0);
@@ -284,7 +287,7 @@
     const from2 = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
     const before = `From ${from2[source.part]}: `;
     const isShown = source.part === "artifact" || source.part === "decisions";
-    return isShown ? quoteButton(source.quote, before, null) : h("div", { class: "quote" }, `${before}${source.quote}`);
+    return isShown ? quoteButton(source.quote, before, source.decision ?? null) : h("div", { class: "quote" }, `${before}${source.quote}`);
   }
   function costOf({ usage }) {
     const n = (count2) => count2.toLocaleString("en-US");
@@ -305,7 +308,6 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const { id, stage, task, sent, quote, revision: revision2 } = exchange;
     const { kind } = reading2;
     const subject = decisionAsked(quote) ?? reading2.decisions.find((one) => one.id === reading2.next);
-    const arrives = stage === "waiting" && exchange.answer !== "";
     const pass = () => {
       comments.set(id, draft(kind, exchange));
       drawStream();
@@ -322,13 +324,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
         h("span", { class: `mark${sent ? "" : " private"}` }, sent ? `sent to ${task}` : "only you"),
         revision2 !== reading2.revision && h("small", {}, `in revision ${revision2}`)
       ),
-      quote ? quoteButton(quote, "", revision2 === reading2.revision ? exchange.at : null) : null,
+      quote ? quoteButton(quote, "", decisionAsked(quote)?.id ?? null) : null,
       h("div", { class: "mine" }, exchange.question),
       h(
         "div",
         { class: `answer ${stage}` },
-        h("small", {}, whoAnswers(kind, exchange)),
-        h("div", { class: "words", role: "status", "aria-busy": String(stage === "waiting") }, answerOf(kind, exchange), arrives && h("i", { class: "cursor" }))
+        h("small", { class: "who" }),
+        h("div", { class: "words", role: "status", "aria-busy": String(stage === "waiting") })
       ),
       sourceOf(kind, exchange),
       costs.has(id) && h("small", {}, costOf(exchange)),
@@ -344,6 +346,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       )
     ];
   }
+  function drawAnswer(item, kind, exchange) {
+    const arrives = exchange.stage === "waiting" && exchange.answer !== "";
+    const said = answerOf(kind, exchange);
+    const who = whoAnswers(kind, exchange);
+    redraw(item.querySelector(".who"), who, () => [who]);
+    redraw(item.querySelector(".words"), [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
+  }
   function drawStream() {
     if (!now) return;
     const reading2 = now;
@@ -351,7 +360,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const wanted = asked.map((exchange) => {
       const { id } = exchange;
       const item = items.get(id) ?? h("div", { class: "exchange", "data-exchange": id });
-      redraw(item, [reading2, exchange, comments.has(id), costs.has(id), onTheirWay.has(id)], () => message(reading2, exchange));
+      const settled2 = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
+      redraw(item, [reading2, settled2, comments.has(id), costs.has(id), onTheirWay.has(id)], () => message(reading2, exchange));
+      drawAnswer(item, reading2.kind, exchange);
       return item;
     });
     const none = h("p", { class: "dim" }, `Ask anything about this ${reading2.kind}. What you ask stays with you until you make it a comment.`);
@@ -388,20 +399,21 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     });
     question.placeholder = `Ask about this ${kind}`;
     question.setAttribute("aria-label", "Your question");
-    const subject = quoted && decisionAsked(quoted.quote);
+    const subject = decisionAsked(quoted);
     redraw(part("passage"), [quoted, subject?.name], () => {
       if (!quoted) return [];
       const forget2 = button("link", () => {
-        quoted = null;
+        quoted = "";
         drawFrame();
         question.focus({ preventScroll: true });
       }, "×");
       forget2.setAttribute("aria-label", "Ask without this passage");
-      return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted.quote)}”`), forget2];
+      return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`), forget2];
     });
   }
   function setWidth(width) {
     hasWidth = true;
+    edge.setAttribute("aria-valuenow", String(width));
     part("review").style.setProperty("--pane", `${width}px`);
   }
   function drawWidth(width) {
@@ -412,10 +424,10 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (!same(shown3, open)) {
       leaveReader();
       open = shown3;
-      if (isOpen) tab = "text";
     }
     if (shown3 && !same(shown3, typedOn)) {
       question.value = "";
+      quoted = "";
       typedOn = shown3;
     }
     now = reading2 ?? now;
@@ -430,36 +442,32 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const text = question.value;
     if (!now || !text.trim() || isAsking) return;
     const { task, artifact, revision: revision2 } = now;
-    const { at, quote } = quoted ?? { at: 0, quote: "" };
+    const quote = quoted;
     isAsking = true;
     question.readOnly = true;
     followsTheEnd = true;
-    const why = await act({ op: "ask", task, artifact, revision: revision2, at, quote, text });
+    const why = await act({ op: "ask", task, artifact, revision: revision2, quote, text });
     isAsking = false;
     question.readOnly = false;
     shell?.tell(why);
     if (why) return;
     question.value = "";
-    quoted = null;
+    quoted = "";
     followsTheEnd = true;
     drawFrame();
     drawStream();
-  }
-  function blocks2() {
-    return [...part("document").children].filter((child) => child instanceof HTMLElement);
   }
   function selection() {
     const chosen2 = getSelection();
     const quote = inOneLine(chosen2?.toString() ?? "");
     if (!chosen2?.rangeCount || !quote) return null;
     const range = chosen2.getRangeAt(0);
-    const at = blocks2().findIndex((block) => block.contains(range.startContainer));
-    return at < 0 ? null : { at, quote, box: range.getBoundingClientRect() };
+    return part("document").contains(range.startContainer) ? { quote, box: range.getBoundingClientRect() } : null;
   }
   function offerToAsk() {
     const found = now && !now.onPage ? selection() : null;
-    const isNew = found && found.quote !== selected?.quote;
-    selected = found && { at: found.at, quote: found.quote };
+    const isNew = found && found.quote !== selected;
+    selected = found?.quote ?? "";
     here.hidden = !found;
     if (!found) return;
     if (isNew) prepareReader();
@@ -471,8 +479,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function askByKey(event) {
     if (event.key !== "?" || event.ctrlKey || event.metaKey || event.altKey || isField(event.target) || !now) return false;
     event.preventDefault();
-    const found = now.onPage ? null : selection();
-    openPane(found && { at: found.at, quote: found.quote });
+    openPane(!now.onPage && selection()?.quote || "");
     return true;
   }
   function showText() {
@@ -485,21 +492,38 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   }
   function dragged(event) {
     const wanted = part("pane").getBoundingClientRect().right - event.clientX;
-    return Math.round(Math.max(NARROWEST, Math.min(wanted, innerWidth * WIDEST_SHARE)));
+    return within(wanted);
+  }
+  function within(width) {
+    return Math.round(Math.max(NARROWEST, Math.min(width, innerWidth * WIDEST_SHARE)));
+  }
+  function keepWidth(width) {
+    setWidth(width);
+    void act({ op: "pane", width }).then((why) => shell?.tell(why));
   }
   var edge = part("edge");
+  var wasDragged = false;
   edge.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     edge.setPointerCapture(event.pointerId);
     isDragging = true;
+    wasDragged = false;
   });
   edge.addEventListener("pointermove", (event) => {
-    if (isDragging) setWidth(dragged(event));
+    if (!isDragging) return;
+    wasDragged = true;
+    setWidth(dragged(event));
   });
   edge.addEventListener("pointerup", (event) => {
     if (!isDragging) return;
     isDragging = false;
-    void act({ op: "pane", width: dragged(event) }).then((why) => shell?.tell(why));
+    if (wasDragged) keepWidth(dragged(event));
+  });
+  edge.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: KEY_STEP, ArrowRight: -KEY_STEP }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    keepWidth(within(part("pane").offsetWidth + step));
   });
   edge.addEventListener("pointercancel", () => isDragging = false);
   stream.addEventListener("scroll", () => followsTheEnd = isAtTheEnd());
@@ -928,7 +952,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       const lines = items.map((item) => h("li", {}, ...draw(item, around2)));
       return start === void 0 ? h("ul", {}, ...lines) : h("ol", { start: String(start) }, ...lines);
     },
-    quote: ({ blocks: blocks3 }, around2) => h("blockquote", {}, ...draw(blocks3, around2)),
+    quote: ({ blocks: blocks2 }, around2) => h("blockquote", {}, ...draw(blocks2, around2)),
     code: ({ text }) => code(text),
     table: ({ rows }, around2) => {
       const [head2 = [], ...body] = rows;
@@ -945,8 +969,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     rule: () => h("hr"),
     decision: ({ id }, around2) => around2.decision?.(id) ?? document.createTextNode("")
   };
-  function draw(blocks3, around2) {
-    return blocks3.map((block) => DRAWINGS[block.kind](block, around2));
+  function draw(blocks2, around2) {
+    return blocks2.map((block) => DRAWINGS[block.kind](block, around2));
   }
 
   // src/review.ts

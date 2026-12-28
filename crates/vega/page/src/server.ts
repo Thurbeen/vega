@@ -10,7 +10,7 @@ export type Action =
   | { op: "own"; plan: string; version: string; item: string; text: string }
   | { op: "send"; plan: string; version: string; answers: Record<string, string> }
   | { op: "aside"; ended: string }
-  | { op: "ask"; task: string; artifact: string; revision: number; at: number; quote: string; text: string }
+  | { op: "ask"; task: string; artifact: string; revision: number; quote: string; text: string }
   | { op: "read"; task: string; artifact: string; revision: number }
   | { op: "pane"; width: number }
   | { op: "drop"; exchange: string }
