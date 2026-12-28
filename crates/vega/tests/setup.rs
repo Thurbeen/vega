@@ -68,11 +68,21 @@ if [ -f "$HOME/gh-is-down" ]; then
 fi
 printf '#!/bin/sh\nexit 1\n' >"$bin/gh"
 chmod +x "$bin/gh"
+if [ -f "$HOME/.config/fleet/config.toml" ]; then
+	echo "failed     Fleet config left as it was; answer yes, or run setup again with --edit-config"
+	trap 'echo "setup: some steps failed; fix them and run setup again" >&2; exit 1' EXIT
+fi
 if [ -f "$HOME/no-libatomic" ]; then
+	fleet init >/dev/null
 	echo "failed     : run 'sudo apt-get install -y -qq libatomic1', or run setup again with --sudo"
 	trap 'echo "setup: some steps failed; fix them and run setup again" >&2; exit 1' EXIT
 fi
-command -v node >/dev/null && exit 0
+case $(command -v node >/dev/null && node --version) in v24*) exit 0 ;; esac
+if [ -f "$HOME/node-is-broken" ]; then
+	printf '#!/bin/sh\nexit 127\n' >"$bin/node"
+	chmod +x "$bin/node"
+	exit 0
+fi
 cat >"$bin/node" <<'NODE'
 #!/bin/sh
 case $1 in *.js) echo 0.120.1 ;; *) echo v24.24.0 ;; esac
@@ -356,7 +366,7 @@ fn a_person_with_codex_alone_gets_the_claude_code_that_vega_talks_through() {
     .expect("the answers");
     let listed = machine.setup(&["--json"]);
     let agent = listed.part("agent")["detail"].to_string();
-    assert!(agent.contains("codex can run your workers"), "{agent}");
+    assert!(agent.contains("codex is here"), "{agent}");
     let ran = machine.setup(&["--yes", "--json"]);
     assert_eq!(ran.of("failed"), Vec::<&str>::new(), "{}", ran.said);
     assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
@@ -482,4 +492,66 @@ fn a_library_the_chosen_node_does_not_need_is_not_asked_for() {
     let ran = machine.setup(&["--yes", "--json"]);
     assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
     assert!(!ran.said.contains("libatomic"), "{}", ran.said);
+}
+
+#[test]
+fn a_library_is_named_when_node_does_not_run() {
+    let machine = Machine::new();
+    fs::write(machine.home().join("no-libatomic"), "").expect("no library");
+    fs::write(machine.home().join("node-is-broken"), "").expect("a broken node");
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.part("tools")["state"], "missing", "{}", ran.said);
+    assert!(ran.said.contains("libatomic1"), "{}", ran.said);
+}
+
+#[test]
+fn an_older_node_first_on_the_path_is_the_persons_to_move() {
+    let machine = Machine::new();
+    let bin = machine.dir.path().join("bin");
+    write(&bin.join("node"), "#!/bin/sh\necho v20.1.0\n");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        machine.home().join(".local/bin").display()
+    );
+    let setup = || {
+        let out = machine
+            .command(env!("CARGO_BIN_EXE_vega-test-setup"))
+            .env("PATH", &path)
+            .args(["setup", "--yes"])
+            .output()
+            .expect("setup runs");
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    };
+    let said = setup();
+    assert!(said.contains("export PATH="), "{said}");
+    assert!(!said.contains("it ran, and the part"), "{said}");
+    setup();
+    assert_eq!(machine.times("thurstack-ran"), 1);
+}
+
+#[test]
+fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
+    let machine = Machine::new();
+    let fleet = support::fleet_bin();
+    let made = machine
+        .command(&fleet.to_string_lossy())
+        .arg("init")
+        .output()
+        .expect("fleet runs");
+    assert!(made.status.success());
+    for _ in 0..2 {
+        let ran = machine.setup(&["--yes", "--json"]);
+        let plugin = ran.part("plugin");
+        assert_eq!(plugin["state"], "missing", "{}", ran.said);
+        assert_eq!(plugin["needed"], false);
+        assert!(
+            plugin["command"].as_str().is_some_and(
+                |command| command.contains("thurstack/checkout/skills/setup/scripts/setup.sh")
+            ),
+            "{plugin}"
+        );
+        assert!(!ran.said.contains("--edit-config"), "{}", ran.said);
+        assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
+    }
 }

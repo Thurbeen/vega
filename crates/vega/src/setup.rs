@@ -70,12 +70,15 @@ impl Setup<'_> {
             self.supplies,
         );
         let found = self.look();
-        let closed = found.iter().any(|check| check.gap == gap && check.ok);
+        let part = found.iter().find(|check| check.gap == gap);
+        let closed = part.is_some_and(|check| check.ok);
         let outcome = match (closed, ran) {
             (true, Ok(())) => Outcome::Done,
             (true, Err(why)) => Outcome::DoneBut(why),
             (false, Err(why)) => Outcome::Failed(why),
-            (false, Ok(())) => Outcome::Failed("it ran, and the part is still missing".to_owned()),
+            (false, Ok(())) => {
+                Outcome::Failed(part.map_or_else(String::new, |check| check.detail.clone()))
+            }
         };
         (found, outcome)
     }
@@ -172,7 +175,7 @@ impl Setup<'_> {
 }
 
 fn waits_for_a_person(found: &[Check]) -> bool {
-    found
-        .iter()
-        .any(|check| matches!(check.gap, Gap::System | Gap::Fleet) && !check.ok && !check.can_fix)
+    found.iter().any(|check| {
+        matches!(check.gap, Gap::System | Gap::Fleet | Gap::Tools) && !check.ok && !check.can_fix
+    })
 }

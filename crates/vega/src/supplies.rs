@@ -15,6 +15,7 @@ const THURSTACK: &str = "c0836d03269524cf9760c2e3cbbf7820f03648fd";
 const THURSTACK_SETUP: &str = "c77736e32292a66ae665b86ef9da0ab4252e906b226d563871f6b0ecf85d23f4";
 const NODE_THAT_NEEDS_NO_SYSTEM_LIBRARY: &str = "24.24.0";
 const LIBRARY_THIS_NODE_RUNS_WITHOUT: &str = "libatomic";
+const CONFIG_LEFT_ALONE: &str = "--edit-config";
 const BETWEEN_FAILURES: &str = "; ";
 const FILES_OF_THE_INSTALLER: [&str; 2] = ["tasks/vega.json", "crates/vega/harness/vega.toml"];
 const PACMAN_LISTS: &str = "/var/lib/pacman/sync/core.db";
@@ -93,17 +94,7 @@ impl Supplies {
                 }
             }
         }
-        run(&mut command).or_else(|why| {
-            let left: Vec<&str> = why
-                .split(BETWEEN_FAILURES)
-                .filter(|failure| !failure.contains(LIBRARY_THIS_NODE_RUNS_WITHOUT))
-                .collect();
-            if left.is_empty() {
-                Ok(())
-            } else {
-                Err(left.join(BETWEEN_FAILURES))
-            }
-        })
+        run(&mut command)
     }
 
     pub fn install_task(&self, config: &Path, task: &str) -> Result<(), String> {
@@ -155,9 +146,28 @@ fn user_folder(variable: &str, usual: &str) -> Option<PathBuf> {
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(usual)))
 }
 
+fn thurstack() -> Option<PathBuf> {
+    Some(user_folder("XDG_DATA_HOME", ".local/share")?.join("thurstack/checkout"))
+}
+
 fn has_thurstack() -> bool {
-    user_folder("XDG_DATA_HOME", ".local/share")
-        .is_some_and(|data| data.join("thurstack/checkout/.git").exists())
+    thurstack().is_some_and(|checkout| checkout.join(".git").exists())
+}
+
+pub fn thurstack_setup() -> String {
+    let script = thurstack()
+        .unwrap_or_default()
+        .join("skills/setup/scripts/setup.sh");
+    format!("sh {}", script.display())
+}
+
+pub fn left_to_say(failures: &str, node_runs: bool) -> Option<String> {
+    let left: Vec<&str> = failures
+        .split(BETWEEN_FAILURES)
+        .filter(|failure| !failure.contains(CONFIG_LEFT_ALONE))
+        .filter(|failure| !(node_runs && failure.contains(LIBRARY_THIS_NODE_RUNS_WITHOUT)))
+        .collect();
+    (!left.is_empty()).then(|| left.join(BETWEEN_FAILURES))
 }
 
 struct Answers(toml::Table);

@@ -594,6 +594,10 @@ impl Client {
         self.run(&["init"]).map(drop)
     }
 
+    pub fn doctor(&self) -> Result<()> {
+        self.run(&["doctor"]).map(drop)
+    }
+
     pub fn manager_held(&self) -> bool {
         self.run(&["version", "--json"])
             .ok()

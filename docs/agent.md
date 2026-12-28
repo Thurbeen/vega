@@ -207,7 +207,8 @@ A thurstack you have keeps its version, and a Fleet you have gets no service
 unless you chose one before. A Fleet older than 3.31.12 is yours to update,
 because your workers run on it: setup says so and stops. When an installer did
 only part of its work, setup goes on and says what is left. A missing `gh`
-sign-in is listed and does not count as a failure.
+sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
+its command and does not count as a failure.
 
 The Task needs the files of a release archive beside `vega`, so unpack the
 archive in a folder of its own and link the program into `~/.local/bin`:

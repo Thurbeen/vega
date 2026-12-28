@@ -31,6 +31,7 @@ pub enum Gap {
     System,
     Fleet,
     Tools,
+    Plugin,
     Store,
     Agent,
     Adapter,
@@ -141,8 +142,34 @@ fn missing_packages(programs: &Programs) -> Vec<&'static str> {
 fn has_node(programs: &Programs) -> bool {
     programs
         .find("node")
-        .and_then(|node| Version::of(&mut Command::new(node)))
-        .is_some_and(|node| node >= NODE)
+        .is_some_and(|node| has_newer_node_at(&node))
+}
+
+fn has_newer_node_at(node: &Path) -> bool {
+    Version::of(&mut Command::new(node)).is_some_and(|node| node >= NODE)
+}
+
+fn plugin(config: &Path) -> Check {
+    let ok = fs::read_to_string(config).is_ok_and(|text| {
+        text.lines()
+            .any(|line| line.trim_end() == "[plugins.thurstack]")
+    });
+    let mut plugin = check(
+        Gap::Plugin,
+        "thurstack in Fleet's config",
+        ok,
+        if ok {
+            "Fleet runs thurstack's plugin".to_owned()
+        } else {
+            "thurstack's playbooks run as a plugin of Fleet. Your Fleet config does not name it, and VEGA does not change a config you have.".to_owned()
+        },
+        &format!(
+            "{} (run it yourself: it shows the change and asks)",
+            supplies::thurstack_setup()
+        ),
+    );
+    plugin.needed = false;
+    plugin
 }
 
 fn is_root(programs: &Programs) -> bool {
@@ -190,6 +217,14 @@ fn tools(programs: &Programs) -> Check {
         THURSTACK_SETUP,
     );
     tools.can_fix = !tools.ok;
+    if !has_node(programs) && has_newer_node_at(&home.join(".local/bin/node")) {
+        tools.can_fix = false;
+        tools.detail =
+            "Node is in ~/.local/bin, and an older one comes before it on your PATH.".to_owned();
+        tools.command =
+            "export PATH=\"$HOME/.local/bin:$PATH\" (run it, and add it at the end of your shell's profile)"
+                .to_owned();
+    }
     tools
 }
 
@@ -275,7 +310,11 @@ pub fn look(
             store.command = "fleet doctor (run it yourself)".to_owned();
         }
     }
+    let has_store = store.ok;
     checks.push(store);
+    if managed && has_store {
+        checks.push(plugin(client.config()));
+    }
 
     let found: Vec<(String, PathBuf)> = AGENTS
         .iter()
@@ -298,7 +337,7 @@ pub fn look(
         agent.can_fix = true;
         agent.detail = match agents.first() {
             Some(other) => format!(
-                "VEGA itself talks through Claude Code, and {other} can run your workers. Claude Code is not installed."
+                "VEGA itself talks through Claude Code, and {other} is here. Claude Code is not installed."
             ),
             None => "VEGA talks through Claude Code. It is not installed.".to_owned(),
         };
@@ -482,9 +521,14 @@ pub fn fix(
     match gap {
         Gap::System => supplies::install_packages(&missing_packages(programs)),
         Gap::Agent => supplies.install_claude(),
-        Gap::Fleet | Gap::Tools | Gap::Forge => {
-            supplies.install_fleet_and_tools(client.version().is_some())
-        }
+        Gap::Fleet | Gap::Tools | Gap::Forge => supplies
+            .install_fleet_and_tools(client.version().is_some())
+            .or_else(
+                |why| match supplies::left_to_say(&why, has_node(programs)) {
+                    Some(why) => Err(why),
+                    None => client.doctor().map_err(|why| why.to_string()),
+                },
+            ),
         Gap::Store if guessed => client.init().map_err(|why| why.to_string()),
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),
