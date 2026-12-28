@@ -17,6 +17,11 @@ export interface Reading {
   decision: { name: string; propose: (text: string) => void } | null;
 }
 
+interface Document {
+  task: string;
+  id: string;
+}
+
 interface Asking {
   at: number;
   quote: string;
@@ -27,23 +32,26 @@ let shell: Desk | null = null;
 let asked: Exchange[] = [];
 let asking: Asking | null = null;
 let typed = "";
-let reader: Reading | null = null;
+let open: Document | null = null;
+let typedOn: Document | null = null;
 let selected: Asking | null = null;
 const comments = new Map<string, string>();
 const costs = new Set<string>();
+const followed = new Set<string>();
+const onTheirWay = new Set<string>();
 
 const here = button("ask-here", () => selected && openQuestion(selected), "Ask");
 here.hidden = true;
 here.addEventListener("mousedown", (event) => event.preventDefault());
 part("review").append(here);
 
-function same(a: Reading | null, b: Reading | null): boolean {
-  return a?.task === b?.task && a?.artifact === b?.artifact;
+function same(a: Document | null, b: Document | null): boolean {
+  return a?.task === b?.task && a?.id === b?.id;
 }
 
 export function leaveReader(): void {
-  if (reader) void act({ op: "leave", task: reader.task, artifact: reader.artifact });
-  reader = null;
+  if (open) void act({ op: "leave", task: open.task, artifact: open.id });
+  open = null;
   now = null;
   asking = null;
   here.hidden = true;
@@ -61,8 +69,17 @@ function about(reading: Reading, quote: string): (Node | string)[] {
   return quote ? ["on ", h("q", {}, short(quote))] : [`about this ${reading.kind}`];
 }
 
-function typesIn<T extends HTMLInputElement | HTMLTextAreaElement>(field: T, keep: (text: string) => void, send: (text: string) => void, close: () => void): T {
+function typesIn<T extends HTMLInputElement | HTMLTextAreaElement>(field: T, keep: (text: string) => void, send: (text: string) => Promise<void>, close: () => void): T {
+  field.readOnly = onTheirWay.has(field.name);
   field.addEventListener("input", () => keep(field.value));
+  const sendOnce = async () => {
+    if (!field.value.trim() || onTheirWay.has(field.name)) return;
+    onTheirWay.add(field.name);
+    field.readOnly = true;
+    await send(field.value);
+    onTheirWay.delete(field.name);
+    drawAll();
+  };
   field.addEventListener("keydown", (event) => {
     const { key, isComposing, shiftKey } = event as KeyboardEvent;
     if (key === "Escape") {
@@ -70,7 +87,7 @@ function typesIn<T extends HTMLInputElement | HTMLTextAreaElement>(field: T, kee
       close();
     } else if (key === "Enter" && !shiftKey && !isComposing) {
       event.preventDefault();
-      if (field.value.trim()) send(field.value);
+      void sendOnce();
     }
   });
   return field;
@@ -79,14 +96,13 @@ function typesIn<T extends HTMLInputElement | HTMLTextAreaElement>(field: T, kee
 function questionBox(reading: Reading, { at, quote }: Asking): HTMLElement {
   const send = async (text: string) => {
     const { task, artifact, revision } = reading;
-    reader = reading;
     const why = await act({ op: "ask", task, artifact, revision, at, quote, text });
     shell?.tell(why);
     if (!why) closeQuestion();
   };
   const input = h("input", { type: "text", name: "ask", autocomplete: "off", "aria-label": "Your question", placeholder: "Ask, then Enter" });
   input.value = typed;
-  typesIn(input, (text) => (typed = text), (text) => void send(text), closeQuestion);
+  typesIn(input, (text) => (typed = text), send, closeQuestion);
   return h(
     "div",
     { class: "ask" },
@@ -114,7 +130,7 @@ function commentBox(reading: Reading, exchange: Exchange): HTMLElement {
   const field = h("textarea", { name: `comment-${id}`, "aria-label": `Your comment to ${task}` });
   field.value = comments.get(id) ?? "";
   field.rows = linesOf(field.value);
-  typesIn(field, (text) => comments.set(id, text), (text) => void send(text), close);
+  typesIn(field, (text) => comments.set(id, text), send, close);
   return h("div", { class: "comment" }, h("small", {}, `Comment to ${task} `, ...about(reading, quote), " · read it, change it, then Enter"), field);
 }
 
@@ -158,7 +174,7 @@ function exchangeCard(reading: Reading, exchange: Exchange): HTMLElement {
   return h(
     "div",
     { class: `ask ${stage}`, "data-exchange": id },
-    h("small", {}, "Quick question ", ...about(reading, exchange.quote)),
+    h("small", {}, "Quick question ", ...about(reading, exchange.quote), exchange.revision !== reading.revision && ` · in revision ${exchange.revision}`),
     h("b", {}, exchange.question),
     h("div", { class: "answer", role: "status" }, answerOf(reading, exchange)),
     sourceOf(reading, exchange),
@@ -179,7 +195,7 @@ function exchangeCard(reading: Reading, exchange: Exchange): HTMLElement {
 function drawAt(place: HTMLElement, reading: Reading, at: number | null): void {
   const mine = asked.filter((one) => at === null || one.at === at);
   const open = asking && (at === null || asking.at === at) ? asking : null;
-  const key = [reading, open, mine, mine.map(({ id }) => [comments.has(id), costs.has(id)])];
+  const key = [reading, open, mine, mine.map(({ id }) => [comments.has(id), costs.has(id)]), [...onTheirWay]];
   redraw(place, key, () => [...mine.map((one) => exchangeCard(reading, one)), open && questionBox(reading, open)]);
 }
 
@@ -213,16 +229,22 @@ function drawAll(): void {
   }
 }
 
-export function drawAsked(reading: Reading | null, all: Exchange[], desk: Desk): void {
-  if (!same(reading, now) || reading?.revision !== now?.revision) {
-    if (!same(reading, reader)) leaveReader();
-    asking = null;
-    typed = "";
+export function drawAsked(document: Document | undefined, reading: Reading | null, all: Exchange[], desk: Desk): void {
+  const shown = document ? { task: document.task, id: document.id } : null;
+  if (!same(shown, open)) {
+    leaveReader();
+    open = shown;
     here.hidden = true;
+  }
+  if (shown && !same(shown, typedOn)) {
+    typed = "";
+    typedOn = shown;
   }
   now = reading;
   shell = desk;
-  asked = all.filter((one) => one.task === now?.task && one.artifact === now.artifact && one.revision === now.revision);
+  const mine = all.filter((one) => one.task === now?.task && one.artifact === now.artifact);
+  for (const { id, stage } of mine) if (stage === "waiting") followed.add(id);
+  asked = mine.filter(({ id, revision }) => revision === now?.revision || followed.has(id) || comments.has(id));
   drawAll();
 }
 

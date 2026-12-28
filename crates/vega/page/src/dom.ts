@@ -36,14 +36,18 @@ export function redraw(place: HTMLElement, key: unknown, draw: () => Child[]): b
   const now = JSON.stringify(key);
   if (drawn.get(place) === now) return false;
   drawn.set(place, now);
+  keepTyping(place, () => place.replaceChildren(...draw().filter((child): child is Node | string => !!child)));
+  return true;
+}
+
+export function keepTyping(place: HTMLElement, draw: () => void): void {
   const active = document.activeElement;
   const typing = isField(active) && place.contains(active) ? active : null;
   const at = typing?.selectionStart ?? null;
-  place.replaceChildren(...draw().filter((child): child is Node | string => !!child));
-  if (typing?.name) {
+  draw();
+  if (typing?.name && !typing.isConnected) {
     const again = [...place.querySelectorAll("input, textarea")].filter(isField).find((field) => field.name === typing.name);
     again?.focus({ preventScroll: true });
     if (at !== null) again?.setSelectionRange(at, at);
   }
-  return true;
 }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,7 @@ pub(super) struct Readers {
     pages: BTreeMap<Read, Page>,
     session: Option<Session>,
     sessions: u64,
+    comments_on_their_way: BTreeSet<String>,
 }
 
 #[derive(Serialize)]
@@ -103,13 +104,25 @@ impl Desk {
                 };
                 let file = reader::file_beside(&copy.main);
                 let kept = before.remove(&read).filter(|page| page.file == file);
-                let page = kept.unwrap_or_else(|| Page {
-                    asked: reader::load(&file),
-                    file,
+                let page = kept.unwrap_or_else(|| {
+                    let asked = if self.is_answered(shown) {
+                        let _ = reader::save(&file, &[]);
+                        Vec::new()
+                    } else {
+                        reader::load(&file)
+                    };
+                    Page { file, asked }
                 });
                 self.readers.pages.insert(read, page);
             }
         }
+    }
+
+    fn is_answered(&self, shown: &Shown) -> bool {
+        let of = |task: &&Task| task.name() == shown.task;
+        let worker = self.board.workers.iter().find(of);
+        let given = |id: &String| worker.is_some_and(|task| task.status.answered.contains_key(id));
+        !shown.questions.is_empty() && shown.questions.iter().all(given)
     }
 
     pub(super) fn forget_what_was_asked(&mut self, task: &str, artifact: &str) {
@@ -121,11 +134,13 @@ impl Desk {
             return;
         }
         for (read, page) in &mut self.readers.pages {
-            if read.task == task && read.artifact == artifact {
+            let is_it = read.task == task && read.artifact == artifact;
+            if is_it && !page.asked.is_empty() {
                 page.asked.clear();
                 let _ = reader::save(&page.file, &page.asked);
             }
         }
+        self.leave(task, artifact);
     }
 
     fn given(&self, read: &Read) -> Result<Material, String> {
@@ -177,7 +192,7 @@ impl Desk {
         let reads_it = |session: &Session| session.read == read;
         if !self.readers.session.as_ref().is_some_and(reads_it) {
             let material = self.given(&read).map_err(conflict)?;
-            self.end_reader("");
+            self.end_reader("The reader went on to another document or revision. Ask again.");
             self.start_reader(read.clone(), material, now)
                 .map_err(conflict)?;
         }
@@ -226,18 +241,18 @@ impl Desk {
         Ok(())
     }
 
-    pub(super) fn end_reader(&mut self, why: &str) {
+    fn end_reader(&mut self, why: &str) {
         let Some(session) = self.readers.session.take() else {
             return;
         };
         self.out.extend(session.agent.map(Effect::EndReader));
-        let Some(page) = self.readers.pages.get_mut(&session.read) else {
+        self.fail_waiting(&session.read, why);
+    }
+
+    fn fail_waiting(&mut self, read: &Read, why: &str) {
+        let Some(page) = self.readers.pages.get_mut(read) else {
             return;
         };
-        if why.is_empty() {
-            page.asked.retain(|one| one.stage != Stage::Waiting);
-            return;
-        }
         for one in &mut page.asked {
             if one.stage == Stage::Waiting {
                 one.stage = Stage::Failed;
@@ -364,19 +379,46 @@ impl Desk {
         if at_work && since >= LONGEST_TURN {
             self.end_reader("The reader gave no answer in two minutes.");
         } else if !at_work && since >= UNUSED {
-            self.end_reader("");
+            self.end_reader(CLOSED);
         }
+    }
+
+    pub(super) fn leave_all(&mut self) {
+        self.end_reader(CLOSED);
     }
 
     pub(super) fn leave(&mut self, task: &str, artifact: &str) {
         let reads =
             |session: &Session| session.read.task == task && session.read.artifact == artifact;
         if self.readers.session.as_ref().is_some_and(reads) {
-            self.end_reader("");
+            self.end_reader(CLOSED);
         }
     }
 
-    pub(super) fn drop_exchange(&mut self, id: &str) -> Result<(), Refusal> {
+    pub(super) fn drop_exchange(&mut self, id: &str, now: Instant) -> Result<(), Refusal> {
+        self.remove_exchange(id)?;
+        let answers_it = |session: &Session| session.answering.as_deref() == Some(id);
+        if self.readers.session.as_ref().is_some_and(answers_it) {
+            self.replace_reader(now);
+        }
+        Ok(())
+    }
+
+    fn replace_reader(&mut self, now: Instant) {
+        let Some(session) = self.readers.session.take() else {
+            return;
+        };
+        self.out.extend(session.agent.map(Effect::EndReader));
+        let page = self.readers.pages.get(&session.read);
+        let waits = |one: &Exchange| one.stage == Stage::Waiting;
+        if page.is_some_and(|page| page.asked.iter().any(waits))
+            && let Err(why) = self.start_reader(session.read.clone(), session.material, now)
+        {
+            self.fail_waiting(&session.read, &why);
+        }
+    }
+
+    fn remove_exchange(&mut self, id: &str) -> Result<(), Refusal> {
         for page in self.readers.pages.values_mut() {
             let before = page.asked.len();
             page.asked.retain(|one| one.id != id);
@@ -396,9 +438,13 @@ impl Desk {
         done: Done,
     ) {
         let text = tidy(&clean_typed(text));
-        let known = self.readers.pages.contains_key(read);
-        let refused = if !known {
-            "VEGA has no copy of this revision"
+        let on_page = self.readers.pages.get(read);
+        let commented = on_page.and_then(|page| page.asked.iter().find(|one| one.id == exchange));
+        let on_its_way = self.readers.comments_on_their_way.contains(&exchange);
+        let refused = if commented.is_none() {
+            "this question is no longer here"
+        } else if on_its_way || commented.is_some_and(|one| one.sent) {
+            "this comment was already sent"
         } else if text.is_empty() {
             "the comment is empty"
         } else if text.len() > LONGEST_COMMENT {
@@ -410,6 +456,7 @@ impl Desk {
                 quote: cut(&tidy_line(quote), LONGEST_QUESTION / 2),
                 text,
             };
+            self.readers.comments_on_their_way.insert(exchange.clone());
             return self.out.push(Effect::Comment {
                 comment,
                 exchange,
@@ -420,6 +467,7 @@ impl Desk {
     }
 
     pub(super) fn on_commented(&mut self, exchange: &str, error: Option<String>, done: Done) {
+        self.readers.comments_on_their_way.remove(exchange);
         let answer = match error {
             Some(why) => Err(conflict(format!(
                 "Fleet did not take the comment: {}",
@@ -443,6 +491,7 @@ impl Desk {
     }
 }
 
+const CLOSED: &str = "The document was closed before the reader answered. Ask again.";
 const BROKE_ITS_RULE: &str =
     "The reader asked to use a tool, which it may not. VEGA refused and ended it.";
 

@@ -15,7 +15,9 @@ const LONGEST_ARTIFACT: usize = 300_000;
 const LONGEST_CHANGES: usize = 20_000;
 const LONGEST_BRIEF: usize = 20_000;
 const LONGEST_ANSWER: usize = 1_500;
-const LEAST_SOURCE: usize = 8;
+const LEAST_SOURCE_WORDS: usize = 3;
+const LEAST_SOURCE_LETTERS: usize = 8;
+const LETTERS_WITHOUT_WORDS: usize = 20;
 const NOT_THERE: &str = "NOT THERE";
 const SOURCE: &str = "SOURCE:";
 
@@ -229,6 +231,7 @@ pub struct Given<'a> {
 #[derive(Debug)]
 pub struct Material {
     code: String,
+    heading: String,
     parts: Vec<(Part, String)>,
 }
 
@@ -250,10 +253,7 @@ impl Material {
             .collect();
         let title = given.title;
         let all = [
-            (
-                Part::Artifact,
-                format!("Title: {title}. Revision {revision}.\n\n{text}"),
-            ),
+            (Part::Artifact, text.clone()),
             (Part::Decisions, decisions(&given.items)),
             (Part::Changes, changes(&given.revisions)),
             (Part::Brief, cut(&clean_typed(given.brief), LONGEST_BRIEF)),
@@ -261,6 +261,7 @@ impl Material {
         ];
         Ok(Self {
             code: random_hex(8).map_err(|why| why.to_string())?,
+            heading: format!("Title: {title}. Revision {revision}."),
             parts: all
                 .into_iter()
                 .filter(|(_, text)| !text.trim().is_empty())
@@ -276,7 +277,10 @@ impl Material {
     pub fn opening(&self) -> String {
         let blocks = self.parts.iter();
         blocks
-            .map(|(part, text)| self.block(part.name(), text))
+            .map(|(part, text)| match part {
+                Part::Artifact => self.block(part.name(), &format!("{}\n\n{text}", self.heading)),
+                _ => self.block(part.name(), text),
+            })
             .collect()
     }
 
@@ -291,7 +295,9 @@ impl Material {
 
     fn holds(&self, quote: &str) -> Option<Part> {
         let wanted = letters(quote);
-        if wanted.chars().count() < LEAST_SOURCE {
+        let (words, length) = (quote.split_whitespace().count(), wanted.chars().count());
+        let says_something = words >= LEAST_SOURCE_WORDS && length >= LEAST_SOURCE_LETTERS;
+        if !says_something && length < LETTERS_WITHOUT_WORDS {
             return None;
         }
         let own = self.parts.iter().filter(|(part, _)| *part != Part::Earlier);

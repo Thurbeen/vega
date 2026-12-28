@@ -62,6 +62,16 @@ fn a_source_counts_only_when_the_reader_was_given_it() {
     assert_eq!(part(&format!("{said}the invented shop")), Some(Part::Brief));
     assert_eq!(part(&format!("{said}Jobs wait in memory")), None);
     assert_eq!(part(&format!("{said}a")), None);
+    assert_eq!(
+        part(&format!("{said}the **table**")),
+        None,
+        "too short to back a claim"
+    );
+    assert_eq!(
+        part(&format!("{said}Title: Export. Revision 1.")),
+        None,
+        "VEGA wrote that"
+    );
     assert_eq!(part("A table."), None);
 }
 

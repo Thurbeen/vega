@@ -1,7 +1,7 @@
 import { type Reading, drawAsked } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsBox, ownWordsOf, pickOf, propose, send, timesSettled, type Waiting } from "./cards.ts";
-import { button, h, part, redraw } from "./dom.ts";
+import { button, h, keepTyping, part, redraw } from "./dom.ts";
 import { blocks } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
@@ -12,6 +12,7 @@ const read = new Map<string, Block[] | null>();
 let current: string | null = null;
 let revision: number | null = null;
 let asked: string | null = null;
+let shownIn = "";
 
 export interface Shell extends Desk {
   show(open: Open): void;
@@ -250,7 +251,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   place.hidden = !!copy;
   const asked = reading(state, plan, artifact, copy, shell);
   if (copy) {
-    drawAsked(asked, state.asked, shell);
+    drawAsked(artifact, asked, state.asked, shell);
     return true;
   }
 
@@ -258,16 +259,24 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
   const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
   const content = fetchBlocks(key, route, shell);
-  const fresh = redraw(place, [key, content === undefined, content === null, markdown ? null : artifact], () => {
-    if (content === undefined) return [];
-    const slots: Around = { ...around(state, task, markdown, shell), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
-    return [...(markdown ? [] : nothingToDraw(artifact)), ...draw(content ?? [], slots)];
+  const where = plan ? plan.key : `${task}/${artifact?.id}`;
+  const isLoading = content === undefined && where === shownIn;
+  const drawDocument = () => {
+    const fresh = redraw(place, [key, content === undefined, content === null, markdown ? null : artifact], () => {
+      if (content === undefined) return [];
+      const slots: Around = { ...around(state, task, markdown, shell), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
+      return [...(markdown ? [] : nothingToDraw(artifact)), ...draw(content ?? [], slots)];
+    });
+    if (fresh && where !== shownIn) place.scrollTop = 0;
+    shownIn = where;
+    for (const one of plan?.items ?? []) {
+      const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
+      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
+    }
+  };
+  keepTyping(place, () => {
+    if (!isLoading) drawDocument();
+    drawAsked(artifact, content ? asked : null, state.asked, shell);
   });
-  if (fresh) place.scrollTop = 0;
-  for (const one of plan?.items ?? []) {
-    const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
-    if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
-  }
-  drawAsked(content ? asked : null, state.asked, shell);
   return true;
 }

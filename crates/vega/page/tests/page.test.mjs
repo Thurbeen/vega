@@ -480,3 +480,72 @@ test("an agent without a reader offers no question", async (t) => {
   await settled();
   assert.equal(await page.locator(".ask:visible, .ask-here:visible").count(), 0);
 });
+
+const askingOf = async (page, words) => {
+  await page.locator("#document").focus();
+  await page.keyboard.press("?");
+  await page.keyboard.type(words);
+};
+const revised = (revision, more = {}) => ({
+  plans: [plan("one", [decision("size")], { artifact: "plan", revision, version: `v${revision}`, ...more })],
+  artifacts: [{ ...written, revision, copies: [...written.copies, { ...written.copies[0], revision, url: `about:blank#${revision}` }] }],
+});
+
+test("a question being typed outlives a change of the plan, and its reader too", async (t) => {
+  const { page, show, acts, settled } = await reviewing(t);
+  await askingOf(page, "half a ");
+  show({ plans: [plan("one", [decision("size"), decision("name")], { artifact: "plan", revision: 2, version: "v2" })] });
+  await settled();
+  await page.keyboard.type("question ");
+  show(revised(3));
+  await settled();
+  await page.keyboard.type("more");
+  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question more");
+  assert.deepEqual(acts, []);
+});
+
+test("a comment being written outlives a new revision, and names the one it is about", async (t) => {
+  const { page, show, told, settled } = await reviewing(t, { asked: [exchange()] });
+  await page.getByRole("button", { name: "Send as a comment to one" }).click();
+  await page.locator(".comment textarea").fill("mine");
+  show({ artifacts: [{ ...written, revision: 3 }], plans: revised(3).plans });
+  await settled();
+  show(revised(3));
+  await settled();
+  assert.match(await page.locator("[data-exchange=x1]").innerText(), /revision 2/);
+  await page.locator(".comment textarea").press("Enter");
+  const { text, revision } = await told("comment");
+  assert.deepEqual({ text, revision }, { text: "mine", revision: 2 });
+});
+
+test("Enter pressed again while a comment or a question is on its way sends it once", async (t) => {
+  const slow = () => new Promise((late) => setTimeout(() => late(""), 400));
+  const { page, acts, settled } = await reviewing(t, { asked: [exchange()] }, { refuses: slow });
+  const pressTwice = async () => {
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await settled();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(500);
+  };
+  await page.getByRole("button", { name: "Send as a comment to one" }).click();
+  await pressTwice();
+  assert.deepEqual(acts.map((act) => act.op), ["comment"]);
+  await askingOf(page, "why");
+  await pressTwice();
+  assert.deepEqual(acts.map((act) => act.op), ["comment", "ask"]);
+});
+
+test("closing a plan opened again ends the reader an earlier page asked", async (t) => {
+  const { page, told } = await reviewing(t, { asked: [exchange()] });
+  await page.keyboard.press("Escape");
+  await told("leave");
+});
+
+test("an answer joins the own words already typed", async (t) => {
+  const { page, settled } = await reviewing(t, { asked: [exchange()] });
+  await page.locator("[data-slot=size] input").fill("my long words.");
+  await page.getByRole("button", { name: /Use as my own words/ }).click();
+  await settled();
+  assert.equal(await page.locator("[data-slot=size] input").inputValue(), "my long words. At most an hour.");
+});

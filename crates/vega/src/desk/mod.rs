@@ -369,7 +369,7 @@ impl Desk {
             Msg::Trouble(why) => self.say(Who::Error, &why),
             Msg::Returned(ended) => self.on_returned(ended),
             Msg::Sent { plan, error, done } => self.on_sent(&plan, error, done),
-            Msg::Unwatched => self.end_reader(""),
+            Msg::Unwatched => self.leave_all(),
             Msg::ReaderStarted(id, agent) => self.on_reader_started(id, agent, now),
             Msg::ReaderFailed(id, why) => self.on_reader_failed(id, &why),
             Msg::Reader(id, event) => self.on_reader(id, event, now),
@@ -422,7 +422,7 @@ impl Desk {
                 self.leave(&task, &artifact);
                 Ok(())
             }
-            Action::Drop { exchange } => self.drop_exchange(&exchange),
+            Action::Drop { exchange } => self.drop_exchange(&exchange, now),
             Action::Comment {
                 task,
                 artifact,

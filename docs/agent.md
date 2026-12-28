@@ -107,12 +107,16 @@ you select a passage ──▶ question ──▶ reader: no tools, an empty fol
 - VEGA writes each `@` as `＠` for the reader: Claude Code would otherwise put the
   file named after an `@` into the prompt, even with every tool off.
 - Questions and answers are kept beside the copy of that revision, in
-  `r<revision>.asked.json`, until the plan is answered. They are not in Fleet's
+  `r<revision>.asked.json`, until the plan is answered; those about a document
+  that asks nothing, until `vega pages prune` after its Task is gone. They are not in Fleet's
   record; a comment you send is. The worker's answer to it comes to the
   conversation.
 - A reader also ends a few seconds after the last window closes, and after ten
-  minutes without a question.
-- It needs Claude as the agent, and uses the sign-in Claude already has.
+  minutes without a question. VEGA runs one reader at a time: a question about
+  another document, also from a second window, ends the one before.
+- It needs Claude as the agent, and uses the sign-in Claude already has. The reader
+  takes no settings of yours, so a sign-in that lives there, such as an
+  `apiKeyHelper`, is not known to work.
   `--ask-model` names another model than `haiku`.
 - On a worker's own HTML page you ask about the whole page: the window cannot see
   a selection in it.

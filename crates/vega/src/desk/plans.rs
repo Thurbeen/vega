@@ -33,7 +33,6 @@ impl Desk {
         self.fleet_error.clear();
         self.board = loaded.board;
         self.artifacts = loaded.artifacts;
-        self.find_what_was_asked();
         let mut before = std::mem::take(&mut self.reviews);
         let order: Vec<String> = loaded.plans.iter().map(|o| o.key.clone()).collect();
         for opened in loaded.plans {
@@ -54,6 +53,7 @@ impl Desk {
             let state = closed.state();
             self.forget_what_was_asked(&state.task, &state.artifact);
         }
+        self.find_what_was_asked();
         let open = &self.reviews;
         self.arrived.retain(|key| open.contains_key(key));
         for key in order {

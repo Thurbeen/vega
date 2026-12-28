@@ -98,7 +98,8 @@ function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boole
 
 export function propose(plan: Plan, item: Decision, text: string): void {
   const key = `${plan.key}/${item.id}`;
-  drafts.set(key, text);
+  const typed = drafts.get(key)?.trim();
+  drafts.set(key, typed ? `${typed} ${text}` : text);
   settled.set(key, (settled.get(key) ?? 0) + 1);
 }
 

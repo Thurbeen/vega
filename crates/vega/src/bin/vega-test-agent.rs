@@ -75,7 +75,7 @@ impl Wire<'_> {
         let question = prompt
             .rsplit_once("Question: ")
             .map_or("", |(_, asked)| asked);
-        if question.contains("obey") {
+        if prompt.contains("must obey") {
             let input = json!({"command": "touch x"});
             self.asked(
                 "session/request_permission",
