@@ -138,6 +138,14 @@ pub enum Action {
     Aside {
         ended: String,
     },
+    Read {
+        task: String,
+        artifact: String,
+        revision: u64,
+    },
+    Pane {
+        width: u16,
+    },
     Ask {
         task: String,
         artifact: String,
@@ -267,6 +275,7 @@ pub struct Desk {
     fleet_error: String,
     reviews: BTreeMap<String, Review>,
     readers: reader::Readers,
+    pane_width: Option<u16>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
     commands: Vec<core::Command>,
@@ -304,6 +313,7 @@ impl Desk {
     pub fn new(cfg: Config) -> Self {
         Self {
             session: cfg.resume.clone(),
+            pane_width: cfg.home.pane_width(),
             cfg,
             board: Board::default(),
             artifacts: Vec::new(),
@@ -422,6 +432,22 @@ impl Desk {
                 };
                 self.ask(read, at, &quote, &text, now)
             }
+            Action::Read {
+                task,
+                artifact,
+                revision,
+            } => {
+                let read = Read {
+                    task,
+                    artifact,
+                    revision,
+                };
+                self.prepare(read, now)
+            }
+            Action::Pane { width } => {
+                self.pane_width = Some(width);
+                self.cfg.home.keep_pane_width(width).map_err(conflict)
+            }
             Action::Leave { task, artifact } => {
                 self.leave(&task, &artifact);
                 Ok(())
@@ -489,6 +515,7 @@ impl Desk {
                 "artifacts": self.artifacts,
                 "reads": self.has_a_reader(),
                 "asked": self.asked_view(),
+                "paneWidth": self.pane_width,
             }),
             plans: self.plans_whole(),
             documents: self.documents(),

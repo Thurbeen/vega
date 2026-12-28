@@ -67,7 +67,7 @@ pub enum Stage {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Exchange {
     pub id: String,
     pub at: usize,
@@ -77,6 +77,7 @@ pub struct Exchange {
     pub answer: String,
     pub source: Option<Source>,
     pub usage: Usage,
+    pub first_word_ms: Option<u64>,
     pub sent: bool,
 }
 
@@ -243,6 +244,26 @@ fn written_by_others(part: Part, text: &str) -> String {
     }
 }
 
+fn says_not_there(line: &str) -> bool {
+    line.trim().trim_end_matches('.') == NOT_THERE
+}
+
+pub fn arriving(said: &str) -> String {
+    let said = clean_lines(said);
+    let answer = said.split(SOURCE).next().unwrap_or_default();
+    let (before, last) = answer.rsplit_once('\n').unwrap_or(("", answer));
+    let may_become = |whole: &str| !last.trim().is_empty() && whole.starts_with(last.trim());
+    let shown = if may_become(SOURCE) || may_become(NOT_THERE) {
+        before
+    } else {
+        answer
+    };
+    if answer.lines().any(says_not_there) {
+        return String::new();
+    }
+    cut(&tidy(shown), LONGEST_ANSWER)
+}
+
 fn letters(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
@@ -316,10 +337,7 @@ impl Material {
 
     pub fn settle(&self, exchange: &mut Exchange, reply: &str) {
         let reply = clean_lines(reply);
-        if reply
-            .lines()
-            .any(|line| line.trim().trim_end_matches('.') == NOT_THERE)
-        {
+        if reply.lines().any(says_not_there) {
             exchange.stage = Stage::Silent;
             return;
         }

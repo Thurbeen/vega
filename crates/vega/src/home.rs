@@ -162,6 +162,18 @@ impl Home {
         self.dir.join("drafts").join(format!("{key}.json"))
     }
 
+    fn pane(&self) -> PathBuf {
+        self.dir.join("pane-width")
+    }
+
+    pub fn pane_width(&self) -> Option<u16> {
+        fs::read_to_string(self.pane()).ok()?.trim().parse().ok()
+    }
+
+    pub fn keep_pane_width(&self, width: u16) -> io::Result<()> {
+        write_private(&self.pane(), format!("{width}\n").as_bytes())
+    }
+
     pub fn pages(&self) -> PathBuf {
         self.dir.join("pages")
     }

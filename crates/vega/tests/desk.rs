@@ -1241,6 +1241,75 @@ fn dropping_the_question_being_answered_lets_the_next_one_go() {
 }
 
 #[test]
+fn opening_a_pane_ends_no_reader_at_work() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "a long one");
+    reading.begins(1);
+    reading.does(revisions(&scene, &[1, 2]));
+    let opened = |reading: &mut Reading| {
+        let (done, _) = mpsc::channel();
+        let read = Action::Read {
+            task: "exporter".to_owned(),
+            artifact: "plan".to_owned(),
+            revision: 2,
+        };
+        reading.does(Msg::Act(read, done))
+    };
+    let effects = opened(&mut reading);
+    assert_eq!((ends(&effects), starts(&effects)), (0, 0));
+    reading.does(reader_done(1));
+    let effects = opened(&mut reading);
+    assert_eq!((ends(&effects), starts(&effects)), (1, 1));
+}
+
+#[test]
+fn a_reader_that_was_ready_knows_what_was_dropped_before_the_first_question() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "the first one");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    reading.does(reader_done(1));
+    reading.does(Msg::Unwatched);
+    let (done, _) = mpsc::channel();
+    let read = Action::Read {
+        task: "exporter".to_owned(),
+        artifact: "plan".to_owned(),
+        revision: 1,
+    };
+    reading.does(Msg::Act(read, done));
+    let (agent, _) = reading.begins(2);
+    let exchange = reading.asked()[0]["id"].as_str().expect("an id").to_owned();
+    let (done, _) = mpsc::channel();
+    reading.does(Msg::Act(Action::Drop { exchange }, done));
+    reading.asks(1, "the next one");
+    let [prompt] = &agent.sent()[..] else {
+        panic!("one prompt")
+    };
+    assert!(!prompt.contains("the first one"), "{prompt}");
+}
+
+#[test]
+fn the_time_to_the_first_word_counts_from_the_question() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "how long?");
+    reading.begins(1);
+    reading.passes(Duration::from_millis(1300));
+    reading.does(Msg::Reader(1, Event::Text("An ".to_owned())));
+    reading.passes(Duration::from_secs(1));
+    reading.does(Msg::Reader(1, Event::Text("hour.".to_owned())));
+    reading.does(reader_done(1));
+    assert_eq!(reading.asked()[0]["firstWordMs"], 1300);
+    reading.asks(1, "who pays?");
+    reading.passes(Duration::from_millis(700));
+    reading.does(Msg::Reader(1, Event::Text("NOT THERE".to_owned())));
+    reading.does(reader_done(1));
+    assert_eq!(reading.asked()[1]["firstWordMs"], 700);
+}
+
+#[test]
 fn a_reader_replaced_before_it_started_is_ended_and_its_question_says_so() {
     let scene = bare_scene();
     let mut reading = Reading::new(&scene);
