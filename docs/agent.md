@@ -198,13 +198,13 @@ still missing.
 | --- | --- |
 | git, tmux, curl, and npm when your Node came without it | your package manager. VEGA prints the command with `sudo` for you to run, and does nothing else before. As root it runs it |
 | Claude Code | [Anthropic's installer](https://code.claude.com/docs/en/setup), unmodified and as Anthropic serves it that day: VEGA pins no checksum for it. With Codex alone it is still installed, since VEGA itself talks through Claude Code |
-| Fleet, jq, Node, gh, thurview, thurstack | thurstack's setup script, at the version and checksum written in this release. It also adds thurstack and your forges to Fleet's config and, where systemd runs, starts a new Fleet as your user service. It records its answers in `~/.config/thurstack/setup.toml`, with `vega = false`: this setup installs VEGA |
+| Fleet, jq, Node, gh, thurview, thurstack | thurstack's setup script, at the commit and checksum written in this release. That fixes the versions of thurstack and Node; Fleet, jq, gh and thurview are their latest releases that day. It also adds thurstack and your forges to Fleet's config and, where systemd runs, starts a new Fleet as your user service. It records its answers in `~/.config/thurstack/setup.toml`, with `vega = false`: this setup installs VEGA |
 | the Fleet config | `fleet init` |
 | the adapter | `npm ci`, from the lock file in this release |
-| the Task | the `install.sh` beside the program, as with `--harness vega` |
+| the Task | the `install.sh` beside the program, as with `--harness vega`. It adds `[forge.hosts]` to a Fleet config that has none, and changes nothing else in a config you have |
 
 A thurstack you have keeps its version, and a Fleet you have gets no service
-unless you chose one before. A Fleet older than 3.31.12 is yours to update,
+unless you chose one before. A Fleet older than 3.38.0 is yours to update,
 because your workers run on it: setup says so and stops. When an installer did
 only part of its work, setup goes on and says what is left. A missing `gh`
 sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
@@ -220,13 +220,17 @@ ln -s ~/.local/share/vega/vega ~/.local/bin/vega
 ~/.local/bin/vega setup --yes
 ```
 
-VEGA works in the `workspace` of that folder: keep it where it is.
+VEGA works in the `workspace` of that folder: keep it where it is. Do not run
+`install.sh` from a checkout after this: the Task is there, and the installer
+refuses a second folder for it.
 
 ## Run it as the Task
 
-Put `vega` on PATH, from a [release](https://github.com/Thurbeen/vega/releases)
-or with `cargo build --release -p vega`, run `vega setup` once for the
-[adapter](#claude-and-its-adapter), then:
+On Linux, [`vega setup --yes`](#set-up-a-machine) from the release archive did
+all of this. To run VEGA from a checkout, or on Windows, put `vega` alone on
+PATH, from a [release](https://github.com/Thurbeen/vega/releases) or with
+`cargo build --release -p vega`, run `vega setup` once for the
+[adapter](#claude-and-its-adapter), then in the checkout:
 
 ```sh
 ./install.sh --harness vega
@@ -289,7 +293,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | Command, option or variable | Effect |
 | --- | --- |
 | `vega serve` | runs VEGA |
-| `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access; it fixes a gap only after a yes, and nothing when no terminal can answer |
+| `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
 | `vega where` | what `vega serve` would be here |
