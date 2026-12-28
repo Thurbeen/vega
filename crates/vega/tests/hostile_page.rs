@@ -243,7 +243,7 @@ fn controlled(hostile: String) -> impl Fn(&str) -> Option<String> {
     move |path| match path {
         "/control" => Some(html("", &framing("/bare"))),
         "/bare" => Some(html("", &hostile)),
-        "/%zz" => Some(html("", "refused")),
+        "/" | "/%zz" => Some(html("", "refused")),
         path if path.starts_with("/xxx") => Some(html("", "refused")),
         _ => None,
     }

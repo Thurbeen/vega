@@ -290,6 +290,7 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
         ("/control", html("", &framing("/bare"))),
         ("/bare", html("", &hostile)),
         ("/%zz", html("", "refused")),
+        ("/", html("", "refused")),
         ("/xxx", html("", "refused")),
     ];
     scene.show("/window");
