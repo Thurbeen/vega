@@ -113,7 +113,7 @@ function shown(setup: Setup): (Node | string | false)[] {
       press("Try again"),
     ];
   }
-  return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs. Until then, thurbox can show its session with no status.")];
+  return [h("h1", {}, "VEGA is starting"), h("p", {}, "VEGA opens here as soon as it runs. Until then, thurbox can show its session with no status.")];
 }
 
 export function drawSetup(setup: Setup): void {
