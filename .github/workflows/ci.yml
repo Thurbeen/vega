@@ -68,6 +68,7 @@ jobs:
               - '.github/workflows/cd.yml'
             gate:
               - 'scripts/ci/pack.sh'
+              - 'get.sh'
               - 'install.sh'
               - 'window/build.sh'
               - 'install.ps1'

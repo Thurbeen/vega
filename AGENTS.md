@@ -2,7 +2,7 @@
 
 This repository is VEGA, a Mission Control Task for Fleet v3: its installers,
 its Task template and the workspace its agent reads. It is not the Fleet
-engine. Keep the content plain text, JSON and the two install scripts; never
+engine. Keep the content plain text, JSON and the install scripts; never
 copy local operator configuration, Fleet stores, credentials or machine paths.
 The one exception is VEGA's own agent: `crates/vega` is the Rust program
 `vega`, which runs as the Fleet Task in place of a coding agent. It follows
