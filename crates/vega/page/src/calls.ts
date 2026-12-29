@@ -1,9 +1,11 @@
-import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, whole } from "./cards.ts";
+import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, WHAT_TO_CHANGE, whole } from "./cards.ts";
 import { type Action, act } from "./server.ts";
 import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, State } from "./types.ts";
 
 const LONG_LINE = 140;
 const SHORT_WORDS = 60;
+
+const CHANGING = "The worker is changing this question. The new text comes in a moment.";
 
 const LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
 
@@ -13,6 +15,7 @@ export interface Choice {
   then: string;
   recommended: boolean;
   on: boolean;
+  writes?: boolean;
   take: () => void;
 }
 
@@ -51,6 +54,7 @@ export interface Call {
 
 export interface Table {
   take(call: string, from: string, said: string, actions: Action[]): void;
+  write(call: string): void;
   show(open: Open): void;
   tell(why: string): void;
   redraw(): void;
@@ -131,6 +135,26 @@ function wholePlan(state: State, plan: Plan, table: Table): Call {
   };
 }
 
+function approval(state: State, plan: Plan, item: Decision, table: Table): Call {
+  const about = { plan: plan.key, version: plan.version, item: item.id };
+  const settle = (action: Action, said: string) => table.take(plan.key, plan.request, said, [action]);
+  const own = ownWordsOf(plan, item);
+  const choice = { then: "", recommended: false };
+  const [approve] = item.options;
+  const toRead = wholePlan(state, plan, table);
+  const card = { ...toRead, context: item.question, go: toRead.go && { ...toRead.go, then: "" } };
+  if (plan.changing) return { ...card, note: CHANGING };
+  return {
+    ...card,
+    choices: [
+      ...(approve ? [{ ...choice, key: "A", label: approve.label, on: pickOf(plan, item) === approve.key, take: () => settle({ op: "pick", ...about, key: approve.key }, quoted(approve.label)) }] : []),
+      { ...choice, key: "B", label: "Revise", on: own !== undefined, writes: true, take: () => table.write(plan.key) },
+    ],
+    note: whole(plan) ? `Your answer: ${answerInWords(plan, item)}. It is not sent yet.` : "",
+    own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text) => settle({ op: "own", ...about, text }, quoted(text)) },
+  };
+}
+
 function kindOf(plan: Plan, item: Decision): [Call["kind"], string] {
   if (/^gate-merge\b/.test(plan.question)) return ["merge", "asks for your go to merge"];
   if (/\(delete\)/i.test(item.question)) return ["permission", "asks to delete"];
@@ -183,7 +207,7 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
       .toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
     reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option) => advised(option.key))] ?? item.recommend}: ${item.reason}` : "",
     note: plan.changing
-      ? "The worker is changing this question. The new text comes in a moment."
+      ? CHANGING
       : said && `Your answer: ${said}. It is not sent yet.`,
     isClosed: plan.changing,
     go: whole(plan)
@@ -342,9 +366,15 @@ function down(state: State, table: Table): Call {
   };
 }
 
+function ofPlan(state: State, plan: Plan, table: Table): Call | null {
+  const [item] = plan.items;
+  if (plan.approves && item) return approval(state, plan, item, table);
+  return isReview(plan) ? wholePlan(state, plan, table) : smallQuestion(state, plan, table);
+}
+
 export function callsOf(state: State, table: Table): Call[] {
   const ofVega = state.requests.map((ask) => (ask.kind === "permission" ? permission(ask, table) : agentQuestion(ask, table)));
-  const ofPlans = state.plans.filter((plan) => !plan.sending).map((plan) => (isReview(plan) ? wholePlan(state, plan, table) : smallQuestion(state, plan, table)));
+  const ofPlans = state.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state, plan, table));
   const ofWorkers = [...ofPlans, ...state.ended.map((ended) => stuck(state, ended, table))].filter((call) => call !== null);
   return [
     ...(state.agent === "down" ? [down(state, table)] : []),

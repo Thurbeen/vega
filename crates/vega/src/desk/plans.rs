@@ -151,7 +151,7 @@ impl Desk {
                 "request": self.request_of(&state.task), "change": self.change_of(&state.task),
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
                 "items": state.items, "picks": review.picks(), "own": review.own_words(),
-                "sending": review.sending(), "changing": state.changing}),
+                "sending": review.sending(), "changing": state.changing, "approves": state.approves}),
             )
         };
         let mut waiting: Vec<Value> = self.arrived.iter().filter_map(view).collect();
@@ -258,6 +258,14 @@ fn ended_key(task: &Task) -> String {
 
 fn record(review: &Review) -> String {
     let state = review.state();
+    if state.approves {
+        return format!(
+            "You answered {} on “{}”: {}",
+            state.task,
+            state.title,
+            review.lines()
+        );
+    }
     let answers = review.answers();
     let mut lines = vec![if state.artifact.is_empty() {
         format!("You answered {}:", state.task)

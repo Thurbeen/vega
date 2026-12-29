@@ -82,6 +82,17 @@ pub struct Decl {
     pub altered: bool,
 }
 
+impl Decl {
+    pub fn is_plan_for(&self, question: &str) -> bool {
+        let is_plan = ["", "plan", "design"].contains(&self.label.as_str());
+        is_plan
+            && self
+                .questions
+                .first()
+                .is_some_and(|first| first == question)
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Message {
