@@ -1,0 +1,125 @@
+import { code } from "./blocks.ts";
+import { button, h, part, redraw } from "./dom.ts";
+import { act } from "./server.ts";
+import type { Part, Setup } from "./types.ts";
+
+const VEGA_ON_THIS_MACHINE = /^http:\/\/127\.0\.0\.1:\d+\//;
+
+const NAMES: Record<string, string> = {
+  agent: "Claude Code, the agent",
+  fleet: "Fleet, which runs the workers",
+  tools: "Tools for the workers",
+  store: "Fleet's store",
+  adapter: "The link from VEGA to Claude Code",
+  forge: "gh, to open pull requests",
+  vega: "VEGA itself, a Task in Fleet",
+};
+
+const NO_ANSWER = "VEGA does not answer. This page waits for it.";
+
+let told = "";
+let toldOn = "";
+
+function name(one: Part): string {
+  return NAMES[one.part] ?? one.title;
+}
+
+function press(label: string, op: "install" | "signin" | "terminal" = "install", kind = "go-send"): HTMLButtonElement {
+  return button(kind, () => {
+    tell("");
+    void act({ op }).then(tell);
+  }, label);
+}
+
+function signIn(signing: Setup["signing"], command: HTMLElement): (Node | string | false)[] {
+  if (signing === "terminal") {
+    return [
+      h("h1", {}, "Finish in the terminal window"),
+      h("p", {}, "Claude Code runs there. Open its link, then paste the code there, not here."),
+      h("p", { class: "dim" }, "No window? Run this in a terminal of yours:"),
+      command,
+      press("Start again", "signin", "link"),
+    ];
+  }
+  if (signing === "browser") {
+    return [
+      h("h1", {}, "Finish in your browser"),
+      h("p", {}, "This page goes on by itself once Claude Code is signed in."),
+      press("No browser opened, or it shows a code", "terminal", "link"),
+    ];
+  }
+  return [
+    h("h1", {}, "Sign in with Claude Code"),
+    h("p", {}, "Claude Code opens Anthropic's page in your browser. VEGA does not see your login."),
+    press("Open Claude Code's sign-in", "signin"),
+    h("p", { class: "dim" }, "Or run this in a terminal of yours:"),
+    command,
+  ];
+}
+
+export function lost(): void {
+  tell(NO_ANSWER);
+}
+
+function tell(why: string): void {
+  told = why;
+  part("setup-notice").textContent = why;
+}
+
+function list(setup: Setup): HTMLElement {
+  const missing = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
+  return h("ul", {}, ...missing.map((one, at) => row(one, setup, missing.slice(0, at).some((before) => before.command === one.command))));
+}
+
+function row(one: Part, { step, doing }: Setup, said: boolean): HTMLElement {
+  const now = doing?.part === one.part;
+  const state = now ? "installing" : one.state === "ok" ? "ready" : "";
+  const dot = now ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
+  return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name(one)), step === "ask" && !said && h("small", {}, one.part === "vega" ? one.detail : one.command)), h("small", {}, state));
+}
+
+function shown(setup: Setup): (Node | string | false)[] {
+  const { step, part: named, why } = setup;
+  if (step === "ask") {
+    const asRoot = setup.parts.some((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
+    return [
+      h("h1", {}, "VEGA needs a few things first"),
+      h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
+      list(setup),
+      press("Set up"),
+    ];
+  }
+  if (step === "working") {
+    return [h("h1", {}, "Setting up"), list(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
+  }
+  if (step === "person" && named) {
+    const command = named.run ? code(named.run) : h("p", {}, named.command);
+    const opens = named.part === "system" && !!named.run;
+    if (named.run === "claude auth login") return signIn(setup.signing, command);
+    return [
+      h("h1", {}, name(named)),
+      h("p", {}, named.detail),
+      command,
+      opens && press("Run it in a terminal", "terminal"),
+      h("p", { class: "dim" }, `${named.run && !opens ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`),
+    ];
+  }
+  if (step === "failed") {
+    return [
+      h("h1", {}, named ? `${name(named)}: this did not work` : "VEGA could not start"),
+      h("p", {}, why),
+      h("p", { class: "dim" }, "What is done stays done."),
+      press("Try again"),
+    ];
+  }
+  return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs.")];
+}
+
+export function drawSetup(setup: Setup): void {
+  document.body.dataset.mode = "setup";
+  if (setup.next && VEGA_ON_THIS_MACHINE.test(setup.next)) return location.replace(setup.next);
+  const now = `${setup.step} ${setup.part?.part ?? ""}`;
+  if (told && (told === NO_ANSWER || now !== toldOn)) tell("");
+  toldOn = now;
+  redraw(part("setup"), setup, () => [h("div", {}, ...shown(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
+}

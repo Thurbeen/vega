@@ -1,5 +1,5 @@
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
@@ -21,6 +21,7 @@ const KEEP_ALIVE: Duration = Duration::from_secs(2);
 const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/style.css");
 const SCRIPT: &str = include_str!("../../page/built/app.js");
+const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
 const ACT_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,9 +138,50 @@ impl Window {
     }
 }
 
+pub fn address_that_answers(file: &Path) -> Option<String> {
+    let url = std::fs::read_to_string(file).ok()?.trim().to_owned();
+    let (host, path) = url.strip_prefix("http://")?.split_once('/')?;
+    let at: SocketAddr = host
+        .parse()
+        .ok()
+        .filter(|at: &SocketAddr| at.ip().is_loopback())?;
+    let mut stream = TcpStream::connect_timeout(&at, ANSWERS_WITHIN).ok()?;
+    stream.set_read_timeout(Some(ANSWERS_WITHIN)).ok()?;
+    write!(
+        stream,
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .ok()?;
+    let mut status = [0; 12];
+    stream.read_exact(&mut status).ok()?;
+    (&status == b"HTTP/1.1 200").then_some(url)
+}
+
+pub fn is_first_screen(url: &str) -> bool {
+    let state = || {
+        let (host, path) = url.strip_prefix("http://")?.split_once('/')?;
+        let mut stream = TcpStream::connect_timeout(&host.parse().ok()?, ANSWERS_WITHIN).ok()?;
+        stream.set_read_timeout(Some(ANSWERS_WITHIN)).ok()?;
+        write!(
+            stream,
+            "GET /{path}state HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .ok()?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).ok()?;
+        serde_json::from_str::<Value>(answer.split_once("\r\n\r\n")?.1).ok()
+    };
+    state().is_some_and(|state| state["setup"].is_object())
+}
+
 impl Drop for Window {
     fn drop(&mut self) {
-        if let Some(file) = self.file.take() {
+        let Some(file) = self.file.take() else {
+            return;
+        };
+        let still_ours =
+            std::fs::read_to_string(&file).is_ok_and(|url| url.trim_end() == self.url());
+        if still_ours {
             let _ = std::fs::remove_file(file);
         }
     }

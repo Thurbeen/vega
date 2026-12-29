@@ -172,7 +172,7 @@ impl Drop for Window {
 fn open(home: &Path) -> Window {
     let child = Command::new(env!("CARGO_BIN_EXE_vega-window"))
         .env("VEGA_HOME", home)
-        .env("FLEET_BIN", home.join("no-fleet"))
+        .env("VEGA_BIN", home.join("no-vega"))
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env("GDK_BACKEND", "x11")

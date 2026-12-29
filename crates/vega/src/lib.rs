@@ -3,6 +3,7 @@ pub mod cli;
 pub mod core;
 pub mod demo;
 pub mod desk;
+pub mod first;
 pub mod fleet;
 pub mod follow;
 pub mod home;
@@ -15,6 +16,7 @@ pub mod plan;
 pub mod reader;
 pub mod setup;
 pub mod supplies;
+mod terminal_window;
 pub mod text;
 pub mod web;
 

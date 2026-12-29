@@ -111,6 +111,18 @@ figcaption { font-size: 12px; color: var(--muted); }
 #peek span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 #review { display: none; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; }
+#setup { display: none; flex: 1; overflow-y: auto; padding: 24px; zoom: var(--text-scale); }
+body[data-mode="setup"] #setup { display: flex; }
+body[data-mode="setup"] #conversation, body[data-mode="setup"] #workers { display: none; }
+#setup > div { width: 100%; max-width: 560px; margin: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+#setup h1 { font-family: var(--display); font-size: 19px; letter-spacing: -.02em; margin: 0; }
+#setup p { margin: 0; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
+#setup ul { list-style: none; padding: 0; margin: 0; width: 100%; }
+#setup li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); }
+#setup small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#setup .code { width: 100%; padding-right: 60px; }
+#setup .go-send { font-size: 14px; padding: 7px 20px; }
+#setup-notice:empty { display: none; }
 body[data-mode="review"] #review { display: flex; }
 body[data-mode="review"] #top, body[data-mode="review"] #talk, body[data-mode="review"] #dock { display: none; }
 body[data-mode="review"] #peek { display: flex; }
@@ -160,7 +172,7 @@ button.entry { cursor: pointer; }
 .entry small { color: var(--muted); }
 .entry .end { font-family: var(--display); font-size: 10.5px; color: var(--muted); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
-.dot.waits { background: var(--amber); } .dot.bad { background: var(--accent); }
+.dot.none { background: none; border: 1px solid var(--muted); } .dot.waits { background: var(--amber); } .dot.bad { background: var(--accent); }
 
 @media (max-width: 640px) {
   #talk, #dock, #compose { padding-left: 14px; padding-right: 14px; }

@@ -11,11 +11,14 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, inbox, pack, paths, version};
+use crate::{demo, first, inbox, pack, paths, version};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str = "Commands: serve, setup, where, page pack, pages prune, post, seed, version";
+const OPEN_VEGA: &str =
+    "Open VEGA with its window, or run `vega start` for an address to open in a browser.";
+const USAGE: &str =
+    "Commands: start, serve, setup, where, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -26,6 +29,8 @@ struct Asked {
     task: Option<String>,
     yes: bool,
     json: bool,
+    for_window: bool,
+    only: Option<BTreeSet<String>>,
     words: Vec<String>,
 }
 
@@ -71,6 +76,8 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "task" => asked.task = Some(value()?),
             "yes" => asked.yes = true,
             "json" => asked.json = true,
+            "only" => asked.only = Some(value()?.split(',').map(str::to_owned).collect()),
+            "for-window" => asked.for_window = true,
             "quiet" | "still" => return Err(went(arg)),
             _ => return Err(format!("unknown option: {arg}")),
         }
@@ -106,6 +113,7 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
     match command {
         Some("version") => Ok(format!("vega {}", version())),
         Some("serve") => serve(task()?, asked),
+        Some("start") => start(&task()?, asked.for_window, args, supplies),
         Some("setup") => set_up(&task()?, &asked, args, supplies),
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
@@ -203,6 +211,16 @@ fn serve(task: String, asked: Asked) -> Result<String, String> {
     })
 }
 
+fn start(
+    task: &str,
+    for_window: bool,
+    args: &[String],
+    supplies: &Supplies,
+) -> Result<String, String> {
+    with_home_programs(args)?;
+    first::run(client()?, task, home(task)?, for_window, supplies.wake_wait)
+}
+
 fn programs(home: &Home) -> Programs {
     Programs {
         on_path: true,
@@ -213,7 +231,7 @@ fn programs(home: &Home) -> Programs {
 
 fn has_home_programs() -> bool {
     std::env::home_dir().is_some_and(|home| {
-        ["fleet", "claude", "node", "jq"]
+        ["vega", "fleet", "claude", "node", "jq", "gh"]
             .iter()
             .any(|name| home.join(".local/bin").join(name).is_file())
     })
@@ -256,7 +274,6 @@ fn set_up(
     let named = paths::fleet_config(&env, cfg!(windows))
         .ok_or_else(|| crate::fleet::Error::NoConfig.to_string())?;
     let (client, home) = (client()?, home(task)?);
-    let address = home.dir.join(desk::ADDRESS_FILE);
     let setup = Setup {
         client: &client,
         parent: task,
@@ -264,6 +281,8 @@ fn set_up(
         programs: programs(&home),
         supplies,
         json: asked.json,
+        only: asked.only.clone(),
+        lock: home.dir.join("setup.lock"),
     };
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
     let mode = if asked.yes {
@@ -286,16 +305,6 @@ fn set_up(
         }
     };
     ended
-        .map(|said| {
-            let fleet = if client.fake() || client.manager_held() {
-                ""
-            } else {
-                "\nFleet is not running, and VEGA runs in it. Start it with: fleet up"
-            };
-            with_reach(format!(
-                "{said}{fleet}\nWhile VEGA runs, the address of its window is in {}",
-                address.display()
-            ))
-        })
+        .map(|said| with_reach(format!("{said}\n{OPEN_VEGA}")))
         .map_err(with_reach)
 }
