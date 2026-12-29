@@ -104,9 +104,9 @@ function load(frame: HTMLIFrameElement, key: string): Promise<void> {
         if (frame.src) return;
         const settled = () => {
           frame.classList.add("loaded");
-          setTimeout(end, SETTLES_WITHIN);
+          end();
         };
-        frame.addEventListener("load", settled, { once: true });
+        frame.addEventListener("load", () => setTimeout(settled, SETTLES_WITHIN), { once: true });
         frame.src = url;
       },
       end,

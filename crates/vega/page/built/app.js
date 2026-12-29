@@ -1720,9 +1720,9 @@ A quick reader answered from the ${kind}: `;
           if (frame.src) return;
           const settled2 = () => {
             frame.classList.add("loaded");
-            setTimeout(end, SETTLES_WITHIN);
+            end();
           };
-          frame.addEventListener("load", settled2, { once: true });
+          frame.addEventListener("load", () => setTimeout(settled2, SETTLES_WITHIN), { once: true });
           frame.src = url;
         },
         end
