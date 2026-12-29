@@ -573,6 +573,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | --- | --- |
 | `vega start` | opens VEGA: wakes it, or serves the [first screen](#the-window) until it is set up |
 | `vega serve` | runs VEGA |
+| `vega set plans.with VALUE` | says what makes the plans of your workers: `thurstack`, `plan-mode`, `skill:NAME`, `files:GLOB` such as `files:specs/*.md`, or `none`; `default` goes back. `--repository OWNER/NAME` sets it for one repository. It is kept as a label on VEGA's Task. Except with `thurstack`, a worker that plans waits for your answer |
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |

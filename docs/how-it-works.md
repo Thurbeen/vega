@@ -36,6 +36,8 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
   posts, Questions, merges and results. VEGA writes only the request, the
   user's limits and the thurstack settings, such as `merge.flow: ask`, with
   per-repository settings from the git-ignored `workspace/private/thurstack.yaml`.
+- **Plans come from what you use.** `vega set plans.with` names it once: thurstack,
+  a skill of yours, spec files, or nothing. A plain Markdown file is enough.
 - **Schedules and graphs.** Recurring work is a CronTask; its runs are not
   VEGA's children, so VEGA subscribes itself to their results on the Board
   `fleet`. Several known steps with a fixed order are one Workflow, whose
