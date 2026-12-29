@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::Usage;
 use crate::home::write_private;
-use crate::plan::QItem;
+use crate::plan::{QItem, as_written};
 use crate::text::{clean_lines, clean_typed, cut, tidy, tidy_line};
 use crate::web::{DOCUMENT_LIMIT, plain_file, random_hex};
 
@@ -54,6 +54,8 @@ impl Part {
 pub struct Source {
     pub part: Part,
     pub quote: String,
+    #[serde(default)]
+    pub decision: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -67,16 +69,17 @@ pub enum Stage {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Exchange {
     pub id: String,
-    pub at: usize,
+    pub asked: u64,
     pub quote: String,
     pub question: String,
     pub stage: Stage,
     pub answer: String,
     pub source: Option<Source>,
     pub usage: Usage,
+    pub first_word_ms: Option<u64>,
     pub sent: bool,
 }
 
@@ -201,22 +204,23 @@ fn changes(revisions: &[(u64, String)]) -> String {
 }
 
 fn decisions(items: &[QItem]) -> String {
-    let told = items.iter().map(|item| {
-        let mut lines = vec![format!("{}: {}", item.id, item.question)];
-        lines.extend(
-            item.options
-                .iter()
-                .map(|option| format!("  {}: {}. {}", option.key, option.label, option.then)),
-        );
-        if !item.recommend.is_empty() {
-            lines.push(format!(
-                "  Recommended: {}. {}",
-                item.recommend, item.reason
-            ));
-        }
-        lines.join("\n")
-    });
-    told.collect::<Vec<_>>().join("\n")
+    items.iter().map(decision).collect::<Vec<_>>().join("\n")
+}
+
+fn decision(item: &QItem) -> String {
+    let mut lines = vec![format!("{}: {}", item.id, item.question)];
+    lines.extend(
+        item.options
+            .iter()
+            .map(|option| format!("  {}: {}. {}", option.key, option.label, option.then)),
+    );
+    if !item.recommend.is_empty() {
+        lines.push(format!(
+            "  Recommended: {}. {}",
+            item.recommend, item.reason
+        ));
+    }
+    lines.join("\n")
 }
 
 #[derive(Debug)]
@@ -233,6 +237,7 @@ pub struct Material {
     code: String,
     heading: String,
     parts: Vec<(Part, String)>,
+    decisions: Vec<(String, String)>,
 }
 
 fn written_by_others(part: Part, text: &str) -> String {
@@ -241,6 +246,31 @@ fn written_by_others(part: Part, text: &str) -> String {
         Part::Changes => text.lines().filter(is_a_change).collect(),
         _ => text.to_owned(),
     }
+}
+
+fn says_not_there(line: &str) -> bool {
+    line.trim().trim_end_matches('.') == NOT_THERE
+}
+
+fn without_a_begun_source(answer: &str) -> &str {
+    let mut begun = (1..SOURCE.len()).filter_map(|length| answer.strip_suffix(&SOURCE[..length]));
+    let alone = |before: &&str| !before.ends_with(char::is_alphanumeric);
+    begun.rfind(alone).unwrap_or(answer)
+}
+
+pub fn arriving(said: &str) -> String {
+    let said = clean_lines(said);
+    let answer = said.split(SOURCE).next().unwrap_or_default();
+    let (before, last) = answer.rsplit_once('\n').unwrap_or(("", answer));
+    let shown = if !last.trim().is_empty() && NOT_THERE.starts_with(last.trim()) {
+        before
+    } else {
+        without_a_begun_source(answer.trim_end())
+    };
+    if answer.lines().any(says_not_there) {
+        return String::new();
+    }
+    cut(&tidy(shown), LONGEST_ANSWER)
 }
 
 fn letters(text: &str) -> String {
@@ -273,6 +303,12 @@ impl Material {
             parts: all
                 .into_iter()
                 .filter(|(_, text)| !text.trim().is_empty())
+                .collect(),
+            decisions: given
+                .items
+                .iter()
+                .map(|item| (item.id.clone(), decision(item)))
+                .chain(as_written(text))
                 .collect(),
         })
     }
@@ -314,12 +350,16 @@ impl Material {
             .next()
     }
 
+    fn decision_with(&self, quote: &str) -> Option<String> {
+        let wanted = letters(quote);
+        let mut decisions = self.decisions.iter();
+        let found = decisions.find(|(_, text)| letters(text).contains(&wanted));
+        found.map(|(id, _)| id.clone())
+    }
+
     pub fn settle(&self, exchange: &mut Exchange, reply: &str) {
         let reply = clean_lines(reply);
-        if reply
-            .lines()
-            .any(|line| line.trim().trim_end_matches('.') == NOT_THERE)
-        {
+        if reply.lines().any(says_not_there) {
             exchange.stage = Stage::Silent;
             return;
         }
@@ -330,6 +370,9 @@ impl Material {
         exchange.source = self.holds(quote).map(|part| Source {
             part,
             quote: quote.to_owned(),
+            decision: self
+                .decision_with(quote)
+                .filter(|_| matches!(part, Part::Artifact | Part::Decisions)),
         });
         exchange.stage = if exchange.answer.is_empty() {
             Stage::Silent

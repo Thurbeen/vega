@@ -1,4 +1,4 @@
-import { type Reading, drawAsked } from "./ask.ts";
+import { type Reading, askAboutDecision, askButton, drawAsked, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsBox, ownWordsOf, pickOf, propose, send, timesSettled, type Waiting } from "./cards.ts";
 import { button, h, keepTyping, part, redraw } from "./dom.ts";
@@ -153,7 +153,7 @@ function nothingToDraw(artifact: Artifact | undefined): Node[] {
   return nodes;
 }
 
-function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, shell: Shell): void {
+function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, shell: Shell): void {
   const place = part("page");
   if (!copy) {
     leavePage();
@@ -166,16 +166,20 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
       frame.src = current ? `${address}#${current}` : address;
     }, () => shell.tell("VEGA cannot open this page. Close it and open it again."));
     const about = h("p", { class: "about" }, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
-    place.replaceChildren(frame, h("div", { class: "asked" }), h("div", { class: "over" }), about);
+    place.replaceChildren(frame, h("div", { class: "over" }), about);
   }
   const over = place.querySelector<HTMLElement>(".over");
-  if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell)] : []));
+  if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell, asksAbout(item, canAsk))] : []));
 }
 
 export function leavePage(): void {
   closePage();
   closePage = () => {};
   part("page").replaceChildren();
+}
+
+function asksAbout(item: Decision, canAsk: boolean): (() => void) | undefined {
+  return canAsk ? () => askAboutDecision(item.question) : undefined;
 }
 
 function placeOf(plan: Plan, item: Decision): string {
@@ -193,17 +197,17 @@ function reading(state: State, plan: Plan | undefined, artifact: Artifact | unde
     revision: copy.revision,
     kind: plan ? "plan" : "document",
     onPage: !copy.markdown,
-    decision: plan && item && !plan.sending && !plan.changing
-      ? {
-          name: name(item),
-          propose: (text) => {
-            propose(plan, item, text);
-            goTo(plan, item.id);
-            shell.redraw();
-            ownWordsBox(plan, item)?.focus();
-          },
-        }
-      : null,
+    decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
+    next: item?.id ?? null,
+    propose: (id, text) => {
+      const wanted = plan?.items.find((one) => one.id === id);
+      if (!plan || !wanted) return;
+      propose(plan, wanted, text);
+      showText();
+      goTo(plan, id);
+      shell.redraw();
+      ownWordsBox(plan, wanted)?.focus();
+    },
   };
 }
 
@@ -234,14 +238,16 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     shell.redraw();
   };
 
-  redraw(part("steps"), [plan, artifact, open, others.map(({ key, about }) => [key, about]), copy?.revision, from?.key], () => [
+  const asked = reading(state, plan, artifact, copy, shell);
+  drawAsked(artifact, asked, state.asked, state.paneWidth, shell);
+  redraw(part("steps"), [plan, artifact, open, others.map(({ key, about }) => [key, about]), copy?.revision, from?.key, !!asked, isPaneOpen()], () => [
     h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : (artifact?.title ?? "")),
     ...(artifact ? revisions(artifact, copy, shell) : []),
     plan && h("span", { class: "group" }, ...steps(plan, shell, jump)),
     h("span", { class: "space" }),
     after(others, shell),
     from && button("link", () => shell.show({ what: "plan", key: from.key }), "Back to the plan"),
-    button("link close", () => shell.close(), "Close"),
+    h("span", { class: "ends" }, askButton(), button("link close", () => shell.close(), "Close")),
   ]);
 
   const done = plan && !next(plan) ? plan : undefined;
@@ -257,11 +263,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
 
   const place = part("document");
   place.hidden = !!copy;
-  const asked = reading(state, plan, artifact, copy, shell);
-  keepTyping(part("page"), () => {
-    drawPage(task, artifact, copy, plan, item, shell);
-    if (copy) drawAsked(artifact, asked, state.asked, shell);
-  });
+  keepTyping(part("page"), () => drawPage(task, artifact, copy, plan, item, !!asked, shell));
   if (copy) return true;
 
   const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
@@ -280,12 +282,11 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
     shownIn = where;
     for (const one of plan?.items ?? []) {
       const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
-      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one)], () => [decisionCard(plan, one, placeOf(plan, one), shell)]);
+      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), !!asked], () => [decisionCard(plan, one, placeOf(plan, one), shell, asksAbout(one, !!asked))]);
     }
   };
   keepTyping(place, () => {
     if (!isLoading) drawDocument();
-    drawAsked(artifact, content ? asked : null, state.asked, shell);
   });
   return true;
 }
