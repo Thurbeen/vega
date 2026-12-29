@@ -21,6 +21,7 @@ const BETWEEN_FAILURES: &str = "\n";
 const FILES_OF_THE_INSTALLER: [&str; 2] = ["tasks/vega.json", "crates/vega/harness/vega.toml"];
 const PACMAN_LISTS: &str = "/var/lib/pacman/sync/core.db";
 const INSTALLER_SAYS: &str = "install.sh: ";
+const PLANS_SAID: &str = "Plans: ";
 const WORDS_KEPT: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Default)]
@@ -100,10 +101,15 @@ impl Supplies {
         run(&mut command)
     }
 
-    pub fn install_task(&self, config: &Path, task: &str) -> Result<(), String> {
-        run(Command::new(&self.installer)
-            .args(["--harness", "vega", "--name", task, "--config"])
-            .arg(config))
+    pub fn install_task(&self, config: &Path, task: &str) -> Result<String, String> {
+        let said = finish(
+            Command::new(&self.installer)
+                .args(["--harness", "vega", "--name", task, "--config"])
+                .arg(config),
+            INSTALL_WAIT,
+        )?;
+        let plans = said.lines().find(|line| line.starts_with(PLANS_SAID));
+        Ok(plans.map(clean).unwrap_or_default())
     }
 }
 
@@ -243,10 +249,10 @@ impl Script {
 }
 
 fn run(command: &mut Command) -> Result<(), String> {
-    finish(command, INSTALL_WAIT)
+    finish(command, INSTALL_WAIT).map(drop)
 }
 
-fn finish(command: &mut Command, wait: Duration) -> Result<(), String> {
+fn finish(command: &mut Command, wait: Duration) -> Result<String, String> {
     let program = command.get_program().to_string_lossy().into_owned();
     let words = tempfile::tempfile().map_err(|why| why.to_string())?;
     let (out, err) = (words.try_clone(), words.try_clone());
@@ -258,20 +264,24 @@ fn finish(command: &mut Command, wait: Duration) -> Result<(), String> {
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err));
     match finishes(command, wait) {
-        Ok(true) => Ok(()),
+        Ok(true) => Ok(all_words(words).unwrap_or_default()),
         Ok(false) => Err(last_words(words).unwrap_or_else(|| format!("{program} failed"))),
         Err(why) => Err(format!("{program}: {why}")),
     }
 }
 
-fn last_words(mut file: std::fs::File) -> Option<String> {
+fn all_words(mut file: std::fs::File) -> Option<String> {
     use std::io::{Seek, SeekFrom};
     let length = file.metadata().ok()?.len();
     file.seek(SeekFrom::Start(length.saturating_sub(WORDS_KEPT)))
         .ok()?;
     let mut raw = Vec::new();
     file.read_to_end(&mut raw).ok()?;
-    let said = String::from_utf8_lossy(&raw);
+    Some(String::from_utf8_lossy(&raw).into_owned())
+}
+
+fn last_words(file: std::fs::File) -> Option<String> {
+    let said = all_words(file)?;
     let failed: Vec<&str> = said
         .lines()
         .filter_map(|line| line.strip_prefix("failed "))

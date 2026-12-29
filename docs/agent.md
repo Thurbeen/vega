@@ -504,7 +504,9 @@ unless you chose one before. A Fleet older than 3.45.0 is yours to update,
 because your workers run on it: setup says so and stops. When an installer did
 only part of its work, setup goes on and says what is left. A missing `gh`
 sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
-its command and does not count as a failure.
+its command and does not count as a failure. Neither do missing thurstack skills
+when jq and Node are there: VEGA works without them, and
+[another way makes the plans](install.md#what-makes-the-plans).
 
 The Task needs the files of a release archive beside `vega`, so unpack the
 archive in a folder of its own and link the program into `~/.local/bin`:
@@ -590,6 +592,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | --- | --- |
 | `vega start` | opens VEGA: wakes it, or serves the [first screen](#the-window) until it is set up |
 | `vega serve` | runs VEGA |
+| `vega set plans.with VALUE` | says what makes the plans of your workers: `thurstack`, `plan-mode`, `skill:NAME`, `files:GLOB` such as `files:specs/*.md`, or `none`; `default` goes back. `--repository OWNER/NAME` sets it for one repository. It is kept as a label on VEGA's Task. Except with `thurstack`, a worker that plans waits for your answer |
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |

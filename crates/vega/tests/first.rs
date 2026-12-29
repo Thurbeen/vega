@@ -187,6 +187,7 @@ fn one_press_sets_everything_up_and_the_conversation_opens_after_the_sign_in() {
 
     write(&machine.home().join("signed-in"), "");
     let opened = first.until("open");
+    assert_eq!(opened["plans"], "Plans: thurstack.");
     assert_eq!(opened["next"], next);
     let ended = soon("its end", || {
         first.child.try_wait().expect("it is followed")

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ['sh', 'bash', 'env', 'cat', 'grep', 'sed', 'mkdir', 'mv', 'cp', 'rm', 'dirname',
          'basename', 'tr', 'head', 'tail', 'mktemp', 'printf', 'chmod', 'cmp', 'ls']
 PS_FLAGS = {'--config': '-Config', '--harness': '-Harness', '--uninstall': '-Uninstall',
-            '--name': '-Name', '--workers': '-Workers'}
+            '--name': '-Name', '--workers': '-Workers', '--plans': '-Plans'}
 THURSTACK = ('thurstack', 'fleet-worker')
 
 
@@ -60,6 +60,12 @@ class Sandbox:
             folder = self.home / skills / skill
             folder.mkdir(parents=True)
             (folder / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
+
+    def profile(self, name, launch):
+        folder = self.config.parent / 'harnesses'
+        folder.mkdir(exist_ok=True)
+        (folder / f'{name}.toml').write_text(
+            f'name = "{name}"\nprogram = "claude"\nauthority = "full"\n\n[launch]\n{launch}\n')
 
     def script(self, name, body):
         path = self.bin / name
@@ -373,29 +379,96 @@ class Install(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('still being removed', result.stderr)
 
-    def test_install_without_thurstack_points_to_its_install(self):
-        box = Sandbox(self, skills=None)
-        result = box.run('--config', str(box.config), '--harness', 'codex', check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('npx skills add Thurbeen/thurstack', result.stderr)
-        self.assertIn('Set up thurstack', result.stderr)
-        self.assertIsNone(box.task())
-        self.assertNotIn('forge.hosts', box.config.read_text())
+    def plans_with(self, box, name='vega'):
+        return box.task(name=name)['metadata']['labels'].get('vega.fleet.dev/plans-with')
 
-    def test_install_without_thurstack_writes_no_fleet_config(self):
-        box = Sandbox(self, skills=None)
-        result = box.run('--harness', 'codex', check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((box.home / '.config').exists())
+    def test_thurstack_makes_the_plans_where_it_is_installed(self):
+        box = Sandbox(self)
+        out = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertEqual(self.plans_with(box), 'thurstack')
+        self.assertIn('Plans: thurstack', out)
 
-    def test_claude_code_needs_thurstack_in_its_own_skills_folder(self):
+    def test_without_thurstack_vega_installs_and_the_agent_plans(self):
+        box = Sandbox(self, skills=None)
+        out = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertEqual(self.plans_with(box), 'none')
+        self.assertIn('Plans: none', out)
+
+    def test_a_skill_that_plans_is_proposed_and_not_picked(self):
+        box = Sandbox(self, agents=('claude',), skills=None)
+        for folder in ['.claude/skills/write-spec', '.claude/skills/tidy',
+                       '.claude/skills/special-offers', ".claude/skills/plan-$(id)'x"]:
+            (box.home / folder).mkdir(parents=True)
+            (box.home / folder / 'SKILL.md').write_text('---\nname: x\n---\n')
+        out = box.run('--config', str(box.config), '--harness', 'claude').stdout
+        self.assertEqual(self.plans_with(box), 'none')
+        self.assertIn('plans-with=skill:write-spec', out)
+        for other in ['tidy', 'special-offers', 'plan-$(id)']:
+            self.assertNotIn(other, out)
+
+    def test_claude_code_looks_for_thurstack_in_its_own_skills_folder(self):
         box = Sandbox(self, agents=('claude',))
-        result = box.run('--config', str(box.config), '--harness', 'claude', check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('claude-code', result.stderr)
-        box.add_thurstack('.claude/skills')
         box.run('--config', str(box.config), '--harness', 'claude')
-        self.assertEqual(box.task()['spec']['harness'], 'claude')
+        self.assertEqual(self.plans_with(box), 'none')
+
+    def test_the_person_names_what_makes_plans(self):
+        box = Sandbox(self)
+        box.run('--config', str(box.config), '--harness', 'codex', '--plans', 'files:specs/*.md')
+        self.assertEqual(self.plans_with(box), 'files:specs/*.md')
+        again = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertEqual(self.plans_with(box), 'files:specs/*.md')
+        self.assertIn('Plans: files:specs/*.md', again)
+
+    def test_an_unknown_way_to_make_plans_is_refused_before_anything_is_written(self):
+        box = Sandbox(self)
+        before = box.config.read_text()
+        for bad in ['lavish', 'skill:', 'files:/etc/x', 'files:../x', 'skill:two words',
+                    'skill:plan$(id)', "skill:it's", 'files:C:/x', 'files:..\\x', 'files:specs\\nx', 'none\nx', 'skill:a/../b']:
+            result = box.run('--config', str(box.config), '--harness', 'codex', '--plans', bad, check=False)
+            self.assertNotEqual(result.returncode, 0, bad)
+            self.assertIn('--plans' if self.installer == 'install.sh' else '-Plans', result.stderr)
+            self.assertIsNone(box.task())
+        self.assertEqual(box.config.read_text(), before)
+
+    def test_a_profile_that_names_claude_by_its_path_is_claude(self):
+        box = Sandbox(self, agents=('claude',), skills='.claude/skills')
+        box.profile('claude-second', '')
+        file = box.config.parent / 'harnesses' / 'claude-second.toml'
+        file.write_text(file.read_text().replace('program = "claude"', f'program = "{box.bin}/claude"'))
+        self.assertIn('/claude"', file.read_text())
+        box.run('--config', str(box.config), '--harness', 'claude', '--workers', 'claude-second')
+        self.assertEqual(self.plans_with(box), 'thurstack')
+
+    def test_a_profile_with_a_claude_folder_of_its_own_is_looked_at_there(self):
+        for launch, skills, plans in [
+            ('env = {{ CLAUDE_CONFIG_DIR = "{home}/second" }}', 'second/skills', 'thurstack'),
+            ("env = {{ CLAUDE_CONFIG_DIR = '{home}/second' }}", 'second/skills', 'thurstack'),
+            ('env = {{ "CLAUDE_CONFIG_DIR" = "{home}/second" }}', 'second/skills', 'thurstack'),
+            ('env = {{ CLAUDE_CONFIG_DIR = "{home}/third" }}', '.agents/skills', 'none'),
+            ('# env = {{ CLAUDE_CONFIG_DIR = "{home}/third" }}', '.claude/skills', 'thurstack'),
+            ('args = []', '.claude/skills', 'thurstack'),
+            ('env = {{ MY_CLAUDE_CONFIG_DIR = "{home}/third" }}', '.claude/skills', 'thurstack'),
+        ]:
+            with self.subTest(launch=launch):
+                box = Sandbox(self, agents=('claude',), skills=skills)
+                box.profile('claude-second', launch.format(home=box.home))
+                box.run('--config', str(box.config), '--harness', 'claude', '--workers', 'claude-second')
+                self.assertEqual(self.plans_with(box), plans)
+
+    def test_a_thurstack_installed_later_is_proposed(self):
+        box = Sandbox(self, skills=None)
+        box.run('--config', str(box.config), '--harness', 'codex')
+        box.add_thurstack('.agents/skills')
+        again = box.run('--config', str(box.config), '--harness', 'codex').stdout
+        self.assertEqual(self.plans_with(box), 'none')
+        self.assertIn('plans-with=thurstack', again)
+
+    def test_running_again_names_what_makes_plans_on_an_older_vega(self):
+        box = Sandbox(self)
+        box.run('--config', str(box.config), '--harness', 'codex')
+        box.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with=')
+        box.run('--config', str(box.config), '--harness', 'codex')
+        self.assertEqual(self.plans_with(box), 'thurstack')
 
     def test_a_second_vega_installs_beside_the_first_under_its_own_name(self):
         box = Sandbox(self)

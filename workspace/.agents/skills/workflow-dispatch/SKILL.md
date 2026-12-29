@@ -24,7 +24,7 @@ Task: harness, workspace, `env.FLEET_CONFIG` and `dispatch` true. The two
 `FLEET_TASK` and its uid, relay each
 node's Questions and result to you, like any worker.
 
-Each node's `spec.brief` is a whole thurstack brief, as task-intake's Brief
+Each node's `spec.brief` is a whole brief, as task-intake's Brief
 section writes it. Fleet adds to a node's brief what its needs left, their
 summaries and outputs, quoted as data; ask a need to record a value in its
 result's outputs when a later node must use it.

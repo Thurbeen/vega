@@ -18,7 +18,7 @@ yourself (see fleet-events). Label the template `vega.fleet.dev/by` with your
 ## Create
 
 Write the template's `spec` as the task-intake skill writes a Task's: the
-thurstack brief, harness, workspace and `env.FLEET_CONFIG`, with
+brief, harness, workspace and `env.FLEET_CONFIG`, with
 `dispatch` true. Each run works in a fresh worktree, so its brief must stand
 alone; the brief's Settings and Limits apply to every run.
 

@@ -65,6 +65,7 @@ struct Screen {
     part: Option<Value>,
     why: String,
     next: Option<String>,
+    plans: String,
     signing: Signing,
 }
 
@@ -340,6 +341,9 @@ impl First {
             }
             Some("done") => {
                 self.screen.doing = None;
+                if event["part"] == "vega" {
+                    self.screen.plans = event["says"].as_str().unwrap_or_default().to_owned();
+                }
                 let done = self
                     .screen
                     .parts

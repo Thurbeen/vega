@@ -111,19 +111,21 @@ workspace, replacing every example value, and never echo the brief in a reply.
 
 ## Brief
 
-Every worker runs thurstack: its router picks up the brief, and its
-fleet-worker and publish skills already say how to open, mark and declare a
-change, ask, wait, merge and record the result. Never repeat those rules in a
-brief. Write, in this order:
+Workers run thurstack where `skills/thurstack/SKILL.md` is in their agent's
+folder: `~/.claude`, or its harness profile's `CLAUDE_CONFIG_DIR`, for Claude
+Code; `~/.agents` for others. Elsewhere, write the brief as
+[references/without-thurstack.md](references/without-thurstack.md) says.
+
+thurstack's skills carry the rules of a worker: never repeat them. Write, in
+this order:
 
 1. The preamble, alone on the first line:
    - `Use the thurstack skill. Playbook: <name>. Stage: <id>.`, the playbook
      from the thurstack skill's table, the stage the first `id` under
      `stages:` in that playbook's file;
-   - `Use the thurstack skill. Skill: <name>.` for one skill's job the router
-     names, such as docs, publish or unslop;
-   - `Use the thurstack skill.` alone when no playbook clearly fits: the
-     router classifies, or falls back to figure-it-out.
+   - `Use the thurstack skill. Skill: <name>.` for one skill's job, such as
+     publish or unslop;
+   - `Use the thurstack skill.` alone when no playbook clearly fits.
 2. `No WorkItem follows this Task: run every stage of the playbook in it.`
    Skip it for a Skill preamble.
 3. `Settings:` then one `- key: value` line per setting (see Settings).
@@ -138,7 +140,9 @@ brief. Write, in this order:
    a Comment when you page.` Fleet relays a Comment to VEGA, not a Page.
 7. When the user will read a plan, design, doc or report: `Publish it as an
    Artifact declaration.` VEGA relays each revision and the user's feedback.
-8. Only what is task-specific: which repository each part belongs to, a check
+8. When the work needs a plan first (a design, large new behaviour, or on
+   request): what [references/plans.md](references/plans.md) says.
+9. Only what is task-specific: which repository each part belongs to, a check
    or result the user asked for beyond the repository's own gate.
 
 Brief workers to push, declare or record anything others need before they

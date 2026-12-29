@@ -31,9 +31,9 @@ description says when.
   commands the installed `fleet --help` shows.
 - Keep secrets, private instructions and local paths out of briefs and shared
   content. No time, effort or completion estimates.
-- Every worker runs thurstack: its brief opens with the thurstack preamble
-  (see task-intake), and thurstack's fleet-worker skill carries the rules for
-  changes, Questions and results. Never repeat them in a brief.
+- Where a worker has thurstack, its brief opens with the thurstack preamble, and
+  thurstack's fleet-worker skill carries the rules for changes, Questions and
+  results: never repeat them. Elsewhere the brief carries them (see task-intake).
 
 ## Voice
 

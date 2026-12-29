@@ -186,6 +186,7 @@ export interface Setup {
   part: Part | null;
   why: string;
   next: string | null;
+  plans: string;
   signing: "no" | "browser" | "terminal";
 }
 

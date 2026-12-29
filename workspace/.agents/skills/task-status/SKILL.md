@@ -64,7 +64,7 @@ result for the new generation. A new substantive request requires a new Task.
 
 ## Declarations
 
-thurstack workers declare as they go: a Draft (a plan or design to read), an
+Workers declare as they go: a Draft (a plan or design to read), an
 Artifact (one shown to people, in revisions), a Decision or Ruling (a choice and its reason), a Finding (a problem to follow
 up) and a Page (an incident that needs a person now). Read them in one line
 each when the user asks what a worker planned, decided or found, or before

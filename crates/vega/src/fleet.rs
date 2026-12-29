@@ -872,6 +872,11 @@ impl Client {
         self.run(&["apply", "-f", &path, "--json"]).map(drop)
     }
 
+    pub fn label(&self, task: &str, key: &str, value: &str) -> Result<()> {
+        self.run(&["label", "task", task, &format!("{key}={value}")])
+            .map(drop)
+    }
+
     pub fn declare(&self, task: &str, fact: &Value) -> Result<()> {
         self.run(&["declare", task, "--json", &fact.to_string()])
             .map(drop)

@@ -40,15 +40,8 @@ pre-release.
 
 ### In your coding agent's own screen
 
-You need Fleet v3 (with thurbox, or the fleet-only install), `jq`, a coding
-agent on PATH that you have logged in to, and
-[thurstack](https://github.com/Thurbeen/thurstack), which every worker runs:
-
-```sh
-npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
-```
-
-Then tell your agent `Set up thurstack.` and install VEGA:
+You need Fleet v3 (with thurbox, or the fleet-only install), `jq` and a coding
+agent on PATH that you have logged in to:
 
 ```sh
 git clone https://github.com/Thurbeen/vega
@@ -58,6 +51,11 @@ cd vega
 
 On Windows, in PowerShell 7: `./install.ps1`. That runs VEGA in your coding
 agent's own screen.
+
+VEGA works with the way you already plan. Workers use
+[thurstack](https://github.com/Thurbeen/thurstack) where it is installed, and
+`--plans` names a skill of yours or your spec files instead: see
+[what makes the plans](docs/install.md#what-makes-the-plans).
 
 For [VEGA's own program](docs/agent.md) on Windows without WSL, put `vega` on PATH,
 run `vega setup` once (it needs Node 22 or newer, and asks before it installs the
