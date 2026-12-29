@@ -157,6 +157,10 @@ pub fn address_that_answers(file: &Path) -> Option<String> {
     (&status == b"HTTP/1.1 200").then_some(url)
 }
 
+pub fn vega_that_answers(file: &Path) -> Option<String> {
+    address_that_answers(file).filter(|url| !is_first_screen(url))
+}
+
 pub fn is_first_screen(url: &str) -> bool {
     let state = || {
         let (host, path) = url.strip_prefix("http://")?.split_once('/')?;
