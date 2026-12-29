@@ -11,12 +11,12 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, first, inbox, pack, paths, version, web};
+use crate::{demo, first, inbox, pack, paths, plans_with, version, web};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
 const USAGE: &str =
-    "Commands: start, serve, setup, where, page pack, pages prune, post, seed, version";
+    "Commands: start, serve, setup, set, where, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -28,6 +28,7 @@ struct Asked {
     yes: bool,
     json: bool,
     for_window: bool,
+    repository: Option<String>,
     only: Option<BTreeSet<String>>,
     words: Vec<String>,
 }
@@ -72,6 +73,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "ask-model" => asked.ask_model = value()?,
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
+            "repository" => asked.repository = Some(value()?),
             "yes" => asked.yes = true,
             "json" => asked.json = true,
             "only" => asked.only = Some(value()?.split(',').map(str::to_owned).collect()),
@@ -113,6 +115,12 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
         Some("serve") => serve(task()?, asked),
         Some("start") => start(&task()?, asked.for_window, args, supplies),
         Some("setup") => set_up(&task()?, &asked, args, supplies),
+        Some("set") => plans_with::set(
+            &client()?,
+            &task()?,
+            &asked.words[1..],
+            asked.repository.as_deref(),
+        ),
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),

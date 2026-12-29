@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT / 'workspace'
 SKILLS = sorted(str(p.relative_to(WORKSPACE)) for p in (WORKSPACE / '.agents/skills').rglob('*.md'))
+PLANS = '.agents/skills/task-intake/references/plans.md'
 GUIDANCE = ['AGENTS.md', 'prompts/mission-control.md', *SKILLS]
 
 
@@ -202,6 +203,46 @@ class MissionControl(unittest.TestCase):
         for guide in [intake, ' '.join(text('../README.md').split())]:
             self.assertNotIn('merge: ask', guide)
             self.assertNotIn('merge: auto', guide)
+
+    def plans_with(self, repository):
+        read = [b for b in sh_blocks(text(PLANS)) if 'plans-with' in b]
+        self.assertEqual(len(read), 1, 'the plans reference must ship one read of the setting')
+        return self.sh(read[0].replace('OWNER/NAME', repository)).strip()
+
+    def test_a_brief_reads_what_makes_plans_and_a_repository_overrides_it(self):
+        self.assertEqual(self.plans_with('acme/app'), 'unset')
+        self.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with=skill:write-spec')
+        self.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with.acme/app=files:specs/*.md')
+        self.assertEqual(self.plans_with('acme/app'), 'files:specs/*.md')
+        self.assertEqual(self.plans_with('acme/shop'), 'skill:write-spec')
+        self.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with.acme/app=')
+        self.assertEqual(self.plans_with('acme/app'), 'skill:write-spec')
+
+    def test_every_way_to_make_plans_has_its_words_for_a_brief(self):
+        plans = text(PLANS)
+        for value in ['thurstack', 'plan-mode', 'skill:NAME', 'files:GLOB', 'none', 'unset']:
+            self.assertIn(f'| `{value}` |', plans)
+        manifest = next(json.loads(line) for line in plans.splitlines() if line.startswith('{"kind":"Artifact"'))
+        question = next(json.loads(line) for line in plans.splitlines() if line.startswith('{"kind":"Question"'))
+        self.assertIn(question['id'], manifest['questions'])
+        self.assertEqual(manifest['source']['path'], 'THE/FILE/YOU/WROTE.md',
+                         'a worker copies a plausible path instead of writing where it was told')
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+        for fact in [manifest, question]:
+            self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
+
+    def test_every_brief_whose_work_needs_a_plan_reads_what_makes_it(self):
+        brief = text('.agents/skills/task-intake/SKILL.md').split('\n## Brief\n', 1)[1].split('\n## ', 1)[0]
+        step = next(one for one in re.split(r'\n(?=\d\. )', brief) if 'references/plans.md' in one)
+        self.assertIn('large new behaviour', ' '.join(step.split()))
+        self.assertIn('a small change gets no plan', ' '.join(text(PLANS).split()))
+        self.assertNotIn('Publish it as an', step, 'the setting is read without a word from the user about a plan')
+
+    def test_a_plan_made_another_way_takes_the_place_of_thurstacks(self):
+        plans = ' '.join(text(PLANS).split())
+        self.assertIn('takes the place of the plan of your playbook', plans)
+        self.assertIn('send exactly `Approve`', plans)
 
     def test_briefs_leave_the_worker_contract_to_thurstack(self):
         for asset in GUIDANCE + ['../README.md', '../AGENTS.md']:

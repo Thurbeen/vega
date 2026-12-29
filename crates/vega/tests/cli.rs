@@ -61,7 +61,7 @@ fn seed_and_unknown_options_are_refused_plainly() {
 fn vega_alone_says_its_commands_and_the_old_ones_say_where_they_went() {
     let (code, out, err) = vega(&[]);
     assert_eq!((code, out.as_str()), (Some(2), ""));
-    assert!(err.contains("Commands: start, serve, setup,"), "{err}");
+    assert!(err.contains("Commands: start, serve, setup, set,"), "{err}");
     let gone: [&[&str]; 5] = [
         &["run"],
         &["open"],
