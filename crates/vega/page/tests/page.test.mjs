@@ -1604,6 +1604,22 @@ test("asking about a decision asks the reader, also after a comment", async (t) 
   assert.equal((await told("ask")).quote, "What about size?");
 });
 
+test("a comment that is being typed when its plan goes away answers no card", async (t) => {
+  const { page, show, acts, settled, told } = await reviewing(t);
+  await select(page, "Jobs wait in a table.");
+  await page.locator(".ask-here").getByRole("button", { name: "Comment" }).click();
+  await page.keyboard.type("Since");
+  show({ plans: [plan("two", [decision("name")])] });
+  await card(page).waitFor();
+  await canAnswer(page);
+  await page.keyboard.type(" a b");
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold" || act.op === "comment"), []);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("a");
+  await told("hold");
+});
+
 test("a reply goes to its thread", async (t) => {
   const answered = thread({ state: "answered", said: [you("Since when?"), worker("Since May.")] });
   const { page, told, settled } = await withPane(t, { threads: [answered] });
