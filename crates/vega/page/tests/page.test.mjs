@@ -1011,6 +1011,46 @@ test("a first screen that ended says so on the page", async (t) => {
   await page.getByText("VEGA does not answer").waitFor();
 });
 
+const login = part("sign-in", "Its sign-in", "missing", "you", { run: "claude auth login" });
+
+test("the sign-in is a button for Claude Code's own, with no field for a code or a password", async (t) => {
+  const { page, told, show } = await vega(t, setup("person", { part: login, signing: "no" }));
+  await page.getByRole("button", { name: "Open Claude Code's sign-in" }).click();
+  await told("signin");
+  show(setup("person", { part: login, signing: "browser" }));
+  await page.getByRole("heading", { name: "Finish in your browser" }).waitFor();
+  assert.equal(await page.locator("#setup input, #setup textarea").count(), 0);
+  await page.getByRole("button", { name: "No browser opened, or it shows a code" }).click();
+  await told("terminal");
+  show(setup("person", { part: login, signing: "terminal" }));
+  await page.getByText("paste the code there, not here").waitFor();
+  await page.getByRole("button", { name: "Start again" }).click();
+  await told("signin", 2);
+});
+
+test("a system command that ran in a terminal leaves the sign-in as it is", async (t) => {
+  const { page, told, show } = await vega(t, setup("person", { part: part("system", "System packages", "missing", "you", { run: "sudo x" }), signing: "no" }));
+  await page.getByRole("button", { name: "Run it in a terminal" }).click();
+  await told("terminal");
+  show(setup("person", { part: login, signing: "no" }));
+  await page.getByRole("button", { name: "Open Claude Code's sign-in" }).waitFor();
+});
+
+test("a system command can be run in a terminal, and a refusal says to copy it", async (t) => {
+  const refuses = () => "no terminal was found. Please copy the command into a terminal of yours.";
+  const { page, told, show, settled } = await vega(t, setup("person", { part: part("system", "System packages", "missing", "you", { run: "sudo apt-get install -y tmux" }) }), { refuses });
+  await page.getByRole("button", { name: "Run it in a terminal" }).click();
+  await told("terminal");
+  await page.getByText("no terminal was found").waitFor();
+  show({ busy: true });
+  await settled();
+  assert.equal(await page.getByText("no terminal was found").isVisible(), true);
+  assert.match(await page.locator("#setup .code").textContent(), /^sudo apt-get install -y tmux/);
+  show(setup("person", { part: login, signing: "no" }));
+  await page.getByRole("button", { name: "Open Claude Code's sign-in" }).waitFor();
+  assert.equal(await page.getByText("no terminal was found").count(), 0);
+});
+
 test("a failure says why and offers to try again", async (t) => {
   const { page, told } = await vega(t, setup("failed", { part: part("agent", "An agent", "missing", "vega"), why: "downloads.claude.ai did not answer" }));
   await page.getByText("downloads.claude.ai did not answer").waitFor();

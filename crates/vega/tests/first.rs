@@ -8,13 +8,14 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use machine::{Machine, write};
+use machine::{Machine, real, write};
 use serde_json::{Value, json};
-use support::{fleet_bin, page, soon};
+use support::{Reply, fleet_bin, page, soon};
 
 struct First<'a> {
     machine: &'a Machine,
@@ -378,4 +379,184 @@ fn a_window_closed_during_an_install_lets_that_part_end_and_starts_no_other() {
     });
     thread::sleep(Duration::from_secs(1));
     assert_eq!(machine.times("thurstack-ran"), 0);
+}
+
+fn texts_under(dir: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).expect("the folder").flatten() {
+        let path = entry.path();
+        if path.is_symlink() {
+            continue;
+        }
+        if path.is_dir() {
+            found.extend(texts_under(&path));
+        } else {
+            let raw = fs::read(&path).expect("the file");
+            found.push((path, String::from_utf8_lossy(&raw).into_owned()));
+        }
+    }
+    found
+}
+
+#[test]
+fn the_button_starts_claudes_own_sign_in_and_nothing_it_prints_is_kept() {
+    let machine = Machine::new();
+    let next = a_running_vega();
+    fleet_that_wakes(&machine, &next);
+    let first = First::on(&machine);
+    first.until("ask");
+    assert_eq!(
+        first.act("signin"),
+        409,
+        "there is nothing to sign in to yet"
+    );
+    first.act("install");
+    assert_eq!(first.until("person")["signing"], "no");
+    assert_eq!(first.act("signin"), 204);
+    soon("Claude's own sign-in", || {
+        (machine.times("login-ran") == 1).then_some(())
+    });
+    let waits = page(&first.url(), "GET", "state", "").expect("it answers");
+    assert!(
+        waits.body.contains("\"signing\":\"browser\""),
+        "{}",
+        waits.body
+    );
+    assert!(!waits.body.contains("MARKED"), "{}", waits.body);
+    write(&machine.home().join("browser-is-done"), "");
+    let opened = first.until("open");
+    assert!(!opened.to_string().contains("MARKED"));
+    let ran = fs::read_to_string(machine.home().join("login-ran")).expect("it ran");
+    assert_eq!(ran, "auth login\n");
+    for (path, text) in texts_under(machine.dir.path()) {
+        let is_the_stand_in = path.ends_with(".local/bin/claude") || path.ends_with("claude.sh");
+        assert!(is_the_stand_in || !text.contains("MARKED"), "{path:?}");
+    }
+}
+
+#[test]
+fn pressing_again_starts_one_new_sign_in_and_the_end_leaves_none_behind() {
+    let machine = Machine::new();
+    let mut first = First::of_a_window(&machine);
+    first.until("ask");
+    first.act("install");
+    first.until("person");
+    for times in 1..=2 {
+        assert_eq!(first.act("signin"), 204);
+        soon("a sign-in", || {
+            (machine.times("login-ran") == times).then_some(())
+        });
+    }
+    let at_work = || {
+        let home = machine
+            .home()
+            .join(".local/bin/claude")
+            .display()
+            .to_string();
+        fs::read_dir("/proc")
+            .expect("the processes")
+            .flatten()
+            .filter_map(|one| fs::read_to_string(one.path().join("cmdline")).ok())
+            .filter(|line| line.contains(&home) && line.contains("login"))
+            .count()
+    };
+    soon("one sign-in alone", || (at_work() == 1).then_some(()));
+    drop(first.child.stdin.take());
+    soon("its end", || {
+        first.child.try_wait().expect("it is followed")
+    });
+    assert_eq!(at_work(), 0);
+}
+
+fn a_terminal(machine: &Machine) {
+    write(
+        &machine.dir.path().join("bin/x-terminal-emulator"),
+        "#!/bin/sh\nshift\necho | \"$@\" >\"$HOME/terminal-said\" 2>&1\n",
+    );
+}
+
+fn terminal(first: &First) -> Reply {
+    page(&first.url(), "POST", "act", r#"{"op":"terminal"}"#).expect("an answer")
+}
+
+#[test]
+fn a_command_for_the_person_runs_in_their_terminal_after_it_is_shown() {
+    let machine = Machine::without(&["tmux"]);
+    a_terminal(&machine);
+    let tmux = real("tmux").display().to_string();
+    let bin = machine.dir.path().join("bin/tmux").display().to_string();
+    write(
+        &machine.dir.path().join("bin/sudo"),
+        &format!("#!/bin/sh\necho \"$*\" >>\"$HOME/sudo-ran\"\nln -sfn {tmux} {bin}\n"),
+    );
+    let first = First::on(&machine);
+    first.until("ask");
+    assert_eq!(first.act("terminal"), 409, "nothing is the person's yet");
+    first.act("install");
+    let waits = first.until("person");
+    let command = waits["part"]["run"].as_str().expect("a command").to_owned();
+    assert_eq!(machine.times("sudo-ran"), 0, "only the person starts it");
+    assert_eq!(terminal(&first).status, 204);
+    let said = fs::read_to_string(machine.home().join("terminal-said")).expect("it ran");
+    assert!(said.starts_with(&format!("$ {command}\n")), "{said}");
+    let ran = fs::read_to_string(machine.home().join("sudo-ran")).expect("sudo ran");
+    assert!(
+        command.contains(ran.lines().next().expect("a line")),
+        "{ran}"
+    );
+    let next = soon("the sign-in", || {
+        let state = first.state();
+        (state["part"]["part"] == "sign-in").then_some(state)
+    });
+    assert_eq!(next["signing"], "no", "the sign-in has not begun");
+}
+
+#[test]
+fn the_sign_in_runs_in_a_terminal_when_it_shows_a_code() {
+    let machine = Machine::new();
+    a_terminal(&machine);
+    let next = a_running_vega();
+    fleet_that_wakes(&machine, &next);
+    let first = First::on(&machine);
+    first.until("ask");
+    first.act("install");
+    first.until("person");
+    write(&machine.home().join("browser-is-done"), "");
+    assert_eq!(terminal(&first).status, 204);
+    assert_eq!(first.until("open")["next"], next);
+    assert_eq!(machine.times("login-ran"), 1);
+}
+
+#[test]
+fn without_a_terminal_the_person_copies_the_command_and_the_browser_goes_on() {
+    let machine = Machine::new();
+    let first = First::on(&machine);
+    first.until("ask");
+    first.act("install");
+    first.until("person");
+    assert_eq!(first.act("signin"), 204);
+    let reply = terminal(&first);
+    assert_eq!(reply.status, 409);
+    assert!(reply.body.contains("copy"), "{}", reply.body);
+    write(
+        &machine.dir.path().join("bin/x-terminal-emulator"),
+        "#!/bin/sh\nexit 1\n",
+    );
+    let reply = terminal(&first);
+    assert_eq!(reply.status, 409, "a terminal that fails is none");
+    assert_eq!(first.state()["signing"], "browser");
+}
+
+#[test]
+fn words_that_are_no_command_never_run_in_a_terminal() {
+    let machine = Machine::without(&["tmux"]);
+    a_terminal(&machine);
+    fs::remove_file(machine.dir.path().join("bin/apt-get")).expect("no package manager");
+    let first = First::on(&machine);
+    first.until("ask");
+    first.act("install");
+    let waits = first.until("person");
+    assert_eq!(waits["part"]["run"], "");
+    assert_eq!(terminal(&first).status, 409);
+    assert!(!machine.home().join("terminal-said").exists());
 }
