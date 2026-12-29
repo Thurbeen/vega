@@ -104,7 +104,7 @@ body[data-mode="quiet"] #conversation { flex: none; }
 #calls[data-behind="0"] + #place { margin-top: 14px; }
 #place button { background: none; border: 0; padding: 2px 8px; font-size: 16px; line-height: 1.4; color: var(--muted); cursor: pointer; }
 #place button:hover { color: var(--text); }
-#sent { flex: none; max-width: 560px; min-height: 20px; margin-top: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+#sent { flex: none; max-width: 560px; min-height: 40px; margin-top: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 #sent .unsent { color: var(--accent); }
 .nothing { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--muted); }
 .nothing svg { width: 44px; height: 44px; opacity: .55; }
