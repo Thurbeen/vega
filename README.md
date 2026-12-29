@@ -28,6 +28,8 @@ VEGA then shows what is missing and installs it, in your home folder, after one
 press. It stops for what only you can do: a system package and the sign-in of
 Claude Code. **The same line updates VEGA**, between two turns: the conversation
 and your own files stay, and VEGA's session starts again.
+If a VEGA already runs in your coding agent's own screen, end the line with
+`sh -s -- --task vega-next` to get this one beside it.
 [docs/agent.md](docs/agent.md#install-and-update) says what the line does. It is a 0.x
 pre-release.
 

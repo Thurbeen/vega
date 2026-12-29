@@ -356,19 +356,21 @@ curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh
 curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh -s -- --task vega-next
 ```
 
-The second form is for a VEGA beside one you have, as the Task `vega-next`.
+The second form names the Task. Use it when a Task `vega` already runs in a coding
+agent's own screen, for a VEGA beside that one.
 
 | `~/.local/bin/vega` | What [`get.sh`](../get.sh) does |
 | --- | --- |
 | is not there | downloads the newest release, checks its checksum, unpacks it into `~/.local/share/vega` (or the name of the Task), links the program and runs `vega start` |
-| is from an older release | puts the newest files in its folder, restarts its Task on the same conversation and runs `vega start` |
-| is from the newest release | runs `vega start` |
-| is from a checkout | stops and says so |
+| is from an older release, or does not run | puts the newest files in its folder, restarts the Tasks that run from that folder on their conversations and runs `vega start` |
+| is from the newest release | runs `vega start`, after any restart that did not work before |
+| was installed another way | stops and says where it is |
 
-An update stops a turn that is at work, so paste the line between two turns. It
-replaces the instructions that came with VEGA and keeps `workspace/CUSTOM.md`,
-`workspace/private` and what you added. Workers keep running. It does not update
-Claude Code, Fleet or the other tools. It never uses `sudo`.
+One program serves every VEGA: a second Task started from it shares its folder, with
+your files in it. An update stops a turn that is at work, so paste the line between
+two turns. It replaces the instructions that came with VEGA and keeps
+`workspace/CUSTOM.md`, `workspace/private` and what you added. Workers keep running.
+It does not update Claude Code, Fleet or the other tools. It never uses `sudo`.
 
 ## Set up a machine
 

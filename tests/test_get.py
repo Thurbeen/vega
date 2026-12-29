@@ -2,6 +2,7 @@
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -16,13 +17,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = """#!/bin/sh
 [ "$1" = version ] && echo "vega {}" && exit
 echo "$*" >>"$HOME/vega-ran"
+cat "$HOME/.config/vega/tasks/vega-next/window-url" 2>/dev/null
 echo "it opens"
 """
 FLEET = """#!/bin/sh
 echo "$*" >>"$HOME/fleet-ran"
 case $1 in
 list) cat "$HOME/tasks.json" ;;
-restart) echo new >"$HOME/.config/vega/tasks/$2/window-url" ;;
+restart)
+	[ ! -f "$HOME/no-restart" ] || exit 1
+	(sleep 1; echo "new $2" >"$HOME/.config/vega/tasks/$2/window-url") >/dev/null 2>&1 &
+	;;
 esac
 """
 FEED = '<feed><entry><link href="https://github.com/Thurbeen/vega/releases/tag/{}"/></entry>' \
@@ -97,33 +102,91 @@ class OneLine(unittest.TestCase):
         self.assertNotIn('Downloading', pasted.stderr)
         self.assertEqual(self.ran(), ['start', 'start'])
 
-    def test_pasted_after_a_release_it_updates_keeps_yours_and_restarts_only_its_own(self):
+    def two_vegas_and_another(self):
         self.paste('--task', 'vega-next')
         folder = self.home / '.local/share/vega-next'
         (folder / 'workspace/CUSTOM.md').write_text('mine')
         (self.home / '.local/bin/fleet').write_text(FLEET)
         (self.home / '.local/bin/fleet').chmod(0o755)
-        for name in ('vega-next', 'other'):
-            address = self.home / f'.config/vega/tasks/{name}/window-url'
-            address.parent.mkdir(parents=True)
-            address.write_text('old')
-        (self.home / '.config/fleet').mkdir()
-        (self.home / '.config/fleet/config.toml').write_text('')
+        address = self.home / '.config/vega/tasks/vega-next/window-url'
+        address.parent.mkdir(parents=True)
+        address.write_text('old\n')
+        harnesses = self.home / '.config/fleet/harnesses'
+        harnesses.mkdir(parents=True)
+        (harnesses.parent / 'config.toml').write_text('')
+        (harnesses / 'second.toml').write_text('name = "second"\nprogram = "vega"\n')
         here = f'file://{folder}/workspace'
-        (self.home / 'tasks.json').write_text(json.dumps({'items': [
-            {'metadata': {'name': 'vega-next'}, 'spec': {'harness': 'vega', 'workspace': [here]}},
-            {'metadata': {'name': 'other'}, 'spec': {'harness': 'vega', 'workspace': ['file:///other']}},
-            {'metadata': {'name': 'vega'}, 'spec': {'harness': 'claude', 'workspace': [here]}}]}))
+        self.tasks([('vega-next', 'vega', here), ('other', 'vega', 'file:///other'), ('vega', 'claude', here)])
+        return folder, here
+
+    def tasks(self, tasks):
+        (self.home / 'tasks.json').write_text(json.dumps([
+            {'metadata': {'name': name}, 'spec': {'harness': harness, 'workspace': [place]}}
+            for name, harness, place in tasks]))
+
+    def restarts(self):
+        ran = (self.home / 'fleet-ran').read_text().splitlines()
+        return [line.split()[1] for line in ran if line.startswith('restart')]
+
+    def test_pasted_after_a_release_it_updates_keeps_yours_and_restarts_only_its_own(self):
+        folder, _ = self.two_vegas_and_another()
         self.release('v0.10.0')
         pasted = self.paste()
         self.assertEqual(pasted.returncode, 0, pasted.stderr)
-        self.assertIn('VEGA 0.2.0 is now 0.10.0', pasted.stderr)
+        self.assertIn('now 0.10.0', pasted.stderr)
         self.assertEqual((folder / 'workspace/CUSTOM.md').read_text(), 'mine')
         self.assertEqual((folder / 'workspace/AGENTS.md').read_text(), 'rules of v0.10.0')
-        restarts = [line for line in (self.home / 'fleet-ran').read_text().splitlines() if 'restart' in line]
-        self.assertEqual(restarts, ['restart vega-next'])
+        self.assertEqual(self.restarts(), ['vega-next'])
         self.assertEqual(self.ran()[-1], 'start --task vega-next')
+        self.assertIn('new vega-next', pasted.stdout, 'it waits for the new VEGA')
         self.assertEqual([p.name for p in folder.parent.iterdir()], ['vega-next'])
+        self.assertFalse((folder / '.restart-due').exists())
+
+    def test_a_vega_on_a_profile_of_yours_is_restarted_too(self):
+        _, here = self.two_vegas_and_another()
+        self.tasks([('vega-next', 'second', here)])
+        self.release('v0.3.0')
+        self.paste()
+        self.assertEqual(self.restarts(), ['vega-next'])
+        self.assertEqual(self.ran()[-1], 'start --task vega-next')
+
+    def test_a_restart_that_failed_is_said_and_tried_again(self):
+        self.two_vegas_and_another()
+        (self.home / 'no-restart').write_text('')
+        self.release('v0.3.0')
+        pasted = self.paste()
+        self.assertNotEqual(pasted.returncode, 0)
+        self.assertIn('did not restart vega-next', pasted.stderr)
+        (self.home / 'no-restart').unlink()
+        self.assertEqual(self.paste().returncode, 0)
+        self.assertEqual(self.restarts(), ['vega-next', 'vega-next'])
+        self.paste()
+        self.assertEqual(len(self.restarts()), 2)
+
+    def test_a_program_that_runs_or_is_broken_is_replaced(self):
+        self.paste()
+        program = self.home / '.local/share/vega/vega'
+        program.unlink()
+        shutil.copy(shutil.which('sleep'), program)
+        with subprocess.Popen([program, '60']) as running:
+            pasted = self.paste()
+            running.kill()
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        self.assertIn('vega-ran', program.read_text())
+
+    def test_a_link_to_nothing_is_no_obstacle(self):
+        (self.home / '.local/bin').mkdir(parents=True)
+        link = self.home / '.local/bin/vega'
+        link.symlink_to(self.home / 'gone/vega')
+        self.assertEqual(self.paste().returncode, 0)
+        link.unlink()
+        self.assertEqual(self.paste().returncode, 0)
+        self.assertEqual(link.resolve(), (self.home / '.local/share/vega/vega').resolve())
+
+    def test_a_name_that_is_none_installs_nothing(self):
+        for args in (['--task', '../mine'], ['--task='], ['--other']):
+            self.assertNotEqual(self.paste(*args).returncode, 0)
+        self.assertEqual(self.left(), [])
 
     def test_an_older_release_never_replaces_a_newer_one(self):
         self.paste()
@@ -136,9 +199,9 @@ class OneLine(unittest.TestCase):
         self.release('v0.3.0')
         pasted = self.paste()
         self.assertNotEqual(pasted.returncode, 0)
-        self.assertIn('not from a release', pasted.stderr)
+        self.assertIn('was not installed by this line', pasted.stderr)
 
-    def test_another_task_gets_a_folder_of_its_own(self):
+    def test_a_first_vega_under_another_name_gets_a_folder_of_that_name(self):
         pasted = self.paste('--task', 'vega-next')
         self.assertEqual(pasted.returncode, 0, pasted.stderr)
         self.assertEqual(self.ran(), ['start --task vega-next'])
@@ -154,8 +217,8 @@ class OneLine(unittest.TestCase):
 
     def test_a_script_cut_off_on_its_way_does_nothing(self):
         script = (ROOT / 'get.sh').read_text()
-        for part in (0.3, 0.6, 0.9):
-            self.paste(script=script[:int(len(script) * part)])
+        for end in (len(script) // 3, len(script) * 2 // 3, script.index(' "$@"\n}'), len(script) - 2):
+            self.paste(script=script[:end])
         self.assertEqual(self.left(), [])
 
     def test_a_folder_that_is_there_without_a_vega_is_left_alone(self):
@@ -171,7 +234,7 @@ class OneLine(unittest.TestCase):
         self.site.joinpath('releases.atom').unlink()
         pasted = self.paste()
         self.assertNotEqual(pasted.returncode, 0)
-        self.assertIn('did not answer', pasted.stderr)
+        self.assertIn('could not be downloaded', pasted.stderr)
         self.assertEqual(self.left(), [])
 
     def test_another_system_is_told_so(self):
