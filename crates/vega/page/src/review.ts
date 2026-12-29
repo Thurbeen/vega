@@ -1,6 +1,7 @@
 import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsBox, ownWordsOf, pickOf, propose, send, timesSettled, type Waiting } from "./cards.ts";
+import type { Call } from "./calls.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, isReview, name, ownWordsBox, ownWordsOf, pickOf, propose, timesSettled } from "./cards.ts";
 import { button, h, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -20,6 +21,7 @@ let shownIn = "";
 export interface Shell extends Desk {
   show(open: Open): void;
   close(): void;
+  send(plan: Plan): void;
   pop(...children: Node[]): void;
 }
 
@@ -85,7 +87,7 @@ function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
   ];
 }
 
-function after(others: Waiting[], shell: Shell): Node | null {
+function after(others: Call[], shell: Shell): Node | null {
   const [first] = others;
   if (!first) return null;
   const list = () =>
@@ -96,11 +98,11 @@ function after(others: Waiting[], shell: Shell): Node | null {
           "div",
           { class: "entry" },
           h("i", { class: "dot waits" }),
-          h("span", {}, h("b", {}, one.who), " ", h("small", {}, one.about)),
+          h("span", {}, h("b", {}, one.from), " ", h("small", {}, one.question)),
           h("span", { class: "end" }, [one.holds > 1 && Number.isFinite(one.holds) && `holds ${one.holds}`, at === 0 && "next"].filter(Boolean).join(" · ")),
         ),
       ),
-      h("small", { class: "dim" }, "Ordered by how many workers each holds up, then as they reached VEGA. They open in the conversation when this plan is sent or closed."),
+      h("small", { class: "dim" }, "In the order of the deck. They are there when this plan is sent or closed."),
     );
   return button(
     "after",
@@ -109,7 +111,7 @@ function after(others: Waiting[], shell: Shell): Node | null {
     h(
       "span",
       { class: "line" },
-      h("span", { class: "text" }, h("b", {}, first.who), ` · ${first.about}`),
+      h("span", { class: "text" }, h("b", {}, first.from), ` · ${first.question}`),
       others.length > 1 && h("u", {}, `and ${others.length - 1} more`),
     ),
   );
@@ -255,14 +257,14 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
-export function drawReview(state: State, open: Open, others: Waiting[], shell: Shell): boolean {
+export function drawReview(state: State, open: Open, others: Call[], shell: Shell): boolean {
   const plan = open.what === "plan" ? state.plans.find((one) => one.key === open.key) : undefined;
   const artifact = artifactOf(state, open, plan);
   if (!plan && !(open.what === "artifact" && artifact)) return false;
   const task = plan?.task ?? artifact?.task ?? "";
   const copy = pageCopy(artifact, plan);
   const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
-  const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id);
+  const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
   const jump = (id: string) => {
     if (!plan) return;
     goTo(plan, id);
@@ -271,7 +273,7 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
 
   const asked = reading(state, plan, artifact, copy, shell);
   drawAsked(artifact, asked, state, state.paneWidth, shell);
-  redraw(part("steps"), [plan, artifact, open, others.map(({ key, about }) => [key, about]), copy?.revision, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
+  redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
     h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : (artifact?.title ?? "")),
     ...(artifact ? revisions(artifact, copy, shell) : []),
     plan && h("span", { class: "group" }, ...steps(plan, shell, jump)),
@@ -282,13 +284,13 @@ export function drawReview(state: State, open: Open, others: Waiting[], shell: S
   ]);
 
   const done = plan && !next(plan) ? plan : undefined;
-  redraw(part("done"), [done, others[0]?.who], () => {
+  redraw(part("done"), [done, others[0]?.from], () => {
     if (!done) return [];
     const total = count(done.items.length, "answer");
-    const press = button("go-send", () => void send(done, shell).then((sent) => sent && shell.close()), done.sending ? "Sending" : `Send ${total}`);
+    const press = button("go-send", () => shell.send(done), done.sending ? "Sending" : `Send ${total}`);
     press.disabled = done.sending || done.changing;
     const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
-    const coming = others[0] ? ` Next for you: ${others[0].who}.` : " Nothing else waits.";
+    const coming = others[0] ? ` Next for you: ${others[0].from}.` : " Nothing else waits.";
     return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
   });
 

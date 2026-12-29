@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
+use std::time::SystemTime;
 
 use serde_json::{Map, Value, json};
 
@@ -57,6 +58,7 @@ enum Asked {
 struct Client {
     adapter: &'static Adapter,
     options: Options,
+    connection: String,
     calls: HashMap<u64, Call>,
     last_call: u64,
     session: String,
@@ -213,11 +215,17 @@ impl Shared {
     }
 }
 
+fn connection() -> String {
+    let since = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
+    format!("{:x}", since.as_nanos())
+}
+
 impl Client {
     fn new(adapter: &'static Adapter, options: Options) -> Self {
         Self {
             adapter,
             options,
+            connection: connection(),
             calls: HashMap::new(),
             last_call: 0,
             session: String::new(),
@@ -230,6 +238,10 @@ impl Client {
             asked: HashMap::new(),
             out: Vec::new(),
         }
+    }
+
+    fn key(&self, id: &Value) -> String {
+        format!("{}-{id}", self.connection)
     }
 
     fn call(&mut self, call: Call, method: &str, params: &Value) {
@@ -494,7 +506,7 @@ impl Client {
     }
 
     fn requested(&mut self, id: &Value, method: &str, params: &Value) -> Vec<Event> {
-        let key = id.to_string();
+        let key = self.key(id);
         match method {
             "session/request_permission" => {
                 let call = params.get("toolCall").unwrap_or(&Value::Null);
@@ -599,11 +611,15 @@ impl Client {
     }
 
     fn withdrawn(&mut self, id: Option<&Value>) -> Vec<Event> {
-        let Some(id) = id.filter(|id| self.asked.remove(&id.to_string()).is_some()) else {
+        let Some(id) = id else {
             return Vec::new();
         };
+        let key = self.key(id);
+        if self.asked.remove(&key).is_none() {
+            return Vec::new();
+        }
         self.refuse(id, CANCELLED, "withdrawn");
-        vec![Event::Withdrawn { id: id.to_string() }]
+        vec![Event::Withdrawn { id: key }]
     }
 
     fn stop(&mut self) -> bool {

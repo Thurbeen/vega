@@ -70,7 +70,7 @@ at, and the next start goes on from there. `vega start` prints the address of th
 same page for a browser, on a machine without the window.
 
 A VEGA whose Task is there is woken without a look at the rest, so an agent that
-is no longer signed in shows in the conversation, not here. Where no service
+is no longer signed in shows in the window as a card, not here. Where no service
 runs Fleet, `vega start` starts `fleet up`, which ends with your computer.
 
 Once VEGA answers, `vega start` says that it runs and which command opens it
@@ -89,18 +89,49 @@ command that removes it, and VEGA then makes a new one. One with a conversation 
 never removed for you.
 
 ```text
-quiet      your conversation, the number of workers, one box to write in
-a question the card sits above the box; you answer it there
-a plan     it fills the window, each decision at its place in the text;
-           the top line says what is left, and one button sends all answers
+the deck          only what needs you, one card on top; else "Nothing needs you."
+a plan            it fills the window, each decision at its place in the text;
+                  the top line says what is left, and one button sends all answers
+the conversation  behind the link beside the message box; "new" when VEGA wrote
 ```
 
-- The question that holds up the most workers comes first: the worker that
-  asked, plus its own workers that have not ended. After that, the one that
-  reached VEGA first; Fleet's declarations carry no time. While
-  your pointer or your typing is on a card, it stays, and what arrives is a line
-  below it.
-  Fleet has no link that says one Task waits for another.
+- A card is a call: a question of a worker, a plan to approve, a permission, a go to
+  merge, or a worker that ended as stuck or failed. The permissions and questions of
+  VEGA's own agent are cards too. VEGA reads all of it from Fleet and from its agent,
+  and keeps no list of its own. A finished result asks nothing, so it is no card.
+- The card names the request a worker serves, from its label
+  `vega.fleet.dev/request`, else the Task. It is a go to merge when the id of the
+  Question starts with `gate-merge`, and a permission when the text says
+  `(permissions)` or `(delete)`.
+- A Question with up to three decisions and no plan is asked on its card, one after
+  the other. The last answer sends them all.
+
+| | Keyboard | Mouse | Touch |
+| --- | --- | --- | --- |
+| Answer | the letter of the choice | the choice | the choice |
+| Your own words | `O`, then Enter | the link, then Enter | the link |
+| Open the plan | Enter | the button | the button |
+| Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
+| Put it at the back | `S` | Later | swipe up |
+| Write to VEGA | `/` | the message box | the message box |
+
+```text
+answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agent
+               │                                │
+               └── Undo: the card is back       └── refused: the card is back, with why
+```
+
+- VEGA holds the answer, not the window: closing the window changes nothing. The next
+  answer sends the one before at once, and so does the end of VEGA. An answer to a
+  worker that Fleet had not taken by then is a card again at the next start, marked as
+  not sent. Words to VEGA about a stuck worker are not kept past its end.
+- A key or a click answers only a question that has been on the card for a moment. When
+  a card goes away while you type in it, letters answer nothing until you press Esc, an
+  arrow, a button or the mouse.
+- The deck starts with what holds up the most workers: the worker that asked, plus its
+  own workers that have not ended. After that, the one that reached VEGA first;
+  Fleet's declarations carry no time. What arrives later goes to the back, so the card
+  you read stays. Fleet has no link that says one Task waits for another.
 - Plans and decisions are read as [decisions.md](decisions.md) describes, so any
   worker, and any tool, can write them.
 - The brief Fleet starts VEGA with goes to the agent and is not shown as a
@@ -244,7 +275,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.

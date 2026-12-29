@@ -1,4 +1,4 @@
-import type { Block, Change, Plan, State } from "./types.ts";
+import type { Block, Change, State } from "./types.ts";
 
 export type Action =
   | { op: "say"; text: string }
@@ -10,6 +10,8 @@ export type Action =
   | { op: "own"; plan: string; version: string; item: string; text: string }
   | { op: "send"; plan: string; version: string; answers: Record<string, string> }
   | { op: "aside"; ended: string }
+  | { op: "hold"; card: string; said: string; actions: Action[] }
+  | { op: "undo"; card: string }
   | { op: "ask"; task: string; artifact: string; revision: number; quote: string; text: string }
   | { op: "read"; task: string; artifact: string; revision: number }
   | { op: "pane"; width: number }
@@ -42,10 +44,6 @@ async function read<T>(route: string): Promise<T | null> {
 
 export async function blocks(route: string): Promise<Block[] | null> {
   return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
-}
-
-export async function planNow(key: string): Promise<Plan | undefined> {
-  return (await read<State>("state"))?.plans.find((plan) => plan.key === key);
 }
 
 export type Reach = "page" | "page-once" | "page-for-task" | "page-never";

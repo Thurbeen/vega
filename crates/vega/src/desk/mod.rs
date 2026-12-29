@@ -1,5 +1,6 @@
 mod agent;
 mod asks;
+mod held;
 mod past;
 mod plans;
 mod raw;
@@ -141,6 +142,14 @@ pub enum Action {
     },
     Aside {
         ended: String,
+    },
+    Hold {
+        card: String,
+        said: String,
+        actions: Vec<Action>,
+    },
+    Undo {
+        card: String,
     },
     Read {
         task: String,
@@ -287,6 +296,7 @@ pub struct Desk {
     pane_width: Option<u16>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
+    deck: held::Deck,
     commands: Vec<core::Command>,
     agent: Option<Box<dyn Agent>>,
     session: String,
@@ -332,6 +342,7 @@ impl Desk {
             comments_on_their_way: BTreeSet::new(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
+            deck: held::Deck::default(),
             commands: Vec::new(),
             agent: None,
             opened: String::new(),
@@ -369,6 +380,7 @@ impl Desk {
     }
 
     pub fn update_at(&mut self, msg: Msg, now: Instant) -> Vec<Effect> {
+        self.send_held_when_due(now);
         match msg {
             Msg::Tick => {
                 self.settle_quiet(now);
@@ -425,6 +437,12 @@ impl Desk {
                 text,
             } => self.own_words((&plan, &version), &item, &text),
             Action::Aside { ended } => self.set_aside(&ended),
+            Action::Hold {
+                card,
+                said,
+                actions,
+            } => self.hold(card, &said, actions, now),
+            Action::Undo { card } => self.take_back(&card),
             Action::Ask {
                 task,
                 artifact,
@@ -476,7 +494,7 @@ impl Desk {
                 plan,
                 version,
                 answers,
-            } => return self.send(plan, &version, &answers, done),
+            } => return self.send(&plan, &version, &answers, done),
         };
         self.out.push(Effect::Reply(done, acted));
     }
@@ -512,6 +530,8 @@ impl Desk {
                 "fleetError": self.fleet_error,
                 "workers": self.workers_view(),
                 "ended": self.ended_view(),
+                "held": self.deck.held_view(),
+                "unsent": self.deck.unsent_view(),
                 "commands": self.commands,
                 "requests": asked,
                 "queued": queued,
@@ -558,6 +578,7 @@ impl Desk {
     }
 
     fn quit(&mut self) {
+        self.send_held();
         self.quitting = true;
         if let Some(agent) = &mut self.agent {
             agent.close();

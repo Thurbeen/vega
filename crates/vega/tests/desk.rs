@@ -1356,3 +1356,291 @@ fn a_thread_whose_message_was_taken_back_is_not_told() {
     assert_eq!(threads.as_array().map(Vec::len), Some(1), "{threads}");
     assert_eq!(threads[0]["id"], "t-2");
 }
+
+const TIME_TO_UNDO: Duration = Duration::from_secs(5);
+
+fn hold(desk: &mut Desk, card: &str, actions: Vec<Action>, now: Instant) -> Answered {
+    let (tx, answers) = mpsc::channel();
+    let action = Action::Hold {
+        card: card.to_owned(),
+        said: format!("yes to {card}"),
+        actions,
+    };
+    let effects = desk.update_at(Msg::Act(action, tx), now);
+    reply_in(&effects, &answers).expect("an answer")
+}
+
+fn allow(id: &str) -> Vec<Action> {
+    let id = id.to_owned();
+    let verdict = Verdict::Once;
+    vec![Action::Decide { id, verdict }]
+}
+
+fn undo(desk: &mut Desk, card: &str) -> Answered {
+    let card = card.to_owned();
+    act(desk, Action::Undo { card })
+}
+
+#[test]
+fn a_held_answer_goes_after_five_seconds_even_while_the_agent_writes() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    desk.update(asks("one", "Bash", "ls"));
+    let now = Instant::now();
+    hold(&mut desk, "one", allow("one"), now).expect("held");
+    let held = desk.view().rest["held"].clone();
+    assert_eq!(held, json!({"card": "one", "said": "yes to one"}));
+    let word = || Msg::Agent(Event::Text("word ".to_owned()));
+    desk.update_at(word(), now + TIME_TO_UNDO - Duration::from_millis(1));
+    assert!(agent.decided.lock().expect("the record").is_empty());
+    desk.update_at(word(), now + TIME_TO_UNDO);
+    assert_eq!(
+        *agent.decided.lock().expect("the record"),
+        [Verdict::Once],
+        "no tick comes while messages arrive"
+    );
+    assert_eq!(desk.view().rest["held"], Value::Null);
+    undo(&mut desk, "one").expect_err("it is sent");
+}
+
+#[test]
+fn an_answer_taken_back_is_never_given() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    desk.update(asks("one", "Bash", "ls"));
+    let now = Instant::now();
+    hold(&mut desk, "one", allow("one"), now).expect("held");
+    undo(&mut desk, "one").expect("taken back");
+    desk.update_at(Msg::Tick, now + TIME_TO_UNDO * 2);
+    assert!(agent.decided.lock().expect("the record").is_empty());
+    assert_eq!(requests(&desk).len(), 1);
+}
+
+#[test]
+fn the_next_answer_and_the_end_of_vega_send_the_one_before() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    desk.update(asks("one", "Bash", "ls"));
+    desk.update(asks("two", "Bash", "pwd"));
+    let now = Instant::now();
+    hold(&mut desk, "one", allow("one"), now).expect("held");
+    hold(&mut desk, "two", allow("two"), now).expect("held");
+    assert_eq!(agent.decided.lock().expect("the record").len(), 1);
+    assert_eq!(desk.view().rest["held"]["card"], "two");
+    desk.update(Msg::Stop);
+    assert_eq!(agent.decided.lock().expect("the record").len(), 2);
+}
+
+#[test]
+fn a_held_answer_that_was_refused_says_why_until_it_is_dismissed() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    desk.update(asks("one", "Bash", "ls"));
+    let now = Instant::now();
+    hold(&mut desk, "one", allow("one"), now).expect("held");
+    agent.breaks();
+    desk.update_at(Msg::Tick, now + TIME_TO_UNDO);
+    let unsent = desk.view().rest["unsent"][0].clone();
+    assert_eq!(
+        (&unsent["card"], &unsent["said"]),
+        (&json!("one"), &json!("yes to one"))
+    );
+    assert_ne!(unsent["why"], "");
+    undo(&mut desk, "one").expect("dismissed");
+    assert_eq!(desk.view().rest["unsent"], json!([]));
+}
+
+#[test]
+fn a_held_answer_completes_a_question_and_fleet_hears_all_of_it_once() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    desk.update(a_plan(1));
+    pick(&mut desk, "queue", "A").expect("offered");
+    let own = Action::Own {
+        plan: "k".to_owned(),
+        version: shown_version(&desk),
+        item: "name".to_owned(),
+        text: "orders".to_owned(),
+    };
+    let now = Instant::now();
+    hold(&mut desk, "k", vec![own], now).expect("held");
+    let sent = |effects: Vec<Effect>| {
+        effects.into_iter().find_map(|effect| match effect {
+            Effect::Send { outgoing, done, .. } => Some((outgoing.text, done)),
+            _ => None,
+        })
+    };
+    let effects = desk.update_at(Msg::Tick, now + TIME_TO_UNDO);
+    let (text, done) = sent(effects).expect("the answers go");
+    assert_eq!(text, "queue: A\nname: orders");
+    desk.update(Msg::Sent {
+        plan: "k".to_owned(),
+        error: Some("fleet is away".to_owned()),
+        done,
+    });
+    let view = desk.view().rest;
+    assert!(
+        view["unsent"][0]["why"]
+            .as_str()
+            .is_some_and(|why| why.contains("fleet is away")),
+        "{view}"
+    );
+    assert_eq!(view["plans"][0]["own"]["name"], "orders");
+}
+
+#[test]
+fn every_answer_that_was_refused_says_why_until_its_own_card_is_dismissed() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    for id in ["one", "two", "three"] {
+        desk.update(asks(id, "Bash", id));
+    }
+    let now = Instant::now();
+    agent.breaks();
+    for id in ["one", "two", "three"] {
+        hold(&mut desk, id, allow(id), now).expect("held");
+    }
+    let cards = |desk: &Desk| {
+        let unsent = desk.view().rest["unsent"].clone();
+        let unsent = unsent.as_array().expect("a list").clone();
+        unsent
+            .iter()
+            .map(|one| one["card"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cards(&desk), ["one", "two"]);
+    undo(&mut desk, "one").expect("dismissed");
+    assert_eq!(cards(&desk), ["two"]);
+}
+
+#[test]
+fn of_two_answers_on_their_way_only_the_one_fleet_refused_comes_back() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    let (Msg::Board(Ok(mut board)), Msg::Board(Ok(other))) = (a_plan(1), a_plan(1)) else {
+        panic!("a board");
+    };
+    board.plans.extend(other.plans);
+    "j".clone_into(&mut board.plans[1].key);
+    desk.update(Msg::Board(Ok(board)));
+    let version = shown_version(&desk);
+    let whole = |plan: &str| Action::Send {
+        plan: plan.to_owned(),
+        version: version.clone(),
+        answers: [("queue", "A"), ("name", "B")]
+            .map(|(item, key)| (item.to_owned(), key.to_owned()))
+            .into(),
+    };
+    for plan in ["k", "j"] {
+        for (item, key) in [("queue", "A"), ("name", "B")] {
+            let pick = Action::Pick {
+                plan: plan.to_owned(),
+                version: version.clone(),
+                item: item.to_owned(),
+                key: key.to_owned(),
+            };
+            act(&mut desk, pick).expect("offered");
+        }
+    }
+    let now = Instant::now();
+    let mut dones = Vec::new();
+    for plan in ["k", "j"] {
+        hold(&mut desk, plan, vec![whole(plan)], now).expect("held");
+        let effects = desk.update_at(Msg::Tick, now + TIME_TO_UNDO);
+        dones.extend(effects.into_iter().filter_map(|effect| match effect {
+            Effect::Send { plan, done, .. } => Some((plan, done)),
+            _ => None,
+        }));
+    }
+    assert_eq!(dones.len(), 2);
+    hold(&mut desk, "k", vec![whole("k")], now).expect_err("it is on its way");
+    for (plan, done) in dones {
+        let error = (plan == "k").then(|| "fleet is away".to_owned());
+        desk.update(Msg::Sent { plan, error, done });
+    }
+    let unsent = desk.view().rest["unsent"].clone();
+    assert_eq!(unsent.as_array().map(Vec::len), Some(1), "{unsent}");
+    assert_eq!(unsent[0]["card"], "k");
+    hold(&mut desk, "k", vec![whole("k")], now).expect("it can be answered again");
+    assert_eq!(desk.view().rest["unsent"], json!([]));
+}
+
+#[test]
+fn a_card_takes_one_answer_though_two_windows_give_one() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    desk.update(asks("one", "Bash", "ls"));
+    let now = Instant::now();
+    hold(&mut desk, "one", allow("one"), now).expect("held");
+    hold(&mut desk, "one", allow("one"), now).expect_err("it has one");
+    assert!(
+        agent.decided.lock().expect("the record").is_empty(),
+        "the first one keeps its time to undo"
+    );
+    undo(&mut desk, "one").expect("taken back");
+    hold(&mut desk, "one", allow("one"), now).expect("held again");
+}
+
+#[test]
+fn vega_is_not_told_of_a_worker_that_moved_on() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let aside = Action::Aside {
+        ended: "gone.1".to_owned(),
+    };
+    let say = Action::Say {
+        text: "Look at it.".to_owned(),
+    };
+    let now = Instant::now();
+    hold(&mut desk, "gone.1", vec![aside, say], now).expect_err("it moved on");
+}
+
+#[test]
+fn an_answer_to_a_question_that_changed_is_not_even_held() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    desk.update(a_plan(1));
+    let stale = |op: fn(String, String) -> Action| vec![op("k".to_owned(), "old".to_owned())];
+    let pick = stale(|plan, version| Action::Pick {
+        plan,
+        version,
+        item: "queue".to_owned(),
+        key: "A".to_owned(),
+    });
+    let now = Instant::now();
+    hold(&mut desk, "k", pick, now).expect_err("another text was shown");
+    hold(&mut desk, "k", vec![Action::Stop {}], now).expect_err("no answer");
+    hold(&mut desk, "k", Vec::new(), now).expect_err("nothing");
+    assert_eq!(desk.view().rest["held"], Value::Null);
+}
+
+#[test]
+fn a_card_names_the_request_and_the_change_of_its_worker() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let change = |url: &str| json!({"kind": "ChangeRequest", "id": url, "url": url});
+    let mut asking = worker(
+        "exporter",
+        json!({"declared": [change("https://example.test/1"), change("javascript:alert(1)")]}),
+    );
+    asking.metadata.labels.insert(
+        "vega.fleet.dev/request".to_owned(),
+        "Faster exports".to_owned(),
+    );
+    let stuck = worker(
+        "docs",
+        json!({"result": {"outcome": "stuck", "generation": 1}}),
+    );
+    desk.update(board(&[asking, stuck], &["exporter"]));
+    let view = desk.view().rest;
+    let plan = &view["plans"][0];
+    assert_eq!(
+        (&plan["request"], &plan["change"]),
+        (&json!("Faster exports"), &json!("https://example.test/1"))
+    );
+    let ended = &view["ended"][0];
+    assert_eq!(
+        (&ended["request"], &ended["change"]),
+        (&json!("docs"), &json!(""))
+    );
+}

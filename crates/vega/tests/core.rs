@@ -99,14 +99,19 @@ fn sent<'a>(heard: &'a [Value], method: &str) -> &'a Value {
     &found.unwrap_or_else(|| panic!("no {method} in {heard:?}"))["params"]
 }
 
+fn asked_id(seen: &[Event]) -> String {
+    match seen.last() {
+        Some(Event::Permission { id, .. }) => id.clone(),
+        _ => panic!("{seen:?}"),
+    }
+}
+
 fn decided(verdict: Verdict, env: &[(&str, &str)]) -> (Vec<Value>, Vec<Event>) {
     let mut talk = talk(env, |_| {});
     assert_eq!(talk.agent.name(), "claude");
     talk.agent.send("hi").expect("the message is sent");
     let mut seen = talk.until(asked);
-    let Some(Event::Permission { id, .. }) = seen.last().cloned() else {
-        panic!("{seen:?}");
-    };
+    let id = asked_id(&seen);
     talk.agent
         .decide(&id, verdict)
         .expect("the decision is sent");
@@ -126,6 +131,7 @@ fn outcome(heard: &[Value]) -> &Value {
 #[test]
 fn a_claude_turn_streams_text_tools_and_a_permission_request() {
     let (heard, seen) = decided(Verdict::Once, &[]);
+    let id = asked_id(&seen[..5]);
     assert_eq!(
         seen,
         [
@@ -141,7 +147,7 @@ fn a_claude_turn_streams_text_tools_and_a_permission_request() {
                 detail: "touch x".to_owned()
             },
             Event::Permission {
-                id: "0".to_owned(),
+                id,
                 tool: "Bash".to_owned(),
                 detail: "touch x".to_owned(),
                 always: None,
@@ -192,14 +198,24 @@ fn a_denial_and_a_lasting_yes_pick_the_agents_own_options() {
 
     let mut talk = talk(&[], |_| {});
     talk.agent.send("hi").expect("sent");
-    talk.until(asked);
+    let id = asked_id(&talk.until(asked));
     assert!(
-        talk.agent.decide("0", Verdict::Always).is_err(),
+        talk.agent.decide(&id, Verdict::Always).is_err(),
         "a lasting yes the agent never offered was sent"
     );
     talk.agent
-        .decide("0", Verdict::Deny)
+        .decide(&id, Verdict::Deny)
         .expect("the request is still open");
+}
+
+#[test]
+fn two_agents_that_number_their_requests_alike_never_share_an_id() {
+    let id = || {
+        let mut talk = talk(&[], |_| {});
+        talk.agent.send("hi").expect("sent");
+        asked_id(&talk.until(asked))
+    };
+    assert_ne!(id(), id(), "an answer to one could reach the other");
 }
 
 #[test]
@@ -262,11 +278,10 @@ fn a_request_claude_withdraws_is_taken_back() {
     let mut talk = talk(&[("VEGA_TEST_WITHDRAWS", "1")], |_| {});
     talk.agent.send("hi").expect("sent");
     let seen = talk.until(done);
-    assert!(
-        seen.contains(&Event::Withdrawn { id: "0".to_owned() }),
-        "{seen:?}"
-    );
-    assert!(talk.agent.decide("0", Verdict::Once).is_err());
+    let at = seen.iter().position(asked).expect("a request");
+    let id = asked_id(&seen[..=at]);
+    assert!(talk.agent.decide(&id, Verdict::Once).is_err());
+    assert!(seen.contains(&Event::Withdrawn { id }), "{seen:?}");
 }
 
 #[test]
@@ -277,9 +292,9 @@ fn an_interrupt_answers_what_is_open_and_the_next_turn_works() {
     talk.agent.interrupt().expect("the interrupt is sent");
     talk.until(done);
     talk.agent.send("again").expect("the next message is sent");
-    talk.until(asked);
+    let id = asked_id(&talk.until(asked));
     talk.agent
-        .decide("0", Verdict::Deny)
+        .decide(&id, Verdict::Deny)
         .expect("the next request is open");
     talk.until(done);
     let heard = talk.end();

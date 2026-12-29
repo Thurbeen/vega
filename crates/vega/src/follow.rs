@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::fleet::{Board, Client, Decl, Task};
+use crate::fleet::{Board, Client, Decl, Task, is_link};
 use crate::markdown;
 use crate::pages::{self, Copy, Server, Store};
 use crate::plan::{self, QItem, Source, State, WHOLE_QUESTION};
@@ -79,11 +79,6 @@ pub fn key(task: &Task, question: &str) -> String {
     sum[..12].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn a_link(url: &str) -> bool {
-    let web = ["https://", "http://"].iter().any(|s| url.starts_with(s));
-    web && clean(url) == url && !url.contains(char::is_whitespace)
-}
-
 fn sendable(id: &str) -> bool {
     !id.starts_with('-') && clean(id) == id
 }
@@ -138,7 +133,7 @@ impl Reader {
             revision: latest.revision,
             summary: clean(&latest.summary),
             questions: latest.questions.clone(),
-            links: links.filter(|url| a_link(url)).collect(),
+            links: links.filter(|url| is_link(url)).collect(),
             copies,
             may_come: match kept {
                 Err(pages::Error::Unsettled) => true,
