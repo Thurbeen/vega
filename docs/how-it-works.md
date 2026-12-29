@@ -29,13 +29,14 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
   default branch. Deleting the Task keeps the branch and
   commits uncommitted work to `refs/fleet/preserved/…`. See
   [task-intake](../workspace/.agents/skills/task-intake/SKILL.md).
-- **Workers run thurstack.** Each brief opens with
+- **Workers run thurstack where it is installed.** Each brief then opens with
   `Use the thurstack skill.` and names a playbook and its first stage, one
   skill, or nothing for the router to pick. thurstack's fleet-worker and
   publish skills carry the rest: draft changes declared to Fleet, marked
   posts, Questions, merges and results. VEGA writes only the request, the
   user's limits and the thurstack settings, such as `merge.flow: ask`, with
   per-repository settings from the git-ignored `workspace/private/thurstack.yaml`.
+  Without thurstack, the brief carries those few rules itself.
 - **Plans come from what you use.** `vega set plans.with` names it once: thurstack,
   a skill of yours, spec files, or nothing. A plain Markdown file is enough.
 - **Schedules and graphs.** Recurring work is a CronTask; its runs are not

@@ -487,7 +487,9 @@ unless you chose one before. A Fleet older than 3.45.0 is yours to update,
 because your workers run on it: setup says so and stops. When an installer did
 only part of its work, setup goes on and says what is left. A missing `gh`
 sign-in, or a Fleet config of yours without the thurstack plugin, is listed with
-its command and does not count as a failure.
+its command and does not count as a failure. Neither do missing thurstack skills
+when jq and Node are there: VEGA works without them, and
+[another way makes the plans](install.md#what-makes-the-plans).
 
 The Task needs the files of a release archive beside `vega`, so unpack the
 archive in a folder of its own and link the program into `~/.local/bin`:

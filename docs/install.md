@@ -6,9 +6,7 @@ into a Fleet v3 store as the Task `vega`, or under the name `--name NAME`
 
 The installer:
 
-1. checks that `fleet` is Fleet v3, that `jq` is on PATH and that the
-   thurstack skills are in `~/.agents/skills` (and in `~/.claude/skills` for
-   Claude Code);
+1. checks that `fleet` is Fleet v3 and that `jq` is on PATH;
 2. runs `fleet init` when there is no Fleet config yet; an existing one is kept;
 3. picks the agent: `--harness NAME`, else the first one `fleet doctor` finds
    on PATH; `--workers NAME` names another for the workers. With
@@ -17,7 +15,8 @@ The installer:
    agent the workers run;
 4. adds `[forge.hosts]` for `github.com` and `gitlab.com` when the config has
    none and `gh` or `glab` is on PATH, so workers can declare their changes;
-5. applies the Task, which works in this checkout's `workspace/`. With a profile
+5. picks [what makes the plans](#what-makes-the-plans) of the workers;
+6. applies the Task, which works in this checkout's `workspace/`. With a profile
    that runs `vega` it also sets `keepAlive`, so Fleet does not pause VEGA for
    idleness.
 
@@ -35,6 +34,37 @@ and this checkout stay. Fleet removes the Task once its session is at rest,
 so finish or exit VEGA's agent in thurbox; until then the installer says what
 Fleet waits for. To change the agent, the workers' harness or the checkout,
 uninstall, then install again.
+
+## What makes the plans
+
+```text
+the workers have thurstack's skills ──▶ thurstack
+they do not                         ──▶ none: the agent plans as it does,
+                                        and the installer proposes a skill
+                                        whose name says plan or spec
+```
+
+The installer says its choice in one line, and never sets a proposal by itself.
+Name another with `--plans`, at any run:
+
+| `--plans` | The plan is made by |
+| --- | --- |
+| `thurstack` | [thurstack](https://github.com/Thurbeen/thurstack)'s playbooks |
+| `skill:NAME` | a skill or command of your agent |
+| `files:GLOB` | the worker, as a file like the ones in your repository, such as `files:specs/*.md` |
+| `plan-mode` | the worker, as in its plan mode |
+| `none` | the worker, as it usually does |
+
+Whatever makes it, a plain Markdown plan is one card in VEGA's window. Except
+with thurstack, the worker then waits for your answer. A small change gets no plan.
+`vega set plans.with` changes the choice later, also for one repository.
+
+To add thurstack, run this, tell your agent `Set up thurstack.`, then run
+`./install.sh --plans thurstack`:
+
+```sh
+npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
+```
 
 ## A second VEGA
 
@@ -69,8 +99,8 @@ and to Claude's own screen.
    ```
 
 2. Have a profile for the workers, here `claude-second`, that runs `claude` with
-   the same folder, and put the thurstack skills in that folder: the installer
-   checks only `~/.claude/skills`.
+   the same folder. The installer and VEGA look for thurstack's skills in that
+   folder, so put them there when these workers run thurstack.
 3. Set up and install a second VEGA. When setup offers to create its Task, answer
    no: the installer creates it with your profile.
 

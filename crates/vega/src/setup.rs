@@ -30,7 +30,7 @@ pub struct Setup<'a> {
 }
 
 enum Outcome {
-    Done,
+    Done(String),
     DoneBut(String),
     Failed(String),
 }
@@ -79,7 +79,7 @@ impl Setup<'_> {
         };
         let found = self.look();
         if found.iter().any(|check| check.gap == gap && check.ok) {
-            return (found, Outcome::Done);
+            return (found, Outcome::Done(String::new()));
         }
         if !found.iter().any(|check| check.gap == gap && check.can_fix) {
             let why = "it changed while VEGA waited, and is now yours to do".to_owned();
@@ -102,10 +102,10 @@ impl Setup<'_> {
         let part = found.iter().find(|check| check.gap == gap);
         let closed = part.is_none_or(|check| check.ok);
         let outcome = match (closed, ran) {
-            (true, Ok(())) => Outcome::Done,
+            (true, Ok(says)) => Outcome::Done(says),
             (true, Err(why)) => Outcome::DoneBut(why),
             (false, Err(why)) => Outcome::Failed(why),
-            (false, Ok(())) => {
+            (false, Ok(_)) => {
                 Outcome::Failed(part.map_or_else(String::new, |check| check.detail.clone()))
             }
         };
@@ -169,9 +169,10 @@ impl Setup<'_> {
             let (now, outcome) = self.fix_in_turn(gap);
             found = now;
             match outcome {
-                Outcome::Done => {
-                    say(json!({"event": "done", "part": gap}), "Done.\n".to_owned())?;
-                }
+                Outcome::Done(says) => say(
+                    json!({"event": "done", "part": gap, "says": says}),
+                    format!("{}\n", format!("Done. {says}").trim_end()),
+                )?,
                 Outcome::DoneBut(why) => say(
                     json!({"event": "done", "part": gap, "but": why}),
                     format!("Done, but not all of it worked: {why}\n"),

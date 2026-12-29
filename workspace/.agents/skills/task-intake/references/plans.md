@@ -11,14 +11,14 @@ fleet get task "$FLEET_TASK" | jq -r '(.metadata.labels // {}) as $l | [$l["vega
 
 | Value | The brief says, before the request |
 | --- | --- |
-| `thurstack` | nothing more: its playbooks plan |
+| `thurstack` | nothing more, since its playbooks plan, where the worker has its skills; else as `none` |
 | `unset` | the same as `thurstack` |
 | `skill:NAME` | `Make the plan with your skill or command NAME, in the file it names.` |
 | `files:GLOB` | `Write the plan as a new file that matches GLOB, in the form of the ones there.` |
 | `plan-mode` | `Plan as you do in plan mode, without entering it: change nothing before the answer.` |
 | `none` | `Plan as you usually do.` |
 
-For every value but the first two, the brief goes on with these lines:
+Unless thurstack plans, the brief goes on with these lines:
 
 ```text
 When the plan is ready, record these two facts on your own Task, with its title and the path of the file you wrote, as `fleet help declare` says, then end your turn:
@@ -35,6 +35,11 @@ This plan takes the place of the plan of your playbook, and the user wants its Q
 
 When the user approves a plan in a message to you, send exactly `Approve` as the
 answer.
+
+When the setting is `none` or `unset`, thurstack is not there and the repository
+keeps its specs in a folder such as `specs/`, or the worker's agent has a skill or
+command whose name says plan or spec, propose `files:specs/*.md` or `skill:NAME`
+once, in one line, and set nothing before a yes.
 
 The user changes the setting with `vega set plans.with VALUE`, for one repository
 with `--repository OWNER/NAME`; `default` clears it. Where there is no `vega`

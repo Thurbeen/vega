@@ -1,6 +1,6 @@
 use crate::fleet::Client;
 
-const LABEL: &str = "vega.fleet.dev/plans-with";
+pub const LABEL: &str = "vega.fleet.dev/plans-with";
 const DEFAULT: &str = "default";
 const VALUES: &str = "thurstack, plan-mode, skill:NAME, files:GLOB, none or default";
 
@@ -11,15 +11,17 @@ fn is_plain(text: &str, marks: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || marks.contains(c))
 }
 
-fn stays_in_the_repository(glob: &str) -> bool {
-    !glob.starts_with('/') && glob.split('/').all(|part| part != "..")
+fn climbs(path: &str) -> bool {
+    path.split('/').any(|part| part == "..")
 }
 
 fn is_known(value: &str) -> bool {
     match value.split_once(':') {
         None => ["thurstack", "plan-mode", "none", DEFAULT].contains(&value),
-        Some(("skill", name)) => is_plain(name, "._:/-"),
-        Some(("files", glob)) => is_plain(glob, "._/*?-") && stays_in_the_repository(glob),
+        Some(("skill", name)) => is_plain(name, "._:/-") && !climbs(name),
+        Some(("files", glob)) => {
+            is_plain(glob, "._/*?-") && !glob.starts_with('/') && !climbs(glob)
+        }
         Some(_) => false,
     }
 }
@@ -55,7 +57,7 @@ pub fn set(
         .map_err(|why| why.to_string())?;
     let maker = match (value.as_str(), repository) {
         (DEFAULT, Some(_)) => "the same as elsewhere",
-        (DEFAULT, None) => "the default, thurstack",
+        (DEFAULT, None) => "the default, thurstack where a worker has its skills",
         (value, _) => value,
     };
     let whose = repository.map_or_else(|| "Plans".to_owned(), |name| format!("Plans for {name}"));

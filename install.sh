@@ -5,7 +5,7 @@ set -eu
 
 usage() {
 	cat <<'EOF'
-Usage: ./install.sh [--config PATH] [--harness NAME] [--workers NAME] [--name NAME]
+Usage: ./install.sh [--config PATH] [--harness NAME] [--workers NAME] [--name NAME] [--plans VALUE]
        ./install.sh --uninstall [--config PATH] [--name NAME]
 
   --config PATH   Fleet config to install into (else FLEET_CONFIG, then
@@ -18,6 +18,9 @@ Usage: ./install.sh [--config PATH] [--harness NAME] [--workers NAME] [--name NA
   --workers NAME  The harness VEGA's workers run (default: as above)
   --name NAME     The Task VEGA runs as (default: vega). Another name
                   installs a second VEGA beside the first, on the same store
+  --plans VALUE   What makes the plans of its workers: thurstack, plan-mode,
+                  skill:NAME, files:GLOB or none (default: thurstack when the
+                  workers have its skills, else none)
   --uninstall     Delete the Task; this checkout and its files stay
 
 To change the agent or the workers' harness, or to go back from VEGA's own
@@ -35,6 +38,7 @@ config=
 harness=
 workers=
 name=vega
+plans=
 uninstall=
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -74,6 +78,15 @@ while [ $# -gt 0 ]; do
 		name=${1#*=}
 		shift
 		;;
+	--plans)
+		[ $# -ge 2 ] || die "--plans needs a value"
+		plans=$2
+		shift 2
+		;;
+	--plans=*)
+		plans=${1#*=}
+		shift
+		;;
 	--uninstall)
 		uninstall=1
 		shift
@@ -96,6 +109,20 @@ case $name in
 '' | *[!abcdefghijklmnopqrstuvwxyz0123456789.-]* | [.-]* | *[.-]) not_a_name ;;
 esac
 [ ${#name} -le 253 ] || not_a_name
+
+not_a_planner() {
+	die "--plans takes thurstack, plan-mode, skill:NAME, files:GLOB inside the repository, or none, not '$plans'"
+}
+case $plans in
+*"
+"*) not_a_planner ;;
+esac
+case /${plans#*:}/ in
+*/../*) not_a_planner ;;
+esac
+[ -z "$plans" ] || printf '%s\n' "$plans" | LC_ALL=C grep -Eqx \
+	'thurstack|plan-mode|none|skill:[A-Za-z0-9._:/-]+|files:[A-Za-z0-9._*?-][A-Za-z0-9._/*?-]*' ||
+	not_a_planner
 
 command -v fleet >/dev/null 2>&1 ||
 	die "fleet is not on PATH: install Fleet v3 first (see README.md)"
@@ -139,16 +166,6 @@ if [ -n "$uninstall" ]; then
 	echo "Its worker Tasks keep running; this checkout stays."
 	exit 0
 fi
-
-need_thurstack() {
-	for skill in thurstack fleet-worker; do
-		[ -f "$1/$skill/SKILL.md" ] ||
-			die "thurstack is not installed in $1: every worker runs it. Run
-  npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
-then tell your agent \"Set up thurstack.\" and run this again"
-	done
-}
-need_thurstack "$HOME/.agents/skills"
 
 if [ "$harness" = vega ]; then
 	[ "$(uname -s)" != Darwin ] ||
@@ -204,7 +221,37 @@ if [ "$harness" = vega ]; then
 		die "$profile is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
 	fi
 fi
-[ "$workers" != claude ] || need_thurstack "$HOME/.claude/skills"
+
+workers_file=$(dirname "$config")/harnesses/$workers.toml
+profile_says() {
+	sed -n "/^[[:space:]]*#/d; s/^/ /; s/.*[{,[:space:]\"']$1[\"']*[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" \
+		"$workers_file" 2>/dev/null | head -n 1
+}
+agent_folder=$(profile_says CLAUDE_CONFIG_DIR)
+if [ -z "$agent_folder" ]; then
+	agent_folder=$HOME/.agents
+	case $workers:$(profile_says program) in
+	claude:* | *:claude | *[/\\]claude | *[/\\]claude.exe) agent_folder=$HOME/.claude ;;
+	esac
+fi
+default_plans=none
+proposed=
+if [ -f "$agent_folder/skills/thurstack/SKILL.md" ] && [ -f "$agent_folder/skills/fleet-worker/SKILL.md" ]; then
+	default_plans=thurstack
+	proposed=thurstack
+else
+	for file in "$agent_folder"/skills/*/SKILL.md "$agent_folder"/commands/*.md; do
+		[ -f "$file" ] || continue
+		planner=${file%/SKILL.md}
+		planner=${planner##*/}
+		planner=${planner%.md}
+		if printf '%s\n' "$planner" | LC_ALL=C grep -Eqx '[A-Za-z0-9._-]+' &&
+			printf '%s\n' "$planner" | LC_ALL=C grep -Eqi '(^|[._-])(plans?|planner|planning|specs?)([._-]|$)'; then
+			proposed=skill:$planner
+			break
+		fi
+	done
+fi
 
 added=
 if ! grep -Eq '^[[:space:]]*(\[forge\.hosts|hosts[[:space:]]*=|forge\.hosts)' "$config"; then
@@ -235,8 +282,8 @@ fi
 
 workspace=$(jq -rn --arg p "$here/workspace" '"file://" + ($p | split("/") | map(@uri) | join("/"))')
 manifest=$(jq -c --arg name "$name" --arg h "$harness" --arg ws "$workspace" --arg cfg "$config" \
-	--arg serves "$serves" --arg workers "$([ "$harness" = "$workers" ] || printf '%s' "$workers")" \
-	'.metadata.name = $name | .metadata.labels["vega.fleet.dev/by"] = $name | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
+	--arg serves "$serves" --arg plans "${plans:-$default_plans}" --arg workers "$([ "$harness" = "$workers" ] || printf '%s' "$workers")" \
+	'.metadata.name = $name | .metadata.labels["vega.fleet.dev/by"] = $name | .metadata.labels["vega.fleet.dev/plans-with"] = $plans | .spec.harness = $h | .spec.workspace = [$ws] | .spec.env = {FLEET_CONFIG: $cfg}
 	| if $workers != "" then .spec.env.VEGA_WORKER_HARNESS = $workers else . end
 	| if $serves != "" then .spec.keepAlive = true else . end' \
 	"$here/tasks/vega.json")
@@ -294,6 +341,13 @@ $differs
 			| if $serves != "" then .spec.keepAlive = true else . end | del(.status)' |
 			fleet --config "$config" apply -f - >/dev/null
 	fi
+	kept_plans=$(printf '%s' "$vega" | jq -r '.metadata.labels["vega.fleet.dev/plans-with"] // ""')
+	if [ -n "$plans" ] || [ -z "$kept_plans" ]; then
+		plans=${plans:-$default_plans}
+		fleet --config "$config" label task "$name" "vega.fleet.dev/plans-with=$plans" >/dev/null
+	else
+		plans=$kept_plans
+	fi
 	echo "VEGA is already installed in $config."
 else
 	add_profile
@@ -303,6 +357,16 @@ else
 	fi
 	echo "Installed VEGA in $config: the Task $name runs $harness in $here/workspace."
 	[ "$harness" = "$workers" ] || echo "Its workers run $workers."
+fi
+plans=${plans:-$default_plans}
+if [ "$plans" = thurstack ] && [ "$default_plans" != thurstack ]; then
+	echo "Plans: thurstack, once its skills are in $agent_folder/skills."
+elif [ "$plans" != none ]; then
+	echo "Plans: $plans."
+elif [ -n "$proposed" ]; then
+	echo "Plans: none, so your agent plans as it does. To use $proposed: fleet --config '$config' label task $name 'vega.fleet.dev/plans-with=$proposed'"
+else
+	echo "Plans: none, so your agent plans as it does."
 fi
 [ -z "$added" ] || echo "Added forge hosts to the config:$added."
 [ -z "$profiled" ] || echo "Added the harness profile $profiled."

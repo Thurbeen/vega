@@ -106,6 +106,46 @@ fn the_list_alone_changes_nothing() {
 }
 
 #[test]
+fn a_person_without_thurstack_has_all_vega_needs() {
+    let machine = Machine::new();
+    write(&machine.home().join("signed-in"), "");
+    machine.setup(&["--yes", "--json"]);
+    for folder in [".agents", ".claude"] {
+        fs::remove_dir_all(machine.home().join(folder).join("skills")).expect("the skills");
+    }
+    let ran = machine.setup(&["--json"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.said);
+    let tools = ran.part("tools");
+    assert_eq!(tools["state"], "missing", "{}", ran.said);
+    assert_eq!(tools["needed"], false);
+    assert!(
+        tools["detail"].to_string().contains("works without"),
+        "{tools}"
+    );
+    assert!(!ran.said.contains("\"plugin\""), "{}", ran.said);
+}
+
+#[test]
+fn setup_says_what_makes_the_plans() {
+    let machine = Machine::new();
+    write(&machine.home().join("signed-in"), "");
+    let ran = machine.setup(&["--yes"]);
+    assert!(ran.said.contains("Plans: thurstack."), "{}", ran.said);
+    let listed = machine.setup(&["--json"]);
+    let vega = listed.part("vega")["detail"].to_string();
+    assert!(vega.contains("Plans: thurstack"), "{vega}");
+
+    let machine = Machine::new();
+    write(&machine.home().join("signed-in"), "");
+    let told = machine.setup(&["--yes", "--json"]);
+    let done = told
+        .events
+        .iter()
+        .rfind(|e| e["part"] == "vega" && e["event"] == "done");
+    assert_eq!(done.expect("VEGA is there")["says"], "Plans: thurstack.");
+}
+
+#[test]
 fn a_thurstack_that_is_there_keeps_its_version() {
     let machine = Machine::new();
     let checkout = machine.home().join(".local/share/thurstack/checkout/.git");

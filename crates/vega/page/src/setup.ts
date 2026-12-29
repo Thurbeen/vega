@@ -113,7 +113,12 @@ function shown(setup: Setup): (Node | string | false)[] {
       press("Try again"),
     ];
   }
-  return [h("h1", {}, "VEGA is starting"), h("p", {}, "VEGA opens here as soon as it runs. Until then, thurbox can show its session with no status.")];
+  const [plans] = setup.plans.split(" To use ");
+  return [
+    h("h1", {}, "VEGA is starting"),
+    h("p", {}, "VEGA opens here as soon as it runs. Until then, thurbox can show its session with no status."),
+    !!plans && h("p", { class: "dim" }, plans),
+  ];
 }
 
 export function drawSetup(setup: Setup): void {
