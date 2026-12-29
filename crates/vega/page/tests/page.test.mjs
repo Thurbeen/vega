@@ -786,7 +786,7 @@ test("a page of a worker is open while it is read, and scrolls to its decision i
 test("a page that asks for the network waits for a word, and what it got can be taken back", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page, held, until } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { asks: ["api.example.com"] });
-  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByRole("button", { name: OPEN }).click();
   const line = page.getByText("This page asks to reach api.example.com");
   await line.waitFor();
   await page.getByRole("button", { name: "Once" }).click();
@@ -808,7 +808,7 @@ test("a page that asks for the network waits for a word, and what it got can be 
 test("a page opens in the browser at the address it has, and keeps it while the browser starts", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page, held, settled } = await vega(t, { plans: [asked], artifacts: [htmlPlan] });
-  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByRole("button", { name: OPEN }).click();
   const link = page.getByRole("link", { name: "Open in your browser" });
   await link.waitFor();
   assert.equal(await link.getAttribute("href"), await page.locator("#page iframe").getAttribute("src"));
@@ -823,7 +823,7 @@ test("a page opens in the browser at the address it has, and keeps it while the 
 test("a page that cannot be opened says so", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { opens: false });
-  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByRole("button", { name: OPEN }).click();
   await page.getByText("VEGA cannot open this page.").waitFor();
 });
 
@@ -899,7 +899,7 @@ test("a click between the end of full screen and the news of it answers nothing"
 test("a vega.json that VEGA cannot read is said above the page, without its words", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { mistake: "Checked by VEGA. ".repeat(500) });
-  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByRole("button", { name: OPEN }).click();
   await page.getByText("VEGA cannot read its vega.json").waitFor();
   assert.equal(await page.getByText("Checked by VEGA").count(), 0);
 });
@@ -1371,7 +1371,7 @@ test("a worker's own page is asked about as a whole", async (t) => {
 test("a page that reopens with a host leaves the pane and its half-typed question alone", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page, until, held } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { asks: ["api.example.com"] });
-  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await page.getByRole("button", { name: OPEN }).click();
   await openPane(page);
   await page.keyboard.type("Who pays?");
   await page.getByRole("button", { name: "Once" }).click();
