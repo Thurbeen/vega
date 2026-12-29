@@ -261,7 +261,7 @@ impl Client {
             "systemPrompt": self.options.system,
             "claudeCode": {"options": {"model": self.options.model, "title": "Quick question", "tools": [],
                 "strictMcpConfig": true, "settingSources": [], "persistSession": false,
-                "thinking": {"type": "disabled"}, "extraArgs": {"safe-mode": null}}}}})
+                "thinking": {"type": "disabled"}, "effort": "low", "extraArgs": {"safe-mode": null}}}}})
     }
 
     fn session_params(&self) -> Value {

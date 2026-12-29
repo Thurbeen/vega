@@ -577,7 +577,7 @@ fn a_document_without_a_question_is_read_from_its_copy() {
 }
 
 fn ask(text: &str) -> Value {
-    json!({"op": "ask", "task": "exporter", "artifact": "plan", "revision": 1, "at": 2,
+    json!({"op": "ask", "task": "exporter", "artifact": "plan", "revision": 1,
         "quote": "Jobs wait in a table.", "text": text})
 }
 
@@ -668,6 +668,7 @@ fn a_quick_question_is_answered_by_a_reader_of_its_own_without_tools() {
     assert_eq!(options["settingSources"], json!([]));
     assert_eq!(options["strictMcpConfig"], true);
     assert_eq!(options["persistSession"], false);
+    assert_eq!(options["effort"], "low");
     assert!(
         options["title"].is_string(),
         "or Claude reads the artifact twice, to name it"
@@ -680,6 +681,58 @@ fn a_quick_question_is_answered_by_a_reader_of_its_own_without_tools() {
         json!([]),
         "VEGA's conversation is not touched"
     );
+}
+
+#[test]
+fn an_answer_is_shown_as_it_is_written() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = with_the_plan(&scene);
+    vega.does(ask("word by word, where do jobs wait?"));
+    let state = vega.until("the words so far", |state| {
+        state["asked"][0]["answer"] == "They wait in a table."
+    });
+    let arriving = &state["asked"][0];
+    assert_eq!(arriving["stage"], "waiting", "{arriving}");
+    assert!(arriving["firstWordMs"].is_u64(), "{arriving}");
+}
+
+fn prompts(scene: &Scene) -> usize {
+    let prompt = |one: &&Value| one["method"] == "session/prompt";
+    heard(scene).iter().filter(prompt).count()
+}
+
+#[test]
+fn a_reader_starts_before_the_first_question_and_is_told_nothing_until_then() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = with_the_plan(&scene);
+    let read = json!({"op": "read", "task": "exporter", "artifact": "plan", "revision": 1});
+    vega.does(read.clone());
+    soon("the reader", || {
+        (heard_by_readers(&scene).len() == 1).then_some(())
+    });
+    vega.does(read);
+    assert_eq!(prompts(&scene), 0);
+    vega.does(ask("where do jobs wait?"));
+    let answer = answered(&vega, 1);
+    assert_eq!(answer["source"]["part"], "artifact", "it has the plan");
+    assert!(answer["firstWordMs"].is_u64(), "{answer}");
+    assert_eq!(heard_by_readers(&scene).len(), 1, "the one that was ready");
+    assert_eq!(prompts(&scene), 1);
+}
+
+#[test]
+fn the_width_of_the_pane_outlives_vega() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["paneWidth"], Value::Null);
+    vega.does(json!({"op": "pane", "width": 420}));
+    vega.until("the width", |state| state["paneWidth"] == 420);
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
+    drop(vega);
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["paneWidth"], 420);
 }
 
 #[test]

@@ -19,7 +19,7 @@ addEventListener("click", () => document.documentElement.requestFullscreen(), { 
 
 const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, fleetError: "",
-  workers: [], ended: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [],
+  workers: [], ended: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], paneWidth: null,
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
 const plan = (key, items, more = {}) => ({
@@ -51,6 +51,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     if (act.op === "pick") change(act.plan, (one) => ({ picks: { ...one.picks, [act.item]: act.key } }));
     if (act.op === "own") change(act.plan, (one) => ({ own: { ...one.own, [act.item]: act.text } }));
     if (act.op === "send") show({ plans: state.plans.filter((one) => one.key !== act.plan) });
+    if (act.op === "pane") show({ paneWidth: act.width });
   };
   const server = createServer(async (request, response) => {
     const asset = ASSETS[request.url];
@@ -486,8 +487,8 @@ const planned = {
 };
 const usage = { read: 13870, cached: 0, written: 605, microDollars: 2377 };
 const exchange = (more = {}) => ({
-  task: "one", artifact: "plan", revision: 2, id: "x1", at: 1, quote: "wait in a table", question: "For how long?",
-  stage: "said", answer: "At most an hour.", source: { part: "artifact", quote: "for at most an hour" }, usage, sent: false, ...more,
+  task: "one", artifact: "plan", revision: 2, id: "x1", quote: "wait in a table", question: "For how long?",
+  stage: "said", answer: "At most an hour.", source: { part: "artifact", quote: "for at most an hour" }, usage, firstWordMs: 1300, sent: false, ...more,
 });
 
 async function reviewing(t, more = {}, how = {}) {
@@ -506,19 +507,61 @@ async function select(page, text) {
   await page.mouse.up();
 }
 
-test("a selection is asked about at its passage, and nothing shows before", async (t) => {
+const ASK = /^Ask\s*\?$/;
+const openPane = (page) => page.getByRole("button", { name: ASK }).click();
+const question = (page) => page.locator("#question");
+const besides = (acts, ...ops) => acts.filter((act) => !ops.includes(act.op));
+
+async function withPane(t, more = {}, how = {}) {
+  const opened = await reviewing(t, more, how);
+  await openPane(opened.page);
+  await question(opened.page).waitFor();
+  return opened;
+}
+
+test("the pane opens from its button and closes with Escape, and only then the plan", async (t) => {
+  const { page, told } = await reviewing(t);
+  assert.equal(await page.locator("#pane:visible, .ask-here:visible").count(), 0);
+  await openPane(page);
+  const { task, artifact, revision } = await told("read");
+  assert.deepEqual({ task, artifact, revision }, { task: "one", artifact: "plan", revision: 2 });
+  assert.equal(await page.evaluate(() => document.activeElement.id), "question");
+  assert.equal(await page.getByText("Jobs wait in a table.").isVisible(), true, "the plan stays beside it");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#pane").isVisible(), false);
+  assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => document.body.dataset.mode), "quiet");
+});
+
+test("the pane is still open at the next plan, and its reader goes on to it", async (t) => {
+  const { page, told } = await withPane(t);
+  await question(page).fill("half a question");
+  await page.locator("#steps .close").click();
+  await told("leave");
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  await question(page).waitFor();
+  await told("read", 2);
+  assert.equal(await question(page).inputValue(), "half a question");
+});
+
+test("a selection is asked about as a quote, and the plan's text is not moved", async (t) => {
   const { page, told, show } = await reviewing(t);
-  assert.equal(await page.locator(".ask:visible, .ask-here:visible").count(), 0);
+  const top = async () => (await page.locator("[data-decision=size]").boundingBox()).y;
+  const before = await top();
   await select(page, "Jobs wait in a table.");
+  await told("read");
   await page.getByRole("button", { name: "Ask", exact: true }).click();
+  assert.match(await page.locator("#passage").innerText(), /wait in a table/);
   await page.keyboard.type("For how long?");
   await page.keyboard.press("Enter");
-  const { at, quote, text, task, artifact, revision } = await told("ask");
-  assert.deepEqual({ at, text, task, artifact, revision }, { at: 1, text: "For how long?", task: "one", artifact: "plan", revision: 2 });
+  const { quote, text, task, artifact, revision } = await told("ask");
+  assert.deepEqual({ text, task, artifact, revision }, { text: "For how long?", task: "one", artifact: "plan", revision: 2 });
   assert.match(quote, /wait in a table/);
   show({ asked: [exchange({ quote })] });
-  await page.getByText("At most an hour.").waitFor();
-  assert.equal(await page.locator("#document > .asked").evaluate((place) => place.previousElementSibling.innerText), "Jobs wait in a table.");
+  await page.locator("#stream").getByText("At most an hour.").waitFor();
+  assert.equal(await page.locator("#passage").innerText(), "");
+  assert.equal(await top(), before);
 });
 
 test("? asks about the whole plan, and is a letter in a box", async (t) => {
@@ -531,61 +574,333 @@ test("? asks about the whole plan, and is a letter in a box", async (t) => {
   await page.keyboard.type("Who pays?");
   await page.keyboard.press("Enter");
   assert.equal((await told("ask")).quote, "");
-  assert.equal(acts.length, 1);
+  assert.equal(besides(acts, "read").length, 1);
 });
 
-test("a question being typed outlives news from VEGA, and Escape closes only it", async (t) => {
-  const { page, show, settled } = await reviewing(t);
-  await page.locator("#document").focus();
+test("an answer grows as it is written, with the time to its first word", async (t) => {
+  const waiting = exchange({ stage: "waiting", answer: "", source: null, firstWordMs: null });
+  const { page, show, until } = await withPane(t, { asked: [waiting] });
+  const said = page.locator("[data-exchange=x1] .answer");
+  await said.getByText("Reading the plan…").waitFor();
+  show({ asked: [{ ...waiting, answer: "At most", firstWordMs: 1300 }] });
+  await said.getByText("At most").waitFor();
+  assert.match(await said.innerText(), /first word 1\.3 s/);
+  assert.equal(await page.locator(".cursor").count(), 1);
+  show({ asked: [exchange()] });
+  await page.getByText("At most an hour.").waitFor();
+  await until("the end of the cursor", async () => (await page.locator(".cursor").count()) === 0);
+});
+
+test("the stream follows its end, and stays where it is read", async (t) => {
+  const many = Array.from({ length: 12 }, (_, n) => exchange({ id: `x${n}`, question: `Question ${n}?` }));
+  const { page, show, settled } = await withPane(t, { asked: many });
+  const fromEnd = () => page.locator("#stream").evaluate((stream) => stream.scrollHeight - stream.scrollTop - stream.clientHeight);
+  assert.ok((await fromEnd()) < 5);
+  show({ asked: [...many, exchange({ id: "x12" })] });
+  await settled();
+  assert.ok((await fromEnd()) < 5);
+  await page.locator("#stream").evaluate((stream) => (stream.scrollTop = 0));
+  show({ asked: [...many, exchange({ id: "x12" }), exchange({ id: "x13" })] });
+  await settled();
+  assert.equal(await page.locator("#stream").evaluate((stream) => stream.scrollTop), 0);
+});
+
+const long = { documents: new Proxy({}, { get: () => [...Array.from({ length: 40 }, (_, n) => said(`Paragraph ${n} of the plan.`)), {
+  kind: "para", spans: [{ kind: "text", text: "It stays " }, { kind: "strong", spans: [{ kind: "text", text: "for at most" }] }, { kind: "text", text: " an hour." }],
+}, said("Jobs wait in a table."), { kind: "decision", id: "size" }] }) };
+const isInView = (page, text) => page.getByText(text).first().evaluate((node) => {
+  const { top, bottom } = node.getBoundingClientRect();
+  const frame = document.getElementById("document").getBoundingClientRect();
+  return top >= frame.top && bottom <= frame.bottom;
+});
+
+test("a quote and a source lead to their place in the plan and light it", async (t) => {
+  const { page, until } = await withPane(t, { asked: [exchange()] }, long);
+  assert.equal(await isInView(page, "Jobs wait in a table."), false);
+  await page.locator("#stream").getByRole("button", { name: "wait in a table", exact: true }).click();
+  await until("the passage", () => isInView(page, "Jobs wait in a table."));
+  assert.equal(await page.locator(".lit").innerText(), "Jobs wait in a table.");
+  await until("the light to go out", async () => (await page.locator(".lit").count()) === 0);
+  await page.getByRole("button", { name: /^From the plan: for at most an hour/ }).click();
+  assert.equal(await page.locator(".lit").innerText(), "It stays for at most an hour.");
+});
+
+test("a passage an earlier revision had says so", async (t) => {
+  const { page } = await withPane(t, { asked: [exchange({ revision: 1, quote: "words that left" })] });
+  assert.match(await page.locator("[data-exchange=x1]").innerText(), /in revision 1/);
+  await page.getByRole("button", { name: "words that left" }).click();
+  await page.getByText("Revision 2 does not show this passage.").waitFor();
+});
+
+test("a smaller window keeps the end of the stream, and Ask beside Close", async (t) => {
+  const many = Array.from({ length: 12 }, (_, n) => exchange({ id: `x${n}` }));
+  const items = [decision("size"), decision("name"), decision("link"), decision("limit"), decision("retry")];
+  const plans = [plan("export-pipeline", items, { artifact: "plan", revision: 2 })];
+  const artifacts = [{ ...written, task: "export-pipeline" }];
+  const asked = many.map((one) => ({ ...one, task: "export-pipeline" }));
+  const { page, until } = await withPane(t, { asked, plans, artifacts });
+  await page.setViewportSize({ width: 560, height: 700 });
+  await until("the end of the stream", () => page.locator("#stream").evaluate((stream) => stream.scrollHeight - stream.scrollTop - stream.clientHeight < 5));
+  const middle = async (name) => page.locator(name).evaluate((node) => (node.getBoundingClientRect().top + node.getBoundingClientRect().bottom) / 2);
+  assert.ok(Math.abs((await middle("#steps .ask-open")) - (await middle("#steps .close"))) < 6);
+});
+
+test("Drop can be pressed, and keeps the keyboard, while words arrive", async (t) => {
+  const waiting = exchange({ stage: "waiting", answer: "At", source: null });
+  const { page, show, settled, told } = await withPane(t, { asked: [waiting] });
+  const drop = page.getByRole("button", { name: "Drop" });
+  await drop.focus();
+  const box = await drop.boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  show({ asked: [{ ...waiting, answer: "At most" }] });
+  await settled();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Drop");
+  await page.mouse.up();
+  assert.equal((await told("drop")).exchange, "x1");
+  show({ asked: [exchange()] });
+  await page.getByText("At most an hour.").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Drop", "once it is whole too");
+});
+
+test("the question of a decision that changed since lights nothing else", async (t) => {
+  const { page, settled } = await withPane(t, { asked: [exchange({ quote: "What about the old wording?" })] });
+  await page.getByRole("button", { name: "What about the old wording?" }).click();
+  await settled();
+  assert.equal(await page.locator(".lit").count(), 0);
+  assert.match(await page.locator("#notice").innerText(), /does not show this passage/);
+});
+
+test("a source from the decisions, and a question about one, lead to that decision", async (t) => {
+  const source = { part: "decisions", quote: "Recommended: A. it is cheap", decision: "size" };
+  const { page, until } = await withPane(t, { asked: [exchange({ quote: "What about size?", source })] });
+  const lit = () => page.locator(".lit [data-decision=size], [data-decision=size].lit").count();
+  await page.getByRole("button", { name: /^From the decisions/ }).click();
+  assert.equal(await lit(), 1);
+  await until("the light to go out", async () => (await page.locator(".lit").count()) === 0);
+  await page.locator("#stream").getByRole("button", { name: "What about size?" }).click();
+  assert.equal(await lit(), 1);
+});
+
+test("a source that holds a link of the Markdown leads to its place", async (t) => {
+  const source = { part: "artifact", quote: "wait in a [table](https://example.test/table)" };
+  const { page } = await withPane(t, { asked: [exchange({ quote: "", source })] });
+  await page.getByRole("button", { name: /^From the plan/ }).click();
+  assert.equal(await page.locator(".lit").innerText(), "Jobs wait in a table.");
+});
+
+test("a click on the edge changes nothing, and the arrow keys do", async (t) => {
+  const { page, settled, acts, told } = await withPane(t);
+  const { x, y } = await page.locator("#edge").boundingBox();
+  await page.mouse.click(x + 1, y + 100);
+  await settled();
+  assert.deepEqual(besides(acts, "read"), []);
+  await page.getByRole("separator", { name: "Width of the pane" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  assert.equal((await told("pane")).width, 400);
+  assert.equal(await page.locator("#edge").getAttribute("aria-valuemax"), String(Math.round((await page.evaluate(() => innerWidth)) * 0.45)));
+  assert.equal(await page.locator("#edge").getAttribute("aria-valuenow"), "400");
+});
+
+test("a passage nobody typed a question about goes with the pane, and with the plan", async (t) => {
+  const { page, told } = await reviewing(t);
+  await select(page, "Jobs wait in a table.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.locator(".ends .close").click();
+  await page.getByRole("button", { name: /Review the plan/ }).click();
+  assert.equal(await page.locator("#passage").innerText(), "", "after the plan was closed");
+  await page.keyboard.press("Escape");
+  await select(page, "Jobs wait in a table.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await openPane(page);
+  assert.equal(await page.locator("#passage").innerText(), "");
+  await page.keyboard.type("What does it all cost?");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("ask")).quote, "");
+});
+
+test("a source from the text leads to the text, though a decision says it too", async (t) => {
+  const source = { part: "artifact", quote: "Jobs wait in a table", decision: "size" };
+  const { page } = await withPane(t, { asked: [exchange({ quote: "", source })] });
+  await page.getByRole("button", { name: /^From the plan/ }).click();
+  assert.equal(await page.locator(".lit").innerText(), "Jobs wait in a table.");
+});
+
+test("a source from a decision written in the plan leads to its card", async (t) => {
+  const source = { part: "artifact", quote: '"recommend": "A", "reason": "it is cheap"', decision: "size" };
+  const { page } = await withPane(t, { asked: [exchange({ quote: "", source })] });
+  await page.getByRole("button", { name: /^From the plan/ }).click();
+  assert.equal(await page.locator(".lit [data-decision=size], [data-decision=size].lit").count(), 1);
+});
+
+test("a button of an exchange keeps the keyboard when the exchange is drawn again", async (t) => {
+  const waiting = exchange({ stage: "waiting", answer: "At", source: null });
+  const { page, show } = await withPane(t, { asked: [waiting] });
+  const focused = () => page.evaluate(() => document.activeElement.textContent);
+  await page.locator("#stream button.quote").focus();
+  show({ asked: [exchange()] });
+  await page.getByText("At most an hour.").waitFor();
+  assert.match(await focused(), /wait in a table/);
+  await page.getByRole("button", { name: "Cost" }).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await focused(), "Cost");
+});
+
+test("a long passage is not cut inside a sign", async (t) => {
+  const long = `${"a".repeat(599)}😀 and more`;
+  const documents = new Proxy({}, { get: () => [...plannedBlocks, said(long)] });
+  const { page, told } = await reviewing(t, {}, { documents });
+  await page.getByText(long).evaluate((block) => getSelection().selectAllChildren(block));
   await page.keyboard.press("?");
+  await page.keyboard.type("Why so long?");
+  await page.keyboard.press("Enter");
+  const { quote } = await told("ask");
+  assert.ok(quote.startsWith("aaa"));
+  assert.equal(quote.isWellFormed(), true);
+});
+
+test("a passage that looks like a Markdown link is found as it is", async (t) => {
+  const code = said("The worker calls handlers[0](event) for each row.");
+  const documents = new Proxy({}, { get: () => [...plannedBlocks, code] });
+  const { page } = await withPane(t, { asked: [exchange({ quote: "calls handlers[0](event) for each" })] }, { documents });
+  await page.getByRole("button", { name: /^calls handlers/ }).click();
+  assert.match(await page.locator(".lit").innerText(), /handlers/);
+});
+
+test("Escape keeps the passage of a question that is still being typed", async (t) => {
+  const { page } = await reviewing(t);
+  await select(page, "Jobs wait in a table.");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await page.keyboard.type("why this?");
+  await page.keyboard.press("Escape");
+  await openPane(page);
+  assert.equal(await question(page).inputValue(), "why this?");
+  assert.match(await page.locator("#passage").innerText(), /wait in a table/);
+});
+
+test("a small window shows the plan or the pane, and a quote leads to the plan", async (t) => {
+  const { page, until } = await reviewing(t, { asked: [exchange()] }, long);
+  await page.setViewportSize({ width: 560, height: 700 });
+  assert.equal(await page.locator("#tabs").isVisible(), false);
+  await openPane(page);
+  const shown = async () => [await page.locator("#document").isVisible(), await page.locator("#pane").isVisible()];
+  assert.deepEqual(await shown(), [false, true]);
+  assert.equal(await page.locator("#tab-pane").innerText(), "Ask · 1");
+  await page.getByRole("button", { name: "wait in a table", exact: true }).click();
+  assert.deepEqual(await shown(), [true, false]);
+  await until("the passage", () => isInView(page, "Jobs wait in a table."));
+  await page.locator("#tab-pane").click();
+  assert.deepEqual(await shown(), [false, true]);
+  await page.locator("#tab-text").click();
+  assert.deepEqual(await shown(), [true, false]);
+  await until("the same place", () => isInView(page, "Jobs wait in a table."));
+});
+
+test("the edge of the pane is dragged within its limits and its width is kept", async (t) => {
+  const { page, told } = await withPane(t);
+  const width = async () => Math.round((await page.locator("#pane").boundingBox()).width);
+  assert.equal(await width(), 380);
+  const drag = async (to) => {
+    const { x, y } = await page.locator("#edge").boundingBox();
+    await page.mouse.move(x + 4, y + 200);
+    await page.mouse.down();
+    await page.mouse.move(to, y + 200, { steps: 3 });
+    await page.mouse.up();
+  };
+  await drag(1180 - 450);
+  assert.equal((await told("pane")).width, 450);
+  assert.equal(await width(), 450);
+  await drag(100);
+  assert.equal((await told("pane", 2)).width, 531);
+  await drag(1170);
+  assert.equal((await told("pane", 3)).width, 320);
+  assert.equal(await width(), 320);
+});
+
+test("a kept width is the width the pane opens with", async (t) => {
+  const { page } = await withPane(t, { paneWidth: 440 });
+  assert.equal(Math.round((await page.locator("#pane").boundingBox()).width), 440);
+});
+
+test("a decision is asked about from its card, and its answer goes back to it", async (t) => {
+  const items = [decision("size"), decision("name")];
+  const slots = [said("Jobs wait in a table."), ...items.map(({ id }) => ({ kind: "decision", id }))];
+  const plans = [plan("one", items, { artifact: "plan", revision: 2 })];
+  const { page, told, show } = await reviewing(t, { plans }, { documents: new Proxy({}, { get: () => slots }) });
+  await page.locator("[data-decision=name]").getByRole("button", { name: "Ask about this decision" }).click();
+  assert.match(await page.locator("#passage").innerText(), /about the decision “Name”/);
+  await page.keyboard.type("Why?");
+  await page.keyboard.press("Enter");
+  const { quote } = await told("ask");
+  assert.equal(quote, "What about name?");
+  show({ asked: [exchange({ quote })] });
+  await page.getByRole("button", { name: "Use as my own words for “Name”" }).click();
+  assert.equal(await page.locator("[data-slot=name] input").inputValue(), "At most an hour.");
+});
+
+test("a question being typed outlives news from VEGA", async (t) => {
+  const { page, show, settled } = await withPane(t);
   await page.keyboard.type("half a ");
-  show({ asked: [exchange({ at: 0 })] });
+  show({ asked: [exchange()] });
   await settled();
   await page.keyboard.type("question");
-  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator("input[name=ask]").count(), 0);
-  assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
+  assert.equal(await question(page).inputValue(), "half a question");
 });
 
 test("a comment goes to the worker only after it was shown, changed and sent", async (t) => {
-  const { page, told, acts, settled } = await reviewing(t, { asked: [exchange({ answer: "At most an hour. ".repeat(20) })] });
-  await page.getByRole("button", { name: "Send as a comment to one" }).click();
+  const { page, told, acts, settled } = await withPane(t, { asked: [exchange({ answer: "At most an hour. ".repeat(20) })] });
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
   const box = page.locator(".comment textarea");
   assert.equal(await box.evaluate((field) => field.scrollHeight <= field.clientHeight), true, "all of it is in sight");
   assert.match(await box.inputValue(), /For how long\?[^]*At most an hour\./);
   await settled();
-  assert.deepEqual(acts, []);
+  assert.deepEqual(besides(acts, "read"), []);
   await box.fill("Is an hour enough?");
   await page.keyboard.press("Enter");
   const { text, exchange: id, quote, revision } = await told("comment");
   assert.deepEqual({ text, id, quote, revision }, { text: "Is an hour enough?", id: "x1", quote: "wait in a table", revision: 2 });
 });
 
-test("a comment Fleet refused is still in its box", async (t) => {
-  const { page, told, settled } = await reviewing(t, { asked: [exchange()] }, { refuses: () => "Fleet is away" });
-  await page.getByRole("button", { name: "Send as a comment to one" }).click();
+test("a comment Fleet refused is still in its box, and Escape closes only the box", async (t) => {
+  const { page, told, settled } = await withPane(t, { asked: [exchange()] }, { refuses: (act) => (act.op === "comment" ? "Fleet is away" : "") });
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
   await page.locator(".comment textarea").fill("mine");
   await page.keyboard.press("Enter");
   await told("comment");
   await settled();
   assert.equal(await page.locator(".comment textarea").inputValue(), "mine");
+  await page.locator(".comment textarea").press("Escape");
+  assert.equal(await page.locator(".comment").count(), 0);
+  assert.equal(await page.locator("#pane").isVisible(), true);
+});
+
+test("a question VEGA refused is still in its box", async (t) => {
+  const { page, told, settled } = await withPane(t, {}, { refuses: (act) => (act.op === "ask" ? "not now" : "") });
+  await page.keyboard.type("Who pays?");
+  await page.keyboard.press("Enter");
+  await told("ask");
+  await settled();
+  assert.equal(await question(page).inputValue(), "Who pays?");
+  assert.equal(await page.locator("#notice").innerText(), "not now");
 });
 
 test("an answer becomes own words that wait for Enter", async (t) => {
-  const { page, told, acts, settled } = await reviewing(t, { asked: [exchange()] });
+  const { page, told, acts, settled } = await withPane(t, { asked: [exchange()] });
   await page.getByRole("button", { name: /Use as my own words/ }).click();
   await settled();
-  assert.deepEqual(acts, []);
+  assert.deepEqual(besides(acts, "read"), []);
   assert.equal(await page.evaluate(() => document.activeElement.value), "At most an hour.");
   await page.keyboard.press("Enter");
   assert.equal((await told("own")).text, "At most an hour.");
 });
 
 test("an answer is told with its source, or as unsure, or as not there", async (t) => {
-  const { page, show } = await reviewing(t, { asked: [exchange()] });
+  const { page, show } = await withPane(t, { asked: [exchange()] });
   const card = page.locator("[data-exchange=x1]");
   await card.getByText("for at most an hour").waitFor();
+  assert.match(await card.innerText(), /only you/);
   assert.doesNotMatch(await card.innerText(), /tokens/);
   await card.getByRole("button", { name: "Cost" }).click();
   assert.match(await card.innerText(), /13,870 tokens read[^]*\$0\.0024/);
@@ -599,48 +914,42 @@ test("an answer is told with its source, or as unsure, or as not there", async (
 
 test("an answer is text, never a page or a link", async (t) => {
   const answer = `<img src=x onerror="document.title='owned'"> [here](https://example.test) <b>bold</b>`;
-  const { page, settled } = await reviewing(t, { asked: [exchange({ answer })] });
+  const { page, settled } = await withPane(t, { asked: [exchange({ answer })] });
   await settled();
-  assert.equal(await page.locator(".ask .answer").innerText(), answer);
-  assert.equal(await page.locator(".ask a, .ask img").count(), 0);
+  assert.equal(await page.locator(".words").innerText(), answer);
+  assert.equal(await page.locator("#stream a, #stream img").count(), 0);
   assert.notEqual(await page.title(), "owned");
 });
 
 test("closing the plan ends its reader", async (t) => {
   const { page, told } = await reviewing(t);
-  await page.locator("#document").focus();
-  await page.keyboard.press("?");
-  await page.keyboard.type("Who pays?");
-  await page.keyboard.press("Enter");
-  await told("ask");
-  await page.locator("input[name=ask]").waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
   const { task, artifact } = await told("leave");
   assert.deepEqual({ task, artifact }, { task: "one", artifact: "plan" });
 });
 
 test("a worker's own page is asked about as a whole", async (t) => {
-  const { page, told, show } = await vega(t, { ...reviews["an HTML plan"][0], reads: true }, { documents: slotsOfFour });
+  const { page, told, show } = await vega(t, reviews["an HTML plan"][0], { documents: slotsOfFour });
   await page.getByRole("button", { name: /Review the plan/ }).click();
-  await page.getByRole("button", { name: "Ask about it" }).click();
+  await openPane(page);
   await page.keyboard.type("Who pays?");
   await page.keyboard.press("Enter");
   assert.equal((await told("ask")).quote, "");
   show({ asked: [exchange({ revision: 1, quote: "" })] });
-  await page.locator("#page").getByText("At most an hour.").waitFor();
+  await page.locator("#stream").getByText("At most an hour.").waitFor();
+  assert.equal(await page.locator("#page iframe").isVisible(), true);
 });
 
-test("a page that reopens with a host keeps its question and one way to ask", async (t) => {
+test("a page that reopens with a host leaves the pane and its half-typed question alone", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page, until, held } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { asks: ["api.example.com"] });
   await page.getByRole("button", { name: /Review the plan/ }).click();
-  await page.getByRole("button", { name: "Ask about it" }).click();
+  await openPane(page);
   await page.keyboard.type("Who pays?");
   await page.getByRole("button", { name: "Once" }).click();
   await until("the page with its host", () => held.join() === "/page-once/one/plan/1");
-  await page.getByRole("button", { name: "Stop" }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Ask about it" }).count(), 1);
-  assert.equal(await page.locator("input[name=ask]").inputValue(), "Who pays?");
+  await page.getByText("It may reach api.example.com.").waitFor();
+  assert.equal(await question(page).inputValue(), "Who pays?");
 });
 
 test("an agent without a reader offers no question", async (t) => {
@@ -648,41 +957,39 @@ test("an agent without a reader offers no question", async (t) => {
   await select(page, "Jobs wait in a table.");
   await page.keyboard.press("?");
   await settled();
-  assert.equal(await page.locator(".ask:visible, .ask-here:visible").count(), 0);
+  assert.equal(await page.locator("#pane:visible, .ask-here:visible").count(), 0);
+  assert.equal(await page.getByRole("button", { name: /Ask/ }).count(), 0);
 });
 
-const askingOf = async (page, words) => {
-  await page.locator("#document").focus();
-  await page.keyboard.press("?");
-  await page.keyboard.type(words);
-};
 const revised = (revision, more = {}) => ({
   plans: [plan("one", [decision("size")], { artifact: "plan", revision, version: `v${revision}`, ...more })],
   artifacts: [{ ...written, revision, copies: [...written.copies, { ...written.copies[0], revision, url: `about:blank#${revision}` }] }],
 });
 
 test("a question being typed outlives a change of the plan, and its reader too", async (t) => {
-  const { page, show, acts, settled } = await reviewing(t);
-  await askingOf(page, "half a ");
+  const { page, show, acts, told, settled } = await withPane(t);
+  await page.keyboard.type("half a ");
   show({ plans: [plan("one", [decision("size"), decision("name")], { artifact: "plan", revision: 2, version: "v2" })] });
   await settled();
   await page.keyboard.type("question ");
+  assert.deepEqual(acts.map((act) => act.op), ["read"]);
   show(revised(3));
   await settled();
   await page.keyboard.type("more");
-  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question more");
-  assert.deepEqual(acts, []);
+  assert.equal(await question(page).inputValue(), "half a question more");
+  assert.equal((await told("read", 2)).revision, 3);
+  assert.equal(acts.length, 2);
 });
 
 test("a comment being written outlives a new revision, and names the one it is about", async (t) => {
-  const { page, show, told, settled } = await reviewing(t, { asked: [exchange()] });
-  await page.getByRole("button", { name: "Send as a comment to one" }).click();
+  const { page, show, told, settled } = await withPane(t, { asked: [exchange()] });
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
   await page.locator(".comment textarea").fill("mine");
   show({ artifacts: [{ ...written, revision: 3 }], plans: revised(3).plans });
   await settled();
   show(revised(3));
   await settled();
-  assert.match(await page.locator("[data-exchange=x1]").innerText(), /revision 2/);
+  assert.match(await page.locator("[data-exchange=x1]").innerText(), /in revision 2/);
   await page.locator(".comment textarea").press("Enter");
   const { text, revision } = await told("comment");
   assert.deepEqual({ text, revision }, { text: "mine", revision: 2 });
@@ -690,7 +997,7 @@ test("a comment being written outlives a new revision, and names the one it is a
 
 test("Enter pressed again while a comment or a question is on its way sends it once", async (t) => {
   const slow = () => new Promise((late) => setTimeout(() => late(""), 400));
-  const { page, acts, settled } = await reviewing(t, { asked: [exchange()] }, { refuses: slow });
+  const { page, acts, settled } = await withPane(t, { asked: [exchange()] }, { refuses: slow });
   const pressTwice = async () => {
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
@@ -698,52 +1005,32 @@ test("Enter pressed again while a comment or a question is on its way sends it o
     await page.keyboard.press("Enter");
     await page.waitForTimeout(500);
   };
-  await page.getByRole("button", { name: "Send as a comment to one" }).click();
+  await page.getByRole("button", { name: "Make it a comment to one" }).click();
   await pressTwice();
-  assert.deepEqual(acts.map((act) => act.op), ["comment"]);
-  await askingOf(page, "why");
+  assert.deepEqual(besides(acts, "read").map((act) => act.op), ["comment"]);
+  await question(page).fill("why");
   await pressTwice();
-  assert.deepEqual(acts.map((act) => act.op), ["comment", "ask"]);
-});
-
-test("closing a plan opened again ends the reader an earlier page asked", async (t) => {
-  const { page, told } = await reviewing(t, { asked: [exchange()] });
-  await page.keyboard.press("Escape");
-  await told("leave");
+  assert.deepEqual(besides(acts, "read").map((act) => act.op), ["comment", "ask"]);
 });
 
 test("an answer joins the own words already typed", async (t) => {
-  const { page, settled } = await reviewing(t, { asked: [exchange()] });
+  const { page, settled } = await withPane(t, { asked: [exchange()] });
   await page.locator("[data-slot=size] input").fill("my long words.");
   await page.getByRole("button", { name: /Use as my own words/ }).click();
   await settled();
   assert.equal(await page.locator("[data-slot=size] input").inputValue(), "my long words. At most an hour.");
 });
 
-test("a question being typed outlives a revision that is shorter", async (t) => {
-  let blocks = [...plannedBlocks, said("The rollout."), said("The last words.")];
-  const documents = new Proxy({}, { get: () => blocks });
-  const { page, show, settled } = await reviewing(t, {}, { documents });
-  await select(page, "The last words.");
-  await page.getByRole("button", { name: "Ask", exact: true }).click();
-  await page.keyboard.type("half a ");
-  blocks = plannedBlocks.slice(0, 2);
-  show(revised(3));
-  await settled();
-  await page.keyboard.type("question");
-  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
-});
-
 test("a question about a worker's own page outlives a new revision", async (t) => {
   const { page, show, settled } = await vega(t, reviews["an HTML plan"][0], { documents: slotsOfFour });
   await page.getByRole("button", { name: /Review the plan/ }).click();
-  await page.getByRole("button", { name: "Ask about it" }).click();
+  await openPane(page);
   await page.keyboard.type("half a ");
   const copies = [...htmlPlan.copies, { ...htmlPlan.copies[0], revision: 2, url: "about:blank#2" }];
   show({ plans: [plan("one", four, { artifact: "plan", revision: 2, version: "v2" })], artifacts: [{ ...htmlPlan, revision: 2, copies }] });
   await settled();
   await page.keyboard.type("question");
-  assert.equal(await page.locator("input[name=ask]").inputValue(), "half a question");
+  assert.equal(await question(page).inputValue(), "half a question");
 });
 
 const part = (name, title, state, by, more = {}) => ({ part: name, title, state, by, detail: `${title} detail`, command: `${title} command`, run: "", needed: true, ...more });

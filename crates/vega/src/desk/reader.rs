@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -61,6 +61,7 @@ pub(super) struct Readers {
     session: Option<Session>,
     sessions: u64,
     comments_on_their_way: BTreeSet<String>,
+    asked_at: BTreeMap<String, Instant>,
 }
 
 #[derive(Serialize)]
@@ -83,13 +84,14 @@ impl Desk {
 
     pub(super) fn asked_view(&self) -> Value {
         let pages = self.readers.pages.iter();
-        let told: Vec<Told<'_>> = pages
+        let mut told: Vec<Told<'_>> = pages
             .flat_map(|(read, page)| {
                 page.asked
                     .iter()
                     .map(move |exchange| Told { read, exchange })
             })
             .collect();
+        told.sort_by_key(|one| one.exchange.asked);
         json!(told)
     }
 
@@ -116,6 +118,9 @@ impl Desk {
                 self.readers.pages.insert(read, page);
             }
         }
+        for one in before.values().flat_map(|page| &page.asked) {
+            self.readers.asked_at.remove(&one.id);
+        }
     }
 
     fn is_answered(&self, shown: &Shown) -> bool {
@@ -136,6 +141,9 @@ impl Desk {
         for (read, page) in &mut self.readers.pages {
             let is_it = read.task == task && read.artifact == artifact;
             if is_it && !page.asked.is_empty() {
+                for one in &page.asked {
+                    self.readers.asked_at.remove(&one.id);
+                }
                 page.asked.clear();
                 let _ = reader::save(&page.file, &page.asked);
             }
@@ -171,36 +179,61 @@ impl Desk {
         })
     }
 
+    fn may_read(&self, read: &Read) -> Result<(), Refusal> {
+        if !self.has_a_reader() {
+            return Err(conflict("quick questions need Claude as the agent"));
+        }
+        if !self.readers.pages.contains_key(read) {
+            return Err(conflict("VEGA has no copy of this revision"));
+        }
+        Ok(())
+    }
+
+    fn open_reader(&mut self, read: &Read, now: Instant) -> Result<(), Refusal> {
+        let current = self.readers.session.as_mut();
+        if let Some(session) = current.filter(|session| session.read == *read) {
+            session.since = now;
+            return Ok(());
+        }
+        let material = self.given(read).map_err(conflict)?;
+        self.end_reader("The reader went on to another document or revision. Ask again.");
+        self.start_reader(read.clone(), material, now)
+            .map_err(conflict)
+    }
+
+    fn is_answering(&self) -> bool {
+        let page = |session: &Session| self.readers.pages.get(&session.read);
+        let page = self.readers.session.as_ref().and_then(page);
+        page.is_some_and(|page| page.asked.iter().any(|one| one.stage == Stage::Waiting))
+    }
+
+    pub(super) fn prepare(&mut self, read: Read, now: Instant) -> Result<(), Refusal> {
+        self.may_read(&read)?;
+        if self.is_answering() {
+            return Ok(());
+        }
+        self.open_reader(&read, now)
+    }
+
     pub(super) fn ask(
         &mut self,
         read: Read,
-        at: usize,
         quote: &str,
         text: &str,
         now: Instant,
     ) -> Result<(), Refusal> {
-        if !self.has_a_reader() {
-            return Err(conflict("quick questions need Claude as the agent"));
-        }
+        self.may_read(&read)?;
         let question = tidy_line(text);
         if question.is_empty() {
             return Err(conflict("the question is empty"));
         }
-        if !self.readers.pages.contains_key(&read) {
-            return Err(conflict("VEGA has no copy of this revision"));
-        }
-        let reads_it = |session: &Session| session.read == read;
-        if !self.readers.session.as_ref().is_some_and(reads_it) {
-            let material = self.given(&read).map_err(conflict)?;
-            self.end_reader("The reader went on to another document or revision. Ask again.");
-            self.start_reader(read.clone(), material, now)
-                .map_err(conflict)?;
-        }
+        self.open_reader(&read, now)?;
         let id = crate::web::random_hex(6).map_err(conflict)?;
+        self.readers.asked_at.insert(id.clone(), now);
         if let Some(page) = self.readers.pages.get_mut(&read) {
             page.asked.push(Exchange {
                 id,
-                at,
+                asked: now_in_micros(),
                 quote: cut(&tidy_line(quote), LONGEST_QUESTION),
                 question: cut(&question, LONGEST_QUESTION),
                 ..Exchange::default()
@@ -256,12 +289,25 @@ impl Desk {
         for one in &mut page.asked {
             if one.stage == Stage::Waiting {
                 one.stage = Stage::Failed;
+                self.readers.asked_at.remove(&one.id);
                 one.answer = cut(&clean(why), 300);
             }
         }
     }
 
+    fn refresh_what_is_given(&mut self) {
+        let unread = |session: &&Session| !session.opened && session.agent.is_some();
+        let read = self.readers.session.as_ref().filter(unread);
+        let Some(material) = read.and_then(|session| self.given(&session.read).ok()) else {
+            return;
+        };
+        if let Some(session) = &mut self.readers.session {
+            session.material = material;
+        }
+    }
+
     fn pump_reader(&mut self, now: Instant) {
+        self.refresh_what_is_given();
         let Some(session) = &mut self.readers.session else {
             return;
         };
@@ -324,7 +370,10 @@ impl Desk {
             return;
         };
         match event {
-            Event::Text(text) => session.said.push_str(&text),
+            Event::Text(text) => {
+                session.said.push_str(&text);
+                self.show_what_arrives(now);
+            }
             Event::Usage(all) => session.spent = all,
             Event::Done { .. } => self.settle_answer(now),
             Event::Permission { id, .. } => {
@@ -347,6 +396,23 @@ impl Desk {
         }
     }
 
+    fn show_what_arrives(&mut self, now: Instant) {
+        let Some(session) = &self.readers.session else {
+            return;
+        };
+        let words = reader::arriving(&session.said);
+        let page = self.readers.pages.get_mut(&session.read);
+        let answered = session.answering.as_ref();
+        let found =
+            page.and_then(|page| page.asked.iter_mut().find(|one| Some(&one.id) == answered));
+        if let Some(exchange) = found {
+            if !words.is_empty() {
+                note_first_word(exchange, &mut self.readers.asked_at, now);
+            }
+            exchange.answer = words;
+        }
+    }
+
     fn settle_answer(&mut self, now: Instant) {
         let Some(session) = &mut self.readers.session else {
             return;
@@ -362,6 +428,7 @@ impl Desk {
                 .iter_mut()
                 .find(|one| Some(&one.id) == answered.as_ref());
             if let Some(exchange) = found {
+                note_first_word(exchange, &mut self.readers.asked_at, now);
                 session.material.settle(exchange, &session.said);
                 exchange.usage = usage;
                 let _ = reader::save(&page.file, &page.asked);
@@ -421,6 +488,7 @@ impl Desk {
     }
 
     fn remove_exchange(&mut self, id: &str) -> Result<(), Refusal> {
+        self.readers.asked_at.remove(id);
         for page in self.readers.pages.values_mut() {
             let before = page.asked.len();
             page.asked.retain(|one| one.id != id);
@@ -491,6 +559,24 @@ impl Desk {
             }
         }
     }
+}
+
+fn note_first_word(
+    exchange: &mut Exchange,
+    asked_at: &mut BTreeMap<String, Instant>,
+    now: Instant,
+) {
+    if let Some(asked) = asked_at.remove(&exchange.id) {
+        let waited = now.saturating_duration_since(asked).as_millis();
+        exchange.first_word_ms = u64::try_from(waited).ok();
+    }
+}
+
+fn now_in_micros() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_micros()).unwrap_or(u64::MAX)
+    })
 }
 
 const CLOSED: &str = "The document was closed before the reader answered. Ask again.";

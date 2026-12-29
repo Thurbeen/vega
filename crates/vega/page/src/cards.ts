@@ -149,7 +149,7 @@ async function settle(plan: Plan, item: Decision, how: { key: string } | { text:
   return !why;
 }
 
-export function decisionCard(plan: Plan, item: Decision, place: string, desk: Desk): HTMLElement {
+export function decisionCard(plan: Plan, item: Decision, place: string, desk: Desk, ask?: () => void): HTMLElement {
   const picked = pickOf(plan, item);
   const said = answerInWords(plan, item);
   const card = h(
@@ -165,6 +165,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
     ownWords(`${plan.key}/${item.id}`, desk, (text) => settle(plan, item, { text }, desk)),
     said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
+    ask && button("link ask-decision", ask, "Ask about this decision"),
   );
   if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
   if (plan.sending || plan.changing) card.querySelectorAll("button").forEach((press) => (press.disabled = true));

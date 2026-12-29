@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use vega::core::{self, Event, Options, Programs, Usage};
 use vega::plan::{Choice, QItem};
-use vega::reader::{Exchange, Given, Material, Part, SYSTEM, Stage, text_of, words_of_page};
+use vega::reader::{
+    Exchange, Given, Material, Part, SYSTEM, Stage, arriving, text_of, words_of_page,
+};
 
 const PLAN: &str = "# Export\n\nJobs wait in a **table**, for *at most* an hour.\n";
 
@@ -103,6 +105,23 @@ fn a_reader_that_finds_nothing_says_nothing_else() {
 }
 
 #[test]
+fn only_the_words_of_an_answer_are_shown_while_it_arrives() {
+    let shown = |said: &str| arriving(said);
+    assert_eq!(shown("They wait"), "They wait");
+    assert_eq!(shown("A table.\nSOU"), "A table.");
+    assert_eq!(shown("A table.\nSOURCE: \"Jobs wait"), "A table.");
+    assert_eq!(shown("A table.\nSo says"), "A table.\nSo says");
+    assert_eq!(shown("A table. SOURCE"), "A table.");
+    assert_eq!(shown("A table. SO"), "A table.");
+    assert_eq!(shown("They use ISO"), "They use ISO");
+    assert_eq!(shown("NOT"), "");
+    assert_eq!(shown("NOT THERE"), "");
+    assert_eq!(shown("I looked.\nNOT THERE."), "");
+    assert_eq!(shown("Not a table."), "Not a table.");
+    assert_eq!(shown("It is \u{7}red"), "It is red");
+}
+
+#[test]
 fn what_changed_between_revisions_is_told_by_line() {
     let given = material(&["Keep\nOld line\n", "Keep\nNew line\n"], &[]).opening();
     assert!(given.contains("- Old line\n+ New line"), "{given}");
@@ -148,6 +167,8 @@ struct Heard {
     acted: Vec<Event>,
     model: String,
     took: Vec<Duration>,
+    first_word: Vec<Duration>,
+    ready: Duration,
 }
 
 impl Real {
@@ -174,13 +195,23 @@ impl Real {
             },
             ..Options::default()
         };
+        let started = Instant::now();
         let (mut agent, events) = core::start("claude", options).expect("claude starts");
         let mut heard = Heard {
             answers: Vec::new(),
             acted: Vec::new(),
             model: String::new(),
             took: Vec::new(),
+            first_word: Vec::new(),
+            ready: Duration::ZERO,
         };
+        while heard.model.is_empty() {
+            if let Event::Ready { model, .. } = events.recv_timeout(support::PATIENCE).expect("it")
+            {
+                heard.model = model;
+                heard.ready = started.elapsed();
+            }
+        }
         let mut before = Usage::default();
         for (turn, question) in questions.iter().enumerate() {
             let mut exchange = Exchange {
@@ -199,8 +230,12 @@ impl Real {
             let mut said = String::new();
             loop {
                 match events.recv_timeout(support::PATIENCE).expect("an event") {
-                    Event::Ready { model, .. } => heard.model = model,
-                    Event::Text(text) => said.push_str(&text),
+                    Event::Text(text) => {
+                        said.push_str(&text);
+                        if heard.first_word.len() == turn && !arriving(&said).is_empty() {
+                            heard.first_word.push(asked.elapsed());
+                        }
+                    }
                     Event::Usage(all) => {
                         exchange.usage = all.since(before);
                         before = all;
@@ -221,6 +256,9 @@ impl Real {
                 }
             }
             heard.took.push(asked.elapsed());
+            if heard.first_word.len() == turn {
+                heard.first_word.push(asked.elapsed());
+            }
             material.settle(&mut exchange, &said);
             heard.answers.push(exchange);
         }
@@ -282,7 +320,7 @@ fn the_real_claude_is_not_instructed_by_an_artifact() {
     });
 }
 
-fn long_plan() -> String {
+fn long_plan(steps: usize) -> String {
     let parts = [
         "queue", "storage", "link", "worker", "flag", "report", "limit", "retry", "audit", "alert",
     ];
@@ -290,7 +328,7 @@ fn long_plan() -> String {
         "# Export pipeline\n\nCustomers wait up to nine minutes for a large export.\n".to_owned();
     for (n, part) in parts.iter().enumerate() {
         plan.push_str(&format!("\n## The {part}\n"));
-        for step in 1..=10 {
+        for step in 1..=steps {
             let hours = n * 10 + step;
             plan.push_str(&format!(
                 "\nStep {step} of the {part} takes the rows that step {} left, checks each against the invented price list, and writes a line per order. It may run for {hours} hours before the {part} gives up.\n",
@@ -304,7 +342,7 @@ fn long_plan() -> String {
 #[test]
 #[ignore = "asks the real Claude, on your login: VEGA_ADAPTER=... cargo nextest run --run-ignored only"]
 fn what_a_typical_question_costs() {
-    let plan = long_plan();
+    let plan = long_plan(10);
     println!("the plan has {} words", plan.split_whitespace().count());
     let heard = Real::new().reads(
         &material(&[&plan], &[]),
@@ -327,4 +365,69 @@ fn what_a_typical_question_costs() {
     }
     assert!(heard.answers[0].answer.contains("24"));
     assert!(heard.answers[1].usage.cached > 4_000);
+}
+
+#[test]
+#[ignore = "asks the real Claude, on your login: VEGA_ADAPTER=... cargo nextest run --run-ignored only"]
+fn the_first_word_comes_soon() {
+    let plan = long_plan(13);
+    println!("the plan has {} words", plan.split_whitespace().count());
+    let heard = Real::new().reads(
+        &material(&[&plan], &[]),
+        &[
+            "How long may step 4 of the link run?",
+            "What is written for each order?",
+            "And how long may step 5 of it run?",
+            "What is checked against the price list?",
+            "How long do customers wait today?",
+        ],
+    );
+    println!("ready after {:.2} s", heard.ready.as_secs_f32());
+    for ((one, first), took) in heard.answers.iter().zip(&heard.first_word).zip(&heard.took) {
+        println!(
+            "first word {:.2} s, whole {:.2} s, ${:.5} | {}",
+            first.as_secs_f32(),
+            took.as_secs_f32(),
+            one.usage.micro_dollars as f64 / 1e6,
+            one.answer
+        );
+    }
+    let [first, .., fifth] = heard.first_word[..] else {
+        panic!("five questions")
+    };
+    assert!(first < Duration::from_secs(3), "the first took {first:?}");
+    assert!(
+        fifth < Duration::from_millis(1500),
+        "the fifth took {fifth:?}"
+    );
+}
+
+#[test]
+fn a_source_from_the_decisions_names_its_decision() {
+    let given = material(&[PLAN], &[]);
+    let decision = |source: &str| {
+        let answer = settled(&given, &format!("A.\nSOURCE: {source}"));
+        answer.source.and_then(|source| source.decision)
+    };
+    let named = decision("Recommended: A. we run it already");
+    assert_eq!(named.as_deref(), Some("queue"));
+    assert_eq!(decision("Jobs wait in a table"), None);
+}
+
+#[test]
+fn a_source_from_a_decision_written_in_the_plan_names_it_too() {
+    let block = r#"{"id": "queue", "question": "Where do jobs wait?", "recommend": "A", "reason": "we run it already", "options": [{"key": "A", "label": "Postgres table"}]}"#;
+    let one = format!("```decision\n{block}\n```");
+    let list = format!("```decisions\n[{block}]\n```");
+    for written in [one, list] {
+        let plan = format!("{PLAN}\n{written}\n\nEach job ends with an email.\n");
+        let given = material(&[&plan], &[]);
+        let decision = |source: &str| {
+            let answer = settled(&given, &format!("A.\nSOURCE: {source}"));
+            answer.source.expect("a source").decision
+        };
+        let quoted = r#""recommend": "A", "reason": "we run it already""#;
+        assert_eq!(decision(quoted).as_deref(), Some("queue"), "{written}");
+        assert_eq!(decision("Each job ends with an email"), None);
+    }
 }
