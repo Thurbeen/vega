@@ -109,7 +109,7 @@ What VEGA's agent reads and does stays out of the window:
 
 - A request is finished when each worker with its label has a result for the last
   thing it was asked. Then it is `done`, `nothing to do`, `stuck` or `failed`.
-- When a worker failed and a later one took the request over, only the later one counts.
+- A worker that failed no longer counts once another one for the same request started after it.
 - `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to
@@ -552,7 +552,8 @@ goes after 10 s.
 
 Fleet always types a brief, and a command such as `/compact`, into the
 terminal. `vega serve` reads its terminal for that: a line typed there
-counts as Fleet's, so its answer goes to Earlier, and `ctrl+c` ends VEGA.
+counts as Fleet's, so its answer goes to Earlier. After a restart, only briefs and
+commands still count as Fleet's. `ctrl+c` ends VEGA.
 
 Coming from a release with the terminal screen, take the new
 `crates/vega/harness/vega.toml` first, since the program is now started with

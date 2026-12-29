@@ -119,10 +119,10 @@ body[data-mode="review"] #to-earlier { display: none; }
 #strip q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 #strip span { flex: none; }
 #strip .link { align-self: flex-end; font-size: 12px; }
-#answer { display: flex; flex-direction: column; gap: 6px; }
-#answer > div { display: flex; gap: 14px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; }
+#answer { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; }
+#answer > div { flex: none; display: flex; gap: 14px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; }
 #answer .link { flex: none; font-size: 12px; line-height: 1.8; }
-.said { flex: 1; min-width: 0; max-height: 34vh; overflow-y: auto; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; zoom: var(--text-scale); }
+.said { flex: 1; min-width: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; zoom: var(--text-scale); }
 .said.error { color: var(--accent); }
 .said p { margin: 0 0 8px; white-space: pre-wrap; } .said > :last-child, .said li > :last-child { margin-bottom: 0; }
 .said h2, .said h3, .said h4 { font-size: 14px; margin: 10px 0 4px; }

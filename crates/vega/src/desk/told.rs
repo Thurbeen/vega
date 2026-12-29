@@ -128,8 +128,11 @@ impl Desk {
         self.told.shown.retain(|one| one.entry.who == Who::Report);
     }
 
-    pub(super) fn drop_errors(&mut self) {
-        self.told.shown.retain(|one| one.entry.who != Who::Error);
+    pub(super) fn drop_the_last_error(&mut self) {
+        let shown = &mut self.told.shown;
+        if let Some(at) = shown.iter().rposition(|one| one.entry.who == Who::Error) {
+            shown.remove(at);
+        }
     }
 
     pub(super) fn dismiss(&mut self, id: u64) -> Result<(), Refusal> {

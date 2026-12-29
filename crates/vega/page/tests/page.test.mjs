@@ -61,7 +61,6 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
       state.held?.actions.forEach(perform);
       show({ held: { card: act.card, said: act.said, actions: act.actions }, unsent: [] });
     }
-    
     if (act.op === "undo") show({ held: null, unsent: [] });
     if (act.op === "decide" || act.op === "answer") show({ requests: state.requests.filter((one) => one.id !== act.id) });
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
@@ -756,9 +755,21 @@ test("each unread line has its own Dismiss, and Escape takes the newest", async 
   const { page, acts, settled } = await vega(t, { answers: [{ id: 3, ...word("Limit: Login loop, no check ran.", "report") }, { id: 7, ...word("Two.") }] });
   await page.keyboard.press("Escape");
   await settled();
-  await page.locator("#answer > div").first().getByRole("button", { name: "Dismiss" }).click();
+  await page.locator("#answer > div").last().getByRole("button", { name: "Dismiss" }).click();
   await settled();
   assert.deepEqual(acts.filter(({ op }) => op === "dismiss").map(({ answer }) => answer), [7, 3]);
+});
+
+test("a night of unread lines leaves the card and the input on the screen", async (t) => {
+  const answers = Array.from({ length: 30 }, (_, id) => ({ id, ...word(`Limit: Request ${id}, no check ran on the merged head.`, "report") }));
+  const { page } = await vega(t, { answers, plans: three });
+  for (const size of [{ width: 1180, height: 720 }, { width: 400, height: 700 }]) {
+    await page.setViewportSize(size);
+    const input = await page.locator("#box").boundingBox();
+    assert.ok(input.y + input.height <= size.height, `the input ends at ${input.y + input.height}`);
+    assert.ok((await page.locator("#deck").boundingBox()).height > 200);
+  }
+  assert.match(await page.locator("#answer > div").first().innerText(), /Request 29,/);
 });
 
 test("Escape does not stop a turn of Fleet while an order waits behind it", async (t) => {

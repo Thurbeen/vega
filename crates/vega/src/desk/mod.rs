@@ -96,7 +96,7 @@ impl Entry {
 
     fn draw(&mut self) {
         if self.is_words() {
-            self.blocks = markdown::parse(&self.text.replace('\n', "  \n")).blocks;
+            self.blocks = markdown::parse_message(&self.text).blocks;
         }
     }
 

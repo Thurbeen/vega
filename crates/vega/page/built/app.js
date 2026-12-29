@@ -2280,7 +2280,7 @@ A quick reader answered from the ${kind}: `;
     redraw(
       part("answer"),
       shown3,
-      () => shown3.map(({ id, who, text, blocks: blocks2 }) => {
+      () => shown3.toReversed().map(({ id, who, text, blocks: blocks2 }) => {
         const words2 = blocks2?.length ? draw(blocks2, {}) : [h("p", {}, text)];
         return h("div", {}, h("div", { class: `said ${who}` }, ...words2), button("link", () => dismiss(id), "Dismiss"));
       })

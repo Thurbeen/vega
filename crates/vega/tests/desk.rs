@@ -1981,3 +1981,47 @@ fn a_request_that_a_later_worker_finished_is_done() {
         assert_eq!(desk.view().rest["finished"][0]["ended"], ended);
     }
 }
+
+#[test]
+fn unread_words_survive_an_agent_that_stops() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let relayed = arrival(&desk, "docs concluded");
+    desk.update(relayed);
+    desk.update(told("Limit: Docs, the page is down."));
+    let why = "killed".to_owned();
+    desk.update(Msg::Agent(Event::Closed { why }));
+    assert_eq!(answers(&desk)[0], "Limit: Docs, the page is down.");
+    act(&mut desk, Action::Start {}).expect("started");
+    assert_eq!(answers(&desk), ["Limit: Docs, the page is down."]);
+}
+
+#[test]
+fn lines_of_code_in_an_answer_stay_as_they_are() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "?");
+    desk.update(told("One\nTwo\n\n```sh\nls\npwd\n```"));
+    desk.update(done());
+    let blocks = desk.view().rest["answers"][0]["blocks"].clone();
+    assert_eq!(blocks[0]["spans"][1]["kind"], "break", "{blocks}");
+    assert!(blocks[1].to_string().contains("ls\\npwd"), "{blocks}");
+}
+
+#[test]
+fn a_new_conversation_opens_with_your_words_and_a_command_of_fleet_is_none_of_them() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let past = ["What runs?", "/compact"].map(|text| Past::Typed(text.to_owned()));
+    desk.update(Msg::Agent(Event::Past(past.to_vec())));
+    assert_eq!(window(&desk), [(Who::You, "What runs?".to_owned())]);
+}
+
+#[test]
+fn an_order_that_cannot_be_sent_says_why() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    agent.breaks();
+    say(&mut desk, "Fix it");
+    assert_eq!(desk.view().rest["answers"][0]["who"], "error");
+}

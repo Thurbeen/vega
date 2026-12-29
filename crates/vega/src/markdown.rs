@@ -149,6 +149,7 @@ struct Reader<'a> {
     decisions: Vec<QItem>,
     taken: BTreeSet<String>,
     plan: bool,
+    keeps_lines: bool,
 }
 
 impl Reader<'_> {
@@ -170,6 +171,7 @@ impl Reader<'_> {
                 Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
                     into.text(&text);
                 }
+                Event::SoftBreak if self.keeps_lines => into.spans.push(Span::Break),
                 Event::SoftBreak => into.text(" "),
                 Event::HardBreak => into.spans.push(Span::Break),
                 Event::Rule => into.block(Block::Rule),
@@ -289,7 +291,7 @@ fn flow_nodes(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn read(markdown: &str, plan: bool) -> (Gathered, Reader<'_>) {
+fn read(markdown: &str, plan: bool, keeps_lines: bool) -> (Gathered, Reader<'_>) {
     let mut reader = Reader {
         events: Parser::new_ext(
             markdown,
@@ -299,6 +301,7 @@ fn read(markdown: &str, plan: bool) -> (Gathered, Reader<'_>) {
         decisions: Vec::new(),
         taken: BTreeSet::new(),
         plan,
+        keeps_lines,
     };
     let gathered = reader.gather(0);
     (gathered, reader)
@@ -312,13 +315,17 @@ fn document((gathered, reader): (Gathered, Reader<'_>)) -> Document {
 }
 
 pub fn parse(markdown: &str) -> Document {
-    document(read(markdown, false))
+    document(read(markdown, false, false))
+}
+
+pub fn parse_message(markdown: &str) -> Document {
+    document(read(markdown, false, true))
 }
 
 pub fn parse_plan(markdown: &str) -> Document {
-    document(read(markdown, true))
+    document(read(markdown, true, false))
 }
 
 pub fn pictures(markdown: &str) -> Vec<String> {
-    read(markdown, false).1.pictures
+    read(markdown, false, false).1.pictures
 }

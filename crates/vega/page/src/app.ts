@@ -197,7 +197,7 @@ function drawStrip(now: State): void {
 
 function drawAnswers({ answers: shown }: State): void {
   redraw(part("answer"), shown, () =>
-    shown.map(({ id, who, text, blocks }) => {
+    shown.toReversed().map(({ id, who, text, blocks }) => {
       const words = blocks?.length ? drawBlocks(blocks, {}) : [h("p", {}, text)];
       return h("div", {}, h("div", { class: `said ${who}` }, ...words), button("link", () => dismiss(id), "Dismiss"));
     }),

@@ -6,17 +6,17 @@ use crate::text::{clean, clean_lines, clean_typed};
 
 const INTERRUPTED: &str = "[Request interrupted by user";
 const NOTHING_SAID: &str = "No response requested.";
+const A_BRIEF: &str = "You are VEGA";
 const FLEET_MESSAGE: &str = "<fleet-message ";
 
-pub(super) fn entries(past: Vec<Past>, opens_with_a_brief: bool) -> Vec<Entry> {
-    let mut is_brief = opens_with_a_brief;
+pub(super) fn entries(past: Vec<Past>, is_a_task: bool) -> Vec<Entry> {
     let mut log: Vec<Entry> = Vec::new();
     let mut is_yours = false;
     for one in past {
         let (who, text) = match one {
             Past::Typed(text) => {
                 let (mut who, text) = typed(&text);
-                if std::mem::take(&mut is_brief) && who == Who::You {
+                if is_a_task && who == Who::You && is_typed_by_fleet(&text) {
                     who = Who::Fleet;
                 }
                 if who != Who::Note {
@@ -66,6 +66,10 @@ fn keep_the_last_words(log: &mut [Entry], is_yours: bool) {
     if let Some(entry) = last {
         entry.who = if is_yours { Who::Vega } else { Who::Report };
     }
+}
+
+fn is_typed_by_fleet(text: &str) -> bool {
+    text.starts_with('/') || text.starts_with(A_BRIEF)
 }
 
 fn typed(text: &str) -> (Who, String) {
