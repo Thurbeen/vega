@@ -1076,6 +1076,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     fleet: "Fleet, which runs the workers",
     tools: "Tools for the workers",
     store: "Fleet's store",
+    service: "Fleet's service, to find your programs",
     adapter: "The link from VEGA to Claude Code",
     forge: "gh, to open pull requests",
     vega: "VEGA itself, a Task in Fleet"
@@ -1132,7 +1133,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     const now2 = doing?.part === one.part;
     const state2 = now2 ? "installing" : one.state === "ok" ? "ready" : "";
     const dot = now2 ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
-    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name2(one)), step === "ask" && !said && h("small", {}, one.part === "vega" ? one.detail : one.command)), h("small", {}, state2));
+    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name2(one)), step === "ask" && !said && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state2));
   }
   function shown(setup) {
     const { step, part: named, why } = setup;
@@ -1150,7 +1151,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
     }
     if (step === "person" && named) {
       const command = named.run ? code(named.run) : h("p", {}, named.command);
-      const opens = named.part === "system" && !!named.run;
+      const opens = ["system", "vega"].includes(named.part) && !!named.run;
       if (named.run === "claude auth login") return signIn(setup.signing, command);
       return [
         h("h1", {}, name2(named)),
@@ -1168,7 +1169,7 @@ A quick reader answered from the ${reading2.kind}: ${exchange.answer}`;
         press("Try again")
       ];
     }
-    return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs.")];
+    return [h("h1", {}, "VEGA is starting"), h("p", {}, "The conversation opens here as soon as VEGA runs. Until then, thurbox can show its session with no status.")];
   }
   function drawSetup(setup) {
     document.body.dataset.mode = "setup";

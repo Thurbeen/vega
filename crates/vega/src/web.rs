@@ -15,6 +15,7 @@ pub(crate) use http::{Exchange, POLICY, Request, Rules};
 pub(crate) use window::hold_open;
 pub use window::{
     Act, Hub, Refusal, Window, address_that_answers, is_first_screen, open as open_window,
+    vega_that_answers,
 };
 
 const BODY_LIMIT: usize = 1 << 20;

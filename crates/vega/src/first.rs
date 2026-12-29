@@ -11,9 +11,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::checks::out_of_reach;
+use crate::core::Programs;
 use crate::desk::{ADDRESS_FILE, Action, View};
-use crate::fleet::Client;
+use crate::fleet::{Client, Status};
 use crate::home::Home;
+use crate::paths::{on_store, start_command};
 use crate::terminal_window;
 use crate::web::{self, Hub, Limits, Refusal};
 
@@ -23,8 +26,8 @@ const TAKE_OVER_WITHIN: Duration = Duration::from_millis(500);
 const WAKE_AGAIN: Duration = Duration::from_millis(500);
 const TIME_TO_FOLLOW: Duration = Duration::from_secs(5);
 const SIGN_IN: &str = "claude auth login";
-const PARTS_A_TERMINAL_RUNS: [&str; 2] = ["system", "sign-in"];
-const PARTS_THAT_COME_FIRST: [&str; 3] = ["system", "fleet", "tools"];
+const PARTS_A_TERMINAL_RUNS: [&str; 3] = ["system", "sign-in", "vega"];
+const PARTS_THAT_COME_FIRST: [&str; 4] = ["system", "fleet", "tools", "service"];
 
 type Done = Sender<Result<(), Refusal>>;
 
@@ -32,8 +35,14 @@ enum Msg {
     Act(Action, Done),
     Said(Value),
     Ended(String),
-    Woken(Result<String, String>),
+    Woken(Woken),
     Stop,
+}
+
+enum Woken {
+    Answers(String),
+    NeedsSetup,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -72,10 +81,12 @@ struct First {
     fleet: Arc<Client>,
     task: String,
     home: Home,
+    programs: Programs,
     msgs: Sender<Msg>,
     screen: Screen,
     agreed: BTreeSet<String>,
     busy: bool,
+    part_failed: bool,
     stands_still: bool,
     wake_wait: Duration,
     sign_in: Option<Child>,
@@ -85,6 +96,7 @@ pub fn run(
     fleet: Client,
     task: &str,
     home: Home,
+    programs: Programs,
     for_window: bool,
     wake_wait: Duration,
 ) -> Result<String, String> {
@@ -102,7 +114,11 @@ pub fn run(
     let mut told = false;
     loop {
         if let Some(url) = web::address_that_answers(&address) {
-            if !for_window || !web::is_first_screen(&url) {
+            let runs = !web::is_first_screen(&url);
+            if runs && !for_window {
+                say_that_it_runs(task, fleet.config());
+            }
+            if runs || !for_window {
                 return Ok(url);
             }
         } else {
@@ -129,10 +145,12 @@ pub fn run(
         fleet: Arc::new(fleet),
         task: task.to_owned(),
         home,
+        programs,
         msgs: msgs.clone(),
         screen: Screen::default(),
         agreed: BTreeSet::new(),
         busy: false,
+        part_failed: false,
         stands_still: false,
         wake_wait,
         sign_in: None,
@@ -151,7 +169,17 @@ pub fn run(
         first.set_up(false);
     }
     first.follow(&inbox, &hub, &window.url());
+    if first.screen.step == Step::Open && !for_window {
+        say_that_it_runs(task, first.fleet.config());
+    }
     Ok(String::new())
+}
+
+fn say_that_it_runs(task: &str, config: &Path) {
+    eprintln!(
+        "VEGA runs in Fleet as the Task {task}, also when you close this. To open it again, run `{}`.",
+        start_command(task, config)
+    );
 }
 
 fn refusal(why: &str) -> Refusal {
@@ -323,7 +351,7 @@ impl First {
             }
             Some("failed") if named.as_ref().is_some_and(|part| part["needed"] == true) => {
                 self.screen.doing = None;
-                self.screen.step = Step::Failed;
+                self.part_failed = true;
                 self.screen.part = named;
                 self.screen.why = event["why"].as_str().unwrap_or_default().to_owned();
             }
@@ -335,7 +363,8 @@ impl First {
     fn decide(&mut self, why: String, own: &str) {
         self.busy = false;
         self.screen.doing = None;
-        if self.screen.step == Step::Failed {
+        if std::mem::take(&mut self.part_failed) {
+            self.screen.step = Step::Failed;
             return;
         }
         let ended = |sign_in: &mut Child| !matches!(sign_in.try_wait(), Ok(None));
@@ -396,20 +425,22 @@ impl First {
             self.msgs.clone(),
         );
         let (address, own) = (self.home.dir.join(ADDRESS_FILE), own.to_owned());
-        let wait = self.wake_wait;
+        let (programs, wait) = (self.programs.clone(), self.wake_wait);
         thread::spawn(move || {
-            let _ = msgs.send(Msg::Woken(wake(&fleet, &task, &address, &own, wait)));
+            let woken = wake(&fleet, &task, &programs, &address, &own, wait);
+            let _ = msgs.send(Msg::Woken(woken));
         });
     }
 
-    fn woken(&mut self, woken: Result<String, String>) {
+    fn woken(&mut self, woken: Woken) {
         self.busy = false;
         match woken {
-            Ok(next) => {
+            Woken::NeedsSetup => self.set_up(false),
+            Woken::Answers(next) => {
                 self.screen.step = Step::Open;
                 self.screen.next = Some(next);
             }
-            Err(why) => self.fail(why),
+            Woken::Failed(why) => self.fail(why),
         }
     }
 }
@@ -446,29 +477,52 @@ fn tell_events(task: &str, only: Option<&str>, msgs: &Sender<Msg>) -> Result<Str
 fn wake(
     fleet: &Client,
     task: &str,
+    programs: &Programs,
     address: &Path,
     own: &str,
     wait: Duration,
-) -> Result<String, String> {
-    if !fleet.manager_held() && fleet.start_service().is_err() {
-        fleet
-            .keep_reconciling()
-            .map_err(|why| format!("Fleet could not be started: {why}"))?;
+) -> Woken {
+    if !fleet.manager_held()
+        && fleet.start_service().is_err()
+        && let Err(why) = fleet.keep_reconciling()
+    {
+        return Woken::Failed(format!("Fleet could not be started: {why}"));
     }
     let deadline = Instant::now() + wait;
     loop {
+        if !out_of_reach(fleet, programs).is_empty() {
+            return Woken::NeedsSetup;
+        }
         let asked = fleet.wake(task);
-        let next = web::address_that_answers(address)
-            .filter(|url| url != own && !web::is_first_screen(url));
+        let next = web::vega_that_answers(address).filter(|url| url != own);
         if let Some(next) = next {
-            return Ok(next);
+            return Woken::Answers(next);
+        }
+        let status = status_of(fleet, task);
+        if status.is_given_up() && status.never_talked() {
+            return Woken::NeedsSetup;
+        }
+        if status.is_given_up() {
+            return Woken::Failed(format!(
+                "Fleet gave up on VEGA's session {task} after three tries, and has no command that starts it again. VEGA removes nothing of it. To begin a new one, remove the Task: {}",
+                on_store(&format!("fleet delete task {task}"), fleet.config())
+            ));
         }
         if Instant::now() >= deadline {
-            return Err(asked.err().map_or_else(
-                || "Fleet woke VEGA, and VEGA did not open its conversation.".to_owned(),
-                |why| why.to_string(),
-            ));
+            return Woken::Failed(match asked {
+                Err(why) => why.to_string(),
+                Ok(()) if status.is_lost() => {
+                    format!("VEGA's session {task} ended and did not come back.")
+                }
+                Ok(()) => "Fleet woke VEGA, and VEGA did not open its conversation.".to_owned(),
+            });
         }
         thread::sleep(WAKE_AGAIN);
     }
+}
+
+fn status_of(fleet: &Client, task: &str) -> Status {
+    let tasks = fleet.tasks().unwrap_or_default();
+    let own = tasks.into_iter().find(|one| one.name() == task);
+    own.map(|one| one.status).unwrap_or_default()
 }

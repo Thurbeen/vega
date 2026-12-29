@@ -11,12 +11,10 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, first, inbox, pack, paths, version};
+use crate::{demo, first, inbox, pack, paths, version, web};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const OPEN_VEGA: &str =
-    "Open VEGA with its window, or run `vega start` for an address to open in a browser.";
 const USAGE: &str =
     "Commands: start, serve, setup, where, page pack, pages prune, post, seed, version";
 
@@ -218,7 +216,16 @@ fn start(
     supplies: &Supplies,
 ) -> Result<String, String> {
     with_home_programs(args)?;
-    first::run(client()?, task, home(task)?, for_window, supplies.wake_wait)
+    let home = home(task)?;
+    let programs = programs(&home);
+    first::run(
+        client()?,
+        task,
+        home,
+        programs,
+        for_window,
+        supplies.wake_wait,
+    )
 }
 
 fn programs(home: &Home) -> Programs {
@@ -292,6 +299,16 @@ fn set_up(
     } else {
         Mode::List
     };
+    let how_to_open = || {
+        let open = paths::start_command(task, client.config());
+        if web::vega_that_answers(&home.dir.join(desk::ADDRESS_FILE)).is_some() {
+            format!("VEGA runs. To open it, run `{open}` for an address to open in a browser.")
+        } else {
+            format!(
+                "VEGA itself does not run yet. To start and open it, run `{open}`: it prints an address to open in a browser."
+            )
+        }
+    };
     let ended = setup.run(mode, &mut stdin.lock(), &mut stdout.lock());
     if asked.json {
         return ended;
@@ -305,6 +322,6 @@ fn set_up(
         }
     };
     ended
-        .map(|said| with_reach(format!("{said}\n{OPEN_VEGA}")))
+        .map(|said| with_reach(format!("{said}\n{}", how_to_open())))
         .map_err(with_reach)
 }

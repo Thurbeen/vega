@@ -100,7 +100,7 @@ impl Setup<'_> {
         );
         let found = self.look();
         let part = found.iter().find(|check| check.gap == gap);
-        let closed = part.is_some_and(|check| check.ok);
+        let closed = part.is_none_or(|check| check.ok);
         let outcome = match (closed, ran) {
             (true, Ok(())) => Outcome::Done,
             (true, Err(why)) => Outcome::DoneBut(why),
@@ -199,7 +199,7 @@ impl Setup<'_> {
             Ok(if self.json {
                 String::new()
             } else {
-                "Everything VEGA needs is here.".to_owned()
+                "Everything VEGA needs is installed.".to_owned()
             })
         } else {
             Err(missing.join("\n"))
@@ -209,6 +209,10 @@ impl Setup<'_> {
 
 fn waits_for_a_person(found: &[Check]) -> bool {
     found.iter().any(|check| {
-        matches!(check.gap, Gap::System | Gap::Fleet | Gap::Tools) && !check.ok && !check.can_fix
+        matches!(
+            check.gap,
+            Gap::System | Gap::Fleet | Gap::Tools | Gap::Service
+        ) && !check.ok
+            && !check.can_fix
     })
 }
