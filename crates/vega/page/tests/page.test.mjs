@@ -167,9 +167,83 @@ test("one card says who asks, the question and what follows, the recommended cho
   assert.equal(await card(page).count(), 1);
   assert.match(await card(page).innerText(), /^The worker on Billing CSV asks\s+holds 3 workers\s+Include refunded invoices\?/);
   assert.deepEqual(await page.locator(".choice b").allInnerTexts(), ["Yes", "No"]);
-  assert.match(await page.locator(".choice").first().innerText(), /B\s+Yes\s*recommended\s+one more column/);
+  assert.match(await page.locator(".choice").first().innerText(), /B\s+Yes\s*recommended\s+one more column/i);
   assert.equal(await page.getByRole("link", { name: "Its change" }).getAttribute("href"), "https://example.test/7");
   assert.equal(await place(page).then((text) => text.replace(/\s+/g, " ")), "‹ 1 of 2 ›");
+});
+
+const contrast = (page, selector) =>
+  page.locator(selector).first().evaluate((element) => {
+    for (let above = element; above; above = above.parentElement) if (getComputedStyle(above).opacity !== "1") return 0;
+    const channels = (color) => color.match(/[\d.]+/g).map(Number);
+    const light = (color) => {
+      const [red, green, blue] = channels(color).map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    let ground = element;
+    while ((channels(getComputedStyle(ground).backgroundColor)[3] ?? 1) < 1) ground = ground.parentElement;
+    const [dim, bright] = [getComputedStyle(element).color, getComputedStyle(ground).backgroundColor].map(light).toSorted((a, b) => a - b);
+    return (bright + 0.05) / (dim + 0.05);
+  });
+
+for (const colorScheme of ["dark", "light"]) {
+  test(`every text of a card is readable, and a choice is a key for a thumb, ${colorScheme}`, async (t) => {
+    const size = { ...decision("size", [{ ...option("A"), then: "it follows" }, option("B")]), recommend: "A", reason: "it is small" };
+    const { page } = await vega(t, { plans: [plan("one", [size], { intro: "About it", holds: 2 })] }, { how: { colorScheme, viewport: { width: 400, height: 700 } } });
+    for (const text of [".who", ".who b", ".holds", "h2", "p", ".choice b", ".choice em", ".choice small", ".choice.advised kbd", ".choice:not(.advised) kbd", ".foot .link"]) {
+      const found = await contrast(page, `.call ${text}`);
+      assert.ok(found >= 4.5, `${text} has ${found.toFixed(2)}`);
+    }
+    for (const choice of await page.locator(".choice").all()) {
+      const [key, whole] = [await choice.locator("kbd").boundingBox(), await choice.boundingBox()];
+      assert.ok(whole.height >= 54, `a choice is ${whole.height} tall`);
+      assert.ok(key.width >= 28 && key.height >= 28, `a key is ${key.width} by ${key.height}`);
+    }
+  });
+}
+
+for (const colorScheme of ["dark", "light"]) {
+  test(`the choices of a question that changes stay readable, ${colorScheme}`, async (t) => {
+    const size = { ...decision("size", [{ ...option("A"), then: "it follows" }, option("B")]), recommend: "A" };
+    const { page } = await vega(t, { plans: [plan("one", [size], { changing: true })] }, { how: { colorScheme } });
+    assert.equal(await page.locator(".choice").first().isDisabled(), true);
+    for (const text of ["b", "em", "small", "kbd"]) {
+      const found = await contrast(page, `.choice ${text}`);
+      assert.ok(found >= 4.5, `${text} has ${found.toFixed(2)}`);
+    }
+  });
+}
+
+test("a closed choice keeps the mark of a pick and loses the light of advice", async (t) => {
+  const size = { ...decision("size"), recommend: "A" };
+  const { page, show, until } = await vega(t, { plans: [plan("one", [size], { changing: true })] });
+  const shadow = () => page.locator(".choice.advised").first().evaluate((choice) => getComputedStyle(choice).boxShadow);
+  assert.equal(await shadow(), "none");
+  show({ plans: [plan("one", [size], { changing: true, picks: { size: "A" } })] });
+  await until("the mark", async () => (await shadow()).includes("inset"));
+});
+
+test("a long question on a phone leaves the first two choices whole in sight", async (t) => {
+  const question = `Should the exporter keep ${"the old order of the columns and ".repeat(5)}the new names?`;
+  const { page } = await vega(t, { plans: [plan("one", [{ ...decision("size", [option("A"), option("B"), option("C")]), question, recommend: "A" }])] }, { how: { viewport: { width: 400, height: 600 } } });
+  const [whole, second] = [await card(page).boundingBox(), await page.locator(".choice").nth(1).boundingBox()];
+  assert.ok(second.y + second.height <= whole.y + whole.height, `the second choice ends at ${second.y + second.height}, the card at ${whole.y + whole.height}`);
+});
+
+test("a picked choice shows that it is picked while the pointer is still on it", async (t) => {
+  const { page } = await vega(t, { requests: [several] });
+  const picked = page.locator(".choice.on");
+  const look = () => picked.evaluate((choice) => [getComputedStyle(choice).borderColor, getComputedStyle(choice).boxShadow]);
+  await page.locator(".choice").first().click();
+  await picked.and(page.locator(":hover")).waitFor();
+  const under = await look();
+  assert.match(under[1], /inset/);
+  await page.mouse.move(2, 2);
+  assert.deepEqual(under, await look());
+  await picked.focus();
+  await page.keyboard.down(" ");
+  await picked.and(page.locator(":active")).waitFor();
+  assert.deepEqual(await look(), under, "while Space is held on it");
 });
 
 test("a letter answers, the next card rises, and Undo brings the first one back", async (t) => {
