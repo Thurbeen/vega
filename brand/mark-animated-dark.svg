@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="vega mark">
+<style>
+.lit,.turn,.pulse{opacity:0}
+.pulse{stroke-dasharray:.3 1}
+@media (prefers-reduced-motion:no-preference){
+.twinkle{transform-box:fill-box;transform-origin:center;animation:twinkle 6s ease-in-out infinite}
+.lit1{animation:lit1 6s linear infinite}.lit2{animation:lit2 6s linear infinite}.lit3{animation:lit3 6s linear infinite}
+.pulse1{animation:pulse1 6s ease-in infinite}.pulse2{animation:pulse2 6s ease-in infinite}.pulse3{animation:pulse3 6s ease-in infinite}
+}
+@keyframes twinkle{0%,6.67%,26.67%{transform:none;opacity:1}13.33%{transform:scale(.62);opacity:.7}20%{transform:scale(1.1);opacity:1}}
+@keyframes lit1{0%,33.33%{opacity:0}35.83%{opacity:1}46.67%{opacity:0}}
+@keyframes lit2{0%,38.33%{opacity:0}40.83%{opacity:1}51.67%{opacity:0}}
+@keyframes lit3{0%,43.33%{opacity:0}45.83%{opacity:1}56.67%{opacity:0}}
+@keyframes pulse1{0%,27.5%{opacity:0;stroke-dashoffset:.3}27.67%{opacity:1;stroke-dashoffset:.3}35.83%{opacity:1;stroke-dashoffset:-1}36%,100%{opacity:0;stroke-dashoffset:-1}}
+@keyframes pulse2{0%,32.5%{opacity:0;stroke-dashoffset:.3}32.67%{opacity:1;stroke-dashoffset:.3}40.83%{opacity:1;stroke-dashoffset:-1}41%,100%{opacity:0;stroke-dashoffset:-1}}
+@keyframes pulse3{0%,37.5%{opacity:0;stroke-dashoffset:.3}37.67%{opacity:1;stroke-dashoffset:.3}45.83%{opacity:1;stroke-dashoffset:-1}46%,100%{opacity:0;stroke-dashoffset:-1}}
+</style>
+<path d="M28.07 19.16L38.89 15.15M27.45 26.08L41.16 34.12M21.98 37.24L22.53 42.75" fill="none" stroke="#ff5c54" stroke-width="1.8" stroke-linecap="round"/><path class="pulse pulse1" pathLength="1" d="M28.07 19.16L38.89 15.15" fill="none" stroke="#6eff6e" stroke-width="3" stroke-linecap="round"/><path class="pulse pulse2" pathLength="1" d="M27.45 26.08L41.16 34.12" fill="none" stroke="#ffb627" stroke-width="3" stroke-linecap="round"/><path class="pulse pulse3" pathLength="1" d="M21.98 37.24L22.53 42.75" fill="none" stroke="#ff5c54" stroke-width="3" stroke-linecap="round"/><path class="twinkle" d="M20.45 8.45L22.8 19.63L29.47 21.98L22.8 24.33L20.45 35.51L18.11 24.33L11.43 21.98L18.11 19.63Z" fill="#6eff6e"/><path d="M44.81 8L49.77 12.96L44.81 17.92L39.85 12.96Z" stroke-linejoin="round" fill="#1a080a" stroke="#6eff6e" stroke-width="2.2"/><path d="M44.81 8L49.77 12.96L44.81 17.92L39.85 12.96Z" stroke-linejoin="round" class="lit lit1" fill="#6eff6e" stroke="#6eff6e" stroke-width="2.2"/><path d="M46.61 32.35L51.57 37.31L46.61 42.27L41.65 37.31Z" stroke-linejoin="round" fill="#1a080a" stroke="#ffb627" stroke-width="2.2"/><path d="M46.61 32.35L51.57 37.31L46.61 42.27L41.65 37.31Z" stroke-linejoin="round" class="lit lit2" fill="#ffb627" stroke="#ffb627" stroke-width="2.2"/><path d="M23.16 44.08L28.12 49.04L23.16 54L18.2 49.04Z" stroke-linejoin="round" fill="#1a080a" stroke="#ff5c54" stroke-width="2.2"/><path d="M23.16 44.08L28.12 49.04L23.16 54L18.2 49.04Z" stroke-linejoin="round" class="lit lit3" fill="#ff5c54" stroke="#ff5c54" stroke-width="2.2"/>
+</svg>
