@@ -85,6 +85,12 @@ A Question still works without it. VEGA looks for the decisions in this order:
 4. the whole text as one decision, answered in the person's own words. That
    answer is sent as written, without an `id`.
 
+VEGA offers `Approve` and `Revise` for that decision when the Artifact names the
+Question first, has no `type` or is a `plan` or `design`, and VEGA could read its
+file, if it names one. Approve sends the one word `Approve`; Revise asks what
+should change and sends those words. So a plain Markdown file and one Question,
+such as "The plan is ready.", are enough.
+
 ## Pages
 
 An HTML file, or a folder with an `index.html`, is drawn as the worker made it,

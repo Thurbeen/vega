@@ -260,6 +260,123 @@ fn a_decision_block_of_a_plan_is_answered_by_its_id() {
     assert!(told.contains("large-exports: B"), "{told}");
 }
 
+fn plain_plan(scene: &Scene) -> (Vega, Value) {
+    asks_about_its_plan(scene);
+    for declared in [
+        json!({"kind": "Artifact", "id": "plan", "title": "Export", "revision": 2,
+            "source": {"path": "plan.md", "media": "text/markdown"}, "questions": ["gate-2"]}),
+        json!({"kind": "Question", "id": "gate-2", "text": "The plan is ready."}),
+    ] {
+        scene
+            .client
+            .declare("exporter", &declared)
+            .expect("declared");
+    }
+    let vega = start(scene, |_| {});
+    let asked = |plan: &&Value| plan["question"] == "gate-2";
+    let state = vega.until("the plan", |state| {
+        state["plans"]
+            .as_array()
+            .is_some_and(|plans| plans.iter().any(|plan| asked(&plan)))
+    });
+    let plans = state["plans"].as_array().expect("plans");
+    let plan = plans.iter().find(asked).expect("the plan").clone();
+    (vega, plan)
+}
+
+#[test]
+fn only_a_plan_vega_has_read_offers_an_approval() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let folder = plan_folder(&scene, "exporter");
+    write_settled(&folder.join("page.html"), "<h1>Export</h1>");
+    let broken = "Two decisions.\n```decisions\n[{\"id\": \"queue\",}]\n```";
+    let declares = |id: &str, kind: &str, path: &str, text: &str, questions: &[&str]| {
+        let artifact = json!({"kind": "Artifact", "id": id, "type": kind, "title": id, "revision": 1,
+            "source": {"path": path}, "questions": questions});
+        let question = json!({"kind": "Question", "id": format!("asks-{id}"), "text": text});
+        for declared in [artifact, question] {
+            scene
+                .client
+                .declare("exporter", &declared)
+                .expect("declared");
+        }
+    };
+    declares("read", "plan", "plan.md", "Ready.", &["asks-read"]);
+    declares("page", "design", "page.html", "Ready.", &["asks-page"]);
+    declares("broken", "plan", "page.html", broken, &["asks-broken"]);
+    declares(
+        "absent",
+        "plan",
+        "later.md",
+        "Two decisions.",
+        &["asks-absent"],
+    );
+    declares(
+        "report",
+        "report",
+        "plan.md",
+        "Which one?",
+        &["asks-report"],
+    );
+    declares(
+        "second",
+        "plan",
+        "plan.md",
+        "Which region?",
+        &["first", "asks-second"],
+    );
+    let vega = start(&scene, |_| {});
+    let state = vega.until("all the questions", |state| {
+        state["plans"].as_array().is_some_and(|all| all.len() >= 6)
+    });
+    let approves: Vec<&str> = state["plans"]
+        .as_array()
+        .expect("plans")
+        .iter()
+        .filter(|plan| plan["approves"] == true)
+        .filter_map(|plan| plan["artifact"].as_str())
+        .collect();
+    assert_eq!(approves.len(), 2, "{approves:?}");
+    assert!(approves.contains(&"read") && approves.contains(&"page"));
+}
+
+fn told_exporter(scene: &Scene) -> Value {
+    let task: Value =
+        serde_json::from_str(&scene.fleet(&["get", "task", "exporter"])).expect("a Task");
+    task["status"]["inbox"]
+        .as_array()
+        .and_then(|inbox| inbox.last())
+        .map(|entry| entry["text"].clone())
+        .expect("an answer")
+}
+
+#[test]
+fn a_plan_without_decisions_is_approved_with_one_word() {
+    let scene = scene();
+    let (vega, plan) = plain_plan(&scene);
+    assert_eq!(plan["approves"], true);
+    let (key, version) = (&plan["key"], &plan["version"]);
+    vega.does(json!({"op": "pick", "plan": key, "version": version, "item": "answer", "key": "A"}));
+    vega.does(json!({"op": "send", "plan": key, "version": version, "answers": {"answer": "A"}}));
+    assert_eq!(told_exporter(&scene), "Approve");
+    let said = "You answered exporter on “Export”: Approve";
+    vega.until("the record", |state| says(state, "answer", said));
+}
+
+#[test]
+fn a_plan_without_decisions_is_revised_in_the_words_of_the_person() {
+    let scene = scene();
+    let (vega, plan) = plain_plan(&scene);
+    let (key, version) = (&plan["key"], &plan["version"]);
+    let words = "Use a stream, not a table";
+    vega.does(
+        json!({"op": "own", "plan": key, "version": version, "item": "answer", "text": words}),
+    );
+    vega.does(json!({"op": "send", "plan": key, "version": version, "answers": {"answer": words}}));
+    assert_eq!(told_exporter(&scene), words);
+}
+
 #[test]
 fn an_answer_to_an_older_text_of_a_question_is_neither_kept_nor_taken() {
     let scene = scene();

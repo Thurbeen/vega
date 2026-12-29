@@ -7,7 +7,7 @@ import type { State } from "./types.ts";
 const SWIPE = 50;
 const TIME_TO_SEE = 400;
 
-type Shell = Omit<Table, "take">;
+type Shell = Omit<Table, "take" | "write">;
 
 let order: string[] = [];
 let top: string | null = null;
@@ -23,7 +23,7 @@ const given = new Map<string, { draft: string; text: string }>();
 const leaving = new Map<string, "asked" | "taken">();
 
 function tableOf(shell: Shell): Table {
-  return { ...shell, take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
+  return { ...shell, write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
 }
 
 export function calls(state: State, shell: Shell): Call[] {
@@ -127,8 +127,8 @@ function later(shell: Shell): void {
   shell.redraw();
 }
 
-function write(call: Call, shell: Shell): void {
-  writing = call.key;
+function write(card: string, shell: Shell): void {
+  writing = card;
   shell.redraw();
   part("calls").querySelector<HTMLInputElement>("input.own")?.focus();
 }
@@ -203,7 +203,7 @@ function drawCall(call: Call, isAlone: boolean, shell: Shell): HTMLElement {
     h(
       "div",
       { class: "foot" },
-      call.own && !isWriting(call) && button("link", () => write(call, shell), "In your own words · O"),
+      call.own && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
       ...call.links.map(drawLink),
       h("span", { class: "space" }),
       !isAlone && button("link", () => later(shell), "Later · S"),
@@ -293,7 +293,7 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
     j: () => step(1, shell),
     k: () => step(-1, shell),
     s: () => later(shell),
-    o: () => call.own && write(call, shell),
+    o: () => call.own && write(call.key, shell),
   };
   const move = moves[key];
   const isPressed = target instanceof Element && !!target.closest("button, a, summary");

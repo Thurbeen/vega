@@ -119,6 +119,8 @@ What VEGA's agent reads and does stays out of the window:
   `vega.fleet.dev/request`, else the Task. It is a go to merge when the id of the
   Question starts with `gate-merge`, and a permission when the text says
   `(permissions)` or `(delete)`.
+- A plan without decisions is answered on its card: `Approve`, or `Revise` with your
+  words. Enter opens it first, and the same two are at its end.
 - A Question with up to three decisions and no plan is asked on its card, one after
   the other. The last answer sends them all.
 

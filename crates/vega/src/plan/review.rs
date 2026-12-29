@@ -13,6 +13,7 @@ use crate::markdown::Block;
 use crate::text::tidy_line;
 
 pub const WHOLE_QUESTION: &str = "answer";
+pub const APPROVE: &str = "Approve";
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +26,7 @@ pub struct State {
     pub artifact: String,
     pub revision: u64,
     pub changing: bool,
+    pub approves: bool,
     pub blocks: Vec<Block>,
     pub items: Vec<QItem>,
 }
@@ -225,8 +227,13 @@ impl Review {
         })
     }
 
-    fn lines(&self) -> String {
+    pub fn lines(&self) -> String {
         let answers = self.answers();
+        if self.state.approves {
+            let approved = self.picks.contains_key(WHOLE_QUESTION);
+            let words = answers.get(WHOLE_QUESTION).cloned().unwrap_or_default();
+            return if approved { APPROVE.to_owned() } else { words };
+        }
         let alone = self.state.items.len() == 1;
         let line = |item: &QItem| {
             let answer = answers.get(&item.id)?;

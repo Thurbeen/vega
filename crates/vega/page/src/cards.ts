@@ -5,6 +5,7 @@ import type { Decision, Plan } from "./types.ts";
 export const drafts = new Map<string, string>();
 const settled = new Map<string, number>();
 const SHORT = 3;
+export const WHAT_TO_CHANGE = "What should change? Then Enter";
 
 export interface Desk {
   tell(why: string): void;
@@ -59,13 +60,13 @@ export function timesSettled(plan: Plan, item: Decision): number {
   return settled.get(`${plan.key}/${item.id}`) ?? 0;
 }
 
-function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
+function ownWords(key: string, hint: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
     type: "text",
     name: key,
     autocomplete: "off",
-    placeholder: "Or answer in your own words, then Enter",
+    placeholder: hint,
     "aria-label": "Your own answer",
     input: () => void drafts.set(key, input.value),
     keydown: (event) => {
@@ -83,6 +84,13 @@ function ownWords(key: string, desk: Desk, send: (text: string) => Promise<boole
   });
   input.value = drafts.get(key) ?? "";
   return input;
+}
+
+export function withUnsentWords(plan: Plan): Decision | undefined {
+  return plan.items.find((item) => {
+    const typed = drafts.get(`${plan.key}/${item.id}`)?.trim();
+    return !!typed && typed !== ownWordsOf(plan, item);
+  });
 }
 
 export function propose(plan: Plan, item: Decision, text: string): void {
@@ -122,7 +130,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
   const card = h(
     "div",
     { class: `dec${said ? " answered" : ""}`, "data-decision": item.id },
-    h("div", { class: "who" }, h("span", {}, place)),
+    !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
     h("div", { class: "q" }, item.question),
     ...item.options.map((o) =>
       option(o.key, picked === o.key, item.recommend === o.key, o.label, o.then ?? "", () =>
@@ -130,7 +138,8 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
       ),
     ),
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-    ownWords(`${plan.key}/${item.id}`, desk, (text) => settle(plan, item, { text }, desk)),
+    plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus()),
+    ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
     said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
     ask && button("link ask-decision", ask, "Ask about this decision"),
   );

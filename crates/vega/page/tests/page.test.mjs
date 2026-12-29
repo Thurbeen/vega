@@ -24,7 +24,7 @@ const quiet = {
 const option = (key, label = `label ${key}`) => ({ key, label });
 const plan = (key, items, more = {}) => ({
   key, version: "v1", task: key, request: `Request ${key}`, change: "", question: "gate", repository: "", holds: 1, title: `Question from ${key}`, intro: "", artifact: "", revision: 0,
-  items, picks: {}, own: {}, sending: false, changing: false, ...more,
+  items, picks: {}, own: {}, sending: false, changing: false, approves: false, ...more,
 });
 const decision = (id, options = [option("A"), option("B")]) => ({ id, question: `What about ${id}?`, options });
 const permission = { id: "perm", kind: "permission", tool: "Bash", detail: "touch x", always: null };
@@ -474,6 +474,102 @@ test("a long question without options shows its first sentence large and takes o
   await page.locator("input.own").fill("the site's");
   await page.keyboard.press("Enter");
   assert.equal((await told("hold")).actions[0].text, "the site's");
+});
+
+const plainPlan = plan("one", [{ id: "answer", question: "The plan is ready.", options: [option("A", "Approve")] }], {
+  title: "CSV export", artifact: "plan", revision: 1, approves: true,
+});
+
+test("a plan without decisions is approved on its card", async (t) => {
+  const { page, told } = await vega(t, { plans: [plainPlan] });
+  assert.equal(await asks(page), "CSV export");
+  assert.match(await card(page).innerText(), /A\s+Approve\s+B\s+Revise/);
+  assert.doesNotMatch(await card(page).innerText(), /decision/);
+  await page.keyboard.press("a");
+  const { said, actions } = await told("hold");
+  assert.match(said, /Approve/);
+  assert.deepEqual(actions, [{ op: "pick", plan: "one", version: "v1", item: "answer", key: "A" }]);
+});
+
+test("words typed after an approval are not overtaken by it", async (t) => {
+  const documents = { "plan/one": [{ kind: "decision", id: "answer" }] };
+  const { page, acts, told, settled } = await vega(t, { plans: [plainPlan] }, { documents });
+  await page.keyboard.press("Enter");
+  await page.locator("[data-decision=answer]").getByRole("button", { name: "Approve" }).click();
+  await told("pick");
+  await page.locator("[data-decision=answer]").getByRole("button", { name: "Revise" }).click();
+  await page.keyboard.type("Keep the old table");
+  await page.locator(".go-send").click();
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  assert.match(await page.locator("#notice").innerText(), /Enter/);
+  await page.keyboard.press("Enter");
+  await told("own");
+  await settled();
+  await page.locator(".go-send").click();
+  assert.deepEqual((await told("hold")).actions[0].answers.answer, "Keep the old table");
+});
+
+test("Send brings back the box on a page whose words wait", async (t) => {
+  const two = [
+    { id: "size", question: "Which size?", options: [option("A", "Small")] },
+    { id: "name", question: "Which name?", options: [option("A", "Export")] },
+  ];
+  const answered = { artifact: "plan", revision: 1, picks: { size: "A", name: "A" } };
+  const { page, acts, show, settled, told } = await vega(t, { plans: [plan("one", two, answered)], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  const box = (id) => page.locator(`#page input[name="one/${id}"]`);
+  await page.locator("#steps .step").nth(0).click();
+  await box("size").fill("maybe half");
+  await page.locator("#steps .step").nth(1).click();
+  await box("name").waitFor();
+  await page.locator(".go-send").click();
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  await box("size").waitFor();
+  assert.equal(await box("size").evaluate((input) => input === document.activeElement), true);
+  await show({ plans: [plan("one", two, { ...answered, own: { size: "maybe half" } })], artifacts: [htmlPlan] });
+  await page.locator("#steps", { hasText: "yours" }).waitFor();
+  await page.locator(".go-send").click();
+  await told("hold");
+});
+
+test("a plan being changed can be read but not approved", async (t) => {
+  const { page, acts } = await vega(t, { plans: [{ ...plainPlan, changing: true }] });
+  await page.keyboard.press("a");
+  assert.equal(await page.getByRole("button", { name: "Approve" }).count(), 0);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.body.dataset.mode !== "quiet");
+  assert.deepEqual(acts, []);
+});
+
+test("the card says all the worker asked about its plan before it takes an approval", async (t) => {
+  const question = "The plan is ready.\nIt deletes the old table.";
+  const { page } = await vega(t, { plans: [{ ...plainPlan, items: [{ ...plainPlan.items[0], question }] }] });
+  assert.match(await card(page).innerText(), /The plan is ready\.\s+It deletes the old table\./);
+});
+
+test("Revise asks what to change, and only the words go out", async (t) => {
+  const { page, acts, told, settled } = await vega(t, { plans: [plainPlan] });
+  await page.keyboard.press("b");
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.keyboard.type("Use a stream");
+  await page.keyboard.press("Enter");
+  assert.deepEqual((await told("hold")).actions, [{ op: "own", plan: "one", version: "v1", item: "answer", text: "Use a stream" }]);
+});
+
+test("a plan without decisions is read, then approved or revised where it ends", async (t) => {
+  const documents = { "plan/one": [{ kind: "para", spans: [{ kind: "text", text: "Jobs wait in a table." }] }, { kind: "decision", id: "answer" }] };
+  const { page, told } = await vega(t, { plans: [plainPlan] }, { documents });
+  await page.keyboard.press("Enter");
+  const end = page.locator("[data-decision=answer]");
+  await end.getByRole("button", { name: "Revise" }).click();
+  assert.equal(await page.evaluate(() => document.activeElement.name), "one/answer");
+  await end.getByRole("button", { name: "Approve" }).click();
+  assert.equal((await told("pick")).key, "A");
+  await page.locator(".go-send").click();
+  assert.deepEqual((await told("hold")).actions[0].answers, { answer: "A" });
 });
 
 test("two small decisions are asked one after the other and go out with the last", async (t) => {

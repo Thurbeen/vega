@@ -8,7 +8,7 @@ use crate::text::clean;
 
 mod review;
 
-pub use review::{Outgoing, Refused, Review, State, WHOLE_QUESTION};
+pub use review::{APPROVE, Outgoing, Refused, Review, State, WHOLE_QUESTION};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -192,6 +192,13 @@ pub fn decisions(text: &str) -> Option<Vec<QItem>> {
     let ids: BTreeSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
     let whole = !items.is_empty() && ids.len() == items.len() && items.iter().all(usable);
     whole.then_some(items)
+}
+
+pub fn holds_decisions(text: &str) -> bool {
+    let blocks = markdown::parse(text).blocks;
+    blocks.iter().any(|block| {
+        matches!(block, Block::Code { lang, .. } if ["decision", "decisions"].contains(&lang.as_str()))
+    })
 }
 
 pub fn as_written(text: &str) -> Vec<(String, String)> {
