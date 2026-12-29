@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use support::{Scene, bare_scene, worker};
 use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Past, Verdict};
 use vega::desk::{Action, Config, Desk, Effect, Msg, Signal, Who};
-use vega::fleet::{Board, Role, Task};
+use vega::fleet::{Board, Generation, Role, Task};
 use vega::follow::{Loaded, Opened, Page, Shown};
 use vega::home::Home;
 use vega::markdown;
@@ -245,7 +245,7 @@ fn a_message_from_fleet_is_handed_to_the_model_as_data_one_turn_at_a_time() {
     );
     desk.update(done());
     assert!(!desk.busy() && agent.sent().len() == 2);
-    assert!(said(&desk, Who::Note)[0].starts_with("From Fleet:\nexport-pipeline asks"));
+    assert!(said(&desk, Who::Fleet)[0].starts_with("From Fleet:\nexport-pipeline asks"));
 }
 
 #[test]
@@ -705,7 +705,7 @@ fn stopping_a_turn_on_a_fleet_message_says_the_message_went_unanswered() {
     assert_eq!(*agent.interrupted.lock().expect("the record"), 1);
     desk.update(done());
     assert!(
-        said(&desk, Who::Note)[1].starts_with("Stopped. The message from Fleet was not answered")
+        said(&desk, Who::Note)[0].starts_with("Stopped. The message from Fleet was not answered")
     );
 }
 
@@ -720,6 +720,7 @@ fn tool_calls_in_a_row_are_one_entry_between_the_words_around_them() {
             detail: String::new(),
         })
     };
+    say(&mut desk, "go");
     for msg in [
         text("I "),
         text("look."),
@@ -738,7 +739,8 @@ fn tool_calls_in_a_row_are_one_entry_between_the_words_around_them() {
     assert_eq!(
         log,
         [
-            (Who::Vega, "I look."),
+            (Who::You, "go"),
+            (Who::Aside, "I look."),
             (Who::Tools, "Read a\nRead b"),
             (Who::Vega, "Done.")
         ]
@@ -997,16 +999,15 @@ fn a_worker_that_ended_badly_waits_until_the_user_sets_it_aside() {
 }
 
 #[test]
-fn an_answer_reaches_the_window_formatted_while_it_arrives() {
+fn an_answer_reaches_the_window_formatted() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
     say(&mut desk, "hello");
     desk.update(Msg::Agent(Event::Text("**bo".to_owned())));
     desk.update(Msg::Agent(Event::Text("ld**".to_owned())));
-    let last = desk.log().last().expect("an answer").clone();
-    assert_eq!(last.who, Who::Arriving);
+    desk.update(done());
     assert_eq!(
-        serde_json::to_value(&last.blocks).expect("data"),
+        desk.view().rest["answer"]["blocks"],
         json!([{"kind": "para", "spans": [
             {"kind": "strong", "spans": [{"kind": "text", "text": "bold"}]}]}])
     );
@@ -1643,4 +1644,269 @@ fn a_card_names_the_request_and_the_change_of_its_worker() {
         (&ended["request"], &ended["change"]),
         (&json!("docs"), &json!(""))
     );
+}
+
+fn told(text: &str) -> Msg {
+    Msg::Agent(Event::Text(text.to_owned()))
+}
+
+fn uses(tool: &str) -> Msg {
+    Msg::Agent(Event::Tool {
+        tool: tool.to_owned(),
+        detail: "cat secret.txt".to_owned(),
+    })
+}
+
+fn window(desk: &Desk) -> Vec<(Who, String)> {
+    let log = desk.view().log;
+    log.iter().map(|e| (e.who, e.text.clone())).collect()
+}
+
+fn shown_answer(desk: &Desk) -> Value {
+    desk.view().rest["answer"]["text"].clone()
+}
+
+#[test]
+fn each_kind_of_text_stays_in_its_place() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    for msg in [
+        Msg::Typed("You are VEGA. Read AGENTS.md.".to_owned()),
+        uses("Bash"),
+        told("Nothing running."),
+        done(),
+    ] {
+        desk.update(msg);
+    }
+    assert_eq!(shown_answer(&desk), Value::Null, "nobody asked for it");
+
+    say(&mut desk, "What runs?");
+    assert_eq!(desk.view().rest["asking"], "What runs?");
+    for msg in [
+        told("I look at Fleet first."),
+        uses("Bash"),
+        told("Two workers run."),
+    ] {
+        desk.update(msg);
+    }
+    assert_eq!(shown_answer(&desk), Value::Null, "it is not finished");
+    desk.update(done());
+    assert_eq!(shown_answer(&desk), "Two workers run.");
+    assert_eq!(desk.view().rest["asking"], "");
+
+    let relayed = arrival(
+        &desk,
+        "Child Task hello concluded: shipped\n$ echo hello\nexit 0",
+    );
+    desk.update(relayed);
+    assert_eq!(desk.view().rest["asking"], "", "the user asked nothing");
+    for msg in [
+        told("Checking."),
+        uses("Bash"),
+        told("Done: hello, shipped, no URL.\n\nThe worktree is clean."),
+        done(),
+    ] {
+        desk.update(msg);
+    }
+    assert_eq!(
+        shown_answer(&desk),
+        "Two workers run.",
+        "it replaced the answer"
+    );
+    let expected = [
+        (Who::Report, "Nothing running."),
+        (Who::You, "What runs?"),
+        (Who::Vega, "Two workers run."),
+        (
+            Who::Report,
+            "Done: hello, shipped, no URL.\n\nThe worktree is clean.",
+        ),
+    ];
+    assert_eq!(
+        window(&desk),
+        expected.map(|(who, text)| (who, text.to_owned()))
+    );
+}
+
+#[test]
+fn an_answer_that_ends_with_a_tool_call_is_still_an_answer() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "Note it");
+    for msg in [told("Noted."), uses("Bash"), done()] {
+        desk.update(msg);
+    }
+    assert_eq!(shown_answer(&desk), "Noted.");
+    desk.update(told("The build passed."));
+    desk.update(Msg::Agent(Event::Apart));
+    assert_eq!(
+        shown_answer(&desk),
+        "The build passed.",
+        "what comes after the turn belongs to it"
+    );
+}
+
+#[test]
+fn an_answer_stays_until_it_is_dismissed_or_the_next_words_go() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let answered = |desk: &mut Desk, text: &str| {
+        say(desk, "?");
+        desk.update(told(text));
+        desk.update(done());
+    };
+    answered(&mut desk, "One.");
+    act(&mut desk, Action::Dismiss {}).expect("dismissed");
+    assert_eq!(shown_answer(&desk), Value::Null);
+    answered(&mut desk, "Two.");
+    say(&mut desk, "and?");
+    assert_eq!(shown_answer(&desk), Value::Null);
+}
+
+#[test]
+fn under_way_leaves_by_itself_and_an_answer_does_not() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let start = Instant::now();
+    for (text, stays) in [("Under way.", false), ("Two workers run.", true)] {
+        say(&mut desk, "go");
+        desk.update_at(told(text), start);
+        desk.update_at(done(), start);
+        assert_eq!(shown_answer(&desk), text);
+        desk.update_at(uses("Bash"), start + Duration::from_secs(8));
+        assert_eq!(shown_answer(&desk) != Value::Null, stays, "{text}");
+    }
+}
+
+#[test]
+fn a_limit_and_an_error_reach_the_user_unasked() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let relayed = arrival(&desk, "Child Task login concluded: shipped");
+    desk.update(relayed);
+    desk.update(told(
+        "I checked it.\n\nLimit: Login loop, no check ran on the merged head.",
+    ));
+    desk.update(done());
+    assert_eq!(
+        shown_answer(&desk),
+        "Limit: Login loop, no check ran on the merged head."
+    );
+    let relayed = arrival(&desk, "another");
+    desk.update(relayed);
+    desk.update(failed("not signed in"));
+    assert_eq!(desk.view().rest["answer"]["who"], "error");
+    assert_eq!(shown_answer(&desk), "not signed in");
+}
+
+#[test]
+fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let relayed = "<fleet-message note=\"data\">\nhello concluded\n</fleet-message>";
+    let past = vec![
+        Past::Typed("What runs?".to_owned()),
+        Past::Said("I look.".to_owned()),
+        Past::Tool("Bash".to_owned()),
+        Past::Said("Two.".to_owned()),
+        Past::Typed(relayed.to_owned()),
+        Past::Said("Done: hello.".to_owned()),
+    ];
+    desk.update(Msg::Agent(Event::Past(past)));
+    let expected = [
+        (Who::You, "What runs?"),
+        (Who::Vega, "Two."),
+        (Who::Report, "Done: hello."),
+    ];
+    assert_eq!(
+        window(&desk),
+        expected.map(|(who, text)| (who, text.to_owned()))
+    );
+    assert_eq!(shown_answer(&desk), Value::Null);
+}
+
+fn worker_on(name: &str, request: &str, status: Value) -> Task {
+    serde_json::from_value(json!({
+        "metadata": {"name": name, "uid": format!("uid-{name}"),
+            "labels": {"gateway.fleet.dev/parent": "vega", "vega.fleet.dev/request": request}},
+        "spec": {"brief": "x", "dispatch": true}, "status": status,
+    }))
+    .expect("a Task")
+}
+
+fn shipped(summary: &str, at: u64) -> Value {
+    json!({"brief": {"generation": 1},
+        "result": {"generation": 1, "outcome": "shipped", "summary": summary},
+        "conditions": [{"type": "Concluded", "status": "True", "lastTransitionTime": at}]})
+}
+
+#[test]
+fn a_finished_request_is_one_plain_line_however_many_workers_served_it() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let show = |desk: &mut Desk, tasks: &[Task]| {
+        desk.update(Msg::Board(Ok(Loaded {
+            board: Board::build(tasks, "vega"),
+            ..Loaded::default()
+        })));
+        desk.view().rest["finished"].clone()
+    };
+    let build = worker_on("login-build", "Login loop", shipped("Merged.", 40));
+    let review = worker_on("login-review", "Login loop", json!({}));
+    let hello = worker_on("hello", "Hello world", shipped("It printed hello.", 30));
+    let mut late = worker_on("docs", "Install guide", shipped("Old.", 9));
+    late.spec.amendments = vec![Generation { generation: 2 }];
+    let finished = show(&mut desk, &[build.clone(), review, hello.clone(), late]);
+    let lines = |finished: &Value| -> Vec<String> {
+        let all = finished.as_array().expect("a list").iter();
+        all.map(|one| {
+            format!(
+                "{}: {}",
+                one["request"].as_str().unwrap_or("?"),
+                one["ended"].as_str().unwrap_or("?")
+            )
+        })
+        .collect()
+    };
+    assert_eq!(
+        lines(&finished),
+        ["Hello world: done"],
+        "the others still run"
+    );
+    assert_eq!(finished[0]["results"], json!(["It printed hello."]));
+
+    let mut stuck = shipped("No token.", 50);
+    stuck["result"]["outcome"] = json!("stuck");
+    let review = worker_on("login-review", "Login loop", shipped("Fine.", 45));
+    let docs = worker_on("docs", "Install guide", stuck);
+    let finished = show(&mut desk, &[build, review, hello, docs]);
+    assert_eq!(
+        lines(&finished),
+        [
+            "Install guide: stuck",
+            "Login loop: done",
+            "Hello world: done"
+        ],
+        "the newest first"
+    );
+    assert_eq!(finished[1]["results"], json!(["Merged.", "Fine."]));
+}
+
+#[test]
+fn a_limit_of_a_worker_that_has_its_own_card_is_not_said_twice() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut stuck = shipped("No token.", 50);
+    stuck["result"]["outcome"] = json!("stuck");
+    desk.update(Msg::Board(Ok(Loaded {
+        board: Board::build(&[worker_on("docs", "Install guide", stuck)], "vega"),
+        ..Loaded::default()
+    })));
+    let relayed = arrival(&desk, "Child Task docs concluded: stuck");
+    desk.update(relayed);
+    desk.update(told(
+        "Limit: install guide, no token.\nLimit: Login loop, no check ran.",
+    ));
+    desk.update(done());
+    assert_eq!(shown_answer(&desk), "Limit: Login loop, no check ran.");
 }

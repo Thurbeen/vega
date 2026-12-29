@@ -18,7 +18,7 @@ addEventListener("click", () => document.documentElement.requestFullscreen(), { 
 </script>`;
 
 const quiet = {
-  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, fleetError: "",
+  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answer: null, finished: [], fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
@@ -61,6 +61,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
       state.held?.actions.forEach(perform);
       show({ held: { card: act.card, said: act.said, actions: act.actions }, unsent: [] });
     }
+    if (act.op === "dismiss") show({ answer: null });
     if (act.op === "undo") show({ held: null, unsent: [] });
     if (act.op === "decide" || act.op === "answer") show({ requests: state.requests.filter((one) => one.id !== act.id) });
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
@@ -139,10 +140,14 @@ const typeOwn = async (page, text) => {
 const canAnswer = (page) => page.waitForTimeout(TIME_TO_SEE);
 const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
 
-test("nothing waits: three words, the message box and a way to the conversation", async (t) => {
-  const { page } = await vega(t, { log: [{ who: "vega", text: "Hello", blocks: [said("Hello")] }] });
+const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
+const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], results: [`${request} printed hello, exit code 0.`], changes: [], ...more });
+
+test("nothing waits: three words, the slim input and one word", async (t) => {
+  const { page } = await vega(t, { log: [word("Hello")], finished: [ended("Hello world")] });
   assert.equal(await page.locator("#deck").innerText(), "Nothing needs you.");
-  assert.equal(await page.locator("#talk").isVisible(), false);
+  assert.equal(await page.locator("#conversation").innerText(), "Earlier");
+  assert.equal(await page.locator("#box").getAttribute("placeholder"), "Tell VEGA");
   assert.equal(await page.locator("#box").isVisible(), true);
 });
 
@@ -268,7 +273,7 @@ test("words typed on after their card went away answer no other card", async (t)
 });
 
 test("the Escape that wakes the keys does not stop VEGA", async (t) => {
-  const { page, acts, show, settled, told } = await vega(t, { busy: true, plans: three });
+  const { page, acts, show, settled, told } = await vega(t, { busy: true, asking: "Fix it", plans: three });
   await page.keyboard.press("o");
   await page.keyboard.type("half a ");
   show({ plans: three.slice(1) });
@@ -585,22 +590,83 @@ test("Enter opens the plan of a card, and its answers can be taken back in the d
   assert.equal(await asks(page), "Question from one");
 });
 
-test("the conversation is one click away, says when VEGA wrote, and closes with Escape", async (t) => {
-  const word = (text) => ({ who: "vega", text, blocks: [said(text)] });
-  const { page, show, settled } = await vega(t, { agent: "starting", log: [word("Earlier.")] });
-  show({ agent: "ready" });
+test("an order is a strip while VEGA works, then one answer until it is dismissed", async (t) => {
+  const { page, show, told, settled } = await vega(t, { plans: three });
+  show({ busy: true, asking: "Fix the login loop", queued: [{ text: "and the logo" }] });
   await settled();
-  const link = page.locator("#to-talk");
-  assert.equal(await link.innerText(), "Conversation");
-  show({ log: [word("Earlier."), word("Two workers are on search.")] });
-  await settled();
-  assert.equal(await link.innerText(), "Conversation · new");
-  await link.click();
-  assert.equal(await page.locator("#talk").getByText("Two workers are on search.").isVisible(), true);
-  assert.equal(await page.locator("#deck").isVisible(), false);
+  const strip = page.locator("#strip");
+  assert.match(await strip.innerText(), /Fix the login loop\s+VEGA is working on it\s+and the logo\s+comes next\s+Stop · Esc/);
   await page.keyboard.press("Escape");
-  assert.equal(await page.locator("#deck").isVisible(), true);
-  assert.equal(await link.innerText(), "Conversation");
+  await told("stop");
+  show({ busy: false, asking: "", queued: [], answer: word("Two workers are on it.") });
+  await settled();
+  assert.equal(await strip.isVisible(), false);
+  assert.match(await page.locator("#answer").innerText(), /^Two workers are on it\./);
+  assert.equal(await card(page).isVisible(), true);
+  await page.keyboard.press("Escape");
+  await told("dismiss");
+  await settled();
+  assert.equal(await page.locator("#answer").isVisible(), false);
+});
+
+test("a turn nobody asked for shows nothing, and Escape does not stop it", async (t) => {
+  const { page, acts, settled } = await vega(t, { busy: true });
+  assert.equal(await page.locator("#conversation").innerText(), "Earlier");
+  await page.keyboard.press("Escape");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("Earlier has one line for each finished request, and the rest on a click", async (t) => {
+  const page_ = { task: "log", id: "page", title: "Changelog page", path: "a.html", revision: 1, summary: "", links: [], copies: [] };
+  const long = { who: "report", text: "Done: hello, shipped.\n\nThe worktree is clean.", blocks: [said("Done: hello, shipped."), said("The worktree is clean.")] };
+  const { page, settled } = await vega(t, {
+    finished: [ended("hello world"), ended("Changelog", { tasks: ["log"], changes: ["https://example.test/7"] })],
+    artifacts: [page_], log: [word("What runs?", "you"), word("Two."), long],
+  });
+  await page.keyboard.press("n");
+  const sheet = page.locator("#earlier");
+  assert.equal(await sheet.innerText().then((text) => text.replace(/\s+/g, " ").trim()), "Earlier Close · Esc Hello world: done Changelog: done What was said");
+  await sheet.getByText("Hello world: done").click();
+  assert.equal(await sheet.getByText("hello world printed hello, exit code 0.").isVisible(), true);
+  await sheet.getByText("What was said").click();
+  assert.deepEqual(await sheet.locator("#earlier-words > li").allInnerTexts(), ["Done: hello, shipped.", "Two.", "What runs?"]);
+  assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), false);
+  await sheet.getByText("Done: hello, shipped.").first().click();
+  assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await sheet.isVisible(), false);
+  await page.getByRole("button", { name: "Earlier" }).click();
+  await sheet.getByText("Changelog: done").click();
+  assert.equal(await sheet.getByRole("link", { name: "Its change" }).getAttribute("href"), "https://example.test/7");
+  await sheet.getByRole("button", { name: "Changelog page" }).click();
+  await settled();
+  assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
+});
+
+test("news leaves an open line of Earlier open", async (t) => {
+  const { page, show, settled } = await vega(t, { finished: [ended("Hello world")], log: [word("Two.")] });
+  await page.keyboard.press("n");
+  await page.getByText("Hello world: done").click();
+  show({ finished: [ended("Install guide"), ended("Hello world")], log: [word("Two."), word("Three.")] });
+  await settled();
+  assert.equal(await page.getByText("Install guide: done").isVisible(), true);
+  assert.equal(await page.getByText("exit code 0").first().isVisible(), false);
+  assert.equal(await page.getByText("Hello world printed").isVisible(), true);
+});
+
+test("a letter answers no card behind Earlier", async (t) => {
+  const { page, acts, settled } = await vega(t, { plans: three });
+  await page.keyboard.press("n");
+  await canAnswer(page);
+  await page.keyboard.press("a");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("an empty VEGA gives one example in the input", async (t) => {
+  const { page } = await vega(t, {});
+  assert.match(await page.locator("#box").getAttribute("placeholder"), /^Tell VEGA, for example: /);
 });
 
 for (const [width, height] of [[1180, 720], [400, 700]]) {

@@ -6,8 +6,7 @@ gave this Task. If unset, say so and stop: never guess another store.
 ## Re-hydrate
 
 At start, after a clear or restart, run status-digest: its board is
-your working state. Reply in the shape below, or "Nothing running.", then
-end the turn.
+your working state. Then end the turn without text.
 
 ## Each turn
 
@@ -21,9 +20,8 @@ needs it; never re-read context.
 - A status question: run status-digest; task-status for one Task.
 - A message from `gateway/child/NAME`: a Question follows Ask the user; a
   result gets task-status's evidence check, and only a verified `shipped` releases Tasks
-  held `after` it; any other outcome goes to the user.
-  A `page:` in the digest, or a Comment saying a worker paged, goes to the
-  user at once.
+  held `after` it; any other outcome, or a page in
+  the digest or a Comment, is a `Limit:` line at once.
 - An Artifact, a thread reply, or the user's word or pasted link about one:
   task-status.
 - A notice from `board/`: load fleet-events.
@@ -46,17 +44,19 @@ status-digest shows.
 ## Reply shape
 
 ```text
-Dispatched: NAME, one-line goal (starting | held after OTHER)
-Done: NAME, outcome, URL
-Needs you: NAME ID, the question
+Under way.                     an order; one voice line may replace it
+Limit: REQUEST, one sentence   a failed check, page or outcome
+Done: NAME, outcome, URL       status question only
+Needs you: NAME ID, QUESTION   status question only
 ```
 
-A voice line may open it. Omit empty lines. Never paste briefs, JSON, logs or digests; name the Task.
+REQUEST is its label. A question gets one short answer; other news no
+text. Add no command, output, clean-up or next step.
 
 ## Clear
 
 Fleet is the source of truth and agent memory holds user preferences only, so
-your context is disposable. After a reply that dispatched or reported, record
+your context is disposable. After a dispatch or a checked result, record
 anything still open in Fleet (see status-digest), queue the re-hydrate, end the
 turn:
 

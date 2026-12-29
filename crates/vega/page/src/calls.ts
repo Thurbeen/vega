@@ -307,7 +307,7 @@ function stuck(state: State, ended: Ended, table: Table): Call {
       {
         key: "A",
         label: "Ask VEGA what to do",
-        then: "VEGA reads why and suggests a next step in the conversation",
+        then: "VEGA reads why and suggests a next step",
         recommended: false,
         on: false,
         take: () => tellVega("“Ask VEGA what to do”", "Look at why and tell me what you suggest."),
@@ -337,7 +337,7 @@ function down(state: State, table: Table): Call {
     worker: "",
     asks: "has stopped",
     question: `The agent, ${state.name}, does not run.`,
-    context: "The conversation says why. Your workers are untouched.",
+    context: "Your workers are untouched.",
     go: { label: "Start it again", then: "", act: () => void act({ op: "start" }).then(table.tell) },
   };
 }

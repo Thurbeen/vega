@@ -70,7 +70,8 @@ fleet event subscribe "$FLEET_TASK" --board fleet --type fleet.task.declared --s
 
 Choose a name no other Task starts with, and never give a later Task a name
 that starts with it, so the subject prefix matches only these runs. Each
-schedule spends two of the 16 subscriptions a Task may hold. Reply with `Dispatched: NAME, schedule in UTC`.
+schedule spends two of the 16 subscriptions a Task may hold. Reply with one line: the
+request and its schedule in UTC.
 
 ## Follow and change
 

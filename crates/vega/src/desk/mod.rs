@@ -1,5 +1,6 @@
 mod agent;
 mod asks;
+mod finished;
 mod held;
 mod past;
 mod plans;
@@ -8,6 +9,7 @@ mod reader;
 mod run;
 mod terminal;
 mod threads;
+mod told;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -54,8 +56,11 @@ pub enum Who {
     You,
     Answer,
     Vega,
+    Report,
+    Aside,
     Tools,
     Arriving,
+    Fleet,
     Note,
     Error,
 }
@@ -66,6 +71,8 @@ pub struct Entry {
     pub text: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<Block>,
+    #[serde(skip)]
+    pub turn: u32,
 }
 
 impl Entry {
@@ -74,13 +81,21 @@ impl Entry {
             who,
             text,
             blocks: Vec::new(),
+            turn: 0,
         };
         entry.draw();
         entry
     }
 
+    fn is_words(&self) -> bool {
+        matches!(
+            self.who,
+            Who::Vega | Who::Report | Who::Aside | Who::Arriving
+        )
+    }
+
     fn draw(&mut self) {
-        if matches!(self.who, Who::Vega | Who::Arriving) {
+        if self.is_words() {
             self.blocks = markdown::parse(&self.text).blocks;
         }
     }
@@ -107,6 +122,7 @@ pub enum Action {
         text: String,
     },
     Stop {},
+    Dismiss {},
     Start {},
     Install {},
     SignIn {},
@@ -282,6 +298,7 @@ pub enum Effect {
 struct Queued {
     text: String,
     proof: String,
+    is_yours: bool,
 }
 
 #[derive(Debug)]
@@ -318,6 +335,7 @@ pub struct Desk {
     retold: u8,
     refused: u8,
     held_until: Option<Instant>,
+    told: told::Told,
     out: Vec<Effect>,
 }
 
@@ -363,6 +381,7 @@ impl Desk {
             retold: 0,
             refused: 0,
             held_until: None,
+            told: told::Told::default(),
             out: Vec::new(),
         }
     }
@@ -381,6 +400,7 @@ impl Desk {
 
     pub fn update_at(&mut self, msg: Msg, now: Instant) -> Vec<Effect> {
         self.send_held_when_due(now);
+        self.drop_answer_when_due(now);
         match msg {
             Msg::Tick => {
                 self.settle_quiet(now);
@@ -417,6 +437,7 @@ impl Desk {
         let acted = match action {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
+            Action::Dismiss {} => self.dismiss(),
             Action::Start {} => self.start_again(),
             Action::Install {} | Action::SignIn {} | Action::Terminal {} => {
                 Err(conflict("VEGA is set up already"))
@@ -512,14 +533,12 @@ impl Desk {
         let queued: Vec<Value> = self
             .queued
             .iter()
-            .filter(|queued| !self.holds_the_brief(&queued.text))
+            .filter(|queued| queued.is_yours)
             .map(|queued| json!({"text": queued.text}))
             .collect();
-        let told =
-            |entry: &&Arc<Entry>| entry.who != Who::You || !self.holds_the_brief(&entry.text);
         let asked: Vec<Value> = self.asked.iter().map(Asked::view).collect();
         View {
-            log: self.log.iter().filter(told).cloned().collect(),
+            log: self.window_log(),
             rest: json!({
                 "agent": agent,
                 "name": self.agent_name(),
@@ -527,6 +546,9 @@ impl Desk {
                 "mode": self.mode,
                 "busy": self.busy,
                 "stopping": self.stopping,
+                "asking": self.asking(),
+                "answer": self.answer_view(),
+                "finished": self.finished_view(),
                 "fleetError": self.fleet_error,
                 "workers": self.workers_view(),
                 "ended": self.ended_view(),
@@ -571,7 +593,12 @@ impl Desk {
     }
 
     fn say(&mut self, who: Who, text: &str) {
-        let said = Arc::new(Entry::new(who, clean_lines(text)));
+        let mut said = Entry::new(who, clean_lines(text));
+        said.turn = self.turn();
+        let said = Arc::new(said);
+        if who == Who::Error {
+            self.show_answer(Arc::clone(&said), Instant::now());
+        }
         let arriving = self.log.last().is_some_and(|e| e.who == Who::Arriving);
         let at = self.log.len() - usize::from(arriving && !matches!(who, Who::You));
         self.log.insert(at, said);

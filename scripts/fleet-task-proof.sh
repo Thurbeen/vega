@@ -107,7 +107,7 @@ scratch env FLEET_TASK=probe-worker fleet declare probe-worker --json '{"kind":"
 passes
 check "Fleet delivered the worker's message through VEGA's own inbox" \
 	'[ "$(scratch fleet get task vega | jq -r "[.status.deliveries.receipts[] | select(.from == \"gateway/child/probe-worker\") | .deliveredVia] | first")" = "inbox" ]'
-check "the message is in VEGA's window" 'shows "the export plan is ready for you"'
+check "the raw message stays out of VEGA's window" '! shows "the export plan is ready for you"'
 if [ "$agent" = claude ]; then
 	check "the model read the worker's message and answered it" 'until_true "shows ACK-7"'
 fi

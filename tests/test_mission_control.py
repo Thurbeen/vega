@@ -100,6 +100,17 @@ class MissionControl(unittest.TestCase):
         words = sum(len(text(a).split()) for a in ['AGENTS.md', 'prompts/mission-control.md'])
         self.assertLessEqual(words, 840)
 
+    def test_news_that_asks_nothing_gets_no_text(self):
+        shape = text('prompts/mission-control.md').split('## Reply shape', 1)[1].split('\n## ', 1)[0]
+        flat = ' '.join(shape.split())
+        self.assertIn('Under way. an order', flat)
+        self.assertIn('other news no text', flat)
+        self.assertNotIn('Dispatched:', flat)
+        for asset in GUIDANCE:
+            self.assertNotIn('Dispatched:', text(asset), asset)
+        verify = ' '.join(text('.agents/skills/task-status/SKILL.md').split())
+        self.assertIn('When every check passes, end the turn without text.', verify)
+
     def test_a_session_outside_the_task_says_so_and_dispatches_nothing(self):
         guard = ' '.join(text('AGENTS.md').split())
         self.assertIn('At session start, read the environment variable `FLEET_TASK`.', guard)

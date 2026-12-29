@@ -23,9 +23,12 @@ pub(super) const OPEN: &str = "Claude's own screen is open: leave it, then try a
 
 impl Desk {
     fn talked(&self) -> bool {
-        self.log
-            .iter()
-            .any(|entry| matches!(entry.who, Who::You | Who::Vega | Who::Tools))
+        self.log.iter().any(|entry| {
+            matches!(
+                entry.who,
+                Who::You | Who::Vega | Who::Report | Who::Fleet | Who::Tools
+            )
+        })
     }
 
     fn no_trip(&self) -> Option<&'static str> {

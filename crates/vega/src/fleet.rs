@@ -123,6 +123,7 @@ pub struct Spec {
     pub harness: String,
     pub workspace: Vec<Value>,
     pub dispatch: bool,
+    pub amendments: Vec<Generation>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -139,6 +140,13 @@ pub struct Condition {
     pub kind: String,
     pub status: String,
     pub reason: String,
+    pub last_transition_time: u64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Generation {
+    pub generation: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -151,6 +159,7 @@ pub struct Status {
     pub declared: Vec<Decl>,
     pub answered: BTreeMap<String, Value>,
     pub threads: BTreeMap<String, Thread>,
+    pub brief: Generation,
     pub result: Option<Outcome>,
     pub workspace: Option<Workspace>,
     pub conditions: Vec<Condition>,
@@ -159,6 +168,12 @@ pub struct Status {
 impl Status {
     pub fn never_talked(&self) -> bool {
         self.phase == "Spawned" && self.conversation.as_ref().is_none_or(String::is_empty)
+    }
+
+    pub fn concluded_at(&self) -> u64 {
+        let concluded = |one: &&Condition| one.kind == "Concluded" && one.status == "True";
+        let found = self.conditions.iter().find(concluded);
+        found.map_or(0, |condition| condition.last_transition_time)
     }
 
     pub fn is_lost(&self) -> bool {
@@ -368,6 +383,16 @@ impl Task {
             return "starting".to_owned();
         }
         self.status.session_state.to_lowercase()
+    }
+
+    pub fn outcome(&self) -> Option<&str> {
+        let result = self.status.result.as_ref()?;
+        let amended = self.spec.amendments.iter();
+        let asked = amended
+            .chain([&self.status.brief])
+            .map(|one| one.generation);
+        let counts = asked.max() <= Some(result.generation);
+        counts.then_some(result.outcome.as_str())
     }
 
     pub fn repository(&self) -> String {
