@@ -758,8 +758,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   var given2 = /* @__PURE__ */ new Map();
   var plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
   function lettersOf2(keys) {
-    const isPlain = keys.every((key) => key.length === 1 && LETTERS.includes(key));
-    return isPlain ? keys : keys.map((_, n) => LETTERS[n] ?? "");
+    const isLetter2 = (key) => key.length === 1 && LETTERS.includes(key);
+    const free = [...LETTERS].filter((letter) => !keys.includes(letter));
+    return keys.map((key) => isLetter2(key) ? key : free.shift() ?? "");
   }
   function headline(text, long = LONG_LINE) {
     const [first = "", ...more] = text.trim().split("\n");
@@ -840,10 +841,11 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const [kind, asks] = kindOf(plan, item);
     const [question3, rest] = headline(item.question);
     const total = plan.items.length;
-    const said = answerInWords(plan, item);
+    const letters = lettersOf2(item.options.map((option2) => option2.key));
+    const picked = item.options.findIndex((option2) => option2.key === pickOf(plan, item) && ownWordsOf(plan, item) === void 0);
+    const said = picked < 0 ? answerInWords(plan, item) : `${letters[picked]} · ${item.options[picked]?.label}`;
     const send = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) };
     const advised = (key) => key === item.recommend;
-    const letters = lettersOf2(item.options.map((option2) => option2.key));
     return {
       ...plain,
       ...ofWorker(plan),
@@ -1047,8 +1049,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function heardFrom(state2) {
     if (state2 === known) return;
     known = state2;
+    for (const { card } of state2.unsent) if (!leaving.has(card)) giveBack(card);
     for (const [card, how] of leaving) if (how === "taken" || state2.held?.card === card) leaving.delete(card);
-    for (const { card } of state2.unsent) giveBack(card);
   }
   function giveBack(card) {
     const words2 = given3.get(card);
@@ -1059,7 +1061,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     isDeaf = true;
   }
   function hearKeys() {
+    const wasDeaf = isDeaf;
     isDeaf = false;
+    return wasDeaf;
   }
   function isSeen() {
     return performance.now() - changedAt >= TIME_TO_SEE;
@@ -1088,9 +1092,11 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function takeBack(shell3, card, press2) {
     press2.disabled = true;
     void act({ op: "undo", card }).then((why) => {
-      press2.disabled = false;
       shell3.tell(why);
-      if (why) return;
+      if (why) {
+        press2.disabled = false;
+        return;
+      }
       returning = card;
       giveBack(card);
       shell3.redraw();
@@ -1901,6 +1907,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       closePop();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       render();
+      hearKeys();
     },
     send(plan) {
       const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
@@ -2113,7 +2120,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   });
   ignoreInputMeantForAPage();
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" || event.key.startsWith("Arrow")) hearKeys();
+    const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
+    const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();
     if (askByKey(event)) return;
     const isDeck = open2.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
     if (event.key === "/" && !isReviewing() && !isField(event.target)) {
@@ -2126,6 +2134,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     else if (stopWriting(shell2)) return;
     else if (closePane()) return;
     else if (open2.what !== "nothing") shell2.close();
+    else if (woke) return;
     else if (state?.busy) void act({ op: "stop" }).then(shell2.tell);
     else box.blur();
   });

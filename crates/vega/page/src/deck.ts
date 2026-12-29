@@ -38,8 +38,8 @@ export function calls(state: State, shell: Shell): Call[] {
 function heardFrom(state: State): void {
   if (state === known) return;
   known = state;
+  for (const { card } of state.unsent) if (!leaving.has(card)) giveBack(card);
   for (const [card, how] of leaving) if (how === "taken" || state.held?.card === card) leaving.delete(card);
-  for (const { card } of state.unsent) giveBack(card);
 }
 
 function giveBack(card: string): void {
@@ -52,8 +52,10 @@ export function hearNoKeys(): void {
   isDeaf = true;
 }
 
-export function hearKeys(): void {
+export function hearKeys(): boolean {
+  const wasDeaf = isDeaf;
   isDeaf = false;
+  return wasDeaf;
 }
 
 function isSeen(): boolean {
@@ -86,9 +88,11 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
 function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
   press.disabled = true;
   void act({ op: "undo", card }).then((why) => {
-    press.disabled = false;
     shell.tell(why);
-    if (why) return;
+    if (why) {
+      press.disabled = false;
+      return;
+    }
     returning = card;
     giveBack(card);
     shell.redraw();
