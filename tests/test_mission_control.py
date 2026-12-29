@@ -262,8 +262,43 @@ class MissionControl(unittest.TestCase):
         for part in [' '.join(mode.split()), ' '.join(change.split())]:
             self.assertIn('with your question tool', part)
             self.assertIn('only after a yes', part)
+            self.assertIn('Ask last', part)
         self.assertIn('Claude settings stay as they are', ' '.join(mode.split()))
         self.assertIn('vega plan-mode off HARNESS', ' '.join(mode.split()))
+
+    def test_a_question_the_next_plan_replaced_is_not_asked_again(self):
+        digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+
+        def declare(revision, questions, asked):
+            for fact in [{'kind': 'Artifact', 'id': 'plan', 'title': 'Login', 'revision': revision, 'questions': questions},
+                         *({'kind': 'Question', 'id': one, 'text': 'Ready?'} for one in asked)]:
+                self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
+            return sorted(re.findall(r'ask:(\S+)', self.sh(digest)))
+
+        self.assertEqual(declare(1, ['plan-r1', 'plan-risk'], ['plan-r1', 'plan-risk', 'q1']), ['plan-r1', 'plan-risk', 'q1'])
+        self.assertEqual(declare(2, ['plan-r1', 'plan-r2'], ['plan-r2']), ['plan-r1', 'plan-r2', 'plan-risk', 'q1'])
+        self.assertEqual(declare(3, ['plan-r3'], []), ['plan-r1', 'plan-r2', 'plan-risk', 'q1'])
+        self.assertEqual(declare(4, ['plan-r4'], ['plan-r4']), ['plan-r4', 'plan-risk', 'q1'])
+        self.fleet('declare', 'fix-login', '--json', json.dumps(
+            {'kind': 'Artifact', 'id': 'risks', 'title': 'Risks', 'revision': 1, 'questions': ['plan-r5']}))
+        self.assertEqual(declare(5, [], ['plan-r5']),
+                         ['plan-r1', 'plan-r2', 'plan-r4', 'plan-r5', 'plan-risk', 'q1'])
+
+    def test_an_odd_fact_of_one_worker_leaves_the_others_in_the_digest(self):
+        digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]
+        for name in ['fix-login', 'fix-logout']:
+            self.apply(self.worker(name, True))
+        self.fleet('reconcile')
+        for revision, questions in [(1, [7, 'plan-r1']), (2, ['plan-r2'])]:
+            self.fleet('declare', 'fix-login', '--json', json.dumps(
+                {'kind': 'Artifact', 'id': 'plan', 'title': 'Login', 'revision': revision, 'questions': questions}))
+        for question in ['plan-r1', 'plan-r2']:
+            self.fleet('declare', 'fix-login', '--json', json.dumps({'kind': 'Question', 'id': question, 'text': 'Ready?'}))
+        login, logout = sorted(self.sh(digest).splitlines())
+        self.assertEqual(re.findall(r'ask:(\S+)', login), ['plan-r2'])
+        self.assertTrue(logout.startswith('fix-logout'), logout)
 
     def test_a_worker_without_thurstack_has_a_whole_brief(self):
         intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())

@@ -47,19 +47,24 @@ in the brief:
 Call EnterPlanMode first and make the plan there. When it is ready, call ExitPlanMode; it reaches the person for you, so declare no plan yourself.
 ```
 
-Where that harness is missing, ask once with your question tool, in plain words:
-may VEGA add one file beside Fleet's config, so that plans of plan mode reach the
-window; their Claude settings stay as they are. Run `vega plan-mode on HARNESS`
-only after a yes, and `vega plan-mode off HARNESS` when they want it gone. Until
-then, and for another agent, the brief says `Plan as you do in plan mode, without entering it: change nothing before the
-answer.` and goes on with the lines above.
+Where that harness is missing, or for another agent, the brief says `Plan as you
+do in plan mode, without entering it: change nothing before the answer.` and goes
+on with the lines above. Dispatch that first.
+
+When only the harness is missing and there is a `vega` program, then ask with
+your question tool, in plain words: may VEGA add one file beside Fleet's config,
+so that later plans of plan mode reach the window; their Claude settings stay as
+they are. Ask last, and keep a no as a user preference, so that it is asked once.
+Run `vega plan-mode on HARNESS` only after a yes, and `vega plan-mode off HARNESS`
+when they want it gone.
 
 ## Changing it
 
 When the setting is `none` or `unset`, thurstack is not there and the repository
 keeps its specs in a folder such as `specs/`, or the worker's agent has a skill or
 command whose name says plan or spec, offer `files:specs/*.md` or `skill:NAME`
-once with your question tool, and set it only after a yes.
+with your question tool, and set it only after a yes. Ask last, and keep a no as
+a user preference, so that it is asked once.
 
 The user changes the setting with `vega set plans.with VALUE`, for one repository
 with `--repository OWNER/NAME`; `default` clears it. Where there is no `vega`
