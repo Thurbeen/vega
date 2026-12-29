@@ -3,8 +3,17 @@ import { part } from "./dom.ts";
 const EASE = "cubic-bezier(.2, .8, .2, 1)";
 const MOTIONS = {
   rise: [[{ offset: 0, transform: "translateY(14px) scale(.96)", opacity: 0.4 }], 260, EASE],
+  arrive: [
+    [
+      { offset: 0, transform: "translateY(40px) scale(.94)", opacity: 0, boxShadow: "0 0 0 0 var(--glow)" },
+      { offset: 0.6, boxShadow: "0 0 60px 6px var(--glow)" },
+    ],
+    500,
+    EASE,
+  ],
+  beat: [[{ offset: 0, transform: "none" }, { offset: 0.4, transform: "scale(1.35)", color: "var(--amber)" }], 500, EASE],
   return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
-  flare: [[{ offset: 0.3, transform: "scale(1.12)", color: "var(--green)", textShadow: "0 0 14px var(--green)" }], 600, "ease-out"],
+  flare: [[{ offset: 0, transform: "none", textShadow: "none" }, { offset: 0.3, transform: "scale(1.12)", color: "var(--green)", textShadow: "0 0 14px var(--green)" }], 600, "ease-out"],
 } satisfies Record<string, [Keyframe[], number, string]>;
 const FLIGHT: KeyframeAnimationOptions = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
 
@@ -22,7 +31,7 @@ function centreOf(element: Element): { x: number; y: number } {
 export function play(element: HTMLElement, name: keyof typeof MOTIONS): void {
   if (isStill()) return;
   const [frames, duration, easing] = MOTIONS[name];
-  element.animate(frames, { id: name, duration, easing });
+  element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name, duration });
 }
 
 export function flyToWorkers(card: HTMLElement, key: string): void {
