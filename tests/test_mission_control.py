@@ -257,6 +257,14 @@ class MissionControl(unittest.TestCase):
         self.assertIn('takes the place of the plan of your playbook', plans)
         self.assertIn('send exactly `Approve`', plans)
 
+    def test_a_change_to_how_plans_are_made_is_asked_with_the_question_tool(self):
+        mode, change = text(PLANS).split('\n## Plan mode\n', 1)[1].split('\n## Changing it\n', 1)
+        for part in [' '.join(mode.split()), ' '.join(change.split())]:
+            self.assertIn('with your question tool', part)
+            self.assertIn('only after a yes', part)
+        self.assertIn('Claude settings stay as they are', ' '.join(mode.split()))
+        self.assertIn('vega plan-mode off HARNESS', ' '.join(mode.split()))
+
     def test_a_worker_without_thurstack_has_a_whole_brief(self):
         intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())
         self.assertIn('references/without-thurstack.md', intake)
