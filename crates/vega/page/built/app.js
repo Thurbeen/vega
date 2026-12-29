@@ -590,15 +590,15 @@ A quick reader answered from the ${kind}: `;
     const subject = decisionAsked(quoted);
     redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
       if (!quoted && !replyTo) return [];
-      const forget2 = button("link", () => {
+      const forget3 = button("link", () => {
         quoted = "";
         replyTo = "";
         drawFrame();
         question.focus({ preventScroll: true });
       }, "×");
-      forget2.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
+      forget3.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
       const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
-      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget2];
+      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget3];
     });
     const chooses = (wanted) => () => {
       turnTo(wanted);
@@ -1354,6 +1354,68 @@ A quick reader answered from the ${kind}: `;
     ];
   }
 
+  // src/motion.ts
+  var EASE = "cubic-bezier(.2, .8, .2, 1)";
+  var MOTIONS = {
+    rise: [[{ offset: 0, transform: "translateY(14px) scale(.96)", opacity: 0.4 }], 260, EASE],
+    return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
+    flare: [[{ offset: 0.3, transform: "scale(1.12)", color: "var(--green)", textShadow: "0 0 14px var(--green)" }], 600, "ease-out"]
+  };
+  var FLIGHT = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
+  var inTheAir = /* @__PURE__ */ new Map();
+  function isStill() {
+    return matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function centreOf(element) {
+    const { left, top: top2, width, height } = element.getBoundingClientRect();
+    return { x: left + width / 2, y: top2 + height / 2 };
+  }
+  function play(element, name3) {
+    if (isStill()) return;
+    const [frames, duration, easing] = MOTIONS[name3];
+    element.animate(frames, { id: name3, duration, easing });
+  }
+  function flyToWorkers(card, key) {
+    if (isStill()) return;
+    const { left, top: top2, width, height } = card.getBoundingClientRect();
+    const [from, to] = [centreOf(card), centreOf(part("workers"))];
+    const [x, y] = [to.x - from.x, to.y - from.y];
+    const ghost = card.cloneNode(true);
+    ghost.className = "call flies";
+    ghost.inert = true;
+    ghost.setAttribute("aria-hidden", "true");
+    Object.assign(ghost.style, { left: `${left}px`, top: `${top2}px`, width: `${width}px`, height: `${height}px` });
+    document.body.append(ghost);
+    ghost.scrollTop = card.scrollTop;
+    const flight = ghost.animate(
+      [
+        { transform: "none", opacity: 1 },
+        { transform: `translate(${x * 0.25}px, ${y * 0.5 - 26}px) scale(.55) rotate(5deg)`, opacity: 0.9, offset: 0.45 },
+        { transform: `translate(${x}px, ${y}px) scale(.03)`, opacity: 0.2 }
+      ],
+      FLIGHT
+    );
+    inTheAir.set(key, () => {
+      flight.cancel();
+      ghost.remove();
+    });
+    flight.onfinish = () => {
+      inTheAir.delete(key);
+      ghost.remove();
+      play(part("workers"), "flare");
+    };
+  }
+  function callOff(key) {
+    inTheAir.get(key)?.();
+    inTheAir.delete(key);
+  }
+  function growFromWorkers(card) {
+    const { left, top: top2 } = card.getBoundingClientRect();
+    const { x, y } = centreOf(part("workers"));
+    card.style.transformOrigin = `${x - left}px ${y - top2}px`;
+    play(card, "return");
+  }
+
   // src/deck.ts
   var SWIPE = 50;
   var TIME_TO_SEE = 400;
@@ -1409,40 +1471,41 @@ A quick reader answered from the ${kind}: `;
     if (leaving.has(card)) return;
     leaving.set(card, "asked");
     given3.delete(card);
-    slideAway(card);
+    sendOff(card);
     shell3.redraw();
     const why = await act({ op: "hold", card, said: said2, actions });
     shell3.tell(why);
     if (why) {
       leaving.delete(card);
+      callOff(card);
+      if (!isTyping()) returning = card;
       giveBack(card);
     } else if (leaving.has(card)) {
       leaving.set(card, "taken");
     }
     shell3.redraw();
+    if (why) forget(card);
+  }
+  function forget(card) {
+    if (returning === card) returning = null;
   }
   function takeBack(shell3, card, press2) {
     press2.disabled = true;
+    returning = card;
     void act({ op: "undo", card }).then((why) => {
       shell3.tell(why);
       if (why) {
         press2.disabled = false;
+        forget(card);
         return;
       }
-      returning = card;
       giveBack(card);
       shell3.redraw();
     });
   }
-  function slideAway(card) {
-    const old = part("calls").querySelector(".call");
-    if (!old || top !== card || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const ghost = old.cloneNode(true);
-    ghost.classList.replace("rises", "slides");
-    ghost.classList.add("slides");
-    ghost.inert = true;
-    ghost.addEventListener("animationend", () => ghost.remove());
-    queueMicrotask(() => part("calls").append(ghost));
+  function sendOff(card) {
+    const shownCard = part("calls").querySelector(".call");
+    if (shownCard && top === card) flyToWorkers(shownCard, card);
   }
   function step(by, shell3) {
     if (shown.length < 2) return;
@@ -1556,8 +1619,13 @@ A quick reader answered from the ${kind}: `;
   function drawDeck(state2, shell3) {
     heardFrom(state2);
     const before = top;
+    const isHere = (card2) => shown.some((call2) => call2.key === card2);
+    const wasHere = isHere(returning);
     shown = calls(state2, shell3);
-    if (shown.some((call2) => call2.key === returning)) {
+    const isBack = isHere(returning);
+    if (returning && isBack) {
+      callOff(returning);
+      giveBack(returning);
       top = returning;
       returning = null;
     }
@@ -1574,9 +1642,9 @@ A quick reader answered from the ${kind}: `;
       question2 = asked3;
       changedAt = performance.now();
     }
-    if (top !== before) {
-      if (before) place.querySelector(".call:not(.slides)")?.classList.add("rises");
-    }
+    const card = place.querySelector(".call");
+    if (card && isBack && !wasHere) growFromWorkers(card);
+    else if (card && before && top !== before) play(card, "rise");
     markTall();
     redraw(part("place"), [at, shown.length], () => {
       if (!call) return [];
@@ -1592,13 +1660,17 @@ A quick reader answered from the ${kind}: `;
     return shown;
   }
   function markTall() {
-    const card = part("calls").querySelector(".call:not(.slides)");
+    const card = part("calls").querySelector(".call");
     card?.classList.toggle("tall", card.scrollHeight > card.clientHeight + 1);
   }
+  function isTyping() {
+    return isField(document.activeElement) && part("calls").contains(document.activeElement);
+  }
   function stopWriting(shell3) {
-    if (!isField(document.activeElement) || !part("calls").contains(document.activeElement)) return false;
+    const field = document.activeElement;
+    if (!isTyping() || !isField(field)) return false;
     writing = null;
-    document.activeElement.blur();
+    field.blur();
     shell3.redraw();
     return true;
   }
@@ -1716,7 +1788,7 @@ A quick reader answered from the ${kind}: `;
   };
   var latest = /* @__PURE__ */ Symbol("none");
   var shownIn = "";
-  function forget() {
+  function forget2() {
     current = null;
     revision = null;
   }
@@ -2122,7 +2194,7 @@ A quick reader answered from the ${kind}: `;
   var shell2 = {
     show(next2) {
       open2 = next2;
-      forget();
+      forget2();
       closePop();
       render();
       if (next2.what === "earlier") return part("earlier").focus({ preventScroll: true });
