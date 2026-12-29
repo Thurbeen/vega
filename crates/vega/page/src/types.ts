@@ -40,6 +40,9 @@ export interface Plan {
   key: string;
   version: string;
   task: string;
+  request: string;
+  change: string;
+  question: string;
   repository: string;
   holds: number;
   title: string;
@@ -56,10 +59,17 @@ export interface Plan {
 export interface Ended {
   key: string;
   task: string;
+  request: string;
+  change: string;
   repository: string;
   outcome: string;
   summary: string;
   holds: number;
+}
+
+export interface Taken {
+  card: string;
+  said: string;
 }
 
 export interface Copy {
@@ -162,6 +172,8 @@ export interface State {
   fleetError: string;
   workers: Worker[];
   ended: Ended[];
+  held: Taken | null;
+  unsent: (Taken & { why: string }) | null;
   commands: { name: string; about: string }[];
   requests: (Permission | AgentQuestion)[];
   queued: { text: string }[];
@@ -176,5 +188,6 @@ export type Change = State & { from: number };
 
 export type Open =
   | { what: "nothing" }
+  | { what: "talk" }
   | { what: "plan"; key: string }
   | { what: "artifact"; task: string; id: string };

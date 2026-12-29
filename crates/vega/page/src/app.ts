@@ -1,8 +1,9 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, count, type Desk, waiting } from "./cards.ts";
+import { answer, answers, count, type Desk } from "./cards.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { button, h, part, redraw } from "./dom.ts";
+import { calls, deckByKey, drawDeck, followSwipes, stopWriting, take } from "./deck.ts";
+import { button, h, isField, part, redraw } from "./dom.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
@@ -10,27 +11,26 @@ import { drawTalk, lastWord } from "./talk.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
-const ROWS = 3;
 
 const box = part<HTMLTextAreaElement>("box");
 let state: State | null = null;
 let open: Open = { what: "nothing" };
-let top: string | null = null;
-let shownFirst: string | null = null;
-let all = false;
 let pasted: string[] = [];
-let picked = 0;
-let known: Set<string> | null = null;
+let heard = 0;
 
 const OWN: Command[] = [{ name: "raw", about: "open this conversation in Claude's own screen", run: askWhy }];
 
 const shell: Shell & Desk = {
-  open: (plan) => shell.show({ what: "plan", key: plan.key }),
   show(next) {
     open = next;
     forget();
     closePop();
     render();
+    if (next.what === "talk") {
+      part("talk").scrollTop = part("talk").scrollHeight;
+      box.focus();
+      return;
+    }
     const plan = planOpen();
     const now = plan?.items.find((item) => answer(plan, item) === null);
     if (plan && now && plan.items.some((item) => answer(plan, item) !== null)) goTo(plan, now.id);
@@ -40,8 +40,13 @@ const shell: Shell & Desk = {
     open = { what: "nothing" };
     closePop();
     render();
-    part("talk").scrollTop = part("talk").scrollHeight;
-    box.focus();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  },
+  send(plan) {
+    const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
+    const send = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) } as const;
+    shell.close();
+    void take(shell, plan.key, `${said} · ${plan.request}`, [send]);
   },
   tell(why) {
     const notice = part("notice");
@@ -49,7 +54,7 @@ const shell: Shell & Desk = {
     notice.hidden = !why;
   },
   next: moveOn,
-  redraw: () => render(true),
+  redraw: render,
   pop(...children) {
     const pop = part("pop");
     pop.replaceChildren(...children);
@@ -66,7 +71,7 @@ function moveOn(shown: Plan, item: Decision): void {
   const plan = state?.plans.find((one) => one.key === shown.key) ?? shown;
   const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
   goTo(plan, left?.id ?? item.id);
-  render(true);
+  render();
 }
 
 function closePop(): void {
@@ -120,53 +125,34 @@ function showWorkers(): void {
   shell.pop(...rows);
 }
 
-function drawDock(): void {
-  if (!state) return;
-  const wait = waiting(state, shell);
-  const inUse = part("dock").matches(":hover, :focus-within");
-  const first = wait.find((one) => one.key === top) ?? (inUse ? wait.find((one) => one.key === shownFirst) : undefined) ?? wait[0];
-  shownFirst = first?.key ?? null;
-  const rest = wait.filter((one) => one !== first);
-  const shown = all ? rest : rest.slice(0, ROWS);
-  const before = known;
-  known = new Set(wait.map((one) => one.key));
-  redraw(part("dock"), [state.plans, state.ended, state.requests, state.agent === "down", first?.key, all, picked], () => {
-    const card = first?.card();
-    if (first && before && !before.has(first.key)) card?.classList.add("arrives");
-    return [
-      card,
-      ...shown.map((one) =>
-        button("row", () => {
-          top = one.key;
-          render();
-        }, h("b", {}, one.who), ` · ${one.about}`),
-      ),
-      rest.length > shown.length &&
-        button("row", () => {
-          all = true;
-          render();
-        }, `and ${rest.length - shown.length} more wait`),
-    ];
-  });
+function isReviewing(): boolean {
+  return open.what === "plan" || open.what === "artifact";
 }
 
-function render(again = false): void {
+function render(): void {
   if (!state) return;
-  if (again) picked += 1;
-  const others = waiting(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
-  if (open.what !== "nothing" && !drawReview(state, open, others, shell)) open = { what: "nothing" };
-  const reviewing = open.what !== "nothing";
+  const others = calls(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
+  if (isReviewing() && !drawReview(state, open, others, shell)) open = { what: "nothing" };
+  const reviewing = isReviewing();
   if (!reviewing) {
     leavePage();
     leaveReader();
   }
-  document.body.dataset.mode = reviewing ? "review" : "quiet";
+  document.body.dataset.mode = reviewing ? "review" : open.what === "talk" ? "talk" : "quiet";
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
   drawTalk(part("talk"), state);
-  drawDock();
+  drawDeck(state, shell);
+  drawToTalk(state);
   redraw(part("peek"), lastWord(state), () => [h("span", {}, state ? lastWord(state) : ""), h("b", {}, "Open the conversation")]);
   drawUnder();
+}
+
+function drawToTalk(now: State): void {
+  const said = now.log.filter((entry) => entry.who === "vega" || entry.who === "error").length;
+  if (open.what === "talk" || now.agent === "starting") heard = said;
+  heard = Math.min(heard, said);
+  part("to-talk").textContent = open.what === "talk" ? "Close · Esc" : said > heard ? "Conversation · new" : "Conversation";
 }
 
 function drawUnder(): void {
@@ -243,7 +229,8 @@ async function say(typed: string): Promise<void> {
   if (!text) return;
   const kept = { typed, pasted };
   empty();
-  if (open.what === "nothing") part("talk").scrollTop = part("talk").scrollHeight;
+  if (open.what === "talk") part("talk").scrollTop = part("talk").scrollHeight;
+  if (open.what === "nothing") box.blur();
   const why = await act({ op: "say", text });
   shell.tell(why);
   if (why && !box.value) {
@@ -292,11 +279,19 @@ box.addEventListener("keydown", (event) => {
 ignoreInputMeantForAPage();
 document.addEventListener("keydown", (event) => {
   if (askByKey(event)) return;
+  const isDeck = open.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
+  if (event.key === "/" && !isReviewing() && !isField(event.target)) {
+    event.preventDefault();
+    return box.focus();
+  }
+  if (isDeck && deckByKey(event, shell)) return;
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
+  else if (stopWriting(shell)) return;
   else if (closePane()) return;
   else if (open.what !== "nothing") shell.close();
   else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
+  else box.blur();
 });
 document.addEventListener(
   "click",
@@ -306,20 +301,20 @@ document.addEventListener(
   true,
 );
 part("workers").addEventListener("click", showWorkers);
-part("peek").addEventListener("click", () => shell.close());
+part("peek").addEventListener("click", () => shell.show({ what: "talk" }));
+part("to-talk").addEventListener("click", () => (open.what === "talk" ? shell.close() : shell.show({ what: "talk" })));
+followSwipes(shell);
 part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell.tell));
 
 follow(
   (now) => {
     if (now.setup) return drawSetup(now.setup);
-    const first = state === null;
     state = now;
     if (part("notice").dataset.lost) {
       delete part("notice").dataset.lost;
       shell.tell("");
     }
     render();
-    if (first) box.focus();
   },
   () => {
     if (document.body.dataset.mode === "setup") return lost();
