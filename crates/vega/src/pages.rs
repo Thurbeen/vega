@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -10,16 +11,21 @@ use crate::markdown;
 use crate::web;
 
 mod kinds;
+mod reach;
 mod serve;
 
+pub(crate) use kinds::is_unknown;
 use kinds::picture_kind;
+pub use reach::{ASKS, Mistake, Reach, asked_by};
 pub use serve::{FRAMES, Opened, Server, serve};
 
-const FILE_LIMIT: u64 = 16 << 20;
-const FOLDER_LIMIT: u64 = 64 << 20;
-const FILES: usize = 512;
-const INDEX: &str = "index.html";
+pub(crate) const FILE_LIMIT: u64 = 256 << 20;
+const FOLDER_LIMIT: u64 = 1 << 30;
+pub(crate) const FILES: usize = 5_000;
+const PIECE: u64 = 64 << 10;
+pub(crate) const INDEX: &str = "index.html";
 const SETTLED_AFTER: Duration = Duration::from_secs(2);
+const ALLOWED: &str = ".allowed.json";
 const TAKING: &str = ".taking-";
 
 #[derive(Debug, thiserror::Error)]
@@ -30,7 +36,7 @@ pub enum Error {
     NoSource,
     #[error("its folder has no {INDEX}")]
     NoIndex,
-    #[error("it is larger than VEGA keeps: {FILES} files, {} MB in all", FOLDER_LIMIT >> 20)]
+    #[error("it is larger than VEGA keeps: {FILES} files, {} MB a file, {} MB in all", FILE_LIMIT >> 20, FOLDER_LIMIT >> 20)]
     TooLarge,
     #[error("its worker is still writing it")]
     Unsettled,
@@ -137,11 +143,17 @@ impl Store {
         let taken = tempfile::Builder::new()
             .prefix(TAKING)
             .tempdir_in(&self.dir)?;
-        match whole {
-            Some(found) => copy_folder(&found, &real, taken.path())?,
-            None => copy_file(&real, &taken.path().join(declared?))?,
-        }
         let place = self.dir.join(folder);
+        let before = revision_before(&place);
+        let copying = Copying {
+            from: real,
+            to: taken.path().to_owned(),
+            before,
+        };
+        match whole {
+            Some(found) => copying.folder(&found)?,
+            None => copying.file(declared?)?,
+        }
         make_private(place.parent().unwrap_or(&self.dir))?;
         if place.exists() {
             fs::remove_dir_all(&place)?;
@@ -196,37 +208,105 @@ fn fits(info: &fs::Metadata) -> Result<(), Error> {
     }
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, Error> {
-    fits(&fs::metadata(path)?)?;
-    web::plain_file(path, FILE_LIMIT)
-        .ok_or_else(|| Error::Io(io::Error::other("it cannot be read")))
+fn revision_before(place: &Path) -> Option<PathBuf> {
+    let revision = |path: &Path| {
+        let name = path.file_name()?.to_str()?;
+        name.strip_prefix('r')?.parse::<u64>().ok()
+    };
+    let this = revision(place)?;
+    fs::read_dir(place.parent()?)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| revision(path).is_some_and(|other| other < this))
+        .max_by_key(|path| revision(path))
 }
 
-fn copy_file(real: &Path, to: &Path) -> Result<(), Error> {
-    let (Some(folder), Some(beside)) = (to.parent(), real.parent()) else {
-        return Err(Error::NoSource);
+fn same_bytes(one: &Path, other: &Path) -> io::Result<bool> {
+    let (Some((mut one, size)), Some((mut other, other_size))) =
+        (web::whole_file(one), web::whole_file(other))
+    else {
+        return Ok(false);
     };
-    let raw = read(real)?;
-    let copied = Copy {
-        folder: String::new(),
-        main: to.to_owned(),
-    };
-    fs::write(&copied.main, &raw)?;
-    if copied.markdown() {
-        let pictures = markdown::pictures(&String::from_utf8_lossy(&raw));
+    if size != other_size {
+        return Ok(false);
+    }
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    loop {
+        left.clear();
+        right.clear();
+        (&mut one).take(PIECE).read_to_end(&mut left)?;
+        (&mut other).take(PIECE).read_to_end(&mut right)?;
+        if left != right {
+            return Ok(false);
+        }
+        if left.is_empty() {
+            return Ok(true);
+        }
+    }
+}
+
+struct Copying {
+    from: PathBuf,
+    to: PathBuf,
+    before: Option<PathBuf>,
+}
+
+impl Copying {
+    fn one(&self, real: &Path, name: &Path) -> Result<(), Error> {
+        let info = fs::metadata(real)?;
+        fits(&info)?;
+        let to = self.to.join(name);
+        let kept = self.before.as_ref().map(|before| before.join(name));
+        let same = kept.filter(|kept| same_bytes(real, kept).unwrap_or(false));
+        if same.is_some_and(|kept| fs::hard_link(kept, &to).is_ok()) {
+            return Ok(());
+        }
+        let (from, size) = web::whole_file(real)
+            .ok_or_else(|| Error::Io(io::Error::other("it cannot be read")))?;
+        let copied = io::copy(&mut from.take(size + 1), &mut fs::File::create(&to)?)?;
+        let now = fs::metadata(real)?;
+        if copied != info.len() || now.modified()? != info.modified()? {
+            return Err(Error::Unsettled);
+        }
+        Ok(())
+    }
+
+    fn folder(&self, found: &Folder) -> Result<(), Error> {
+        for dir in &found.dirs {
+            fs::create_dir_all(self.to.join(dir))?;
+        }
+        for file in &found.files {
+            self.one(&self.from.join(file), file)?;
+        }
+        Ok(())
+    }
+
+    fn file(&self, name: &OsStr) -> Result<(), Error> {
+        let name = Path::new(name);
+        self.one(&self.from, name)?;
+        let copied = Copy {
+            folder: String::new(),
+            main: self.to.join(name),
+        };
+        let text = copied
+            .markdown()
+            .then(|| web::plain_file(&copied.main, web::DOCUMENT_LIMIT))
+            .flatten()
+            .unwrap_or_default();
+        let beside = self.from.parent().ok_or(Error::NoSource)?;
+        let pictures = markdown::pictures(&String::from_utf8_lossy(&text));
         for picture in pictures.iter().take(FILES) {
             let named = picture.strip_prefix("./").unwrap_or(picture);
             if picture_kind(named).is_none() || !plain(named) {
                 continue;
             }
-            match read(&beside.join(named)) {
-                Ok(raw) => fs::write(folder.join(named), raw)?,
-                Err(Error::Unsettled) => return Err(Error::Unsettled),
-                Err(_) => {}
+            if let Err(Error::Unsettled) = self.one(&beside.join(named), Path::new(named)) {
+                return Err(Error::Unsettled);
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 struct Folder {
@@ -274,14 +354,4 @@ fn look_through(real: &Path) -> Result<Folder, Error> {
     } else {
         Ok(found)
     }
-}
-
-fn copy_folder(found: &Folder, real: &Path, to: &Path) -> Result<(), Error> {
-    for dir in &found.dirs {
-        fs::create_dir_all(to.join(dir))?;
-    }
-    for file in &found.files {
-        fs::write(to.join(file), read(&real.join(file))?)?;
-    }
-    Ok(())
 }

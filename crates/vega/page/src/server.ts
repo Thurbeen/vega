@@ -48,9 +48,18 @@ export async function planNow(key: string): Promise<Plan | undefined> {
   return (await read<State>("state"))?.plans.find((plan) => plan.key === key);
 }
 
-export function openPage(key: string, shown: (address: string) => void, refused: () => void): () => void {
-  const held = new EventSource(`page/${key}`);
-  held.onmessage = (event: MessageEvent<string>) => shown(event.data);
+export type Reach = "page" | "page-once" | "page-for-task" | "page-never";
+
+export interface Opened {
+  url: string;
+  reaches: string[];
+  asks: string[];
+  mistake: boolean;
+}
+
+export function openPage(key: string, reach: Reach, shown: (opened: Opened) => void, refused: () => void): () => void {
+  const held = new EventSource(`${reach}/${key}`);
+  held.onmessage = (event: MessageEvent<string>) => shown(JSON.parse(event.data) as Opened);
   held.onerror = () => {
     if (held.readyState === EventSource.CLOSED) refused();
   };

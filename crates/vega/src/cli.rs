@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::io::IsTerminal;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::core::Programs;
@@ -10,11 +11,12 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, first, inbox, paths, version, web};
+use crate::{demo, first, inbox, pack, paths, version, web};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str = "Commands: start, serve, setup, where, pages prune, post, seed, version";
+const USAGE: &str =
+    "Commands: start, serve, setup, where, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -114,6 +116,12 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
+        Some("page") => match &asked.words[1..] {
+            [pack, folder] if pack == "pack" => {
+                pack::pack(Path::new(folder)).map_err(|why| why.to_string())
+            }
+            _ => Err("page takes `pack FOLDER`".to_owned()),
+        },
         Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
         Some("pages") => Err("pages takes `prune`".to_owned()),
         Some(gone @ ("run" | "open" | "logo")) => Err(went(gone)),

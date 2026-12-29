@@ -45,6 +45,7 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 
 | Path | What it is |
 | --- | --- |
+| `get.sh` | The one line that installs a release of VEGA's own program on Linux, or updates it |
 | `install.sh`, `install.ps1` | Install or uninstall VEGA |
 | `tasks/vega.json` | The Task the installer applies, once it sets the agent, workspace and config |
 | `workspace/AGENTS.md` | VEGA's rules |

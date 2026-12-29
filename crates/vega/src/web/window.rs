@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Site, TICK};
+use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Rules, Site, TICK};
 use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
 use super::{http, not_found, random_hex};
 use crate::desk::{Action, Entry, View};
 use crate::markdown;
-use crate::pages::{FRAMES, Server};
+use crate::pages::{FRAMES, Reach, Server};
 use crate::text::clean_typed;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
@@ -220,8 +220,8 @@ fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
 }
 
 impl Site for Desk {
-    fn policy(&self) -> Option<String> {
-        None
+    fn rules(&self) -> Rules {
+        Rules::new()
     }
 
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
@@ -249,7 +249,10 @@ impl Site for Desk {
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
-                Some(("page", key)) => self.page(exchange, asked, key),
+                Some(("page", key)) => self.page(exchange, asked, key, Reach::AsAllowed),
+                Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once),
+                Some(("page-for-task", key)) => self.page(exchange, asked, key, Reach::ForTask),
+                Some(("page-never", key)) => self.page(exchange, asked, key, Reach::Never),
                 _ => not_found(exchange),
             },
             _ => not_found(exchange),
@@ -297,13 +300,19 @@ impl Desk {
         }
     }
 
-    fn page(&self, exchange: Exchange, asked: &Asked<'_>, key: &str) {
+    fn page(&self, exchange: Exchange, asked: &Asked<'_>, key: &str, reach: Reach) {
         let (view, _) = self.hub.now();
         let (Some(copy), Some(pages)) = (view.pages.get(key), self.pages.get()) else {
             return not_found(exchange);
         };
-        match pages.open(copy) {
-            Ok(opened) => drop(held_open(exchange, asked, &opened.url())),
+        let reconnects = asked.request.only("Last-Event-ID").is_some();
+        let reach = if reconnects { Reach::AsAllowed } else { reach };
+        match pages.open(copy, reach) {
+            Ok(opened) => {
+                let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks(), "mistake": opened.mistake().is_some()});
+                let _ = hold_open(exchange, asked, &told.to_string(), &|| !opened.is_stopped());
+                opened.stay_for_a_browser();
+            }
             Err(_) => refuse(exchange, 500, "no address for this page"),
         }
     }
@@ -378,13 +387,18 @@ fn start_events(exchange: Exchange, chunked: bool) -> io::Result<TcpStream> {
     Ok(out)
 }
 
-fn held_open(exchange: Exchange, asked: &Asked<'_>, url: &str) -> io::Result<()> {
+pub(crate) fn hold_open(
+    exchange: Exchange,
+    asked: &Asked<'_>,
+    told: &str,
+    goes_on: &dyn Fn() -> bool,
+) -> io::Result<()> {
     let chunked = asked.request.modern;
     let mut out = start_events(exchange, chunked)?;
-    frame(&mut out, chunked, &event(url))?;
+    frame(&mut out, chunked, &format!("id: 1\n{}", event(told)))?;
     out.set_nonblocking(true)?;
     let mut ignored = [0; 64];
-    while !asked.closed.load(Ordering::SeqCst) {
+    while goes_on() && !asked.closed.load(Ordering::SeqCst) {
         match out.read(&mut ignored) {
             Ok(0) => return Ok(()),
             Ok(_) => {}

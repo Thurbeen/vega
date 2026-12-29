@@ -88,8 +88,11 @@ A Question still works without it. VEGA looks for the decisions in this order:
 ## Pages
 
 An HTML file, or a folder with an `index.html`, is drawn as the worker made it,
-from the root of an address of its own that reaches only its own folder: bring
-every library along. A video, a sound, a picture, a PDF or a `.glb` model can be
+from the root of an address of its own that reaches only its own folder.
+`vega page pack FOLDER` brings the libraries it names on a CDN into the folder,
+and a `vega.json` beside its `index.html` asks for a host it needs while it is
+read: `{"reach": ["api.example.com"]}`. [agent.md](agent.md#plans-and-pages-of-workers)
+says what each allows. A video, a sound, a picture, a PDF or a `.glb` model can be
 the Artifact by itself. A Markdown plan can link to it: a
 link whose address is the `source.path` of another Artifact of the same Task
 opens that page in place. For a folder, `dialog`, `dialog/` and
