@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::terminal::{Terminal, note};
 use super::{Config, Desk, Effect, Msg, Signal, raw, reader};
-use crate::fleet::{Client, Role};
+use crate::fleet::{Client, OPENED_LABEL, Role};
 use crate::follow::{self, Reader};
 use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
@@ -188,6 +188,19 @@ impl Runner {
                 thread::spawn(move || {
                     if let Err(why) = fleet.declare(&task, &fact) {
                         let _ = msgs.send(Msg::Trouble(why.to_string()));
+                    }
+                });
+            }
+            Effect::Opened(looks) => {
+                let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());
+                thread::spawn(move || {
+                    let label = |(task, look): &(String, String)| {
+                        fleet.label(task, OPENED_LABEL, look).err()
+                    };
+                    if let Some(why) = looks.iter().find_map(label) {
+                        let _ = msgs.send(Msg::Trouble(format!(
+                            "Fleet did not keep what you opened: {why}"
+                        )));
                     }
                 });
             }

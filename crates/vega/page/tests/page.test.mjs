@@ -18,7 +18,7 @@ addEventListener("click", () => document.documentElement.requestFullscreen(), { 
 </script>`;
 
 const quiet = {
-  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], fleetError: "",
+  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
@@ -140,7 +140,7 @@ const canAnswer = (page) => page.waitForTimeout(TIME_TO_SEE);
 const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
 
 const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
-const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], results: [`${request} printed hello, exit code 0.`], changes: [], ...more });
+const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], ...more });
 
 test("nothing waits: three words, the slim input and one word", async (t) => {
   const { page } = await vega(t, { log: [word("Hello")], finished: [ended("Hello world")] });
@@ -713,42 +713,112 @@ test("a turn nobody asked for shows nothing, and Escape does not stop it", async
   assert.deepEqual(acts, []);
 });
 
-test("Earlier has one line for each finished request, and the rest on a click", async (t) => {
-  const page_ = { task: "log", id: "page", title: "Changelog page", path: "a.html", revision: 1, summary: "", links: [], copies: [] };
+const made = (task, more = {}) => ({ task, id: "page", title: `Page of ${task}`, path: "a.html", revision: 1, summary: "", questions: [], links: [], copies: [{ revision: 1, summary: "", url: `file:///${task}`, markdown: false }], ...more });
+const inWords = (text) => text.replace(/\s+/g, " ").trim();
+
+test("Earlier has one plain line for a finished request, and the rest on a click", async (t) => {
   const long = { who: "report", text: "Done: hello, shipped.\n\nThe worktree is clean.", blocks: [said("Done: hello, shipped."), said("The worktree is clean.")] };
   const { page, settled } = await vega(t, {
-    finished: [ended("hello world"), ended("Changelog", { tasks: ["log"], changes: ["https://example.test/7"] })],
-    artifacts: [page_], log: [word("What runs?", "you"), word("Two."), long],
+    finished: [ended("hello world", { evidence: ["It ended with code 0"], unchecked: ["Other shells."] }), ended("Changelog", { tasks: ["log"], changes: ["https://example.test/pull/7"] })],
+    artifacts: [made("log")], log: [word("What runs?", "you"), word("Two."), long],
   });
   await page.keyboard.press("n");
-  const sheet = page.locator("#earlier");
-  assert.equal(await sheet.innerText().then((text) => text.replace(/\s+/g, " ").trim()), "Earlier Close · Esc Hello world: done Changelog: done What was said");
-  await sheet.getByText("Hello world: done").click();
-  assert.equal(await sheet.getByText("hello world printed hello, exit code 0.").isVisible(), true);
+  const [sheet, thing] = [page.locator("#earlier"), page.locator("#thing")];
+  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc Changelog Hello world: done What was said");
   await sheet.getByText("What was said").click();
   assert.deepEqual(await sheet.locator("#earlier-words > li").allInnerTexts(), ["Done: hello, shipped.", "Two.", "What runs?"]);
   assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), false);
   await sheet.getByText("Done: hello, shipped.").first().click();
   assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), true);
-  await page.keyboard.press("Escape");
+  await sheet.getByText("Hello world: done").click();
   assert.equal(await sheet.isVisible(), false);
+  assert.equal(inWords(await thing.innerText()), "Hello world Close · Esc hello world printed hello, exit code 0. done · 1 worker Evidence · 1 Not checked · 1");
+  await thing.getByText("Evidence · 1").click();
+  assert.equal(await thing.getByText("It ended with code 0").isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await thing.isVisible(), false);
   await page.getByRole("button", { name: "Earlier" }).click();
-  await sheet.getByText("Changelog: done").click();
-  assert.equal(await sheet.getByRole("link", { name: "Its change" }).getAttribute("href"), "https://example.test/7");
-  await sheet.getByRole("button", { name: "Changelog page" }).click();
+  await sheet.getByRole("button", { name: /^Changelog: done/ }).click();
+  assert.equal(await thing.getByRole("link", { name: "Its change" }).getAttribute("href"), "https://example.test/pull/7");
+  await thing.getByRole("button", { name: "Open the page" }).click();
   await settled();
   assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
 });
 
 test("news leaves an open line of Earlier open", async (t) => {
-  const { page, show, settled } = await vega(t, { finished: [ended("Hello world")], log: [word("Two.")] });
+  const long = { ...word("Two."), text: "Two.\n\nBoth write.", blocks: [said("Two."), said("Both write.")] };
+  const { page, show, settled } = await vega(t, { log: [long] });
   await page.keyboard.press("n");
-  await page.getByText("Hello world: done").click();
-  show({ finished: [ended("Install guide"), ended("Hello world")], log: [word("Two."), word("Three.")] });
+  await page.getByText("What was said").click();
+  await page.locator("#earlier-words summary").click();
+  show({ finished: [ended("Install guide")], log: [long, word("Three.")] });
   await settled();
-  assert.equal(await page.getByText("Install guide: done").isVisible(), true);
-  assert.equal(await page.getByText("exit code 0").first().isVisible(), false);
-  assert.equal(await page.getByText("Hello world printed").isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Install guide: done" }).isVisible(), true);
+  assert.equal(await page.getByText("Both write.").isVisible(), true);
+});
+
+test("the shelf holds what was made since you looked, four at most, limits first", async (t) => {
+  const release = "Out at https://example.test/vega/releases/tag/v0.21.0.";
+  const names = ["one", "two", "three", "four"];
+  const { page, acts, show, settled } = await vega(t, {
+    finished: [
+      ended("Hello world", { opened: false }),
+      ended("Login loop", { opened: false, tasks: ["plan", "login"], changes: ["https://example.test/pull/38"] }),
+      ended("Old page", { tasks: ["old"] }),
+      ended("Guide", { opened: false, ended: "stuck", limits: ["No token."] }),
+      ended("Release", { opened: false, results: [release], limits: ["macOS was not built."] }),
+    ],
+    artifacts: [made("old"), made("plan", { questions: ["gate"] })],
+  });
+  const shelf = page.locator("#shelf");
+  assert.deepEqual((await shelf.locator(".tile").allInnerTexts()).map(inWords), ["0.21.0 Release", "#38 Login loop"]);
+  assert.equal(await shelf.locator(".marked").count(), 1);
+  assert.equal(await shelf.locator(".tile").first().getAttribute("aria-label"), `Release: done. ${release} Limit: macOS was not built.`);
+  await shelf.locator(".tile").first().click();
+  await settled();
+  assert.match(await page.locator("#thing").innerText(), /Limit\. macOS was not built\.[\s\S]*Open the release/);
+  assert.deepEqual(acts, [{ op: "looked", requests: ["Release"] }]);
+  await page.keyboard.press("Escape");
+  show({ finished: names.concat("five", "six").map((name) => ended(name, { opened: false, tasks: [name], limits: name === "six" ? ["Down."] : [] })), artifacts: names.concat("five", "six").map((name) => made(name)) });
+  await settled();
+  assert.deepEqual(await shelf.locator(".tile").allInnerTexts(), ["Six", "One", "Two", "Three"]);
+  await shelf.getByRole("button", { name: "and 2 more" }).click();
+  await settled();
+  assert.deepEqual(acts.at(-1), { op: "looked", requests: names.concat("five") });
+});
+
+test("a page on the shelf is the page itself, loaded one at a time and out of reach", async (t) => {
+  const names = ["one", "two", "three"];
+  const { page, held } = await vega(t, { finished: names.map((name) => ended(name, { opened: false, tasks: [name] })), artifacts: names.map((name) => made(name)) }, { body: "<p>The changelog</p><input autofocus>" });
+  const frames = page.locator("#shelf iframe");
+  assert.equal(await frames.count(), 3);
+  await page.frameLocator("#shelf iframe >> nth=2").getByText("The changelog").waitFor({ state: "attached" });
+  assert.deepEqual(held, ["/page/three/page/1"], "the first two are let go");
+  await page.frameLocator("#shelf iframe >> nth=0").getByText("The changelog").waitFor({ state: "attached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BODY");
+  await page.keyboard.press("Tab");
+  assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
+});
+
+test("a trivial result ticks for a moment and leaves nothing", async (t) => {
+  const { page, show, settled } = await vega(t, { finished: [ended("Old one", { opened: false })] });
+  await page.clock.install();
+  assert.equal(await page.locator("#shelf").isVisible(), false, "it was there before you came");
+  show({ finished: [ended("hello world", { opened: false, at: 5 }), ended("Old one", { opened: false })] });
+  await page.locator("#shelf").waitFor();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "Hello world: done");
+  await page.clock.runFor(7100);
+  await settled();
+  assert.equal(await page.locator("#shelf").isVisible(), false);
+});
+
+test("words that VEGA wrote unasked mark Earlier until it is opened", async (t) => {
+  const { page, acts, settled } = await vega(t, { news: true, log: [word("The docs worker waits for a key.", "report")] });
+  const earlier = page.locator("#to-earlier");
+  assert.equal(await earlier.evaluate((element) => element.classList.contains("news")), true);
+  await earlier.click();
+  await settled();
+  assert.deepEqual(acts, [{ op: "looked", requests: [] }]);
 });
 
 test("each unread line has its own Dismiss, and Escape takes the newest", async (t) => {

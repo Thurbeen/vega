@@ -93,7 +93,8 @@ the deck          only what needs you, one card on top; else "Nothing needs you.
 a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
 your order        a strip above the input while VEGA works on it, then one answer
-Earlier           a word beside the input, or N: one line for each finished request
+the shelf         above the input: what was made since you looked, four at most
+Earlier           a word beside the input, or N: everything that is finished
 ```
 
 What VEGA's agent reads and does stays out of the window:
@@ -102,14 +103,24 @@ What VEGA's agent reads and does stays out of the window:
 | --- | --- |
 | your own words | the strip while VEGA works on them, then Earlier |
 | the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
-| a line `Limit:` of any other turn, and an error | the same place, each until you dismiss it; an error also leaves when you write |
+| a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that; for any other request, the same place as an answer, until you dismiss it |
+| an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
-| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click |
+| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. More than a nod puts a mark on the word `Earlier` until you open it |
 | the brief, messages from Fleet, tool calls, and the words between them | never; `/raw` shows them in the agent's own screen |
 
 - A request is finished when each worker with its label has a result for the last
   thing it was asked. Then it is `done`, `nothing to do`, `stuck` or `failed`.
 - A worker that failed no longer counts once another one for the same request started after it.
+- The shelf shows one picture for one request: its release (the version in a
+  `/releases/tag/` address), else its page, else its change (the number: Fleet does
+  not record its size). A page is the page itself, small and out of reach.
+- A request with nothing to look at ticks for seven seconds and leaves no trace,
+  unless it has a limit. A worker that is stuck or failed is a card, never a picture.
+- A Finding or a Page of the worker is a limit too. A click on a picture opens the
+  result, with `Evidence` (the output `evidence`) and `Not checked` folded.
+- What you opened is the label `vega.fleet.dev/opened` on the worker's Task, so every
+  window agrees. Opening Earlier counts for all that has no limit.
 - `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to
@@ -294,7 +305,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.

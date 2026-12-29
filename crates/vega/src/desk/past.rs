@@ -7,6 +7,7 @@ use crate::text::{clean, clean_lines, clean_typed};
 const INTERRUPTED: &str = "[Request interrupted by user";
 const NOTHING_SAID: &str = "No response requested.";
 const A_BRIEF: &str = "You are VEGA";
+const ITS_INSTRUCTIONS: &str = "AGENTS.md";
 const FLEET_MESSAGE: &str = "<fleet-message ";
 
 pub(super) fn entries(past: Vec<Past>, is_a_task: bool) -> Vec<Entry> {
@@ -69,7 +70,8 @@ fn keep_the_last_words(log: &mut [Entry], is_yours: bool) {
 }
 
 fn is_typed_by_fleet(text: &str) -> bool {
-    text.starts_with('/') || text.starts_with(A_BRIEF)
+    let is_a_command = text.starts_with('/') && !text[1..].contains(['/', ' ', '\n']);
+    is_a_command || (text.starts_with(A_BRIEF) && text.contains(ITS_INSTRUCTIONS))
 }
 
 fn typed(text: &str) -> (Who, String) {

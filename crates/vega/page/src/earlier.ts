@@ -1,13 +1,10 @@
 import { draw, words } from "./blocks.ts";
 import { button, h, type Child, part, redraw } from "./dom.ts";
-import type { Entry, Finished, Open, State } from "./types.ts";
+import { outside, pageButton, picture, type Shell, type Thing, thingOf, tile, time, wentWell } from "./things.ts";
+import type { Entry, State } from "./types.ts";
 
 const ONE_LINE = 120;
-
-interface Shell {
-  show(open: Open): void;
-  close(): void;
-}
+const FEW = 5;
 
 function firstLine(entry: Entry): string {
   const [first] = entry.blocks ?? [];
@@ -25,34 +22,13 @@ function said(entry: Entry): HTMLElement {
   return h("li", { "data-who": entry.who }, isWhole ? line : h("details", {}, h("summary", {}, line), ...whole(entry)));
 }
 
-function titled(request: string): string {
-  return request.charAt(0).toUpperCase() + request.slice(1);
+function line(thing: Thing, shell: Shell): HTMLElement {
+  const words = h("span", {}, `${thing.title}: ${thing.ended}`);
+  return button("line", () => shell.show({ what: "thing", request: thing.request }), words, thing.at > 0 && h("small", {}, time(thing.at)));
 }
 
-function time(at: number): string {
-  const when = new Date(at);
-  const isToday = when.toDateString() === new Date().toDateString();
-  return isToday
-    ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : when.toLocaleDateString([], { day: "numeric", month: "short" });
-}
-
-function links(one: Finished, state: State, shell: Shell): Child[] {
-  const pages = state.artifacts.filter((artifact) => one.tasks.includes(artifact.task));
-  return [
-    ...pages.map(({ task, id, title }) => button("link", () => shell.show({ what: "artifact", task, id }), title)),
-    ...one.changes.map((href) => h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, "Its change")),
-  ];
-}
-
-function finished(one: Finished, state: State, shell: Shell): HTMLElement {
-  return h(
-    "details",
-    { class: "finished" },
-    h("summary", {}, h("span", {}, `${titled(one.request)}: ${one.ended}`), one.at > 0 && h("small", {}, time(one.at))),
-    ...one.results.map((result) => h("p", {}, result)),
-    h("div", { class: "links" }, ...links(one, state, shell)),
-  );
+function fold(title: string, lines: Child[]): Child {
+  return lines.length > 0 && h("details", {}, h("summary", {}, title), ...lines);
 }
 
 function openLines(place: HTMLElement): HTMLDetailsElement[] {
@@ -69,13 +45,61 @@ function redrawLines(place: HTMLElement, key: unknown, lines: () => Child[]): vo
   for (const line of place.querySelectorAll("details")) line.open = wereOpen.has(nameOf(line));
 }
 
+function work(things: Thing[], shell: Shell): Child[] {
+  if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
+  const made = things.filter((thing) => wentWell(thing) && thing.look);
+  const lines = things.filter((thing) => !made.includes(thing)).map((thing) => line(thing, shell));
+  return [
+    made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell))),
+    ...(lines.length > FEW ? [fold("Nothing to look at", lines)] : lines),
+  ];
+}
+
 export function drawEarlier(state: State, isOpen: boolean, shell: Shell): void {
-  const place = part("earlier");
-  place.hidden = !isOpen;
+  part("earlier").hidden = !isOpen;
   if (!isOpen) return;
-  redrawLines(part("earlier-work"), [state.finished, state.artifacts], () =>
-    state.finished.length ? state.finished.map((one) => finished(one, state, shell)) : [h("p", { class: "dim" }, "Nothing is finished yet.")],
-  );
+  const things = state.finished.map((one) => thingOf(one, state));
+  redrawLines(part("earlier-work"), things, () => work(things, shell));
   redrawLines(part("earlier-words"), state.log, () => state.log.map(said).reverse());
   part("earlier-said").hidden = !state.log.length;
+}
+
+function mainButton({ look }: Thing, shell: Shell): Child {
+  if (!look) return false;
+  if (look.kind === "release") return outside("main", look.href, "Open the release");
+  if (look.kind === "change") return outside("main", look.href, "Open the change");
+  const [link] = look.artifact.links;
+  return look.artifact.copies.length || !link ? pageButton("main", look.artifact, "Open the page", shell) : outside("main", link, "Open the page");
+}
+
+function list(title: string, lines: string[]): Child {
+  return fold(`${title} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words) => h("li", {}, words)))] : []);
+}
+
+function sheet(thing: Thing, shell: Shell): Child[] {
+  const workers = thing.tasks.length > 1 ? `${thing.tasks.length} workers, one request` : "1 worker";
+  const links = [
+    ...thing.others.pages.map((page) => pageButton("link", page, page.title, shell)),
+    ...thing.others.changes.map((change) => outside("link", change, "Its change")),
+  ];
+  return [
+    h("div", { class: "head" }, h("b", {}, thing.title), button("link", shell.close, "Close · Esc")),
+    thing.look && h("div", { class: "big" }, picture({ ...thing, limits: [] }, true)),
+    ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), limit)),
+    ...thing.results.map((result) => h("p", {}, result)),
+    mainButton(thing, shell),
+    links.length > 0 && h("div", { class: "links" }, ...links),
+    h("small", {}, [thing.ended, thing.at > 0 && time(thing.at), workers].filter(Boolean).join(" · ")),
+    list("Evidence", thing.evidence),
+    list("Not checked", thing.unchecked),
+  ];
+}
+
+export function drawThing(state: State, request: string | null, shell: Shell): void {
+  const place = part("thing");
+  const one = state.finished.find((one) => one.request === request);
+  place.hidden = !one;
+  if (!one) return void redraw(place, null, () => []);
+  const thing = { ...thingOf(one, state), opened: true };
+  redrawLines(place, thing, () => sheet(thing, shell));
 }

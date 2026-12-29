@@ -117,6 +117,7 @@ pub struct Outcome {
     pub generation: u64,
     pub outcome: String,
     pub summary: String,
+    pub outputs: BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -341,6 +342,7 @@ impl Watch {
 }
 
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
+pub const OPENED_LABEL: &str = "vega.fleet.dev/opened";
 const REQUEST_LABEL: &str = "vega.fleet.dev/request";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const WAKE_WAIT: Duration = Duration::from_secs(60);

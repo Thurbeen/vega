@@ -5,10 +5,11 @@ import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
-import { drawEarlier } from "./earlier.ts";
+import { drawEarlier, drawThing } from "./earlier.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
+import { drawShelf } from "./shelf.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
@@ -27,7 +28,10 @@ const shell: Shell & Desk = {
     forget();
     closePop();
     render();
-    if (next.what === "earlier") return part("earlier").focus({ preventScroll: true });
+    if (next.what === "earlier" || next.what === "thing") {
+      look(next.what === "thing" ? next.request : null);
+      return part(next.what).focus({ preventScroll: true });
+    }
     const plan = planOpen();
     const now = plan?.items.find((item) => answer(plan, item) === null);
     if (plan && now && plan.items.some((item) => answer(plan, item) !== null)) goTo(plan, now.id);
@@ -165,11 +169,23 @@ function draw(): void {
   part("workers").textContent = count(workers.length, "worker");
   drawDeck(state, shell);
   drawEarlier(state, open.what === "earlier", shell);
+  drawThing(state, open.what === "thing" ? open.request : null, shell);
+  drawShelf(state, shell, showEarlier);
+  part("to-earlier").classList.toggle("news", state.news);
+  part("to-earlier").title = state.news ? "VEGA wrote something here" : "";
   drawStrip(state);
   drawAnswers(state);
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
+}
+
+function look(request: string | null): void {
+  if (!state) return;
+  const unopened = state.finished.filter((one) => !one.opened);
+  const seen = unopened.filter((one) => (request === null ? !one.limits.length : one.request === request));
+  if (!seen.length && !(request === null && state.news)) return;
+  void act({ op: "looked", requests: seen.map((one) => one.request) }).then(shell.tell);
 }
 
 function isAsking(now: State): boolean {

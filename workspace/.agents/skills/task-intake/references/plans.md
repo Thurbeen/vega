@@ -39,7 +39,7 @@ answer.
 When the setting is `none` or `unset`, thurstack is not there and the repository
 keeps its specs in a folder such as `specs/`, or the worker's agent has a skill or
 command whose name says plan or spec, propose `files:specs/*.md` or `skill:NAME`
-once, in one line, and set nothing before a yes.
+once, in one line after `Under way.`, and set nothing before a yes.
 
 The user changes the setting with `vega set plans.with VALUE`, for one repository
 with `--repository OWNER/NAME`; `default` clears it. Where there is no `vega`

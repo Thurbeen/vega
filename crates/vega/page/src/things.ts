@@ -1,0 +1,130 @@
+import { button, h, type Child } from "./dom.ts";
+import { openPage } from "./server.ts";
+import type { Artifact, Finished, Open, State } from "./types.ts";
+
+const SETTLES_WITHIN = 1200;
+const LOADS_WITHIN = 8000;
+const RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/;
+
+export interface Shell {
+  show(open: Open): void;
+  close(): void;
+  tell(why: string): void;
+}
+
+type Look =
+  | { kind: "release"; name: string; href: string }
+  | { kind: "change"; name: string; href: string }
+  | { kind: "page"; artifact: Artifact };
+
+export interface Thing extends Finished {
+  title: string;
+  look: Look | null;
+  others: { pages: Artifact[]; changes: string[] };
+}
+
+function numberOf(change: string): string {
+  const [number] = change.match(/\d+(?=\D*$)/) ?? [];
+  return number ? `#${number}` : "change";
+}
+
+function lookOf(one: Finished, pages: Artifact[]): Look | null {
+  const release = [...one.results, ...one.evidence].join("\n").match(RELEASE);
+  if (release?.[1]) return { kind: "release", name: release[1].replace(/^v(?=\d)/, ""), href: release[0] };
+  const made = pages.find(({ questions }) => !questions.length);
+  if (made) return { kind: "page", artifact: made };
+  const change = one.changes.at(-1);
+  if (change) return { kind: "change", name: numberOf(change), href: change };
+  return pages[0] ? { kind: "page", artifact: pages[0] } : null;
+}
+
+export function thingOf(one: Finished, state: State): Thing {
+  const pages = state.artifacts.filter(({ task, copies, links }) => one.tasks.includes(task) && (copies.length > 0 || links.length > 0));
+  const look = lookOf(one, pages);
+  return {
+    ...one,
+    title: one.request.charAt(0).toUpperCase() + one.request.slice(1),
+    look,
+    others: {
+      pages: pages.filter((page) => look?.kind !== "page" || page !== look.artifact),
+      changes: one.changes.filter((change) => look?.kind !== "change" || change !== look.href),
+    },
+  };
+}
+
+export function wentWell({ ended }: Finished): boolean {
+  return ended === "done" || ended === "nothing to do";
+}
+
+export function inWords(thing: Thing): string {
+  const [result = ""] = thing.results;
+  return [`${thing.title}: ${thing.ended}.`, result, ...thing.limits.map((limit) => `Limit: ${limit}`)].filter(Boolean).join(" ");
+}
+
+let last = Promise.resolve();
+
+function load(frame: HTMLIFrameElement, key: string): Promise<void> {
+  return new Promise((loaded) => {
+    if (!frame.isConnected) return loaded();
+    const end = () => {
+      clearTimeout(late);
+      close();
+      loaded();
+    };
+    const late = setTimeout(end, LOADS_WITHIN);
+    const close = openPage(
+      key,
+      "page",
+      ({ url }) => {
+        if (frame.src) return;
+        frame.addEventListener("load", () => setTimeout(end, SETTLES_WITHIN), { once: true });
+        frame.src = url;
+      },
+      end,
+    );
+  });
+}
+
+function livePage(key: string): HTMLIFrameElement {
+  const frame = h("iframe", { inert: true, tabindex: "-1", "aria-hidden": "true", referrerpolicy: "no-referrer", "data-page": key });
+  last = last.then(() => load(frame, key));
+  return frame;
+}
+
+function sketch(): HTMLElement {
+  return h("i", { class: "sketch" }, h("i"), h("i"), h("i"), h("i"));
+}
+
+export function picture({ look, limits }: Thing, isLive = false): HTMLElement {
+  const isMarked = limits.length > 0 ? " marked" : "";
+  if (!look) return h("span", { class: `picture none${isMarked}` }, h("i", { class: "star" }));
+  if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
+  const { task, id, copies } = look.artifact;
+  const copy = copies.at(-1);
+  const inside = isLive && copy && !copy.markdown ? livePage(`${task}/${id}/${copy.revision}`) : sketch();
+  return h("span", { class: `picture page${isMarked}` }, inside);
+}
+
+export function tile(thing: Thing, isLive: boolean, shell: Shell): HTMLElement {
+  const words = inWords(thing);
+  const made = button("tile", () => shell.show({ what: "thing", request: thing.request }), picture(thing, isLive), h("span", {}, thing.title));
+  made.title = words;
+  made.setAttribute("aria-label", words);
+  return made;
+}
+
+export function time(at: number): string {
+  const when = new Date(at);
+  const isToday = when.toDateString() === new Date().toDateString();
+  return isToday
+    ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : when.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+export function outside(kind: string, href: string, words: string): HTMLElement {
+  return h("a", { class: kind, href, target: "_blank", rel: "noreferrer noopener" }, words);
+}
+
+export function pageButton(kind: string, { task, id }: Artifact, words: string, shell: Shell): Child {
+  return button(kind, () => shell.show({ what: "artifact", task, id }), words);
+}

@@ -82,11 +82,7 @@ impl Desk {
                 self.signal(Signal::Idle);
             }
             Err(why) => {
-                self.say(
-                    Who::Error,
-                    &format!("VEGA could not open the agent's folder: {why}"),
-                );
-                self.down = true;
+                self.say_it_is_down(&format!("VEGA could not open the agent's folder: {why}"));
             }
         }
     }
@@ -96,7 +92,7 @@ impl Desk {
             return Err(conflict("the agent already runs"));
         }
         self.log_replaced = self.log.len();
-        self.drop_the_last_error();
+        self.unsay_it_is_down();
         self.launch_agent();
         Ok(())
     }
@@ -326,8 +322,9 @@ impl Desk {
     fn let_go(&mut self) {
         self.agent = None;
         self.opening_past = false;
+        let was_speaking = self.busy || self.has_new_words();
         (self.busy, self.stopping) = (false, false);
-        self.end_words(false, Instant::now());
+        self.end_words(!was_speaking, Instant::now());
         self.asked.clear();
         self.read_again();
     }
@@ -345,8 +342,7 @@ impl Desk {
         }
         self.let_go();
         let why = cut(&clean(why), 300);
-        self.say(Who::Error, &format!("The agent did not start: {why}"));
-        self.down = true;
+        self.say_it_is_down(&format!("The agent did not start: {why}"));
     }
 
     fn on_closed(&mut self, why: &str) {
@@ -354,7 +350,6 @@ impl Desk {
             return;
         }
         self.let_go();
-        self.down = true;
         let said = if why.is_empty() {
             String::new()
         } else {
@@ -363,7 +358,7 @@ impl Desk {
         let text = format!(
             "The agent stopped.{said} Your Tasks are untouched: Fleet holds them. Start it again to continue the conversation."
         );
-        self.say(Who::Error, &text);
+        self.say_it_is_down(&text);
     }
 
     fn send_turn(&mut self, text: &str, proof: &str, receipt: Option<u64>) -> bool {

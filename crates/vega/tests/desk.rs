@@ -1835,7 +1835,7 @@ fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() 
     let (mut desk, _, _) = attached(task_desk(&scene));
     let relayed = "<fleet-message note=\"data\">\nhello concluded\n</fleet-message>";
     let past = vec![
-        Past::Typed("You are VEGA, as an older brief said.".to_owned()),
+        Past::Typed("You are VEGA. Read AGENTS.md, as an older brief said.".to_owned()),
         Past::Said("Ready.".to_owned()),
         Past::Typed("What runs?".to_owned()),
         Past::Said("I look.".to_owned()),
@@ -2024,4 +2024,156 @@ fn an_order_that_cannot_be_sent_says_why() {
     agent.breaks();
     say(&mut desk, "Fix it");
     assert_eq!(desk.view().rest["answers"][0]["who"], "error");
+}
+
+fn show_board(desk: &mut Desk, tasks: &[Task]) {
+    desk.update(Msg::Board(Ok(Loaded {
+        board: Board::build(tasks, "vega"),
+        ..Loaded::default()
+    })));
+}
+
+fn finished(desk: &Desk) -> Value {
+    desk.view().rest["finished"][0].clone()
+}
+
+fn looked_at(desk: &mut Desk, request: &str) -> Vec<Effect> {
+    let action = json!({"op": "looked", "requests": [request]});
+    let action = serde_json::from_value(action).expect("an action");
+    let (done, _answer) = std::sync::mpsc::channel();
+    desk.update(Msg::Act(action, done))
+}
+
+fn unasked(desk: &mut Desk, words: &str) {
+    let relayed = arrival(desk, words);
+    desk.update(relayed);
+    desk.update(told(words));
+    desk.update(done());
+}
+
+#[test]
+fn a_limit_marks_the_finished_request_until_it_is_opened() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut login = worker_on("login", "Login loop", shipped("Merged.", 30));
+    show_board(&mut desk, std::slice::from_ref(&login));
+    assert_eq!(finished(&desk)["limits"], json!([]));
+    unasked(
+        &mut desk,
+        "Limit: login loop, no check ran on the merged head.",
+    );
+    assert_eq!(
+        answers(&desk),
+        Vec::<String>::new(),
+        "the request carries it"
+    );
+    let limit = "No check ran on the merged head.";
+    assert_eq!(finished(&desk)["limits"], json!([limit]));
+    assert_eq!(finished(&desk)["opened"], false);
+
+    let effects = format!("{:?}", looked_at(&mut desk, "Login loop"));
+    assert!(
+        effects.contains("Opened") && effects.contains("1.1"),
+        "{effects}"
+    );
+    assert_eq!(finished(&desk)["opened"], true);
+
+    unasked(&mut desk, "Limit: Login loop, the page is down.");
+    assert_eq!(
+        finished(&desk)["opened"],
+        false,
+        "a new limit marks it again"
+    );
+    let label = "vega.fleet.dev/opened".to_owned();
+    login.metadata.labels.insert(label, "1.2".to_owned());
+    show_board(&mut desk, &[login]);
+    assert_eq!(finished(&desk)["opened"], true, "another window opened it");
+}
+
+#[test]
+fn a_limit_of_no_finished_request_is_said() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut stuck = shipped("No token.", 50);
+    stuck["result"]["outcome"] = json!("stuck");
+    let tasks = [
+        worker_on("log", "Log", shipped("Kept.", 30)),
+        worker_on("docs", "Install guide", stuck),
+    ];
+    show_board(&mut desk, &tasks);
+    let limits = [
+        "Limit: Login loop, no check ran.",
+        "Limit: Install guide, no script.",
+    ];
+    unasked(&mut desk, &limits.join("\n"));
+    assert_eq!(answers(&desk), [limits.join("\n")]);
+}
+
+#[test]
+fn what_a_worker_found_and_did_not_check_is_kept_apart_from_its_result() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let mut status = shipped("The page is built. Not checked: other browsers.", 30);
+    status["result"]["outputs"] = json!({"evidence": ["31 links answer"], "head": "abc"});
+    status["declared"] = json!([
+        {"kind": "Finding", "id": "f", "title": "macOS was not built", "text": "long\ntext"},
+        {"kind": "Ruling", "id": "r", "text": "a choice"},
+    ]);
+    show_board(&mut desk, &[worker_on("page", "Changelog", status)]);
+    let one = finished(&desk);
+    assert_eq!(one["results"], json!(["The page is built."]));
+    assert_eq!(one["unchecked"], json!(["Other browsers."]));
+    assert_eq!(one["evidence"], json!(["31 links answer"]));
+    assert_eq!(one["limits"], json!(["macOS was not built"]));
+}
+
+#[test]
+fn news_without_a_limit_marks_earlier_until_it_is_opened() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    for nothing in [
+        "Noted, Slayer.",
+        "Done: hello, shipped, no URL, and it is checked.",
+    ] {
+        unasked(&mut desk, nothing);
+        assert_eq!(desk.view().rest["news"], false, "{nothing}");
+    }
+    unasked(
+        &mut desk,
+        "The docs worker waits for a key that only you can make.",
+    );
+    assert_eq!(desk.view().rest["news"], true);
+    let _ = looked_at(&mut desk, "nothing by this name");
+    assert_eq!(desk.view().rest["news"], false);
+}
+
+#[test]
+fn a_crash_brings_back_no_words_that_were_held_back() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "What runs?");
+    desk.update(told("I look at Fleet first."));
+    act(&mut desk, Action::Stop {}).expect("stopping");
+    desk.update(done());
+    let why = "killed".to_owned();
+    desk.update(Msg::Agent(Event::Closed { why }));
+    assert_eq!(answers(&desk).len(), 1, "only that the agent stopped");
+    desk.update(Msg::Trouble("Fleet cannot be told".to_owned()));
+    act(&mut desk, Action::Start {}).expect("started");
+    assert!(
+        !answers(&desk)
+            .iter()
+            .any(|text| text.starts_with("The agent stopped")),
+        "it runs again"
+    );
+}
+
+#[test]
+fn a_path_you_typed_stays_yours_after_a_restart() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let yours = ["/srv/shop fails to build, fix it", "You are VEGA, right?"];
+    let past = yours.map(|text| Past::Typed(text.to_owned()));
+    desk.update(Msg::Agent(Event::Past(past.to_vec())));
+    assert_eq!(window(&desk), yours.map(|text| (Who::You, text.to_owned())));
 }
