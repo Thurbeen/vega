@@ -220,7 +220,7 @@ action must also come from the same origin.
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
-| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
+| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach |
 | `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
@@ -237,16 +237,18 @@ it was declared when the worker changes or removes the file.
 pages/<task>.<uid>/<artifact>/r<revision>/
 ```
 
-- The store holds only copies of what a declaration names. Delete it when you
-  like: at its next start or the next change in Fleet, VEGA makes the copy of the
-  current revision again while the worker's file is there. Older revisions do not
+- The store holds copies of what a declaration names. You can delete it: at its
+  next start or the next change in Fleet, VEGA makes the copy of the current
+  revision again while the worker's file is there. Older revisions, your quick
+  questions with their answers, and the hosts you allowed `For this Task` do not
   come back.
 - VEGA copies a file once nothing has written to it for two seconds. A file that
   is not there yet when it is declared is looked for again until the worker ends.
 - `vega pages prune` removes the pages of Tasks that Fleet no longer knows,
   neither live nor archived.
 - A Markdown file brings the pictures beside it. A folder brings its files,
-  without hidden files and links: at most 512 files, 16 MB each, 64 MB in all.
+  without hidden files and links: at most 5,000 files, 256 MB each, 1 GB in all. A file that
+  did not change between two revisions is stored once.
 - A page has an address of its own, `http://<random>.localhost:<port>/`, from
   the moment you open it until you close it. There it does what a page does in a
   browser: video and sound, 3D, WebAssembly, workers, storage, forms, its own
@@ -257,22 +259,54 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
 - A page reaches only its own folder: not the network, not another page, not the
   window, not VEGA's address. It cannot open a window or a dialog (`alert`,
-  `confirm`, `print`), or leave its frame. After a
-  page was full screen the window ignores clicks and keys until you pause for a
-  second, and the pointer says wait, so a page cannot leave full screen under your
-  double-click. The window is in plain sight for that second; a click after it
-  counts. A list that a page opens (`<select>`) can lie over a button of the window:
-  do not double-click in one. Two
-  things no header stops. A page can make the browser look up a host name or open
-  a connection to it, with nothing sent over it: the name itself can carry a few
-  words out. And WebRTC: `vega-window` turns it off, but in a browser that has it
-  a page can still send packets to a server it names.
-- Chromium shows no PDF inside a sandboxed page, so a PDF opens in `vega-window`
-  on Linux and not in a page seen with Chromium.
+  `confirm`, `print`), or leave its frame.
+  After a page was full screen the window ignores clicks and keys until you pause
+  for a second, and the pointer says wait, so a page cannot leave full screen under
+  your double-click. The window is in plain sight for that second; a click after it
+  counts. A list that a page opens (`<select>`, or suggestions under a field) can
+  lie over a button of the window: do not double-click in one.
+- A page that needs a host asks for it in `vega.json`, beside its `index.html`:
+  `{"reach": ["api.example.com"]}`, public names only, at most eight. Above the
+  page the window shows one line, "This page asks to reach …", with `Once`,
+  `For this Task` and `No`. `For this Task` holds for the later revisions and the
+  other pages of that Task, for the hosts named then; it is kept beside the
+  Task's pages. `Stop` under the page ends it, in your browser too: a page that
+  had the permission is closed there. An allowed host gets what the
+  page sends it, and may send it scripts.
+- `Open in your browser` opens the same address, under the same rules, in the
+  browser of this machine. It stays until you close both. Answers are given in the
+  window alone.
+- What the rules cannot stop depends on the browser. CSP does not cover WebRTC, or
+  the look-up of a host name and the empty connection that may follow it. Chrome
+  and Edge from version 152 stop them by the header `Connection-Allowlist`.
+  `vega-window` on Linux turns WebRTC off; a look-up can still carry a few words
+  out there. A browser that can stop neither, such as Firefox, shows a page only
+  after you press a button that says so.
+- Chromium shows no PDF inside a sandboxed page. A PDF opens in `vega-window` on
+  Linux and not in Chrome. On Windows, where the web view is Chromium too, it most
+  likely does not either; that is not measured.
 - On Linux the web view has no WebGPU, and video needs the codecs of GStreamer:
   `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` on Debian and Ubuntu.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
+
+### Libraries come with the page
+
+A page that loads three.js, a font or a stylesheet from a CDN shows without it,
+since the network is closed. Its worker packs it before it declares it:
+
+```sh
+vega page pack FOLDER
+```
+
+It fetches, with `curl` and over HTTPS only, what the page names in `src`,
+stylesheet links, `url()`, `import` and an import map, and what those files name
+in turn, into `FOLDER/packed/`. Then it writes the new addresses into the page.
+A file with an `integrity` attribute must match it. When a file
+that the page itself names does not come, the page stays as it was; the command
+names what a library mentions and that did not come. An address that a script
+puts together itself is not seen: the command names the hosts that scripts still
+mention. Pack again after you name something new.
 
 ## Claude's own screen
 

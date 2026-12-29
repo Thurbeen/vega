@@ -160,7 +160,11 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 #page:empty { display: none; }
 #page iframe { flex: 1; width: 100%; border: 0; background: #fff; }
-#page > p { margin: 0; padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+#page > .about { flex: none; }
+#page > .about p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+#page > .about span:first-child { flex: 1 1 260px; }
+#page > .asks p { color: var(--text); font-size: 13px; border: 0; border-bottom: 1px solid var(--line); }
+#page > .about b { overflow-wrap: anywhere; }
 #page > .over { position: absolute; right: 16px; bottom: 44px; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 70px); overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); border-radius: 10px; }
 
 #pop { position: absolute; top: 40px; right: 12px; left: 12px; max-width: 520px; margin-left: auto; max-height: 70vh; overflow-y: auto; z-index: 5; background: var(--card); border: 1px solid var(--text); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }

@@ -1,19 +1,19 @@
 mod support;
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
 use vega::fleet::Task;
 use vega::follow::{self, Loaded, Reader, Shown};
-use vega::pages::{self, Opened, Server, Store};
+use vega::pages::{self, Opened, Reach, Server, Store};
 use vega::web::Limits;
 
 const FRAME: &str = "http://127.0.0.1:9";
@@ -87,11 +87,15 @@ impl Pages {
     }
 
     fn open(&self) -> Opened {
+        self.open_to(Reach::AsAllowed)
+    }
+
+    fn open_to(&self, reach: Reach) -> Opened {
         self.keep().expect("kept");
         let worker = task(&self.scene, "exporter");
         let copy = self.store.find(&worker, worker.artifacts()[0]);
         let copy = copy.expect("a name").expect("a copy");
-        self.server.open(&copy).expect("an address")
+        self.server.open(&copy, reach).expect("an address")
     }
 
     fn reader(&self) -> Reader {
@@ -281,6 +285,111 @@ fn every_answer_of_a_page_carries_its_rules() {
 }
 
 #[test]
+fn a_page_reaches_the_hosts_it_names_only_once_it_may() {
+    let page = ("site/index.html", "<p>page</p>");
+    let asks = ("site/vega.json", r#"{"reach": ["api.example.com"]}"#);
+    let pages = pages_of(&[page, asks], "site");
+    let policy = |opened: &Opened| ask(opened.page(), "").1;
+    let hosts = |opened: &Opened| (opened.reaches().to_vec(), opened.asks().to_vec());
+    let api = || vec!["api.example.com".to_owned()];
+
+    let first = pages.open();
+    assert_eq!(hosts(&first), (vec![], api()));
+    assert!(!policy(&first).contains("example.com"));
+    let once = pages.open_to(Reach::Once);
+    assert_eq!(hosts(&once), (api(), vec![]));
+    assert!(policy(&once).contains("https://api.example.com wss://api.example.com; frame-src"));
+    let connections = r#"(response-origin "https://api.example.com/*" "wss://api.example.com/*")"#;
+    assert!(policy(&once).contains(&format!("Connection-Allowlist: {connections}")));
+    assert_eq!(hosts(&pages.open()), (vec![], api()));
+
+    pages.open_to(Reach::ForTask);
+    let more = r#"{"reach": ["api.example.com", "tiles.example.com:8443"]}"#;
+    write_settled(&pages.worker_folder().join("site/vega.json"), more);
+    pages.declare(2, "site");
+    let next = pages.open();
+    assert_eq!(
+        hosts(&next),
+        (api(), vec!["tiles.example.com:8443".to_owned()])
+    );
+    pages.open_to(Reach::Never);
+    assert_eq!(pages.open().reaches(), [""; 0]);
+}
+
+#[test]
+fn a_page_whose_wish_cannot_be_read_says_so() {
+    let page = ("site/index.html", "<p>page</p>");
+    let pages = pages_of(&[page, ("site/vega.json", r#"{"reach": ["*"]}"#)], "site");
+    let opened = pages.open_to(Reach::ForTask);
+    assert!(
+        opened
+            .mistake()
+            .is_some_and(|why| why.contains("vega.json"))
+    );
+    assert_eq!((opened.reaches().len(), opened.asks().len()), (0, 0));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
+    use std::process::Command;
+
+    let pages = pages_of(&[("plan.html", "<p>one</p>")], "plan.html");
+    pages.keep().expect("kept");
+    let file = pages.worker_folder().join("plan.html");
+    fs::remove_file(&file).expect("removed");
+    let made = Command::new("mkfifo").arg(&file).status();
+    assert!(made.expect("mkfifo runs").success());
+    let old = ["-d", "2020-01-01"];
+    let aged = Command::new("touch").args(old).arg(&file).status();
+    assert!(aged.expect("touch runs").success());
+    pages.declare(2, "plan.html");
+    let (told, answer) = mpsc::channel();
+    thread::spawn(move || told.send(pages.keep_now().is_err()));
+    let refused = answer.recv_timeout(Duration::from_secs(10));
+    assert_eq!(refused, Ok(true), "VEGA waits for the pipe");
+}
+
+#[test]
+fn a_page_cannot_ask_for_this_machine_its_network_or_every_host() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let asks = |hosts: &str| {
+        let text = format!(r#"{{"reach": [{hosts}]}}"#);
+        fs::write(folder.path().join("vega.json"), text).expect("written");
+        pages::asked_by(folder.path())
+    };
+    assert_eq!(asks(r#""api.example.com""#).expect("a host").len(), 1);
+    for wrong in [
+        "*",
+        "*.example.com",
+        "localhost",
+        "x.localhost",
+        "127.0.0.1",
+        "[::1]",
+        "0x7f.1",
+        "nas",
+        "nas.local",
+        "router.lan",
+        "db.internal",
+        "https://example.com",
+        "example.com/x",
+        "example.com;",
+        "example.com 'unsafe-inline'",
+        "example.com:0",
+        "example.com:+443",
+        "example.com:x",
+        "Example.com",
+        "a..com",
+        "",
+        "example.com.",
+    ] {
+        assert!(asks(&format!("{wrong:?}")).is_err(), "{wrong}");
+    }
+    let nine = [r#""a.example.com""#; 9].join(",");
+    assert!(asks(&nine).is_err());
+}
+
+#[test]
 fn a_reader_who_pauses_gets_every_byte_and_one_whose_page_closes_is_let_go() {
     let film: String = (0..2_000_000)
         .map(|n| char::from(b'a' + (n % 23) as u8))
@@ -300,7 +409,7 @@ fn a_reader_who_pauses_gets_every_byte_and_one_whose_page_closes_is_let_go() {
         ..Limits::default()
     };
     let server = pages::serve(pages.scene.home("pages"), FRAME, hurried).expect("a server");
-    let page = server.open(&copy).expect("an address");
+    let page = server.open(&copy, Reach::AsAllowed).expect("an address");
     let start = || {
         let host = page
             .page()
@@ -400,6 +509,8 @@ fn a_route_of_an_app_gives_its_index_and_a_missing_file_does_not() {
         moved == 308 && head.contains("Location: /docs/\r\n"),
         "{head}"
     );
+    let (_, head, _) = ask(&format!("{}docs?tab=2", page.page()), SHOWN);
+    assert!(head.contains("Location: /docs/?tab=2\r\n"), "{head}");
     for route in ["", "route/one", "route/../../x", ".hidden"] {
         assert_eq!(body(route, SHOWN), app, "{route}");
     }
@@ -446,6 +557,63 @@ fn prune_removes_only_the_pages_of_tasks_fleet_no_longer_knows() {
 
 fn plan_shown(loaded: &Loaded) -> Option<&Shown> {
     loaded.artifacts.first()
+}
+
+fn blank(file: &Path, size: u64) {
+    fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+    let opened = File::create(file).expect("a file");
+    opened.set_len(size).expect("a size");
+    let old = SystemTime::now() - Duration::from_secs(60);
+    opened.set_modified(old).expect("an old time");
+}
+
+#[test]
+fn a_large_folder_is_kept_and_what_is_over_the_limit_is_refused() {
+    let pages = pages_of(&[("site/index.html", "<p>page</p>")], "site");
+    let folder = pages.worker_folder().join("site");
+    for n in 0..4 {
+        blank(&folder.join(format!("film{n}.mp4")), 255 << 20);
+    }
+    for n in 0..4_000 {
+        write_settled(&folder.join(format!("tile{n}.txt")), "");
+    }
+    let kept = pages.keep().expect("kept");
+    assert_eq!(get(&format!("{kept}tile9.txt")).0, 200);
+
+    pages.declare(2, "site");
+    blank(&folder.join("film4.mp4"), 255 << 20);
+    assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
+    fs::remove_file(folder.join("film4.mp4")).expect("removed");
+    blank(&folder.join("film0.mp4"), (256 << 20) + 1);
+    assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_did_not_change_between_revisions_is_stored_once() {
+    use std::os::unix::fs::MetadataExt;
+    let files = [
+        ("site/index.html", "<p>one</p>"),
+        ("site/media/film.mp4", "the same film"),
+    ];
+    let pages = pages_of(&files, "site");
+    let one = pages.keep().expect("kept");
+    let folder = pages.worker_folder().join("site");
+    write_settled(&folder.join("index.html"), "<p>two</p>");
+    write_settled(&folder.join("media/film.mp4"), "the same film");
+    pages.declare(2, "site");
+    let two = pages.keep().expect("kept");
+    assert_eq!(get(&one).2, "<p>one</p>");
+    assert_eq!(get(&two).2, "<p>two</p>");
+    let worker = task(&pages.scene, "exporter");
+    let copy = pages.store.find(&worker, worker.artifacts()[0]);
+    let kept = copy.expect("a name").expect("a copy").main;
+    let kept = kept.parent().expect("a folder").to_owned();
+    let links = |file: &str| fs::metadata(kept.join(file)).expect("kept").nlink();
+    assert_eq!((links("media/film.mp4"), links("index.html")), (2, 1));
+
+    write_settled(&folder.join("media/film.mp4"), "a longer film, cut again");
+    assert_eq!(get(&format!("{two}media/film.mp4")).2, "the same film");
 }
 
 #[test]
@@ -588,7 +756,7 @@ fn a_source_that_could_not_be_kept_is_tried_again_once_it_can_be() {
     let refused = pages.keep();
     allow(0o600);
     assert!(matches!(refused, Err(pages::Error::Io(_))), "{refused:?}");
-    write_settled(&file, &"x".repeat(17 << 20));
+    blank(&file, (256 << 20) + 1);
     assert!(matches!(pages.keep(), Err(pages::Error::TooLarge)));
     write_settled(&file, "# Plan\n");
     pages.keep().expect("a copy");

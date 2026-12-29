@@ -1,13 +1,45 @@
 <!DOCTYPE html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>A page of a worker</title>
-<style>html, body { height: 100%; margin: 0; overflow: hidden; } iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }</style>
-<iframe sandbox="SANDBOX" allow="fullscreen" referrerpolicy="no-referrer" title="A page of a worker"></iframe>
+<style>
+html, body { height: 100%; margin: 0; overflow: hidden; }
+iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+[hidden] { display: none; }
+div { max-width: 34em; margin: 0 auto; padding: 15vh 24px; font: 16px/1.5 system-ui, sans-serif; }
+button { font: inherit; padding: 6px 14px; }
+</style>
+<div hidden>
+<p>This browser cannot keep a page of a worker off the network: WebRTC goes past VEGA's rules. Chrome and Edge can, from version 152.</p>
+<button type="button">Show the page all the same</button>
+</div>
+<iframe hidden sandbox="SANDBOX" allow="fullscreen" referrerpolicy="no-referrer" title="A page of a worker"></iframe>
 <script>
-const frame = document.querySelector("iframe");
-const show = () => { frame.src = "ADDRESS" + location.hash; };
-addEventListener("hashchange", show);
-show();
+const [frame, asking, button] = ["iframe", "div", "button"].map((name) => document.querySelector(name));
+const stopsCalls = () => {
+  const brands = navigator.userAgentData?.brands ?? [];
+  const engine = brands.find(({ brand }) => brand === "Chromium");
+  return typeof RTCPeerConnection === "undefined" || Number(engine?.version) >= 152;
+};
+const show = () => {
+  asking.hidden = true;
+  frame.hidden = false;
+  frame.src = "ADDRESS" + location.hash;
+};
+addEventListener("hashchange", () => { if (!frame.hidden) show(); });
+button.addEventListener("click", show);
+if (stopsCalls()) show();
+else asking.hidden = false;
+if (window.top === window) {
+  const held = new EventSource("held");
+  held.onerror = () => {
+    held.close();
+    frame.remove();
+    button.remove();
+    document.querySelector("p").textContent = "VEGA closed this page. Open it again from VEGA's window.";
+    asking.hidden = false;
+  };
+}
 </script>
 </html>

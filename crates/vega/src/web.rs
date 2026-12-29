@@ -11,7 +11,8 @@ use std::time::Duration;
 mod http;
 mod window;
 
-pub(crate) use http::{Exchange, Request};
+pub(crate) use http::{Exchange, POLICY, Request, Rules};
+pub(crate) use window::hold_open;
 pub use window::{
     Act, Hub, Refusal, Window, address_that_answers, is_first_screen, open as open_window,
     vega_that_answers,
@@ -65,7 +66,7 @@ pub(crate) struct Asked<'a> {
 }
 
 pub(crate) trait Site: Send + Sync + 'static {
-    fn policy(&self) -> Option<String>;
+    fn rules(&self) -> Rules;
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>);
 }
 
@@ -165,7 +166,7 @@ fn accept<S: Site>(shared: &Arc<Shared<S>>, listener: &TcpListener) {
         let _ = thread::Builder::new()
             .name("vega-web-page".to_owned())
             .spawn(move || {
-                let exchange = Exchange::new(stream, slot.0.limits.patience, slot.0.site.policy());
+                let exchange = Exchange::new(stream, slot.0.limits.patience, slot.0.site.rules());
                 serve(&slot.0, exchange);
             });
     }

@@ -2,17 +2,19 @@ import { type Reading, askAboutDecision, askButton, drawAsked, isPaneOpen, showT
 import { type Around, draw } from "./blocks.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, name, ownWordsBox, ownWordsOf, pickOf, propose, send, timesSettled, type Waiting } from "./cards.ts";
 import { button, h, keepTyping, part, redraw } from "./dom.ts";
-import { blocks, openPage } from "./server.ts";
+import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
 const CHIPS = 3;
 const ABOVE = 140;
+const BROWSER_STARTS_WITHIN = 30_000;
 
 const read = new Map<string, Block[] | null>();
 let current: string | null = null;
 let revision: number | null = null;
 let asked: string | null = null;
 let closePage = () => {};
+let latest = Symbol("none");
 let shownIn = "";
 
 export interface Shell extends Desk {
@@ -153,6 +155,26 @@ function nothingToDraw(artifact: Artifact | undefined): Node[] {
   return nodes;
 }
 
+function askedBy({ asks, mistake }: Opened, reopen: (reach: Reach) => void): Node[] {
+  if (mistake) return [h("p", {}, h("span", {}, "This page asks for the network, and VEGA cannot read its vega.json."))];
+  if (!asks.length) return [];
+  const no = button("link", () => no.parentElement?.remove(), "No");
+  const what = h("span", {}, "This page asks to reach ", h("b", {}, asks.join(", ")));
+  return [h("p", {}, what, button("link", () => reopen("page-once"), "Once"), button("link", () => reopen("page-for-task"), "For this Task"), no)];
+}
+
+function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) => void): Node[] {
+  const outside = h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
+  outside.addEventListener("click", () => {
+    const close = closePage;
+    closePage = () => void setTimeout(close, BROWSER_STARTS_WITHIN);
+  });
+  const own = "The worker's own page, in a frame that has no access to the window.";
+  return [
+    h("p", {}, h("span", {}, own, copy.summary && ` r${copy.revision}: ${copy.summary}`), ...(reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : []), outside),
+  ];
+}
+
 function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, shell: Shell): void {
   const place = part("page");
   if (!copy) {
@@ -160,13 +182,21 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
     return;
   }
   if (place.querySelector("iframe")?.dataset.copy !== copy.url) {
+    const asking = h("div", { class: "about asks" });
+    const about = h("div", { class: "about" });
     const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy.url });
-    closePage();
-    closePage = openPage(`${task}/${artifact?.id}/${copy.revision}`, (address) => {
-      frame.src = current ? `${address}#${current}` : address;
-    }, () => shell.tell("VEGA cannot open this page. Close it and open it again."));
-    const about = h("p", { class: "about" }, "The worker's own page, in a frame that has no access to the window.", copy.summary && ` r${copy.revision}: ${copy.summary}`);
-    place.replaceChildren(frame, h("div", { class: "over" }), about);
+    const open = (reach: Reach) => {
+      closePage();
+      const mine = (latest = Symbol(reach));
+      closePage = openPage(`${task}/${artifact?.id}/${copy.revision}`, reach, (opened) => {
+        if (mine !== latest) return;
+        frame.src = current ? `${opened.url}#${current}` : opened.url;
+        asking.replaceChildren(...askedBy(opened, open));
+        about.replaceChildren(...aboutPage(opened, copy, open));
+      }, () => shell.tell("VEGA cannot open this page. Close it and open it again."));
+    };
+    open("page");
+    place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
   }
   const over = place.querySelector<HTMLElement>(".over");
   if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell, asksAbout(item, canAsk))] : []));

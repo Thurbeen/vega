@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -81,13 +82,17 @@ impl Vega {
     }
 
     fn hold(&self, route: &str) -> Option<BufReader<TcpStream>> {
+        self.hold_with(route, "")
+    }
+
+    fn hold_with(&self, route: &str, header: &str) -> Option<BufReader<TcpStream>> {
         let url = self.url();
         let (host, base) = url.strip_prefix("http://")?.split_once('/')?;
         let mut stream = TcpStream::connect(host).ok()?;
         stream.set_read_timeout(Some(PATIENCE)).ok()?;
         write!(
             stream,
-            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\n\r\n"
+            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\n{header}\r\n"
         )
         .ok()?;
         let mut held = BufReader::new(stream);
@@ -477,17 +482,80 @@ fn a_page_of_a_worker_has_an_address_for_as_long_as_the_window_shows_it() {
         line.clear();
         assert!(held.read_line(&mut line).expect("a line") > 0, "no address");
     }
-    let address = line.trim_start_matches("data: ").trim();
+    let told: Value = serde_json::from_str(line.trim_start_matches("data: ")).expect("JSON");
+    let address = told["url"].as_str().expect("an address");
     let host = address.trim_start_matches("http://").trim_end_matches('/');
     let port = host.rsplit(':').next().expect("a port").to_owned();
     let listens = || TcpStream::connect(format!("127.0.0.1:{port}")).is_ok();
     assert!(host.contains(".localhost:"), "{address}");
     assert!(listens());
+    let mut browser = TcpStream::connect(format!("127.0.0.1:{port}")).expect("it is served");
+    write!(browser, "GET /held HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("asked");
+    let mut first = [0; 12];
+    browser.read_exact(&mut first).expect("an answer");
+    assert_eq!(&first, b"HTTP/1.1 200");
     drop(held);
+    thread::sleep(Duration::from_secs(1));
+    assert!(listens(), "a browser still reads it");
+    drop(browser);
     soon("the port closed", || (!listens()).then_some(()));
     for wrong in ["page/exporter/plan/1", "page/exporter/mock/2", "page/mock"] {
         assert_eq!(vega.ask("GET", wrong, "").expect("an answer").0, 404);
     }
+}
+
+fn told(held: &mut BufReader<TcpStream>) -> Value {
+    let mut line = String::new();
+    while !line.starts_with("data: ") {
+        line.clear();
+        assert!(held.read_line(&mut line).expect("a line") > 0, "no address");
+    }
+    serde_json::from_str(line.trim_start_matches("data: ")).expect("JSON")
+}
+
+#[test]
+fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let folder = plan_folder(&scene, "exporter").join("map");
+    fs::create_dir_all(&folder).expect("a folder");
+    write_settled(&folder.join("index.html"), "<p>map</p>");
+    write_settled(
+        &folder.join("vega.json"),
+        r#"{"reach": ["api.example.com"]}"#,
+    );
+    let declared = json!({"kind": "Artifact", "id": "map", "title": "Map", "revision": 1,
+        "source": {"path": "map"}});
+    scene
+        .client
+        .declare("exporter", &declared)
+        .expect("declared");
+    let vega = start(&scene, |_| {});
+    let mut allowed = soon("the page", || vega.hold("page-for-task/exporter/map/1"));
+    let opened = told(&mut allowed);
+    assert_eq!(opened["reaches"], json!(["api.example.com"]));
+    let host = opened["url"].as_str().expect("an address");
+    let host = host
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_owned();
+    let port = host.rsplit(':').next().expect("a port").to_owned();
+    let mut browser = TcpStream::connect(format!("127.0.0.1:{port}")).expect("it is served");
+    write!(browser, "GET /held HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("asked");
+    thread::sleep(Duration::from_secs(1));
+
+    let mut stopped = vega.hold("page-never/exporter/map/1").expect("an answer");
+    assert_eq!(told(&mut stopped)["asks"], json!(["api.example.com"]));
+    soon("the allowed address closed", || {
+        TcpStream::connect(format!("127.0.0.1:{port}"))
+            .is_err()
+            .then_some(())
+    });
+    let again = "page-for-task/exporter/map/1";
+    let mut again = vega
+        .hold_with(again, "Last-Event-ID: 1\r\n")
+        .expect("an answer");
+    assert_eq!(told(&mut again)["reaches"], json!([]));
 }
 
 #[test]

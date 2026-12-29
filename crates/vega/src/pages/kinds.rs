@@ -1,3 +1,5 @@
+const UNKNOWN: &str = "text/plain; charset=utf-8";
+
 fn extension(name: &str) -> String {
     name.rsplit_once('.')
         .map(|(_, ext)| ext.to_ascii_lowercase())
@@ -24,6 +26,10 @@ pub(super) fn is_model(name: &str) -> bool {
 
 pub(super) fn is_html(name: &str) -> bool {
     matches!(extension(name).as_str(), "html" | "htm")
+}
+
+pub(crate) fn is_unknown(name: &str) -> bool {
+    extension(name) != "txt" && kind(name) == UNKNOWN
 }
 
 pub(super) fn kind(name: &str) -> &'static str {
@@ -58,6 +64,6 @@ pub(super) fn kind(name: &str) -> &'static str {
         "bin" | "data" | "fbx" | "hdr" | "exr" | "ktx2" | "stl" | "splat" | "zip" => {
             "application/octet-stream"
         }
-        _ => "text/plain; charset=utf-8",
+        _ => UNKNOWN,
     }
 }

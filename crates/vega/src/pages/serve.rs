@@ -1,10 +1,14 @@
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::kinds::{is_html, is_model, kind};
-use super::{Copy, INDEX, plain};
-use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, Site};
+use super::reach::{self, Granted, Reach, Stops};
+use super::{ALLOWED, Copy, INDEX, plain};
+use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, POLICY, Rules, Site};
 
 pub const FRAMES: &str = "http://*.localhost:*";
 const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms";
@@ -12,6 +16,10 @@ const MODEL_SCRIPT: &str = ".vega/model.js";
 const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");
 const HOLDER: &str = include_str!("../../page/holder.html");
+const CONNECTIONS: &str = "Connection-Allowlist";
+const HELD: &str = "held";
+const COMES_BACK_WITHIN: Duration = Duration::from_secs(5);
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const HTML: &str = "text/html; charset=utf-8";
 
 struct Files {
@@ -25,6 +33,7 @@ pub struct Server {
     files: Listener<Files>,
     framed_by: String,
     limits: Limits,
+    stops: Arc<Stops>,
 }
 
 pub fn serve(dir: PathBuf, framed_by: &str, limits: Limits) -> web::Result<Server> {
@@ -38,6 +47,7 @@ pub fn serve(dir: PathBuf, framed_by: &str, limits: Limits) -> web::Result<Serve
         files,
         framed_by: framed_by.to_owned(),
         limits,
+        stops: Arc::default(),
     })
 }
 
@@ -50,7 +60,41 @@ impl Server {
         format!("{}{}", self.files.site().base(&copy.folder), address(copy))
     }
 
-    pub fn open(&self, copy: &Copy) -> web::Result<Opened> {
+    fn granted(&self, copy: &Copy, reach: Reach) -> web::Result<Granted> {
+        let dir = &self.files.site().dir;
+        let task = task_of(copy);
+        let kept = dir.join(task).join(ALLOWED);
+        if reach == Reach::Never {
+            reach::forget(&kept)?;
+            self.stops.stop(task);
+        }
+        let asked = match reach::asked_by(&dir.join(&copy.folder)) {
+            Ok(asked) => asked,
+            Err(why) => {
+                return Ok(Granted {
+                    mistake: Some(why.to_string()),
+                    ..Granted::default()
+                });
+            }
+        };
+        if reach == Reach::ForTask {
+            reach::allow(&kept, &asked)?;
+        }
+        let allowed = reach::allowed(&kept);
+        let may = |host: &String| reach == Reach::Once || allowed.contains(host);
+        let (reaches, asks) = asked.into_iter().partition(may);
+        Ok(Granted {
+            reaches,
+            asks,
+            mistake: None,
+        })
+    }
+
+    pub fn open(&self, copy: &Copy, reach: Reach) -> web::Result<Opened> {
+        let task = task_of(copy).to_owned();
+        let stops = Arc::clone(&self.stops);
+        let stopped_before = stops.count(&task);
+        let granted = self.granted(copy, reach)?;
         let names = [web::random_hex(16)?, web::random_hex(16)?];
         let [holder, page] = names.map(|name| format!("{name}.localhost"));
         let files = self.files.site().dir.join(&copy.folder);
@@ -61,9 +105,18 @@ impl Server {
             holder: holder.clone(),
             origin: format!("http://{page}"),
             framed_by: self.framed_by.clone(),
+            granted,
+            stopped_before,
+            stops,
+            task,
+            readers: Mutex::default(),
         })
         .map(Opened)
     }
+}
+
+fn task_of(copy: &Copy) -> &str {
+    copy.folder.split('/').next().unwrap_or_default()
 }
 
 fn main_of(copy: &Copy) -> String {
@@ -108,8 +161,9 @@ impl Files {
 }
 
 impl Site for Files {
-    fn policy(&self) -> Option<String> {
-        Some("sandbox; default-src 'none'; frame-ancestors 'none'".to_owned())
+    fn rules(&self) -> Rules {
+        let policy = "sandbox; default-src 'none'; frame-ancestors 'none'";
+        vec![(POLICY, policy.to_owned())]
     }
 
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
@@ -140,6 +194,17 @@ struct Page {
     holder: String,
     origin: String,
     framed_by: String,
+    granted: Granted,
+    task: String,
+    stops: Arc<Stops>,
+    stopped_before: u64,
+    readers: Mutex<Readers>,
+}
+
+#[derive(Debug, Default)]
+struct Readers {
+    now: usize,
+    last_left: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -153,13 +218,64 @@ impl Opened {
     pub fn page(&self) -> &str {
         &self.0.site().address
     }
+
+    pub fn reaches(&self) -> &[String] {
+        &self.0.site().granted.reaches
+    }
+
+    pub fn asks(&self) -> &[String] {
+        &self.0.site().granted.asks
+    }
+
+    pub fn mistake(&self) -> Option<&str> {
+        self.0.site().granted.mistake.as_deref()
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.0.site().is_stopped()
+    }
+
+    pub fn stay_for_a_browser(self) {
+        if self.0.site().is_read_in_a_browser() {
+            thread::spawn(move || {
+                while self.0.site().is_read_in_a_browser() {
+                    thread::sleep(LOOK_AGAIN);
+                }
+            });
+        }
+    }
 }
 
 impl Page {
+    fn readers(&self) -> MutexGuard<'_, Readers> {
+        self.readers.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    fn is_stopped(&self) -> bool {
+        !self.granted.reaches.is_empty() && self.stops.count(&self.task) != self.stopped_before
+    }
+
+    fn is_read_in_a_browser(&self) -> bool {
+        if self.is_stopped() {
+            return false;
+        }
+        let readers = self.readers();
+        let just_left = |left: Instant| left.elapsed() < COMES_BACK_WITHIN;
+        readers.now > 0 || readers.last_left.is_some_and(just_left)
+    }
+
+    fn held(&self, exchange: Exchange, asked: &Asked<'_>) {
+        self.readers().now += 1;
+        let _ = web::hold_open(exchange, asked, "held", &|| !self.is_stopped());
+        let mut readers = self.readers();
+        readers.now -= 1;
+        readers.last_left = Some(Instant::now());
+    }
+
     fn hold(&self, exchange: Exchange) {
         let policy = format!(
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
-            self.origin, self.framed_by
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://{}; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
+            self.holder, self.origin, self.framed_by
         );
         let html = HOLDER
             .replace("SANDBOX", SANDBOX)
@@ -177,16 +293,27 @@ impl Page {
 }
 
 impl Site for Page {
-    fn policy(&self) -> Option<String> {
+    fn rules(&self) -> Rules {
         let Self {
             origin,
             holder,
             framed_by,
+            granted: Granted { reaches, .. },
             ..
         } = self;
-        Some(format!(
-            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
-        ))
+        let outside: String = reaches
+            .iter()
+            .map(|host| format!(" https://{host} wss://{host}"))
+            .collect();
+        let connections: String = reaches
+            .iter()
+            .map(|host| format!(" \"https://{host}/*\" \"wss://{host}/*\""))
+            .collect();
+        let policy = format!(
+            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'{outside}; frame-src {origin} data: blob:; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
+        );
+        let connections = format!("(response-origin{connections}); redirects=allow");
+        vec![(POLICY, policy), (CONNECTIONS, connections)]
     }
 
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
@@ -196,11 +323,15 @@ impl Site for Page {
             return web::not_found(exchange);
         }
         if request.only("Host") == Some(&self.holder) {
-            return if asked.path.is_empty() {
-                self.hold(exchange)
-            } else {
-                web::not_found(exchange)
+            return match asked.path {
+                "" => self.hold(exchange),
+                HELD => self.held(exchange, asked),
+                _ => web::not_found(exchange),
             };
+        }
+        if request.only("Sec-Fetch-Dest") == Some("document") {
+            let holder = format!("http://{}/", self.holder);
+            return web::reply(exchange, 308, HTML, &[], &[("Location", &holder)]);
         }
         let headers = [("X-DNS-Prefetch-Control", "off")];
         if asked.path == MODEL_SCRIPT {
@@ -218,7 +349,7 @@ impl Site for Page {
         let file = self.named(asked.path);
         if shown && inside(&file) && self.files.join(&file).join(INDEX).is_file() {
             let names: Vec<String> = file.split('/').map(escape).collect();
-            let place = format!("/{}/", names.join("/"));
+            let place = format!("/{}/{}", names.join("/"), request.query());
             return web::reply(exchange, 308, HTML, &[], &[("Location", &place)]);
         }
         match read(&file) {

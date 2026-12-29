@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use vega::fleet::Task;
-use vega::pages::{self, FRAMES, Opened, Server, Store};
+use vega::pages::{self, FRAMES, Opened, Reach, Server, Store};
 use vega::web::Limits;
 
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -218,7 +218,9 @@ impl Scene {
         .expect("a Task");
         let copy = Store::new(kept).find(&task, task.artifacts()[0]);
         let copy = copy.expect("a name").expect("a copy");
-        self.server.open(&copy).expect("an address")
+        self.server
+            .open(&copy, Reach::AsAllowed)
+            .expect("an address")
     }
 
     fn show(&self, path: &str) {
@@ -278,6 +280,7 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
     .join(" ");
     let hostile = HOSTILE
         .replace("OUT", &format!("{}/leak", scene.origin))
+        .replace("STUN", scene.origin.trim_start_matches("http://"))
         .replace("OTHERS", &others);
     let page = scene.open("page", |folder| {
         fs::write(folder.join("index.html"), &hostile).expect("a page");
@@ -287,10 +290,14 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
         ("/control", html("", &framing("/bare"))),
         ("/bare", html("", &hostile)),
         ("/%zz", html("", "refused")),
+        ("/", html("", "refused")),
         ("/xxx", html("", "refused")),
     ];
     scene.show("/window");
     let (home, origin) = (scene.home.path().to_owned(), scene.origin.clone());
+    let at = scene.listener.local_addr().expect("an address");
+    let calls = UdpSocket::bind(at).expect("the same port for calls");
+    calls.set_nonblocking(true).expect("it does not wait");
     let told = listen(scene.listener, served);
     let _window = open(&home);
     let mut seen = Vec::new();
@@ -301,6 +308,7 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
     seen.extend(told.try_iter());
     seen.retain(|said| said != "/window" && said != "ran");
     assert!(seen.is_empty(), "the page got out: {seen:?}");
+    assert!(calls.recv(&mut [0; 64]).is_err(), "the page made a call");
 
     fs::write(home.join("window-url"), format!("{origin}/control")).expect("the address");
     let mut waits = vec![

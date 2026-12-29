@@ -1,5 +1,5 @@
 const ROUTE = "/route/one";
-const PATIENCE = 15000;
+const PATIENCE = 45000;
 const report = {};
 const refusals = [];
 addEventListener("securitypolicyviolation", (event) => refusals.push(`${event.effectiveDirective} ${event.blockedURI}`));
