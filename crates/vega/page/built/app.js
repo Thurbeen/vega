@@ -2189,11 +2189,14 @@ A quick reader answered from the ${kind}: `;
   function isReviewing() {
     return open2.what === "plan" || open2.what === "artifact";
   }
+  function mayBeTyping() {
+    const active = document.activeElement;
+    return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
+  }
   function render() {
-    const typing = isField(document.activeElement) ? document.activeElement : null;
+    const wasTyping = mayBeTyping();
     draw2();
-    const now2 = document.activeElement;
-    if (typing && !(isField(now2) && now2.checkVisibility())) hearNoKeys();
+    if (wasTyping && !mayBeTyping()) hearNoKeys();
   }
   function draw2() {
     if (!state) return;
