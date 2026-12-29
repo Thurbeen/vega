@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -45,16 +45,57 @@ fn a_running_vega() -> String {
     format!("http://{address}/s/next/")
 }
 
+const FLEET_THAT_WAKES: &str = r#"#!/bin/bash
+serves() {
+	PATH=$1 "$(command -v sleep)" 60 >/dev/null 2>&1 &
+	echo $! >"$HOME/manager"
+}
+case " $* " in
+*" service start "*)
+	[ -f "$HOME/no-service" ] && exit 3
+	echo service >>"$HOME/woke"
+	exit 0
+	;;
+*" service restart "*)
+	path=$(sed -n 's/^Environment="PATH=\(.*\)"$/\1/p' "$HOME/.config/systemd/user/fleet-up.service.d/"*.conf | tail -n 1)
+	(sleep 1; serves "$path") >/dev/null 2>&1 &
+	exit 0
+	;;
+*" up "*)
+	echo up >>"$HOME/woke"
+	exit 0
+	;;
+*" version --json "*)
+	if [ -f "$HOME/manager" ]; then
+		echo "{\"manager\":{\"held\":$([ -f "$HOME/ended" ] && echo false || echo true),\"holder\":\"fleet-up-$(cat "$HOME/manager")@boot\",\"supervisor\":{\"kind\":\"systemd\",\"unit\":\"fleet-up.service\"}}}"
+		exit 0
+	fi
+	[ -f "$HOME/woke" ] && echo '{"manager":{"held":true}}' && exit 0
+	;;
+*" list task --json "*)
+	[ -f "$HOME/given-up" ] && "$REAL" "$@" | jq --arg c "$(cat "$HOME/given-up")" '(.items? // .) | map(.status += {phase: "Spawned", conversation: $c, sessionState: "Lost", conditions: [{type: "NeedsAttention", status: "True", reason: "CannotResume", message: "3 revives"}]})' && exit 0
+	;;
+*" delete task vega "*)
+	rm -f "$HOME/given-up"
+	"$REAL" "$@"
+	exec "$REAL" reconcile --max-passes 8
+	;;
+*" attach vega --wake "*)
+	[ -f "$HOME/no-wake" ] || [ -f "$HOME/given-up" ] && exit 3
+	echo attach >>"$HOME/woke"
+	echo "$NEXT" >"$HOME/.config/vega/window-url"
+	exit 0
+	;;
+esac
+exec "$REAL" "$@"
+"#;
+
 fn fleet_that_wakes(machine: &Machine, next: &str) {
-    let home = machine.home();
-    let fleet = machine.dir.path().join("fleet.sh");
+    let real = fleet_bin();
+    let known = format!("REAL={}\nNEXT={next}\nserves()", real.to_string_lossy());
     write(
-        &fleet,
-        &format!(
-            "#!/bin/sh\ncase \" $* \" in\n*\" service start \"*) [ -f {home}/no-service ] && exit 3; echo service >>{home}/woke; exit 0 ;;\n*\" up \"*) echo up >>{home}/woke; exit 0 ;;\n*\" version --json \"*) [ -f {home}/woke ] && echo '{{\"manager\":{{\"held\":true}}}}' && exit 0 ;;\n*\" attach vega --wake \"*) [ -f {home}/no-wake ] && exit 3; echo attach >>{home}/woke; echo {next} >{home}/.config/vega/window-url; exit 0 ;;\nesac\nexec {real} \"$@\"\n",
-            home = home.display(),
-            real = fleet_bin().to_string_lossy(),
-        ),
+        &machine.dir.path().join("fleet.sh"),
+        &FLEET_THAT_WAKES.replacen("serves()", &known, 1),
     );
 }
 
@@ -190,6 +231,164 @@ fn a_vega_that_is_there_is_woken_without_a_question() {
     assert_eq!(first.until("open")["next"], next);
     let woke = fs::read_to_string(machine.home().join("woke")).expect("Fleet was asked");
     assert!(woke.starts_with("service\nattach\n"), "{woke}");
+    soon("how to open it again", || {
+        let said = fs::read_to_string(machine.home().join("err")).ok()?;
+        (said.contains("VEGA runs") && said.contains("`vega start`")).then_some(())
+    });
+}
+
+struct Manager(Child);
+
+impl Drop for Manager {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn a_service_that_searches(machine: &Machine, dirs: &[&Path]) -> Manager {
+    let folder = machine
+        .home()
+        .join(".config/systemd/user/fleet-up.service.d");
+    fs::create_dir_all(&folder).expect("the service's folder");
+    let path = std::env::join_paths(dirs).expect("a PATH");
+    let path = path.to_string_lossy();
+    let theirs = format!("[Service]\nEnvironment=\"PATH={path}\"\n");
+    fs::write(folder.join("theirs.conf"), theirs).expect("the drop-in");
+    let sleeps = Command::new(real("sleep"))
+        .arg("60")
+        .env_clear()
+        .env("PATH", path.as_ref())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("a manager");
+    fs::write(machine.home().join("manager"), sleeps.id().to_string()).expect("its pid");
+    Manager(sleeps)
+}
+
+fn without_vega(machine: &Machine) -> PathBuf {
+    let dir = machine.dir.path().join("system");
+    fs::create_dir_all(&dir).expect("the folder");
+    for name in ["bash", "sleep", "cat", "jq"] {
+        symlink(real(name), dir.join(name)).expect("a program");
+    }
+    dir
+}
+
+#[test]
+fn a_service_that_misses_the_home_programs_searches_them_after_the_yes() {
+    let machine = Machine::new();
+    let next = a_running_vega();
+    vega_that_is_set_up(&machine, &next);
+    write(&machine.home().join("signed-in"), "");
+    write(
+        &machine.dir.path().join("bin/systemctl"),
+        "#!/bin/sh\nexit 0\n",
+    );
+    let system = without_vega(&machine);
+    let kept = machine.dir.path().join("50% \"kept\"");
+    let _manager = a_service_that_searches(&machine, &[&system, &kept]);
+    let units = machine.home().join(".config/systemd/user");
+    let theirs = "[Service]\nExecStart=fleet up\nEnvironment=\"MINE=kept\"\n";
+    fs::write(units.join("fleet-up.service"), theirs).expect("a unit written by hand");
+
+    let first = First::on(&machine);
+    let asks = first.until("ask");
+    assert_eq!(offered(&asks), ["service"], "{asks}");
+    assert!(asks.to_string().contains("vega and claude"), "{asks}");
+    assert_eq!(machine.times("woke"), 0, "nothing starts that cannot run");
+    first.act("install");
+    assert_eq!(first.until("open")["next"], next);
+    let unit = fs::read_to_string(units.join("fleet-up.service")).expect("their unit");
+    assert_eq!(unit, theirs);
+    let added = fs::read_to_string(units.join("fleet-up.service.d/zz-vega-path.conf"));
+    let added = added.expect("the new drop-in");
+    let home = machine.home().join(".local/bin").display().to_string();
+    let theirs_first = added.find("50%%").zip(added.find(&home));
+    assert!(
+        theirs_first.is_some_and(|(kept, home)| kept < home),
+        "{added}"
+    );
+    assert!(added.contains("50%% \\\"kept\\\""), "{added}");
+}
+
+#[test]
+fn the_service_is_judged_by_what_vegas_own_session_searches() {
+    let machine = Machine::new();
+    vega_that_is_set_up(&machine, &a_running_vega());
+    let _manager = a_service_that_searches(&machine, &[&without_vega(&machine)]);
+    let profile = machine.home().join(".config/fleet/harnesses/vega.toml");
+    let ours = fs::read_to_string(&profile).expect("VEGA's profile");
+    let missed = || {
+        let ran = machine.setup(&["--json"]);
+        let parts = ran.events[0]["parts"].as_array().expect("the parts");
+        let service = parts.iter().find(|part| part["part"] == "service");
+        service.map(|part| part["detail"].to_string())
+    };
+    let both = missed().expect("the service");
+    assert!(both.contains("vega and claude"), "{both}");
+
+    let placed = ours.replace("program = \"vega\"", "program = \"/opt/vega\"");
+    fs::write(&profile, placed).expect("a program by its place");
+    let one = missed().expect("VEGA still needs claude");
+    assert!(!one.contains("vega and"), "{one}");
+
+    let own = format!("{ours}\n[launch.env]\nPATH = \"/opt\"\n");
+    fs::write(&profile, own).expect("a PATH of its own");
+    assert_eq!(missed(), None, "their PATH is theirs to mend");
+
+    fs::write(&profile, ours).expect("the first profile");
+    write(&machine.home().join("ended"), "");
+    assert_eq!(missed(), None, "a manager that ended says nothing");
+}
+
+#[test]
+fn a_vega_with_a_conversation_that_fleet_gave_up_on_is_never_removed_for_you() {
+    let machine = Machine::new();
+    vega_that_is_set_up(&machine, &a_running_vega());
+    write(&machine.home().join("signed-in"), "");
+    fs::write(machine.home().join("given-up"), "s-1").expect("its conversation");
+    let first = First::on(&machine);
+    let failed = first.until("failed");
+    let why = failed["why"].as_str().expect("why");
+    assert!(why.contains("VEGA removes nothing of it"), "{why}");
+    assert!(why.contains("fleet delete task vega"), "{why}");
+}
+
+#[test]
+fn a_new_vega_that_fleet_gave_up_on_is_named_with_what_to_press() {
+    let machine = Machine::new();
+    vega_that_is_set_up(&machine, &a_running_vega());
+    write(&machine.home().join("signed-in"), "");
+    write(&machine.home().join("given-up"), "");
+    a_terminal(&machine);
+    let first = First::on(&machine);
+    let waits = first.until("person");
+    assert_eq!(waits["part"]["part"], "vega", "{waits}");
+    assert_eq!(waits["part"]["run"], "fleet delete task vega");
+    assert_eq!(terminal(&first).status, 204);
+    assert_eq!(offered(&first.until("ask")), ["vega"]);
+}
+
+#[test]
+fn setup_says_that_vega_runs_only_once_it_answers() {
+    let machine = Machine::new();
+    write(&machine.home().join("signed-in"), "");
+    let ran = machine.setup(&["--yes", "--task", "vega-next"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.said);
+    assert!(ran.said.contains("does not run yet"), "{}", ran.said);
+    let open = "`vega start --task vega-next`";
+    assert!(ran.said.contains(open), "{}", ran.said);
+    let address = machine
+        .home()
+        .join(".config/vega/tasks/vega-next/window-url");
+    fs::write(address, a_running_vega()).expect("its address");
+    let ran = machine.setup(&["--yes", "--task", "vega-next"]);
+    assert!(ran.said.contains("VEGA runs"), "{}", ran.said);
+    assert!(!ran.said.contains("does not run yet"), "{}", ran.said);
+    assert!(ran.said.contains(open), "{}", ran.said);
 }
 
 #[test]
@@ -203,7 +402,7 @@ fn a_failure_is_named_and_trying_again_goes_on_where_it_stopped() {
     assert_eq!(failed["part"]["part"], "agent", "{failed}");
     assert_eq!(failed["why"], "downloads.claude.ai did not answer");
     fs::remove_file(machine.home().join("claude-is-down")).expect("it is back");
-    first.act("install");
+    assert_eq!(first.act("install"), 204, "it can be pressed at once");
     assert_eq!(first.until("person")["part"]["part"], "sign-in");
 }
 

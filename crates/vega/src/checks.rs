@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::core::{CLAUDE, NODE, Programs, Version, status_says_yes};
 use crate::fleet::Client;
+use crate::paths::on_store;
 use crate::supplies::{self, Supplies};
 use crate::text::clean;
 
@@ -33,6 +34,7 @@ pub enum Gap {
     Tools,
     Plugin,
     Store,
+    Service,
     Agent,
     Adapter,
     SignIn,
@@ -444,6 +446,8 @@ pub fn look(
     }
     checks.push(gh);
 
+    checks.extend(service(client, programs));
+
     let mut vega = check(
         Gap::Vega,
         "Your VEGA",
@@ -477,7 +481,17 @@ pub fn look(
                 "the VEGA installer (run it yourself: here VEGA creates its Task only in a scratch store)".to_owned()
             };
         }
-        if tasks.iter().any(|task| task.name() == parent) {
+        let own = tasks.iter().find(|task| task.name() == parent);
+        if own.is_some_and(|own| own.status.is_given_up() && own.status.never_talked()) {
+            vega.can_fix = false;
+            vega.detail = format!(
+                "Fleet tried to start its session {} several times, and it ended each time. No conversation is in it. Remove it, and VEGA makes a new one.",
+                clean(parent)
+            );
+            let delete = format!("fleet delete task {}", clean(parent));
+            vega.run = on_store(&delete, client.config());
+            vega.command.clone_from(&vega.run);
+        } else if own.is_some() {
             vega.ok = true;
             vega.detail = format!(
                 "Already here: its instructions, private files and {} stay as they are",
@@ -492,6 +506,72 @@ pub fn look(
         agents,
         scratch,
     }
+}
+
+fn vegas_profile(config: &Path) -> toml::Table {
+    let file = config.with_file_name("harnesses").join("vega.toml");
+    let text = fs::read_to_string(file).unwrap_or_default();
+    text.parse().unwrap_or_default()
+}
+
+pub fn out_of_reach(client: &Client, programs: &Programs) -> Vec<&'static str> {
+    let Some(searched) = client.manager().searches() else {
+        return Vec::new();
+    };
+    let profile = vegas_profile(client.config());
+    let launch = profile.get("launch");
+    if launch.is_some_and(|launch| {
+        launch
+            .get("env")
+            .is_some_and(|env| env.get("PATH").is_some())
+    }) {
+        return Vec::new();
+    }
+    let placed = profile
+        .get("program")
+        .and_then(toml::Value::as_str)
+        .is_some_and(|program| Path::new(program).is_absolute());
+    let needed: &[&str] = if placed {
+        &[CLAUDE.agent]
+    } else {
+        &["vega", CLAUDE.agent]
+    };
+    needed
+        .iter()
+        .copied()
+        .filter(|name| programs.find(name).is_some())
+        .filter(|name| !searched.iter().any(|dir| dir.join(name).is_file()))
+        .collect()
+}
+
+fn service(client: &Client, programs: &Programs) -> Option<Check> {
+    let missed = out_of_reach(client, programs);
+    if missed.is_empty() {
+        return None;
+    }
+    let mut service = check(
+        Gap::Service,
+        "Fleet's service",
+        false,
+        format!(
+            "Fleet runs, but it does not look in the folder of {}, so VEGA cannot run there.",
+            missed.join(" and ")
+        ),
+        "",
+    );
+    service.can_fix = client.manager().unit().is_some();
+    if service.can_fix {
+        service.detail.push_str(
+            " The repair restarts Fleet. Sessions stay open, or Fleet starts them again.",
+        );
+    }
+    service.command = if service.can_fix {
+        "add your PATH to Fleet's service, then fleet service restart".to_owned()
+    } else {
+        "Close thurbox, and stop `fleet up` where you started it. VEGA then starts Fleet itself."
+            .to_owned()
+    };
+    Some(service)
 }
 
 fn adapter_version(programs: &Programs) -> Option<Version> {
@@ -601,6 +681,7 @@ pub fn fix(
             }),
         Gap::Store if guessed => client.init().map_err(|why| why.to_string()),
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
+        Gap::Service => client.widen_service().map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),
         Gap::Vega if !client.fake() => supplies.install_task(client.config(), parent),
         Gap::Vega => {

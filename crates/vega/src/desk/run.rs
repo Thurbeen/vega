@@ -13,6 +13,7 @@ use crate::fleet::{Client, Role};
 use crate::follow::{self, Reader};
 use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
+use crate::paths;
 use crate::web::{self, Hub, Limits};
 use crate::{core, pages};
 
@@ -300,6 +301,7 @@ pub fn serve(config: Config) -> Result<String, String> {
     let stops = msgs.clone();
     ctrlc::set_handler(move || drop(stops.send(Msg::Stop))).map_err(|why| plain(&why))?;
     let address = config.home.dir.join(ADDRESS_FILE);
+    let open = paths::start_command(&config.parent, config.fleet.config());
     let mut desk = Desk::new(config);
     let mut effects = VecDeque::from(desk.start());
     hub.show(desk.view());
@@ -308,6 +310,9 @@ pub fn serve(config: Config) -> Result<String, String> {
         .map_err(|why| format!("VEGA's address could not be written: {why}"))?;
     let terminal = Terminal::open(msgs.clone());
     note("VEGA runs here. Its window shows the conversation; closing the window stops nothing.");
+    note(&format!(
+        "To open it, run `{open}` in a terminal: it prints an address for your browser."
+    ));
     let mut watched = false;
     loop {
         let was_watched = std::mem::replace(&mut watched, hub.is_watched());
