@@ -17,6 +17,22 @@ that touches nothing of yours.
 
 ## Install
 
+On Linux, and on Windows in a WSL terminal, paste this and open the address it
+prints:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh
+```
+
+VEGA then shows what is missing and installs it, in your home folder, after one
+press. It stops for what only you can do: a system package and the sign-in of
+Claude Code. **The same line updates VEGA**, between two turns: the conversation
+and your own files stay, and VEGA's session starts again.
+[docs/agent.md](docs/agent.md#install-and-update) says what the line does. It is a 0.x
+pre-release.
+
+### In your coding agent's own screen
+
 You need Fleet v3 (with thurbox, or the fleet-only install), `jq`, a coding
 agent on PATH that you have logged in to, and
 [thurstack](https://github.com/Thurbeen/thurstack), which every worker runs:
@@ -36,19 +52,15 @@ cd vega
 On Windows, in PowerShell 7: `./install.ps1`. That runs VEGA in your coding
 agent's own screen.
 
-To run [VEGA's own program](docs/agent.md) instead, on Linux, unpack a
-[release](https://github.com/Thurbeen/vega/releases) and let it
-[set up the machine](docs/agent.md#set-up-a-machine): `vega setup --yes`
-installs what is missing, these requirements included. On Windows, put `vega`
-on PATH, run `vega setup` once (it needs Node 22 or newer, and asks before it
-installs the adapter Claude is driven through) and install with
-`./install.ps1 -Harness vega`.
+For [VEGA's own program](docs/agent.md) on Windows without WSL, put `vega` on PATH,
+run `vega setup` once (it needs Node 22 or newer, and asks before it installs the
+adapter Claude is driven through) and install with `./install.ps1 -Harness vega`.
 
 VEGA's own program is a 0.x pre-release for Linux and Windows. macOS is not
 supported in 0.1.0: the installer stops there when asked for `--harness vega`
 ([#49](https://github.com/Thurbeen/vega/issues/49)). To change between the two, or to
-remove VEGA: `./install.sh --uninstall`, then install again. Update with
-`git pull`. [docs/install.md](docs/install.md) has every step and option.
+remove VEGA: `./install.sh --uninstall`, then install again. Update a checkout
+with `git pull`. [docs/install.md](docs/install.md) has every step and option.
 
 ## First use
 
