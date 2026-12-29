@@ -1,9 +1,9 @@
 # The VEGA logo
 
-VEGA is one of the Thurbeen logo family. The family's
-[rules](https://github.com/Thurbeen/thurbeen.github.io/blob/main/brand/README.md)
-and the program that draws these files are in the repository of the Thurbeen
-website; this folder holds a copy of VEGA's set. Do not edit the files here:
+VEGA is one of the Thurbeen logo family. The family's rules (`brand/README.md`)
+and the program that draws these files are in the
+[repository of the Thurbeen website](https://github.com/Thurbeen/thurbeen.github.io);
+this folder holds a copy of VEGA's set. Do not edit the files here:
 change the drawing there and copy the set again.
 
 | File | What |

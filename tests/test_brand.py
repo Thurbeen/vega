@@ -13,7 +13,8 @@ DRAWINGS = (*PAIRS, *PAIRS.values(), *STILL_ONLY)
 SHOWN_ONLY_IN_MOTION = {'lit', 'turn', 'pulse'}
 SVG = '{http://www.w3.org/2000/svg}'
 PNG_RGBA = 6
-RULES = 'https://github.com/Thurbeen/thurbeen.github.io/blob/main/brand/README.md'
+RULES_HOME = '(https://github.com/Thurbeen/thurbeen.github.io)'
+RULES_FILE = '`brand/README.md`'
 
 
 def drawing(name):
@@ -107,7 +108,9 @@ class Brand(unittest.TestCase):
             self.assertIn(f"- '{watched}'", gate)
 
     def test_the_folder_says_where_the_rules_are(self):
-        self.assertIn(RULES, (BRAND / 'README.md').read_text(encoding='utf-8'))
+        guide = (BRAND / 'README.md').read_text(encoding='utf-8')
+        self.assertIn(RULES_HOME, guide)
+        self.assertIn(RULES_FILE, guide)
 
 
 if __name__ == '__main__':
