@@ -106,7 +106,7 @@ What VEGA's agent reads and does stays out of the window:
 | a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that; for any other request, the same place as an answer, until you dismiss it |
 | an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
-| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. More than a nod puts a mark on the word `Earlier` until you open it |
+| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. More than a nod puts a mark on the word `Earlier` until you open it; reading the board again after a start is no news |
 | the brief, messages from Fleet, tool calls, and the words between them | never; `/raw` shows them in the agent's own screen |
 
 - A request is finished when each worker with its label has a result for the last

@@ -156,11 +156,12 @@ body[data-mode="review"] #shelf { display: none; }
 .tile > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile:hover, .tile:focus-visible { color: var(--text); } .tile:hover .picture { border-color: var(--text); }
 .picture { --size: 46px; --scale: .04; position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size); height: calc(var(--size) * .74); overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--card); color: var(--text); }
-.picture b { max-width: 100%; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-size: calc(var(--size) * .23); }
+.picture b { max-width: 100%; padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-size: calc(var(--size) * .2); letter-spacing: -.02em; }
 .picture.change b { color: var(--green); }
 .picture.none { width: auto; border: 0; background: none; }
-.picture iframe { position: absolute; top: 0; left: 0; width: 1150px; height: 851px; border: 0; background: #fff; transform: scale(var(--scale)); transform-origin: 0 0; pointer-events: none; }
-.marked::after { content: ""; position: absolute; top: 2px; right: 2px; width: 11px; height: 11px; background: var(--amber); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.picture iframe { position: absolute; top: 0; left: 0; width: 1150px; height: 851px; border: 0; background: #fff; visibility: hidden; transform: scale(var(--scale)); transform-origin: 0 0; pointer-events: none; }
+.picture iframe.loaded { visibility: visible; }
+.marked::after { content: ""; position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; background: var(--amber); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .picture.none.marked { padding-right: 14px; }
 .star, #to-earlier.news::before { display: inline-block; flex: none; width: 13px; height: 13px; background: var(--green); clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
 #to-earlier.news::before { content: ""; margin-right: 5px; vertical-align: -2px; background: var(--amber); }

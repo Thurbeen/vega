@@ -869,9 +869,20 @@ test("a page on the shelf is the page itself, loaded one at a time and out of re
   await page.frameLocator("#shelf iframe >> nth=2").getByText("The changelog").waitFor({ state: "attached" });
   assert.deepEqual(held, ["/page/three/page/1"], "the first two are let go");
   await page.frameLocator("#shelf iframe >> nth=0").getByText("The changelog").waitFor({ state: "attached" });
+  await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BODY");
   await page.keyboard.press("Tab");
   assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
+});
+
+test("a page that takes the focus gives it back to what you type", async (t) => {
+  const { page, show } = await vega(t, {}, { body: "<p>The changelog</p><input autofocus>" });
+  await page.locator("#box").pressSequentially("fix the ");
+  show({ finished: [ended("one", { opened: false, tasks: ["one"] })], artifacts: [made("one")] });
+  await page.locator("#shelf iframe.loaded").waitFor();
+  await page.waitForTimeout(300);
+  await page.keyboard.type("logo");
+  assert.equal(await page.locator("#box").inputValue(), "fix the logo");
 });
 
 test("a trivial result ticks for a moment and leaves nothing", async (t) => {

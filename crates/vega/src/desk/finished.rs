@@ -75,6 +75,11 @@ fn found(task: &Task) -> Vec<String> {
         .collect()
 }
 
+fn repeats(said: &str, found: &str) -> bool {
+    let found = found.trim_end_matches('.').to_lowercase();
+    !found.is_empty() && said.to_lowercase().contains(&found)
+}
+
 struct Finished<'a> {
     request: String,
     tasks: Vec<&'a Task>,
@@ -134,7 +139,9 @@ impl Desk {
             .into_iter()
             .map(|(request, tasks)| {
                 let mut limits: Vec<String> = tasks.iter().flat_map(|task| found(task)).collect();
-                limits.extend(self.limits_said_about(&request));
+                let mut said = self.limits_said_about(&request);
+                said.retain(|said| !limits.iter().any(|found| repeats(said, found)));
+                limits.extend(said);
                 Finished {
                     request,
                     tasks,

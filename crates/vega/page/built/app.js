@@ -1678,6 +1678,31 @@ A quick reader answered from the ${kind}: `;
     const [result = ""] = thing.results;
     return [`${thing.title}: ${thing.ended}.`, result, ...thing.limits.map((limit) => `Limit: ${limit}`)].filter(Boolean).join(" ");
   }
+  function isPicture(element) {
+    return !!element?.closest(".picture");
+  }
+  function keepFocusFromPictures() {
+    let mine = null;
+    document.addEventListener("focusin", ({ target }) => {
+      if (target instanceof HTMLElement && !isPicture(target)) mine = target;
+    });
+    document.addEventListener(
+      "focusout",
+      () => setTimeout(() => {
+        if (document.activeElement === document.body) mine = null;
+      })
+    );
+    window.addEventListener(
+      "blur",
+      () => setTimeout(() => {
+        const taken = document.activeElement;
+        if (!(taken instanceof HTMLElement) || !isPicture(taken)) return;
+        const back = mine;
+        taken.blur();
+        if (back?.isConnected) back.focus({ preventScroll: true });
+      })
+    );
+  }
   var last = Promise.resolve();
   function load(frame, key) {
     return new Promise((loaded) => {
@@ -1693,7 +1718,11 @@ A quick reader answered from the ${kind}: `;
         "page",
         ({ url }) => {
           if (frame.src) return;
-          frame.addEventListener("load", () => setTimeout(end, SETTLES_WITHIN), { once: true });
+          const settled2 = () => {
+            frame.classList.add("loaded");
+            setTimeout(end, SETTLES_WITHIN);
+          };
+          frame.addEventListener("load", settled2, { once: true });
           frame.src = url;
         },
         end
@@ -1714,8 +1743,8 @@ A quick reader answered from the ${kind}: `;
     if (look2.kind !== "page") return h("span", { class: `picture ${look2.kind}${isMarked}` }, h("b", {}, look2.name));
     const { task, id, copies } = look2.artifact;
     const copy2 = copies.at(-1);
-    const inside = isLive && copy2 && !copy2.markdown ? livePage(`${task}/${id}/${copy2.revision}`) : sketch();
-    return h("span", { class: `picture page${isMarked}` }, inside);
+    const page = isLive && copy2 && !copy2.markdown && livePage(`${task}/${id}/${copy2.revision}`);
+    return h("span", { class: `picture page${isMarked}` }, sketch(), page);
   }
   function tile(thing, isLive, shell3) {
     const words2 = inWords(thing);
@@ -2561,6 +2590,7 @@ ${at2}`;
     }
   });
   ignoreInputMeantForAPage();
+  keepFocusFromPictures();
   document.addEventListener("keydown", (event) => {
     const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
     const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();

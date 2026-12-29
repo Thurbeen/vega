@@ -2112,14 +2112,19 @@ fn a_limit_of_no_finished_request_is_said() {
 #[test]
 fn what_a_worker_found_and_did_not_check_is_kept_apart_from_its_result() {
     let scene = bare_scene();
-    let mut desk = task_desk(&scene);
+    let desk = task_desk(&scene);
     let mut status = shipped("The page is built. Not checked: other browsers.", 30);
     status["result"]["outputs"] = json!({"evidence": ["31 links answer"], "head": "abc"});
     status["declared"] = json!([
         {"kind": "Finding", "id": "f", "title": "macOS was not built", "text": "long\ntext"},
         {"kind": "Ruling", "id": "r", "text": "a choice"},
     ]);
+    let (mut desk, _, _) = attached(desk);
     show_board(&mut desk, &[worker_on("page", "Changelog", status)]);
+    unasked(
+        &mut desk,
+        "Limit: Changelog, a Finding says that macOS was not built.",
+    );
     let one = finished(&desk);
     assert_eq!(one["results"], json!(["The page is built."]));
     assert_eq!(one["unchecked"], json!(["Other browsers."]));
@@ -2131,6 +2136,13 @@ fn what_a_worker_found_and_did_not_check_is_kept_apart_from_its_result() {
 fn news_without_a_limit_marks_earlier_until_it_is_opened() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
+    unasked(&mut desk, "Ready, Slayer. Fleet has no worker Tasks.");
+    assert_eq!(
+        desk.view().rest["news"],
+        false,
+        "there is no work to tell of"
+    );
+    show_board(&mut desk, &[worker_on("docs", "Install guide", json!({}))]);
     for nothing in [
         "Noted, Slayer.",
         "Done: hello, shipped, no URL, and it is checked.",
@@ -2138,13 +2150,35 @@ fn news_without_a_limit_marks_earlier_until_it_is_opened() {
         unasked(&mut desk, nothing);
         assert_eq!(desk.view().rest["news"], false, "{nothing}");
     }
-    unasked(
-        &mut desk,
-        "The docs worker waits for a key that only you can make.",
-    );
+    unasked(&mut desk, "The site is down.");
     assert_eq!(desk.view().rest["news"], true);
     let _ = looked_at(&mut desk, "nothing by this name");
     assert_eq!(desk.view().rest["news"], false);
+}
+
+#[test]
+fn reading_the_board_again_is_no_news() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    show_board(&mut desk, &[worker_on("docs", "Install guide", json!({}))]);
+    for again in [
+        "VEGA re-hydrate: read AGENTS.md, then follow Re-hydrate.",
+        "Fleet: your session was lost and restarted. You are VEGA. Read AGENTS.md.",
+    ] {
+        let again = arrival(&desk, again);
+        desk.update(again);
+        desk.update(told(
+            "The board is unchanged, nothing waits.\nLimit: Shop, its check did not run.",
+        ));
+        desk.update(done());
+        assert_eq!(desk.view().rest["news"], false);
+        assert_eq!(
+            answers(&desk).last().map(String::as_str),
+            Some("Limit: Shop, its check did not run.")
+        );
+    }
+    unasked(&mut desk, "The site is down.");
+    assert_eq!(desk.view().rest["news"], true);
 }
 
 #[test]

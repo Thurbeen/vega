@@ -10,6 +10,7 @@ import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { drawShelf } from "./shelf.ts";
+import { keepFocusFromPictures } from "./things.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
@@ -337,6 +338,7 @@ box.addEventListener("keydown", (event) => {
   }
 });
 ignoreInputMeantForAPage();
+keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
   const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
   const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();

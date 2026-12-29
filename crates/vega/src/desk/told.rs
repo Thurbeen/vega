@@ -12,7 +12,7 @@ const UNDER_WAY: &str = "Under way";
 const LIMIT: &str = "Limit:";
 const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
-const WORDS_OF_A_NOD: usize = 5;
+const WORDS_OF_A_NOD: usize = 2;
 
 #[derive(Debug)]
 struct Shown {
@@ -31,6 +31,7 @@ pub(super) struct Told {
     last_id: u64,
     is_down: Option<u64>,
     has_news: bool,
+    is_reading_the_board: bool,
 }
 
 impl Who {
@@ -73,6 +74,12 @@ impl Desk {
         self.told.turn += 1;
         self.told.is_yours = order.is_some();
         self.told.order = order.map(|order| cut(order, LONGEST_ORDER));
+        self.told.is_reading_the_board = false;
+    }
+
+    pub(super) fn begin_reading_the_board(&mut self) {
+        self.begin_turn(None);
+        self.told.is_reading_the_board = true;
     }
 
     pub(super) fn settle_arriving(&mut self) {
@@ -117,7 +124,8 @@ impl Desk {
         if is_yours {
             return self.show(entry, now);
         }
-        self.told.has_news |= is_news(&entry.text);
+        let may_be_news = !self.told.is_reading_the_board && !self.board.workers.is_empty();
+        self.told.has_news |= may_be_news && is_news(&entry.text);
         let unplaced = limits_in(&entry.text).filter(|limit| !self.carries(limit));
         let unplaced: Vec<&str> = unplaced.collect();
         if !unplaced.is_empty() {

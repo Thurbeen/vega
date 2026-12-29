@@ -10,6 +10,7 @@ use crate::home::Waiting;
 use crate::text::{clean, clean_lines, clean_typed, count, cut, quote};
 use crate::web::Refusal;
 
+const READ_THE_BOARD_AGAIN: [&str; 2] = ["VEGA re-hydrate:", "Fleet: your session was lost"];
 const RETOLD: u8 = 2;
 const REFUSED: u8 = 3;
 const QUIET_AFTER: Duration = Duration::from_secs(5);
@@ -420,9 +421,13 @@ impl Desk {
         }
         if let Some(typed) = self.queued.pop_front() {
             if self.send_turn(&typed.text, &typed.proof, None) {
-                let who = if typed.is_yours { Who::You } else { Who::Fleet };
-                self.begin_turn(typed.is_yours.then_some(typed.text.as_str()));
-                self.say(who, &typed.text);
+                if typed.is_yours {
+                    self.begin_turn(Some(&typed.text));
+                    self.say(Who::You, &typed.text);
+                } else {
+                    self.begin_reading_the_board();
+                    self.say(Who::Fleet, &typed.text);
+                }
             } else {
                 self.queued.push_front(typed);
             }
@@ -437,7 +442,12 @@ impl Desk {
         let wrapped = format!("{MESSAGE_OPEN}{}{MESSAGE_CLOSE}", quote(&next.text));
         let proof = if next.told { "" } else { next.text.as_str() };
         if self.send_turn(&wrapped, proof, Some(next.id)) {
-            self.begin_turn(None);
+            let begins = |start: &&str| next.text.starts_with(*start);
+            if READ_THE_BOARD_AGAIN.iter().any(begins) {
+                self.begin_reading_the_board();
+            } else {
+                self.begin_turn(None);
+            }
             self.from_fleet.pop_front();
             self.reading = Some(next);
             self.retold = 0;

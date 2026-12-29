@@ -61,6 +61,31 @@ export function inWords(thing: Thing): string {
   return [`${thing.title}: ${thing.ended}.`, result, ...thing.limits.map((limit) => `Limit: ${limit}`)].filter(Boolean).join(" ");
 }
 
+function isPicture(element: Element | null): boolean {
+  return !!element?.closest(".picture");
+}
+
+export function keepFocusFromPictures(): void {
+  let mine: HTMLElement | null = null;
+  document.addEventListener("focusin", ({ target }) => {
+    if (target instanceof HTMLElement && !isPicture(target)) mine = target;
+  });
+  document.addEventListener("focusout", () =>
+    setTimeout(() => {
+      if (document.activeElement === document.body) mine = null;
+    }),
+  );
+  window.addEventListener("blur", () =>
+    setTimeout(() => {
+      const taken = document.activeElement;
+      if (!(taken instanceof HTMLElement) || !isPicture(taken)) return;
+      const back = mine;
+      taken.blur();
+      if (back?.isConnected) back.focus({ preventScroll: true });
+    }),
+  );
+}
+
 let last = Promise.resolve();
 
 function load(frame: HTMLIFrameElement, key: string): Promise<void> {
@@ -77,7 +102,11 @@ function load(frame: HTMLIFrameElement, key: string): Promise<void> {
       "page",
       ({ url }) => {
         if (frame.src) return;
-        frame.addEventListener("load", () => setTimeout(end, SETTLES_WITHIN), { once: true });
+        const settled = () => {
+          frame.classList.add("loaded");
+          setTimeout(end, SETTLES_WITHIN);
+        };
+        frame.addEventListener("load", settled, { once: true });
         frame.src = url;
       },
       end,
@@ -101,8 +130,8 @@ export function picture({ look, limits }: Thing, isLive = false): HTMLElement {
   if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
   const { task, id, copies } = look.artifact;
   const copy = copies.at(-1);
-  const inside = isLive && copy && !copy.markdown ? livePage(`${task}/${id}/${copy.revision}`) : sketch();
-  return h("span", { class: `picture page${isMarked}` }, inside);
+  const page = isLive && copy && !copy.markdown && livePage(`${task}/${id}/${copy.revision}`);
+  return h("span", { class: `picture page${isMarked}` }, sketch(), page);
 }
 
 export function tile(thing: Thing, isLive: boolean, shell: Shell): HTMLElement {
