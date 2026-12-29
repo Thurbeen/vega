@@ -208,7 +208,7 @@ impl Desk {
         self.board.workers.iter().filter_map(view).collect()
     }
 
-    pub(super) fn set_aside(&mut self, ended: &str) -> Result<(), Refusal> {
+    pub(super) fn has_ended(&self, ended: &str) -> Result<(), Refusal> {
         let known = self
             .board
             .workers
@@ -217,6 +217,11 @@ impl Desk {
         if !known {
             return Err(conflict("this worker has moved on"));
         }
+        Ok(())
+    }
+
+    pub(super) fn set_aside(&mut self, ended: &str) -> Result<(), Refusal> {
+        self.has_ended(ended)?;
         self.aside.insert(ended.to_owned());
         Ok(())
     }

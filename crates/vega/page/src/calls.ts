@@ -5,6 +5,8 @@ import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, State
 const LONG_LINE = 140;
 const SHORT_WORDS = 60;
 
+const LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
+
 export interface Choice {
   key: string;
   label: string;
@@ -63,6 +65,11 @@ const steps = new Map<string, number>();
 const given = new Map<string, Given[]>();
 
 const plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
+
+function lettersOf(keys: string[]): string[] {
+  const isPlain = keys.every((key) => key.length === 1 && LETTERS.includes(key));
+  return isPlain ? keys : keys.map((_, n) => LETTERS[n] ?? "");
+}
 
 function headline(text: string, long = LONG_LINE): [string, string] {
   const [first = "", ...more] = text.trim().split("\n");
@@ -153,6 +160,7 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
   const said = answerInWords(plan, item);
   const send: Action = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) };
   const advised = (key: string) => key === item.recommend;
+  const letters = lettersOf(item.options.map((option) => option.key));
   return {
     ...plain,
     ...ofWorker(plan),
@@ -162,16 +170,16 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
     question,
     context: [rest, plan.intro].filter(Boolean).join("\n\n"),
     choices: item.options
-      .toSorted((a, b) => Number(advised(b.key)) - Number(advised(a.key)))
-      .map((option) => ({
-        key: option.key,
+      .map((option, n) => ({
+        key: letters[n] ?? "",
         label: option.label,
         then: option.then ?? "",
         recommended: advised(option.key),
         on: pickOf(plan, item) === option.key && ownWordsOf(plan, item) === undefined,
         take: () => settle({ op: "pick", ...about, key: option.key }, quoted(option.label)),
-      })),
-    reason: item.recommend && item.reason ? `Why ${item.recommend}: ${item.reason}` : "",
+      }))
+      .toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
+    reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option) => advised(option.key))] ?? item.recommend}: ${item.reason}` : "",
     note: plan.changing
       ? "The worker is changing this question. The new text comes in a moment."
       : said && `Your answer: ${said}. It is not sent yet.`,
@@ -256,7 +264,7 @@ function agentQuestion(request: AgentQuestion, table: Table): Call | null {
     context,
     choices: ask.options
       .map((option, n): Choice => ({
-        key: String.fromCharCode(65 + n),
+        key: LETTERS[n] ?? "",
         label: option.name,
         then: option.description,
         recommended: option.recommended,
@@ -284,7 +292,7 @@ function agentQuestion(request: AgentQuestion, table: Table): Call | null {
 function stuck(state: State, ended: Ended, table: Table): Call {
   const about = `${ended.task} ended as ${ended.outcome}.`;
   const aside: Action = { op: "aside", ended: ended.key };
-  const tellVega = (said: string, text: string) => table.take(ended.key, ended.request, said, [{ op: "say", text: `${about} ${text}` }, aside]);
+  const tellVega = (said: string, text: string) => table.take(ended.key, ended.request, said, [aside, { op: "say", text: `${about} ${text}` }]);
   const [question, context] = headline(ended.summary || "It gave no reason.", 0);
   return {
     ...plain,

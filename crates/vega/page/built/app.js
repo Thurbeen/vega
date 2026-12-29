@@ -23,18 +23,18 @@
     return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
   }
   var drawn = /* @__PURE__ */ new WeakMap();
-  function redraw(place, key, draw2) {
+  function redraw(place, key, draw3) {
     const now2 = JSON.stringify(key);
     if (drawn.get(place) === now2) return false;
     drawn.set(place, now2);
-    keepTyping(place, () => place.replaceChildren(...draw2().filter((child) => !!child)));
+    keepTyping(place, () => place.replaceChildren(...draw3().filter((child) => !!child)));
     return true;
   }
-  function keepTyping(place, draw2) {
+  function keepTyping(place, draw3) {
     const active = document.activeElement;
     const typing = isField(active) && place.contains(active) ? active : null;
     const at2 = typing?.selectionStart ?? null;
-    draw2();
+    draw3();
     if (typing?.name && !typing.isConnected) {
       const again = [...place.querySelectorAll("input, textarea")].filter(isField).find((field) => field.name === typing.name);
       again?.focus({ preventScroll: true });
@@ -368,9 +368,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     redraw(item.querySelector(".who"), who, () => [who]);
     redraw(item.querySelector(".words"), [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
   }
-  function keepingTheKeyboard(item, draw2) {
+  function keepingTheKeyboard(item, draw3) {
     const pressed = item.contains(document.activeElement) ? document.activeElement : null;
-    draw2();
+    draw3();
     if (!(pressed instanceof HTMLButtonElement) || pressed.isConnected) return;
     const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed.textContent);
     again?.focus({ preventScroll: true });
@@ -753,14 +753,19 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   // src/calls.ts
   var LONG_LINE = 140;
   var SHORT_WORDS = 60;
+  var LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
   var steps = /* @__PURE__ */ new Map();
   var given2 = /* @__PURE__ */ new Map();
   var plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
+  function lettersOf2(keys) {
+    const isPlain = keys.every((key) => key.length === 1 && LETTERS.includes(key));
+    return isPlain ? keys : keys.map((_, n) => LETTERS[n] ?? "");
+  }
   function headline(text, long = LONG_LINE) {
     const [first = "", ...more] = text.trim().split("\n");
     const end = first.length > long ? first.search(/[.?!]\s/) + 1 : 0;
-    const question2 = end > 0 ? first.slice(0, end) : first;
-    return [question2, [first.slice(question2.length), ...more].join("\n").trim()];
+    const question3 = end > 0 ? first.slice(0, end) : first;
+    return [question3, [first.slice(question3.length), ...more].join("\n").trim()];
   }
   function quoted2(text) {
     const signs = [...text];
@@ -833,28 +838,29 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       });
     };
     const [kind, asks] = kindOf(plan, item);
-    const [question2, rest] = headline(item.question);
+    const [question3, rest] = headline(item.question);
     const total = plan.items.length;
     const said = answerInWords(plan, item);
     const send = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) };
     const advised = (key) => key === item.recommend;
+    const letters = lettersOf2(item.options.map((option2) => option2.key));
     return {
       ...plain,
       ...ofWorker(plan),
       version: plan.version,
       kind,
       asks: total > 1 ? `${asks}, ${at2 + 1} of ${total}` : asks,
-      question: question2,
+      question: question3,
       context: [rest, plan.intro].filter(Boolean).join("\n\n"),
-      choices: item.options.toSorted((a, b) => Number(advised(b.key)) - Number(advised(a.key))).map((option2) => ({
-        key: option2.key,
+      choices: item.options.map((option2, n) => ({
+        key: letters[n] ?? "",
         label: option2.label,
         then: option2.then ?? "",
         recommended: advised(option2.key),
         on: pickOf(plan, item) === option2.key && ownWordsOf(plan, item) === void 0,
         take: () => settle2({ op: "pick", ...about, key: option2.key }, quoted2(option2.label))
-      })),
-      reason: item.recommend && item.reason ? `Why ${item.recommend}: ${item.reason}` : "",
+      })).toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
+      reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option2) => advised(option2.key))] ?? item.recommend}: ${item.reason}` : "",
       note: plan.changing ? "The worker is changing this question. The new text comes in a moment." : said && `Your answer: ${said}. It is not sent yet.`,
       isClosed: plan.changing,
       go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted2(said), [send]) } : null,
@@ -918,7 +924,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       table.redraw();
     };
     const names = () => ask2.options.filter((option2) => mine.picked.includes(option2.label)).map((option2) => option2.name);
-    const [question2, context] = headline(ask2.question);
+    const [question3, context] = headline(ask2.question);
     return {
       ...plain,
       key: request.id,
@@ -928,10 +934,10 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
       from: "VEGA",
       worker: "",
       asks: total > 1 ? `asks, ${at2 + 1} of ${total}` : "asks",
-      question: question2,
+      question: question3,
       context,
       choices: ask2.options.map((option2, n) => ({
-        key: String.fromCharCode(65 + n),
+        key: LETTERS[n] ?? "",
         label: option2.name,
         then: option2.description,
         recommended: option2.recommended,
@@ -957,14 +963,14 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function stuck(state2, ended, table) {
     const about = `${ended.task} ended as ${ended.outcome}.`;
     const aside = { op: "aside", ended: ended.key };
-    const tellVega = (said, text) => table.take(ended.key, ended.request, said, [{ op: "say", text: `${about} ${text}` }, aside]);
-    const [question2, context] = headline(ended.summary || "It gave no reason.", 0);
+    const tellVega = (said, text) => table.take(ended.key, ended.request, said, [aside, { op: "say", text: `${about} ${text}` }]);
+    const [question3, context] = headline(ended.summary || "It gave no reason.", 0);
     return {
       ...plain,
       ...ofWorker(ended),
       kind: "stuck",
       asks: ended.outcome === "failed" ? "has failed" : "is stuck",
-      question: question2,
+      question: question3,
       context,
       choices: [
         {
@@ -1025,7 +1031,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   var shown = [];
   var writing = null;
   var known = null;
-  var given3 = null;
+  var isDeaf = false;
+  var question2 = "";
+  var given3 = /* @__PURE__ */ new Map();
   var leaving = /* @__PURE__ */ new Map();
   function tableOf(shell3) {
     return { ...shell3, take: (card, from, said, actions) => void take(shell3, card, `${said} · ${from}`, actions) };
@@ -1040,33 +1048,51 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (state2 === known) return;
     known = state2;
     for (const [card, how] of leaving) if (how === "taken" || state2.held?.card === card) leaving.delete(card);
-    if (state2.unsent && state2.unsent.card === given3?.card) giveBack();
+    for (const { card } of state2.unsent) giveBack(card);
   }
-  function giveBack() {
-    if (given3 && !drafts.has(given3.draft)) drafts.set(given3.draft, given3.text);
-    given3 = null;
+  function giveBack(card) {
+    const words2 = given3.get(card);
+    if (words2 && !drafts.has(words2.draft)) drafts.set(words2.draft, words2.text);
+    given3.delete(card);
+  }
+  function hearNoKeys() {
+    isDeaf = true;
+  }
+  function hearKeys() {
+    isDeaf = false;
+  }
+  function isSeen() {
+    return performance.now() - changedAt >= TIME_TO_SEE;
+  }
+  function deliberately(answer2) {
+    return (event) => {
+      if (event.detail <= 1 && isSeen()) answer2();
+    };
   }
   async function take(shell3, card, said, actions) {
     if (leaving.has(card)) return;
     leaving.set(card, "asked");
+    given3.delete(card);
     slideAway(card);
     shell3.redraw();
     const why = await act({ op: "hold", card, said, actions });
     shell3.tell(why);
     if (why) {
       leaving.delete(card);
-      giveBack();
+      giveBack(card);
     } else if (leaving.has(card)) {
       leaving.set(card, "taken");
     }
     shell3.redraw();
   }
-  function takeBack(shell3, card) {
+  function takeBack(shell3, card, press2) {
+    press2.disabled = true;
     void act({ op: "undo", card }).then((why) => {
+      press2.disabled = false;
       shell3.tell(why);
       if (why) return;
       returning = card;
-      giveBack();
+      giveBack(card);
       shell3.redraw();
     });
   }
@@ -1103,9 +1129,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function drawChoice(choice, isClosed) {
     const press2 = button(
       `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
-      (event) => {
-        if (event.detail <= 1) choice.take();
-      },
+      deliberately(choice.take),
       h("kbd", {}, choice.key),
       h("span", {}, h("b", {}, choice.label), choice.recommended && h("em", {}, "recommended"), choice.then && h("small", {}, choice.then))
     );
@@ -1113,12 +1137,12 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     return press2;
   }
   function drawGo(go, isClosed) {
-    const press2 = button("choice advised go", go.act, h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
+    const press2 = button("choice advised go", deliberately(go.act), h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
     press2.disabled = isClosed;
     return press2;
   }
   function drawLink({ label, href, act: press2 }) {
-    return href ? h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, label) : button("link", () => press2?.(), label);
+    return href ? h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, label) : button("link", deliberately(() => press2?.()), label);
   }
   function ownWords2(call, own) {
     const input = h("input", {
@@ -1136,8 +1160,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
         event.preventDefault();
         drafts.delete(own.draft);
         writing = null;
-        given3 = { card: call.key, draft: own.draft, text };
+        input.blur();
         own.take(text);
+        given3.set(call.key, { draft: own.draft, text });
       }
     });
     input.value = drafts.get(own.draft) ?? "";
@@ -1175,9 +1200,13 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   }
   function drawSent(state2, shell3) {
     const { held, unsent } = state2;
+    const back = (card, name3) => {
+      const press2 = button("link", () => takeBack(shell3, card, press2), name3);
+      return press2;
+    };
     return [
-      ...held ? [h("span", {}, `Answered ${held.said}. Sent in a moment. `, button("link", () => takeBack(shell3, held.card), "Undo"))] : [],
-      ...unsent ? [h("span", { class: "unsent" }, `Not sent: ${unsent.said}. ${unsent.why} `, button("link", () => takeBack(shell3, unsent.card), "Dismiss"))] : []
+      ...held ? [h("span", {}, `Answered ${held.said}. Sent in a moment. `, back(held.card, "Undo"))] : [],
+      ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, `Not sent: ${said}. ${why} `, back(card, "Dismiss")))
     ];
   }
   function nothing(state2) {
@@ -1202,8 +1231,12 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const place = part("calls");
     redraw(place, [call, isAlone, call && isWriting(call), !call && [state2.agent, !!state2.fleetError]], () => call ? [drawCall(call, isAlone, shell3)] : nothing(state2));
     place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
-    if (top !== before) {
+    const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
+    if (asked3 !== question2) {
+      question2 = asked3;
       changedAt = performance.now();
+    }
+    if (top !== before) {
       if (before) place.querySelector(".call:not(.slides)")?.classList.add("rises");
     }
     markTall();
@@ -1234,7 +1267,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   function deckByKey(event, shell3) {
     const call = shown[at];
     const { target } = event;
-    if (!call || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
+    if (!call || isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const moves = {
       ArrowRight: () => step(1, shell3),
@@ -1250,7 +1283,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     if (!move && !answer2) return false;
     event.preventDefault();
     if (move) move();
-    else if (!event.repeat && !call.isClosed && performance.now() - changedAt >= TIME_TO_SEE) answer2?.();
+    else if (!event.repeat && !call.isClosed && isSeen()) answer2?.();
     return true;
   }
   function followSwipes(shell3) {
@@ -1610,7 +1643,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     };
     const asked3 = reading(state2, plan, artifact, copy2, shell3);
     drawAsked(artifact, asked3, state2.asked, state2.paneWidth, shell3);
-    redraw(part("steps"), [plan, artifact, open3, others.map(({ key: key2, question: question2 }) => [key2, question2]), copy2?.revision, from?.key, !!asked3, isPaneOpen()], () => [
+    redraw(part("steps"), [plan, artifact, open3, others.map(({ key: key2, question: question3 }) => [key2, question3]), copy2?.revision, from?.key, !!asked3, isPaneOpen()], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
       ...artifact ? revisions(artifact, copy2, shell3) : [],
       plan && h("span", { class: "group" }, ...steps2(plan, shell3, jump)),
@@ -1866,8 +1899,8 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     close() {
       open2 = { what: "nothing" };
       closePop();
-      render();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      render();
     },
     send(plan) {
       const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
@@ -1948,6 +1981,12 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     return open2.what === "plan" || open2.what === "artifact";
   }
   function render() {
+    const typing = isField(document.activeElement) ? document.activeElement : null;
+    draw2();
+    const now2 = document.activeElement;
+    if (typing && !(isField(now2) && now2.checkVisibility())) hearNoKeys();
+  }
+  function draw2() {
     if (!state) return;
     const others = calls(state, shell2).filter((one) => open2.what !== "plan" || one.key !== open2.key);
     if (isReviewing() && !drawReview(state, open2, others, shell2)) open2 = { what: "nothing" };
@@ -2029,7 +2068,6 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const kept = { typed, pasted };
     empty();
     if (open2.what === "talk") part("talk").scrollTop = part("talk").scrollHeight;
-    if (open2.what === "nothing") box.blur();
     const why = await act({ op: "say", text });
     shell2.tell(why);
     if (why && !box.value) {
@@ -2075,6 +2113,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   });
   ignoreInputMeantForAPage();
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" || event.key.startsWith("Arrow")) hearKeys();
     if (askByKey(event)) return;
     const isDeck = open2.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
     if (event.key === "/" && !isReviewing() && !isField(event.target)) {
@@ -2100,6 +2139,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   part("workers").addEventListener("click", showWorkers);
   part("peek").addEventListener("click", () => shell2.show({ what: "talk" }));
   part("to-talk").addEventListener("click", () => open2.what === "talk" ? shell2.close() : shell2.show({ what: "talk" }));
+  document.addEventListener("pointerdown", hearKeys, true);
   followSwipes(shell2);
   part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell2.tell));
   follow(

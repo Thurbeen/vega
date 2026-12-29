@@ -17,7 +17,9 @@ let changedAt = 0;
 let shown: Call[] = [];
 let writing: string | null = null;
 let known: State | null = null;
-let given: { card: string; draft: string; text: string } | null = null;
+let isDeaf = false;
+let question = "";
+const given = new Map<string, { draft: string; text: string }>();
 const leaving = new Map<string, "asked" | "taken">();
 
 function tableOf(shell: Shell): Table {
@@ -37,36 +39,58 @@ function heardFrom(state: State): void {
   if (state === known) return;
   known = state;
   for (const [card, how] of leaving) if (how === "taken" || state.held?.card === card) leaving.delete(card);
-  if (state.unsent && state.unsent.card === given?.card) giveBack();
+  for (const { card } of state.unsent) giveBack(card);
 }
 
-function giveBack(): void {
-  if (given && !drafts.has(given.draft)) drafts.set(given.draft, given.text);
-  given = null;
+function giveBack(card: string): void {
+  const words = given.get(card);
+  if (words && !drafts.has(words.draft)) drafts.set(words.draft, words.text);
+  given.delete(card);
+}
+
+export function hearNoKeys(): void {
+  isDeaf = true;
+}
+
+export function hearKeys(): void {
+  isDeaf = false;
+}
+
+function isSeen(): boolean {
+  return performance.now() - changedAt >= TIME_TO_SEE;
+}
+
+function deliberately(answer: () => void): (event: UIEvent) => void {
+  return (event) => {
+    if (event.detail <= 1 && isSeen()) answer();
+  };
 }
 
 export async function take(shell: Shell, card: string, said: string, actions: Action[]): Promise<void> {
   if (leaving.has(card)) return;
   leaving.set(card, "asked");
+  given.delete(card);
   slideAway(card);
   shell.redraw();
   const why = await act({ op: "hold", card, said, actions });
   shell.tell(why);
   if (why) {
     leaving.delete(card);
-    giveBack();
+    giveBack(card);
   } else if (leaving.has(card)) {
     leaving.set(card, "taken");
   }
   shell.redraw();
 }
 
-function takeBack(shell: Shell, card: string): void {
+function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
+  press.disabled = true;
   void act({ op: "undo", card }).then((why) => {
+    press.disabled = false;
     shell.tell(why);
     if (why) return;
     returning = card;
-    giveBack();
+    giveBack(card);
     shell.redraw();
   });
 }
@@ -108,9 +132,7 @@ function write(call: Call, shell: Shell): void {
 function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
   const press = button(
     `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
-    (event) => {
-      if (event.detail <= 1) choice.take();
-    },
+    deliberately(choice.take),
     h("kbd", {}, choice.key),
     h("span", {}, h("b", {}, choice.label), choice.recommended && h("em", {}, "recommended"), choice.then && h("small", {}, choice.then)),
   );
@@ -119,13 +141,13 @@ function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
 }
 
 function drawGo(go: Go, isClosed: boolean): HTMLElement {
-  const press = button("choice advised go", go.act, h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
+  const press = button("choice advised go", deliberately(go.act), h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
   press.disabled = isClosed;
   return press;
 }
 
 function drawLink({ label, href, act: press }: Link): HTMLElement {
-  return href ? h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, label) : button("link", () => press?.(), label);
+  return href ? h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, label) : button("link", deliberately(() => press?.()), label);
 }
 
 function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
@@ -144,8 +166,9 @@ function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
       event.preventDefault();
       drafts.delete(own.draft);
       writing = null;
-      given = { card: call.key, draft: own.draft, text };
+      input.blur();
       own.take(text);
+      given.set(call.key, { draft: own.draft, text });
     },
   });
   input.value = drafts.get(own.draft) ?? "";
@@ -186,9 +209,13 @@ function drawCall(call: Call, isAlone: boolean, shell: Shell): HTMLElement {
 
 function drawSent(state: State, shell: Shell): Node[] {
   const { held, unsent } = state;
+  const back = (card: string, name: string) => {
+    const press = button("link", () => takeBack(shell, card, press), name);
+    return press;
+  };
   return [
-    ...(held ? [h("span", {}, `Answered ${held.said}. Sent in a moment. `, button("link", () => takeBack(shell, held.card), "Undo"))] : []),
-    ...(unsent ? [h("span", { class: "unsent" }, `Not sent: ${unsent.said}. ${unsent.why} `, button("link", () => takeBack(shell, unsent.card), "Dismiss"))] : []),
+    ...(held ? [h("span", {}, `Answered ${held.said}. Sent in a moment. `, back(held.card, "Undo"))] : []),
+    ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, `Not sent: ${said}. ${why} `, back(card, "Dismiss"))),
   ];
 }
 
@@ -215,8 +242,12 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const place = part("calls");
   redraw(place, [call, isAlone, call && isWriting(call), !call && [state.agent, !!state.fleetError]], () => (call ? [drawCall(call, isAlone, shell)] : nothing(state)));
   place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
-  if (top !== before) {
+  const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
+  if (asked !== question) {
+    question = asked;
     changedAt = performance.now();
+  }
+  if (top !== before) {
     if (before) place.querySelector(".call:not(.slides)")?.classList.add("rises");
   }
   markTall();
@@ -250,7 +281,7 @@ export function stopWriting(shell: Shell): boolean {
 export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   const call = shown[at];
   const { target } = event;
-  if (!call || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
+  if (!call || isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   const moves: Record<string, () => void> = {
     ArrowRight: () => step(1, shell),
@@ -266,7 +297,7 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   if (!move && !answer) return false;
   event.preventDefault();
   if (move) move();
-  else if (!event.repeat && !call.isClosed && performance.now() - changedAt >= TIME_TO_SEE) answer?.();
+  else if (!event.repeat && !call.isClosed && isSeen()) answer?.();
   return true;
 }
 

@@ -2,7 +2,7 @@ import { askByKey, closePane, leaveReader } from "./ask.ts";
 import { answer, answers, count, type Desk } from "./cards.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { calls, deckByKey, drawDeck, followSwipes, stopWriting, take } from "./deck.ts";
+import { calls, deckByKey, drawDeck, hearNoKeys, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
@@ -39,8 +39,8 @@ const shell: Shell & Desk = {
   close() {
     open = { what: "nothing" };
     closePop();
-    render();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    render();
   },
   send(plan) {
     const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
@@ -130,6 +130,13 @@ function isReviewing(): boolean {
 }
 
 function render(): void {
+  const typing = isField(document.activeElement) ? document.activeElement : null;
+  draw();
+  const now = document.activeElement;
+  if (typing && !(isField(now) && now.checkVisibility())) hearNoKeys();
+}
+
+function draw(): void {
   if (!state) return;
   const others = calls(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
   if (isReviewing() && !drawReview(state, open, others, shell)) open = { what: "nothing" };
@@ -230,7 +237,6 @@ async function say(typed: string): Promise<void> {
   const kept = { typed, pasted };
   empty();
   if (open.what === "talk") part("talk").scrollTop = part("talk").scrollHeight;
-  if (open.what === "nothing") box.blur();
   const why = await act({ op: "say", text });
   shell.tell(why);
   if (why && !box.value) {
@@ -278,6 +284,7 @@ box.addEventListener("keydown", (event) => {
 });
 ignoreInputMeantForAPage();
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" || event.key.startsWith("Arrow")) hearKeys();
   if (askByKey(event)) return;
   const isDeck = open.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
   if (event.key === "/" && !isReviewing() && !isField(event.target)) {
@@ -303,6 +310,7 @@ document.addEventListener(
 part("workers").addEventListener("click", showWorkers);
 part("peek").addEventListener("click", () => shell.show({ what: "talk" }));
 part("to-talk").addEventListener("click", () => (open.what === "talk" ? shell.close() : shell.show({ what: "talk" })));
+document.addEventListener("pointerdown", hearKeys, true);
 followSwipes(shell);
 part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell.tell));
 

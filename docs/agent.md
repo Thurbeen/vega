@@ -122,8 +122,12 @@ answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agen
 ```
 
 - VEGA holds the answer, not the window: closing the window changes nothing. The next
-  answer sends the one before at once, and so does the end of VEGA. An answer Fleet
-  had not taken by then is a card again at the next start, marked as not sent.
+  answer sends the one before at once, and so does the end of VEGA. An answer to a
+  worker that Fleet had not taken by then is a card again at the next start, marked as
+  not sent. Words to VEGA about a stuck worker are not kept past its end.
+- A key or a click answers only a question that has been on the card for a moment. When
+  a card goes away while you type in it, letters answer nothing until you press Esc, an
+  arrow or the mouse.
 - The deck starts with what holds up the most workers: the worker that asked, plus its
   own workers that have not ended. After that, the one that reached VEGA first;
   Fleet's declarations carry no time. What arrives later goes to the back, so the card

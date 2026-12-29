@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -24,11 +25,18 @@ struct Held {
     until: Instant,
 }
 
+#[derive(Debug, Serialize)]
+struct Unsent {
+    #[serde(flatten)]
+    taken: Taken,
+    why: String,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Deck {
     held: Option<Held>,
-    on_its_way: Option<(String, Taken)>,
-    unsent: Option<(Taken, String)>,
+    on_their_way: BTreeMap<String, Taken>,
+    unsent: BTreeMap<String, Unsent>,
 }
 
 impl Deck {
@@ -41,14 +49,26 @@ impl Deck {
     }
 
     pub(super) fn unsent_view(&self) -> Value {
-        let view = |(taken, why): &(Taken, String)| json!({"card": taken.card, "said": taken.said, "why": why});
-        self.unsent.as_ref().map(view).unwrap_or_default()
+        json!(self.unsent.values().collect::<Vec<_>>())
     }
 
     pub(super) fn plan_was_sent(&mut self, plan: &str, error: Option<&str>) {
-        if let Some((_, taken)) = self.on_its_way.take_if(|(sent, _)| sent == plan) {
-            self.unsent = error.map(|why| (taken, why.to_owned()));
+        if let (Some(taken), Some(why)) = (self.on_their_way.remove(plan), error) {
+            self.was_not_sent(taken, why.to_owned());
         }
+    }
+
+    fn was_not_sent(&mut self, taken: Taken, why: String) {
+        let card = taken.card.clone();
+        self.unsent.insert(card, Unsent { taken, why });
+    }
+
+    fn has_an_answer_to(&self, card: &str) -> bool {
+        let is_held = self
+            .held
+            .as_ref()
+            .is_some_and(|held| held.taken.card == card);
+        is_held || self.on_their_way.values().any(|taken| taken.card == card)
     }
 }
 
@@ -63,10 +83,13 @@ impl Desk {
         if actions.is_empty() {
             return Err(conflict("there is no answer to hold"));
         }
+        if self.deck.has_an_answer_to(&card) {
+            return Err(conflict("this card has an answer already"));
+        }
         for action in &actions {
             self.can_be_held(action)?;
         }
-        self.deck.unsent = None;
+        self.deck.unsent.remove(&card);
         self.send_held();
         self.deck.held = Some(Held {
             taken: Taken {
@@ -85,14 +108,15 @@ impl Desk {
             | Action::Own { plan, version, .. }
             | Action::Send { plan, version, .. } => self.review((plan, version)).map(drop),
             Action::Decide { id, .. } | Action::Answer { id, .. } => self.request(id).map(drop),
-            Action::Aside { .. } | Action::Say { .. } => Ok(()),
+            Action::Aside { ended } => self.has_ended(ended),
+            Action::Say { .. } => Ok(()),
             _ => Err(conflict("this is no answer to a card")),
         }
     }
 
     pub(super) fn take_back(&mut self, card: &str) -> Result<(), Refusal> {
         let is_held = self.deck.held.take_if(|held| held.taken.card == card);
-        let is_unsent = self.deck.unsent.take_if(|(taken, _)| taken.card == card);
+        let is_unsent = self.deck.unsent.remove(card);
         if is_held.is_none() && is_unsent.is_none() {
             return Err(conflict("this answer is sent already"));
         }
@@ -116,7 +140,7 @@ impl Desk {
         };
         for action in actions {
             if let Err(refused) = self.give(action, &taken) {
-                self.deck.unsent = Some((taken, refused.why));
+                self.deck.was_not_sent(taken, refused.why);
                 return;
             }
         }
@@ -148,7 +172,7 @@ impl Desk {
                 answers,
             } => {
                 let sending = self.sending(&plan, &version, &answers, mpsc::channel().0)?;
-                self.deck.on_its_way = Some((plan, taken.clone()));
+                self.deck.on_their_way.insert(plan, taken.clone());
                 self.out.push(sending);
                 Ok(())
             }

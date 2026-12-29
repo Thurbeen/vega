@@ -1420,14 +1420,14 @@ fn a_held_answer_that_was_refused_says_why_until_it_is_dismissed() {
     hold(&mut desk, "one", allow("one"), now).expect("held");
     agent.breaks();
     desk.update_at(Msg::Tick, now + TIME_TO_UNDO);
-    let unsent = desk.view().rest["unsent"].clone();
+    let unsent = desk.view().rest["unsent"][0].clone();
     assert_eq!(
         (&unsent["card"], &unsent["said"]),
         (&json!("one"), &json!("yes to one"))
     );
     assert_ne!(unsent["why"], "");
     undo(&mut desk, "one").expect("dismissed");
-    assert_eq!(desk.view().rest["unsent"], Value::Null);
+    assert_eq!(desk.view().rest["unsent"], json!([]));
 }
 
 #[test]
@@ -1460,12 +1460,67 @@ fn a_held_answer_completes_a_question_and_fleet_hears_all_of_it_once() {
     });
     let view = desk.view().rest;
     assert!(
-        view["unsent"]["why"]
+        view["unsent"][0]["why"]
             .as_str()
             .is_some_and(|why| why.contains("fleet is away")),
         "{view}"
     );
     assert_eq!(view["plans"][0]["own"]["name"], "orders");
+}
+
+#[test]
+fn every_answer_that_was_refused_says_why_until_its_own_card_is_dismissed() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    for id in ["one", "two", "three"] {
+        desk.update(asks(id, "Bash", id));
+    }
+    let now = Instant::now();
+    agent.breaks();
+    for id in ["one", "two", "three"] {
+        hold(&mut desk, id, allow(id), now).expect("held");
+    }
+    let cards = |desk: &Desk| {
+        let unsent = desk.view().rest["unsent"].clone();
+        let unsent = unsent.as_array().expect("a list").clone();
+        unsent
+            .iter()
+            .map(|one| one["card"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cards(&desk), ["one", "two"]);
+    undo(&mut desk, "one").expect("dismissed");
+    assert_eq!(cards(&desk), ["two"]);
+}
+
+#[test]
+fn a_card_takes_one_answer_though_two_windows_give_one() {
+    let scene = bare_scene();
+    let (mut desk, agent, _) = attached(task_desk(&scene));
+    desk.update(asks("one", "Bash", "ls"));
+    let now = Instant::now();
+    hold(&mut desk, "one", allow("one"), now).expect("held");
+    hold(&mut desk, "one", allow("one"), now).expect_err("it has one");
+    assert!(
+        agent.decided.lock().expect("the record").is_empty(),
+        "the first one keeps its time to undo"
+    );
+    undo(&mut desk, "one").expect("taken back");
+    hold(&mut desk, "one", allow("one"), now).expect("held again");
+}
+
+#[test]
+fn vega_is_not_told_of_a_worker_that_moved_on() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let aside = Action::Aside {
+        ended: "gone.1".to_owned(),
+    };
+    let say = Action::Say {
+        text: "Look at it.".to_owned(),
+    };
+    let now = Instant::now();
+    hold(&mut desk, "gone.1", vec![aside, say], now).expect_err("it moved on");
 }
 
 #[test]
