@@ -23,10 +23,10 @@ echo "it opens"
 FLEET = """#!/bin/sh
 echo "$*" >>"$HOME/fleet-ran"
 case $1 in
-list) cat "$HOME/tasks.json" ;;
+list) [ ! -f "$HOME/no-list" ] && cat "$HOME/tasks.json" ;;
 restart)
 	[ ! -f "$HOME/no-restart" ] || exit 1
-	(sleep 1; echo "new $2" >"$HOME/.config/vega/tasks/$2/window-url") >/dev/null 2>&1 &
+	(sleep 1; echo "new $2 $$" >"$HOME/.config/vega/tasks/$2/window-url") >/dev/null 2>&1 &
 	;;
 esac
 """
@@ -121,11 +121,13 @@ class OneLine(unittest.TestCase):
 
     def tasks(self, tasks):
         (self.home / 'tasks.json').write_text(json.dumps([
-            {'metadata': {'name': name}, 'spec': {'harness': harness, 'workspace': [place]}}
+            {'metadata': {'name': name}, 'spec': {'harness': harness, 'workspace': [place]},
+             'status': {'session': {'key': name}}}
             for name, harness, place in tasks]))
 
     def restarts(self):
-        ran = (self.home / 'fleet-ran').read_text().splitlines()
+        log = self.home / 'fleet-ran'
+        ran = log.read_text().splitlines() if log.exists() else []
         return [line.split()[1] for line in ran if line.startswith('restart')]
 
     def test_pasted_after_a_release_it_updates_keeps_yours_and_restarts_only_its_own(self):
@@ -150,18 +152,36 @@ class OneLine(unittest.TestCase):
         self.assertEqual(self.restarts(), ['vega-next'])
         self.assertEqual(self.ran()[-1], 'start --task vega-next')
 
-    def test_a_restart_that_failed_is_said_and_tried_again(self):
-        self.two_vegas_and_another()
-        (self.home / 'no-restart').write_text('')
+    def test_a_restart_that_did_not_happen_is_said_and_made_up_for(self):
+        for number, trouble in enumerate(('no-restart', 'no-list')):
+            with self.subTest(trouble):
+                if number == 0:
+                    self.two_vegas_and_another()
+                before = len(self.restarts())
+                (self.home / trouble).write_text('')
+                self.release(f'v0.{3 + number}.0')
+                pasted = self.paste()
+                self.assertEqual(pasted.returncode, 0, pasted.stderr)
+                self.assertIn('Paste the line again later', pasted.stderr)
+                self.assertTrue(self.ran()[-1].startswith('start'), 'VEGA opens all the same')
+                (self.home / trouble).unlink()
+                self.paste()
+                made_up_for = self.restarts()[before:]
+                self.assertEqual(made_up_for[-1:], ['vega-next'])
+                self.assertNotIn('later', self.paste().stderr)
+                self.assertEqual(self.restarts()[before:], made_up_for)
+
+    def test_a_vega_without_a_session_has_nothing_to_restart(self):
+        _, here = self.two_vegas_and_another()
+        task = {'spec': {'harness': 'vega', 'workspace': [here]}, 'status': {}}
+        going = {'metadata': {'name': 'going', 'deletionTimestamp': 1}, 'status': {'session': {}}}
+        (self.home / 'tasks.json').write_text(json.dumps([
+            task | {'metadata': {'name': 'vega-next'}}, task | going]))
         self.release('v0.3.0')
         pasted = self.paste()
-        self.assertNotEqual(pasted.returncode, 0)
-        self.assertIn('did not restart vega-next', pasted.stderr)
-        (self.home / 'no-restart').unlink()
-        self.assertEqual(self.paste().returncode, 0)
-        self.assertEqual(self.restarts(), ['vega-next', 'vega-next'])
-        self.paste()
-        self.assertEqual(len(self.restarts()), 2)
+        self.assertNotIn('later', pasted.stderr)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(self.ran()[-1], 'start --task vega-next')
 
     def test_a_program_that_runs_or_is_broken_is_replaced(self):
         self.paste()
@@ -179,7 +199,7 @@ class OneLine(unittest.TestCase):
         link = self.home / '.local/bin/vega'
         link.symlink_to(self.home / 'gone/vega')
         self.assertEqual(self.paste().returncode, 0)
-        link.unlink()
+        shutil.rmtree(link.parent)
         self.assertEqual(self.paste().returncode, 0)
         self.assertEqual(link.resolve(), (self.home / '.local/share/vega/vega').resolve())
 

@@ -52,13 +52,17 @@
 
 	tasks_here() {
 		[ -f "$fleet_config" ] || return 0
-		fleet list task --json 2>/dev/null |
+		listed=$(fleet list task --json 2>/dev/null) || return 1
+		found=$(printf '%s' "$listed" |
 			jq -r --arg folder "$folder" '($folder | split("/") | map(@uri) | join("/")) as $here
 				| (.items? // .)[] | select(.spec.workspace[0] == "file://\($here)/workspace")
-				| "\(.spec.harness) \(.metadata.name)"' 2>/dev/null |
-			while read -r harness name; do
-				if runs_vega "$harness"; then echo "$name"; fi
-			done
+				| select(.metadata.deletionTimestamp == null)
+				| "\(.spec.harness) \(if .status.session then "started" else "new" end) \(.metadata.name)"' 2>/dev/null) || return 1
+		printf '%s\n' "$found" | while read -r harness state name; do
+			if [ -n "$name" ] && runs_vega "$harness"; then
+				case $state in *"${1:-}"*) echo "$name" ;; esac
+			fi
+		done
 	}
 
 	restart() {
@@ -74,13 +78,19 @@
 	}
 
 	restart_all() {
+		if ! old=$(tasks_here started); then
+			echo "vega: Fleet did not say which sessions run the old VEGA. Paste the line again later: it restarts them." >&2
+			return 0
+		fi
 		failed=
-		for name in $(tasks_here); do
+		for name in $old; do
 			echo "Restarting VEGA's session $name" >&2
 			restart "$name" || failed="$failed $name"
 		done
-		[ -z "$failed" ] ||
-			stop "the files are new, but Fleet did not restart$failed: the old VEGA still runs there. Paste the line again to retry."
+		if [ -n "$failed" ]; then
+			echo "vega: Fleet did not restart$failed, where the old VEGA still runs. Paste the line again later to retry." >&2
+			return 0
+		fi
 		rm -f "$restart_due"
 	}
 
@@ -106,6 +116,7 @@
 				stop "$tool is missing. Install it with your package manager, then paste the line again."
 		done
 
+		mkdir -p "$bin"
 		folder=${XDG_DATA_HOME:-$HOME/.local/share}/${task:-vega}
 		installed=
 		if [ -e "$bin/vega" ]; then
@@ -123,7 +134,7 @@
 		fi
 		restart_due=$folder/.restart-due
 
-		mkdir -p "$(dirname "$folder")" "$bin"
+		mkdir -p "$(dirname "$folder")"
 		new=$(mktemp -d "$folder.new.XXXXXX")
 		trap 'rm -rf "$new"' EXIT
 		trap 'exit 1' HUP INT TERM
@@ -143,7 +154,7 @@
 		trap - EXIT HUP INT TERM
 
 		if [ -z "$task" ]; then
-			here=$(tasks_here)
+			here=$(tasks_here) || here=
 			[ "$(printf '%s\n' "$here" | grep -c .)" -ne 1 ] || task=$here
 		fi
 		exec "$bin/vega" start ${task:+--task "$task"}
