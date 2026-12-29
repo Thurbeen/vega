@@ -63,8 +63,9 @@ no VEGA yet ──▶ what is missing ──"Set up"──▶ what only you can 
 
 The first screen lists everything one press covers, does it as
 [`vega setup --yes`](#set-up-a-machine) does, and shows a command to copy for
-what is left to you, such as a system package or the sign-in. It goes on by itself
-once that is done. Close the window at any time: setup ends after the part it is
+what is left to you. A system package can run in a terminal window from a
+button, and so can the [sign-in](#signing-in-to-claude). It goes on by itself once
+that is done. Close the window at any time: setup ends after the part it is
 at, and the next start goes on from there. `vega start` prints the address of the
 same page for a browser, on a machine without the window.
 
@@ -228,7 +229,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
@@ -310,6 +311,33 @@ A missing or older adapter is one line in the conversation when VEGA starts:
 run `vega setup`, then start VEGA again. VEGA never signs you in or out and
 reads no credential: when the agent says it is not signed in, VEGA repeats it
 and you sign in with `claude auth login`.
+
+## Signing in to Claude
+
+VEGA has no login of its own. The first screen has a button that starts
+`claude auth login` of the Claude Code you installed, unmodified. Claude Code opens
+Anthropic's page in your browser and keeps the login. VEGA discards what the
+command prints and only asks `claude auth status` whether you are signed in. When
+no browser opens, or the page shows a code, a second button runs the same command
+in a terminal window: paste the code there. Where no terminal can be opened, the
+page shows the command to copy.
+
+Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance),
+read on 28 December 2026, say:
+
+> Anthropic does not permit third-party developers to offer Claude.ai login into
+> their own applications, or to route requests through Free, Pro, Max, or Ultra
+> plan credentials on behalf of their users. Moreover, developers may not collect,
+> store, or intermediate Claude.ai credentials or session tokens — sign-in to a
+> Claude account must complete through Anthropic's own flow.
+
+and, on the same page:
+
+> Nor does it prevent an end user from signing in to the unmodified Claude Code
+> binary with their own Claude subscription […]
+
+The page does not name a button like this one. That it is allowed is our
+reading: VEGA starts Anthropic's own flow and takes no part in it.
 
 ## One VEGA
 

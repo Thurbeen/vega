@@ -162,6 +162,7 @@ export interface Setup {
   part: Part | null;
   why: string;
   next: string | null;
+  signing: "no" | "browser" | "terminal";
 }
 
 export interface State {
