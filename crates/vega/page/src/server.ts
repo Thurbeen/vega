@@ -16,7 +16,8 @@ export type Action =
   | { op: "read"; task: string; artifact: string; revision: number }
   | { op: "pane"; width: number }
   | { op: "drop"; exchange: string }
-  | { op: "comment"; task: string; artifact: string; revision: number; exchange: string; quote: string; text: string }
+  | { op: "comment"; task: string; artifact: string; revision: number; exchange: string | null; quote: string; text: string }
+  | { op: "reply"; task: string; thread: string; text: string }
   | { op: "leave"; task: string; artifact: string };
 
 export async function act(action: Action): Promise<string> {

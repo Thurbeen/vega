@@ -81,6 +81,7 @@ pub struct Exchange {
     pub usage: Usage,
     pub first_word_ms: Option<u64>,
     pub sent: bool,
+    pub thread: String,
 }
 
 pub fn file_beside(main: &Path) -> PathBuf {

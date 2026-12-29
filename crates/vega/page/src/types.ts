@@ -109,7 +109,21 @@ export interface Exchange {
   source: Source | null;
   usage: { read: number; cached: number; written: number; microDollars: number };
   firstWordMs: number | null;
+  asked: number;
   sent: boolean;
+  thread: string;
+}
+
+export interface Thread {
+  task: string;
+  artifact: string;
+  id: string;
+  revision: number;
+  quote: string;
+  state: "open" | "answered" | "settled";
+  settledIn: number | null;
+  opened: number;
+  said: { by: "you" | "worker"; text: string }[];
 }
 
 export interface Permission {
@@ -181,6 +195,7 @@ export interface State {
   artifacts: Artifact[];
   reads: boolean;
   asked: Exchange[];
+  threads: Thread[];
   paneWidth: number | null;
 }
 

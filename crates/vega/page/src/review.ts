@@ -1,4 +1,4 @@
-import { type Reading, askAboutDecision, askButton, drawAsked, isPaneOpen, showText } from "./ask.ts";
+import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, name, ownWordsBox, ownWordsOf, pickOf, propose, timesSettled } from "./cards.ts";
@@ -221,14 +221,15 @@ function placeOf(plan: Plan, item: Decision): string {
 function reading(state: State, plan: Plan | undefined, artifact: Artifact | undefined, page: Copy | undefined, shell: Shell): Reading | null {
   const revision = page?.revision ?? plan?.revision ?? artifact?.revision;
   const copy = artifact?.copies.find((one) => one.revision === revision);
-  if (!state.reads || !artifact || !copy) return null;
+  if (!artifact || !revision) return null;
   const item = plan && (next(plan) ?? plan.items.find((one) => one.id === current) ?? plan.items[0]);
   return {
     task: artifact.task,
     artifact: artifact.id,
-    revision: copy.revision,
+    revision,
     kind: plan ? "plan" : "document",
-    onPage: !copy.markdown,
+    onPage: !copy?.markdown,
+    reads: state.reads && !!copy,
     decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
     next: item?.id ?? null,
     propose: (id, text) => {
@@ -271,8 +272,8 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   };
 
   const asked = reading(state, plan, artifact, copy, shell);
-  drawAsked(artifact, asked, state.asked, state.paneWidth, shell);
-  redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, from?.key, !!asked, isPaneOpen()], () => [
+  drawAsked(artifact, asked, state, state.paneWidth, shell);
+  redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
     h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : (artifact?.title ?? "")),
     ...(artifact ? revisions(artifact, copy, shell) : []),
     plan && h("span", { class: "group" }, ...steps(plan, shell, jump)),
@@ -296,7 +297,10 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   const place = part("document");
   place.hidden = !!copy;
   keepTyping(part("page"), () => drawPage(task, artifact, copy, plan, item, !!asked, shell));
-  if (copy) return true;
+  if (copy) {
+    drawMarks(null);
+    return true;
+  }
 
   const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
   const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
@@ -320,5 +324,6 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   keepTyping(place, () => {
     if (!isLoading) drawDocument();
   });
+  drawMarks(markdown && content ? key : null);
   return true;
 }

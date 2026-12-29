@@ -821,7 +821,87 @@ fn a_comment_reaches_the_worker_only_when_the_user_sends_it() {
         thread["messages"][0]["text"],
         "who pays for it, and\nsince when?"
     );
-    vega.until("the mark", |state| state["asked"][0]["sent"] == true);
+    let state = vega.until("the mark", |state| {
+        state["asked"][0]["thread"] == "t-1" && state["threads"][0]["id"] == "t-1"
+    });
+    assert_eq!(state["asked"][0]["sent"], true);
+}
+
+fn comment(quote: &str, text: &str) -> Value {
+    json!({"op": "comment", "task": "exporter", "artifact": "plan", "revision": 1,
+        "exchange": null, "quote": quote, "text": text})
+}
+
+fn said_in(thread: &Value) -> Vec<(&str, &str)> {
+    let said = thread["said"].as_array().expect("what was said");
+    said.iter()
+        .map(|one| {
+            let by = one["by"].as_str().expect("by");
+            (by, one["text"].as_str().expect("text"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_comment_is_told_with_its_replies_until_a_revision_settles_it() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = with_the_plan(&scene);
+    assert_eq!(vega.state()["threads"], json!([]));
+    vega.does(comment("Jobs wait in a table.", "since when?"));
+    let state = vega.until("the comment", |state| state["threads"][0]["id"] == "t-1");
+    let thread = &state["threads"][0];
+    assert_eq!(thread["state"], "open", "{thread}");
+    assert_eq!(thread["quote"], "Jobs wait in a table.");
+    assert_eq!(
+        (&thread["task"], &thread["artifact"]),
+        (&json!("exporter"), &json!("plan"))
+    );
+    assert_eq!(said_in(thread), [("you", "since when?")]);
+
+    let declares = |fact: Value| scene.client.declare("exporter", &fact).expect("declared");
+    declares(json!({"kind": "Comment", "id": "re-t-1-1", "thread": "t-1", "text": "Since May."}));
+    declares(json!({"kind": "Comment", "id": "news", "text": "Not in a thread."}));
+    let state = vega.until("the reply", |state| {
+        state["threads"][0]["state"] == "answered"
+    });
+    let told = [("you", "since when?"), ("worker", "Since May.")];
+    assert_eq!(said_in(&state["threads"][0]), told);
+
+    vega.does(json!({"op": "reply", "task": "exporter", "thread": "t-1", "text": "Say so."}));
+    let state = vega.until("the thread to open again", |state| {
+        state["threads"][0]["state"] == "open"
+    });
+    let told = [told[0], told[1], ("you", "Say so.")];
+    assert_eq!(said_in(&state["threads"][0]), told);
+    assert_eq!(state["threads"][0]["settledIn"], Value::Null);
+
+    declares(
+        json!({"kind": "Artifact", "id": "plan", "title": "Export", "revision": 2,
+        "source": {"path": "plan.md", "media": "text/markdown"}, "questions": ["gate-1"], "addresses": ["t-1"]}),
+    );
+    let state = vega.until("the revision", |state| {
+        state["threads"][0]["state"] == "settled"
+    });
+    assert_eq!(state["threads"][0]["settledIn"], 2);
+    assert_eq!(state["threads"][0]["revision"], 1);
+    assert_eq!(said_in(&state["threads"][0]), told);
+}
+
+#[test]
+fn a_comment_needs_no_passage_and_goes_only_to_what_vega_shows() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = with_the_plan(&scene);
+    assert_eq!(vega.act(comment("", " \n ")).0, 409, "it is empty");
+    let mut elsewhere = comment("", "hello");
+    elsewhere["artifact"] = json!("other");
+    assert_eq!(vega.act(elsewhere).0, 409);
+    let unknown = json!({"op": "reply", "task": "exporter", "thread": "t-9", "text": "hello"});
+    assert_eq!(vega.act(unknown).0, 409);
+    vega.does(comment("", "who pays?"));
+    let state = vega.until("the comment", |state| state["threads"][0]["id"] == "t-1");
+    assert_eq!(state["threads"][0]["quote"], "");
 }
 
 #[test]

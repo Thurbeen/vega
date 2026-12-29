@@ -2,16 +2,17 @@ import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { blockWith, light } from "./passage.ts";
 import { act } from "./server.ts";
-import type { Exchange, Source } from "./types.ts";
+import { drawPins } from "./pins.ts";
+import type { Exchange, Source, Thread } from "./types.ts";
 
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
-const LETTERS_IN_A_LINE = 44;
-const MOST_LINES = 16;
 const NARROWEST = 320;
 const WIDEST_SHARE = 0.45;
 const NEAR_THE_END = 60;
 const KEY_STEP = 20;
+const KINDS = ["plan", "document"];
+const LONGEST_COMMENT = 4000;
 
 interface Subject {
   id: string;
@@ -25,10 +26,21 @@ export interface Reading {
   revision: number;
   kind: "plan" | "document";
   onPage: boolean;
+  reads: boolean;
   decisions: Subject[];
   next: string | null;
   propose: (id: string, text: string) => void;
 }
+
+interface Item {
+  id: string;
+  at: number;
+  exchange?: Exchange;
+  thread?: Thread;
+}
+
+type Answerer = "reader" | "worker";
+type Child = Node | string | null | false | undefined;
 
 interface Document {
   task: string;
@@ -38,6 +50,13 @@ interface Document {
 let now: Reading | null = null;
 let shell: Desk | null = null;
 let asked: Exchange[] = [];
+let threads: Thread[] = [];
+let gone = new Set<string>();
+let searched = 0;
+let filter: "all" | "comments" = "all";
+let chosen: Answerer = "reader";
+let whom: Answerer = "reader";
+let replyTo = "";
 let open: Document | null = null;
 let typedOn: Document | null = null;
 let prepared = "";
@@ -49,13 +68,13 @@ let isAsking = false;
 let isDragging = false;
 let hasWidth = false;
 let followsTheEnd = true;
-const comments = new Map<string, string>();
+let keptSize = "";
 const costs = new Set<string>();
 const onTheirWay = new Set<string>();
 
 const stream = part("stream");
 const question = part<HTMLTextAreaElement>("question");
-const here = button("ask-here", () => openPane(selected), "Ask");
+const here = h("div", { class: "ask-here" });
 here.hidden = true;
 here.addEventListener("mousedown", (event) => event.preventDefault());
 part("review").append(here);
@@ -70,7 +89,8 @@ function inOneLine(text: string): string {
 }
 
 function short(text: string): string {
-  return text.length > SHOWN_QUOTE ? `${text.slice(0, SHOWN_QUOTE - 1)}…` : text;
+  const signs = [...text];
+  return signs.length > SHOWN_QUOTE ? `${signs.slice(0, SHOWN_QUOTE - 1).join("")}…` : text;
 }
 
 export function isPaneOpen(): boolean {
@@ -88,11 +108,22 @@ export function leaveReader(): void {
 }
 
 function forgetIdlePassage(): void {
-  if (!question.value.trim()) quoted = "";
+  if (question.value.trim()) return;
+  quoted = "";
+  replyTo = "";
+}
+
+function turnTo(wanted: Answerer): void {
+  chosen = wanted;
+  whom = wanted;
+}
+
+function settleWhom({ reads }: Reading): void {
+  if (!question.value.trim()) whom = reads ? chosen : "worker";
 }
 
 function prepareReader(): void {
-  if (!now) return;
+  if (!now?.reads) return;
   const { task, artifact, revision } = now;
   prepared = `${task}/${artifact}/${revision}`;
   void act({ op: "read", task, artifact, revision });
@@ -100,7 +131,10 @@ function prepareReader(): void {
 
 function openPane(about: string): void {
   if (!now) return;
-  if (about) quoted = about;
+  if (about) {
+    quoted = about;
+    replyTo = "";
+  }
   isOpen = true;
   tab = "pane";
   followsTheEnd = true;
@@ -122,12 +156,13 @@ export function closePane(): boolean {
 
 export function askButton(): HTMLElement | null {
   if (!now) return null;
-  const press = button("ask-open", () => void (closePane() || openPane("")), "Ask", h("kbd", {}, "?"));
+  const press = button("ask-open", () => void (closePane() || openPane("")), now.reads ? "Ask" : "Comment", h("kbd", {}, "?"));
   press.setAttribute("aria-pressed", String(isPaneOpen()));
   return press;
 }
 
 export function askAboutDecision(asks: string): void {
+  if (now?.reads) turnTo("reader");
   openPane(inOneLine(asks));
 }
 
@@ -147,6 +182,10 @@ function goTo(block: HTMLElement | null): void {
   else shell?.tell(`Revision ${now?.revision} does not show this passage.`);
 }
 
+function placeOfQuote(quote: string): HTMLElement | null {
+  return cardOf(decisionAsked(quote)?.id) ?? blockWith(quote);
+}
+
 function quoteButton(text: string, before: string, find: () => HTMLElement | null): HTMLElement {
   const shown = `${before}${short(text)}`;
   return now?.onPage ? h("div", { class: "quote" }, shown) : button("quote", () => goTo(find()), shown);
@@ -154,36 +193,6 @@ function quoteButton(text: string, before: string, find: () => HTMLElement | nul
 
 function placeOf({ part, quote, decision }: Source): HTMLElement | null {
   return part === "artifact" ? (blockWith(quote) ?? cardOf(decision)) : (cardOf(decision) ?? blockWith(quote));
-}
-
-function linesOf(text: string): number {
-  const lines = text.split("\n").reduce((count, line) => count + 1 + Math.floor(line.length / LETTERS_IN_A_LINE), 0);
-  return Math.min(MOST_LINES, lines + 1);
-}
-
-function commentBox(exchange: Exchange): HTMLElement {
-  const { task, artifact, revision, quote, id } = exchange;
-  const close = () => {
-    comments.delete(id);
-    drawStream();
-  };
-  const send = async (text: string) => {
-    if (!text.trim() || onTheirWay.has(id)) return;
-    onTheirWay.add(id);
-    field.readOnly = true;
-    const why = await act({ op: "comment", task, artifact, revision, exchange: id, quote, text });
-    onTheirWay.delete(id);
-    shell?.tell(why);
-    if (!why) comments.delete(id);
-    drawStream();
-  };
-  const field = h("textarea", { name: `comment-${id}`, "aria-label": `Your comment to ${task}` });
-  field.value = comments.get(id) ?? "";
-  field.rows = linesOf(field.value);
-  field.readOnly = onTheirWay.has(id);
-  field.addEventListener("input", () => comments.set(id, field.value));
-  onKeys(field, () => void send(field.value), close);
-  return h("div", { class: "comment" }, h("small", {}, `Comment to ${task} · read it, change it, then Enter`), field);
 }
 
 function onKeys(field: HTMLTextAreaElement, send: () => void, close: () => void): void {
@@ -219,9 +228,22 @@ function costOf({ usage }: Exchange): string {
   return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
 }
 
-function draft(kind: string, exchange: Exchange): string {
+function bytesOf(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function fitting(text: string, room: number): string {
+  if (bytesOf(text) <= room) return text;
+  const signs = [...text];
+  while (signs.length && bytesOf(signs.join("")) > room - bytesOf("…")) signs.pop();
+  return `${signs.join("")}…`;
+}
+
+function asComment(kind: string, exchange: Exchange): string {
   if (exchange.stage !== "said") return exchange.question;
-  return `${exchange.question}\n\nA quick reader answered from the ${kind}: ${exchange.answer}`;
+  const before = `${exchange.question}\n\nA quick reader answered from the ${kind}: `;
+  const room = LONGEST_COMMENT - bytesOf(before);
+  return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
 }
 
 function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
@@ -229,54 +251,95 @@ function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
   return `quick reader · this ${kind} only${waited}`;
 }
 
-function message(reading: Reading, exchange: Exchange): (Node | null | false | undefined)[] {
-  const { id, stage, task, sent, quote, revision } = exchange;
-  const { kind } = reading;
+function isGone(thread: Thread | undefined): boolean {
+  return !!thread && thread.revision !== searched && searched === now?.revision && gone.has(thread.id);
+}
+
+function standing({ exchange, thread }: Item, task: string): string {
+  if (!thread) return exchange?.sent ? `sent to ${task}` : "only you";
+  const { id, state, settledIn } = thread;
+  if (state === "settled") return `✓ ${id} · settled${settledIn ? ` · dealt with in r${settledIn}` : ""}`;
+  if (isGone(thread)) return `${id} · ${state} · passage gone in r${now?.revision}`;
+  return state === "open" ? `${id} · open · waits for ${task}` : `${id} · answered`;
+}
+
+function talk({ exchange, thread }: Item): Node[] {
+  if (!thread) return [];
+  const [first, ...later] = thread.said;
+  const isTold = exchange && first && KINDS.some((kind) => inOneLine(first.text) === inOneLine(asComment(kind, exchange)));
+  const said = isTold ? later : thread.said;
+  return said.map(({ by, text }) =>
+    by === "you"
+      ? h("div", { class: "mine" }, text)
+      : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text)),
+  );
+}
+
+function message(reading: Reading, item: Item): Child[] {
+  const { exchange, thread } = item;
+  const { kind, task } = reading;
+  const revision = (exchange ?? thread)?.revision;
+  const quote = (exchange ?? thread)?.quote;
+  const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
+  passage?.classList.toggle("gone", isGone(thread));
   return [
     h(
       "div",
       { class: "meta" },
-      h("span", { class: `mark${sent ? "" : " private"}` }, sent ? `sent to ${task}` : "only you"),
+      h("span", { class: `mark ${thread?.state ?? (exchange?.sent ? "open" : "private")}` }, standing(item, task)),
       revision !== reading.revision && h("small", {}, `in revision ${revision}`),
     ),
-    quote ? quoteButton(quote, "", () => cardOf(decisionAsked(quote)?.id) ?? blockWith(quote)) : null,
-    h("div", { class: "mine" }, exchange.question),
-    h(
-      "div",
-      { class: `answer ${stage}` },
-      h("small", { class: "who" }),
-      h("div", { class: "words", role: "status", "aria-busy": String(stage === "waiting") }),
-    ),
-    sourceOf(kind, exchange),
-    costs.has(id) && h("small", {}, costOf(exchange)),
-    sent && h("small", {}, "Its answer comes to the conversation."),
-    comments.has(id) && commentBox(exchange),
+    passage,
+    exchange && h("div", { class: "mine" }, exchange.question),
+    exchange &&
+      h(
+        "div",
+        { class: `answer ${exchange.stage}` },
+        h("small", { class: "who" }),
+        h("div", { class: "words arriving", role: "status", "aria-busy": String(exchange.stage === "waiting") }),
+      ),
+    exchange && sourceOf(kind, exchange),
+    exchange && costs.has(exchange.id) && h("small", {}, costOf(exchange)),
+    ...talk(item),
   ];
 }
 
-function offers(reading: Reading, exchange: Exchange): (Node | false | undefined)[] {
-  const { id, stage, task, sent, quote } = exchange;
-  const { kind } = reading;
-  const subject = decisionAsked(quote) ?? reading.decisions.find((one) => one.id === reading.next);
-  const pass = () => {
-    comments.set(id, draft(kind, exchange));
-    drawStream();
-    document.querySelector<HTMLTextAreaElement>(`textarea[name="comment-${CSS.escape(id)}"]`)?.focus();
-  };
-  const showCost = () => {
+async function makeComment(kind: string, exchange: Exchange): Promise<void> {
+  const { id, task, artifact, revision, quote } = exchange;
+  if (onTheirWay.has(id)) return;
+  onTheirWay.add(id);
+  const why = await act({ op: "comment", task, artifact, revision, exchange: id, quote, text: asComment(kind, exchange) });
+  onTheirWay.delete(id);
+  shell?.tell(why);
+}
+
+function replyIn(thread: string): void {
+  replyTo = thread;
+  quoted = "";
+  drawFrame();
+  question.focus({ preventScroll: true });
+}
+
+function offers(reading: Reading, { exchange, thread }: Item): Child[] {
+  const { kind, task } = reading;
+  const subject = exchange && (decisionAsked(exchange.quote) ?? reading.decisions.find((one) => one.id === reading.next));
+  const isPrivate = exchange && !exchange.sent && exchange.stage !== "waiting";
+  const isSaid = exchange?.stage === "said";
+  const showCost = (id: string) => {
     if (!costs.delete(id)) costs.add(id);
     drawStream();
   };
   return [
-    stage === "said" && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
-    stage !== "waiting" && !sent && !comments.has(id) && button("link", pass, stage === "said" ? `Make it a comment to ${task}` : `Ask ${task}`),
-    stage === "said" && button("link", showCost, "Cost"),
+    isSaid && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
+    isPrivate && button("link", () => void makeComment(kind, exchange), isSaid ? `Make it a comment to ${task}` : `Ask ${task}`),
+    thread && thread.state !== "open" && button("link", () => replyIn(thread.id), "Reply"),
+    isSaid && button("link", () => showCost(exchange.id), "Cost"),
   ];
 }
 
-function emptyExchange(id: string): HTMLElement {
+function emptyItem({ id, exchange }: Item): HTMLElement {
   const drop = () => void act({ op: "drop", exchange: id }).then((why) => shell?.tell(why));
-  const acts = h("div", { class: "acts" }, h("div", { class: "offers" }), button("link", drop, "Drop"));
+  const acts = h("div", { class: "acts" }, h("div", { class: "offers" }), exchange && button("link drop", drop, "Drop"));
   return h("div", { class: "exchange", "data-exchange": id }, h("div", { class: "told" }), acts);
 }
 
@@ -285,7 +348,7 @@ function drawAnswer(item: HTMLElement, kind: string, exchange: Exchange): void {
   const said = answerOf(kind, exchange);
   const who = whoAnswers(kind, exchange);
   redraw(item.querySelector<HTMLElement>(".who")!, who, () => [who]);
-  redraw(item.querySelector<HTMLElement>(".words")!, [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
+  redraw(item.querySelector<HTMLElement>(".arriving")!, [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
 }
 
 function keepingTheKeyboard(item: HTMLElement, draw: () => void): void {
@@ -296,32 +359,78 @@ function keepingTheKeyboard(item: HTMLElement, draw: () => void): void {
   again?.focus({ preventScroll: true });
 }
 
+function items(): Item[] {
+  const asComments = new Map(threads.map((one) => [one.id, one]));
+  const questions = asked.map((exchange): Item => {
+    const thread = asComments.get(exchange.thread);
+    if (thread) asComments.delete(thread.id);
+    return { id: exchange.id, at: exchange.asked / 1000, exchange, ...(thread && { thread }) };
+  });
+  const alone = [...asComments.values()].map((thread): Item => ({ id: thread.id, at: thread.opened, thread }));
+  return [...questions, ...alone].sort((a, b) => a.at - b.at);
+}
+
+function drawItem(reading: Reading, item: Item, place: HTMLElement): void {
+  const { id, exchange, thread } = item;
+  const settled = exchange?.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
+  const shows = [reading, settled, thread, isGone(thread), costs.has(id)];
+  keepingTheKeyboard(place, () => {
+    redraw(place.querySelector<HTMLElement>(".told")!, shows, () => message(reading, item));
+    redraw(place.querySelector<HTMLElement>(".offers")!, shows, () => offers(reading, item));
+  });
+  const drop = place.querySelector<HTMLElement>(".drop");
+  if (drop) drop.hidden = !!thread;
+  if (exchange) drawAnswer(place, reading.kind, exchange);
+}
+
 function drawStream(): void {
   if (!now) return;
   const reading = now;
-  const items = new Map([...stream.children].map((item) => [(item as HTMLElement).dataset.exchange ?? "", item as HTMLElement]));
-  const wanted = asked.map((exchange) => {
-    const { id } = exchange;
-    const item = items.get(id) ?? emptyExchange(id);
-    const settled = exchange.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
-    const shows = [reading, settled, comments.has(id), costs.has(id), onTheirWay.has(id)];
-    keepingTheKeyboard(item, () => {
-      redraw(item.querySelector<HTMLElement>(".told")!, shows, () => message(reading, exchange));
-      redraw(item.querySelector<HTMLElement>(".offers")!, shows, () => offers(reading, exchange));
-    });
-    drawAnswer(item, reading.kind, exchange);
-    return item;
+  const before = new Map([...stream.children].map((place) => [(place as HTMLElement).dataset.exchange ?? "", place as HTMLElement]));
+  const wanted = items().filter(({ thread }) => filter === "all" || thread);
+  const drawn = wanted.map((item) => {
+    const place = before.get(item.id) ?? emptyItem(item);
+    drawItem(reading, item, place);
+    return place;
   });
-  const none = h("p", { class: "dim" }, `Ask anything about this ${reading.kind}. What you ask stays with you until you make it a comment.`);
-  const shown = wanted.length ? wanted : [none];
-  for (const item of [...stream.children]) if (!shown.includes(item as HTMLElement)) item.remove();
-  shown.forEach((item, place) => {
-    if (stream.children[place] !== item) stream.insertBefore(item, stream.children[place] ?? null);
+  const asks = reading.reads ? "Ask anything about" : "Comment on";
+  const until = reading.reads ? "What you ask stays with you until you make it a comment." : `${reading.task} answers here.`;
+  const shown = drawn.length ? drawn : [h("p", { class: "dim" }, `${asks} this ${reading.kind}. ${until}`)];
+  for (const place of [...stream.children]) if (!shown.includes(place as HTMLElement)) place.remove();
+  shown.forEach((place, at) => {
+    if (stream.children[at] !== place) stream.insertBefore(place, stream.children[at] ?? null);
   });
   keepTheEnd();
 }
 
+function openComment(id: string): void {
+  isOpen = true;
+  tab = "pane";
+  filter = "all";
+  here.hidden = true;
+  followsTheEnd = false;
+  shell?.redraw();
+  const item = items().find(({ thread }) => thread?.id === id);
+  const place = [...stream.children].find((one) => (one as HTMLElement).dataset.exchange === item?.id);
+  if (place) light(place as HTMLElement);
+  stream.focus({ preventScroll: true });
+}
+
+export function drawMarks(version: string | null): void {
+  if (version === null || !now) return;
+  const found = drawPins(version, threads, (quote) => cardOf(decisionAsked(quote)?.id), openComment);
+  if (searched === now.revision && [...found].join() === [...gone].join()) return;
+  gone = found;
+  searched = now.revision;
+  if (isPaneOpen()) drawStream();
+}
+
+function sizeOfStream(): string {
+  return `${stream.clientWidth}×${stream.clientHeight}`;
+}
+
 function keepTheEnd(): void {
+  keptSize = sizeOfStream();
   if (followsTheEnd) stream.scrollTop = stream.scrollHeight;
 }
 
@@ -340,40 +449,91 @@ function drawFrame(): void {
   text.textContent = onPage ? "Page" : kind === "plan" ? "Plan" : "Document";
   text.setAttribute("aria-pressed", String(tab === "text"));
   const pane = part("tab-pane");
-  pane.textContent = asked.length ? `Ask · ${asked.length}` : "Ask";
+  const count = items().length;
+  pane.textContent = `${now.reads ? "Ask and comments" : "Comments"}${count ? ` · ${count}` : ""}`;
   pane.setAttribute("aria-pressed", String(tab === "pane"));
-  redraw(part("pane-top"), kind, () => {
+  if (!threads.length) filter = "all";
+  const showOnly = (wanted: typeof filter) => () => {
+    filter = wanted;
+    drawFrame();
+    drawStream();
+  };
+  redraw(part("pane-top"), [kind, threads.length, filter], () => {
     const close = button("link", closePane, "Close");
     close.setAttribute("aria-label", "Close the pane");
-    return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), close];
+    const chips = h(
+      "div",
+      { class: "chips", role: "group", "aria-label": "What the stream shows" },
+      choice("chip", filter === "all", showOnly("all"), "All"),
+      choice("chip", filter === "comments", showOnly("comments"), `Comments ${threads.length}`),
+    );
+    return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), threads.length > 0 && chips, close];
   });
-  question.placeholder = `Ask about this ${kind}`;
-  question.setAttribute("aria-label", "Your question");
+  drawDealt(now);
+  drawQuestion(now);
+}
+
+function choice(kind: string, isChosen: boolean, press: () => void, ...children: Child[]): HTMLElement {
+  const one = button(kind, press, ...children);
+  one.setAttribute("aria-pressed", String(isChosen));
+  return one;
+}
+
+function drawDealt({ revision }: Reading): void {
+  const dealt = threads.filter((one) => one.settledIn === revision).map((one) => one.id);
+  redraw(part("dealt"), [revision, dealt], () => [
+    dealt.length > 0 && h("span", {}, h("b", {}, `Revision ${revision} dealt with ${dealt.length} comment${dealt.length === 1 ? "" : "s"}`), ` (${dealt.join(", ")}).`),
+  ]);
+}
+
+function drawQuestion(reading: Reading): void {
+  const { kind, task, reads } = reading;
+  settleWhom(reading);
+  const isComment = replyTo !== "" || whom === "worker";
+  question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
+  question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
+  part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : "Enter asks. It decides and changes nothing.";
   const subject = decisionAsked(quoted);
-  redraw(part("passage"), [quoted, subject?.name], () => {
-    if (!quoted) return [];
+  redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
+    if (!quoted && !replyTo) return [];
     const forget = button("link", () => {
       quoted = "";
+      replyTo = "";
       drawFrame();
       question.focus({ preventScroll: true });
     }, "×");
-    forget.setAttribute("aria-label", "Ask without this passage");
-    return [h("span", {}, subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`), forget];
+    forget.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
+    const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
+    return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget];
   });
+  const chooses = (wanted: Answerer) => () => {
+    turnTo(wanted);
+    drawFrame();
+    question.focus({ preventScroll: true });
+  };
+  part("who").hidden = replyTo !== "" || (!reads && whom === "worker");
+  redraw(part("who"), [kind, task, whom], () => [
+    choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+    choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment"),
+  ]);
 }
 
 function setWidth(width: number): void {
   hasWidth = true;
-  edge.setAttribute("aria-valuenow", String(width));
-  edge.setAttribute("aria-valuemax", String(within(Infinity)));
   part("review").style.setProperty("--pane", `${width}px`);
+  tellWidth();
+}
+
+function tellWidth(): void {
+  edge.setAttribute("aria-valuenow", String(part("pane").offsetWidth));
+  edge.setAttribute("aria-valuemax", String(within(Infinity)));
 }
 
 function drawWidth(width: number | null): void {
   if (width !== null && !hasWidth) setWidth(width);
 }
 
-export function drawAsked(document: Document | undefined, reading: Reading | null, all: Exchange[], width: number | null, desk: Desk): void {
+export function drawAsked(document: Document | undefined, reading: Reading | null, all: { asked: Exchange[]; threads: Thread[] }, width: number | null, desk: Desk): void {
   const shown = document ? { task: document.task, id: document.id } : null;
   if (!same(shown, open)) {
     leaveReader();
@@ -382,32 +542,45 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
   if (shown && !same(shown, typedOn)) {
     question.value = "";
     quoted = "";
+    replyTo = "";
+    turnTo("reader");
+    filter = "all";
+    gone = new Set();
     typedOn = shown;
   }
   now = reading ?? now;
   shell = desk;
-  asked = all.filter((one) => one.task === now?.task && one.artifact === now.artifact);
+  const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
+  asked = all.asked.filter(isAbout);
+  threads = all.threads.filter(isAbout);
   if (isPaneOpen() && now && prepared !== `${now.task}/${now.artifact}/${now.revision}`) prepareReader();
   drawWidth(width);
   drawFrame();
   if (isPaneOpen()) drawStream();
 }
 
+function send(text: string, { task, artifact, revision }: Reading): Promise<string> {
+  if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
+  const about = { task, artifact, revision, quote: quoted, text };
+  return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
+}
+
 async function ask(): Promise<void> {
   const text = question.value;
   if (!now || !text.trim() || isAsking) return;
-  const { task, artifact, revision } = now;
-  const quote = quoted;
   isAsking = true;
   question.readOnly = true;
   followsTheEnd = true;
-  const why = await act({ op: "ask", task, artifact, revision, quote, text });
+  if (whom === "reader" && !replyTo) filter = "all";
+  const sent = { quoted, replyTo };
+  const why = await send(text, now);
   isAsking = false;
   question.readOnly = false;
   shell?.tell(why);
   if (why) return;
   question.value = "";
-  quoted = "";
+  if (quoted === sent.quoted) quoted = "";
+  if (replyTo === sent.replyTo) replyTo = "";
   followsTheEnd = true;
   drawFrame();
   drawStream();
@@ -428,6 +601,11 @@ function offerToAsk(): void {
   here.hidden = !found;
   if (!found) return;
   if (isNew) prepareReader();
+  const open = (wanted: Answerer) => () => {
+    turnTo(wanted);
+    openPane(selected);
+  };
+  redraw(here, now?.reads, () => [now?.reads && button("", open("reader"), "Ask"), button("", open("worker"), "Comment")]);
   const frame = part("review").getBoundingClientRect();
   const above = found.box.top - frame.top - here.offsetHeight - 6;
   here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
@@ -489,9 +667,12 @@ edge.addEventListener("keydown", (event) => {
   event.preventDefault();
   keepWidth(within(part("pane").offsetWidth + step));
 });
+edge.addEventListener("focus", tellWidth);
 edge.addEventListener("pointercancel", () => (isDragging = false));
 
-stream.addEventListener("scroll", () => (followsTheEnd = isAtTheEnd()));
+stream.addEventListener("scroll", () => {
+  if (sizeOfStream() === keptSize) followsTheEnd = isAtTheEnd();
+});
 new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
 part("tab-text").addEventListener("click", () => showTab("text"));

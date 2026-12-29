@@ -1,22 +1,21 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Desk, Done, Effect, conflict};
+use super::{Desk, Effect, conflict};
 use crate::core::{self, Agent, CLAUDE, Event, Options, Usage, Verdict};
 use crate::fleet::Task;
 use crate::follow::Shown;
 use crate::plan::QItem;
 use crate::reader::{self, Exchange, Given, Material, Stage};
-use crate::text::{clean, clean_typed, cut, tidy, tidy_line};
+use crate::text::{clean, cut, tidy_line};
 use crate::web::Refusal;
 
 pub const ASK_MODEL: &str = "haiku";
 const LONGEST_QUESTION: usize = 2_000;
-const LONGEST_COMMENT: usize = 4_000;
 const UNUSED: Duration = Duration::from_secs(600);
 const LONGEST_TURN: Duration = Duration::from_secs(120);
 
@@ -25,14 +24,6 @@ pub struct Read {
     pub task: String,
     pub artifact: String,
     pub revision: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Comment {
-    pub task: String,
-    pub about: String,
-    pub quote: String,
-    pub text: String,
 }
 
 #[derive(Debug, Default)]
@@ -60,7 +51,6 @@ pub(super) struct Readers {
     pages: BTreeMap<Read, Page>,
     session: Option<Session>,
     sessions: u64,
-    comments_on_their_way: BTreeSet<String>,
     asked_at: BTreeMap<String, Instant>,
 }
 
@@ -499,62 +489,16 @@ impl Desk {
         Err(conflict("this question is no longer here"))
     }
 
-    pub(super) fn comment(
-        &mut self,
-        read: &Read,
-        exchange: String,
-        quote: &str,
-        text: &str,
-        done: Done,
-    ) {
-        let text = tidy(&clean_typed(text));
-        let on_page = self.readers.pages.get(read);
-        let commented = on_page.and_then(|page| page.asked.iter().find(|one| one.id == exchange));
-        let on_its_way = self.readers.comments_on_their_way.contains(&exchange);
-        let refused = if commented.is_none() {
-            "this question is no longer here"
-        } else if on_its_way || commented.is_some_and(|one| one.sent) {
-            "this comment was already sent"
-        } else if text.is_empty() {
-            "the comment is empty"
-        } else if text.len() > LONGEST_COMMENT {
-            "the comment is longer than Fleet takes, 4,000 bytes"
-        } else {
-            let comment = Comment {
-                task: read.task.clone(),
-                about: format!("{}@{}", read.artifact, read.revision),
-                quote: cut(&tidy_line(quote), LONGEST_QUESTION / 2),
-                text,
-            };
-            self.readers.comments_on_their_way.insert(exchange.clone());
-            return self.out.push(Effect::Comment {
-                comment,
-                exchange,
-                done,
-            });
-        };
-        self.out.push(Effect::Reply(done, Err(conflict(refused))));
+    pub(super) fn exchange(&self, id: &str) -> Option<&Exchange> {
+        let mut asked = self.readers.pages.values().flat_map(|page| &page.asked);
+        asked.find(|one| one.id == id)
     }
 
-    pub(super) fn on_commented(&mut self, exchange: &str, error: Option<String>, done: Done) {
-        self.readers.comments_on_their_way.remove(exchange);
-        let answer = match error {
-            Some(why) => Err(conflict(format!(
-                "Fleet did not take the comment: {}",
-                clean(&why)
-            ))),
-            None => {
-                self.mark_sent(exchange);
-                Ok(())
-            }
-        };
-        self.out.push(Effect::Reply(done, answer));
-    }
-
-    fn mark_sent(&mut self, exchange: &str) {
+    pub(super) fn became_a_thread(&mut self, exchange: &str, thread: &str) {
         for page in self.readers.pages.values_mut() {
             if let Some(one) = page.asked.iter_mut().find(|one| one.id == exchange) {
                 one.sent = true;
+                thread.clone_into(&mut one.thread);
                 let _ = reader::save(&page.file, &page.asked);
             }
         }
