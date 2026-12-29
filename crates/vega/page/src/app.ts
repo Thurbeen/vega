@@ -1,4 +1,4 @@
-import { askByKey, leaveReader } from "./ask.ts";
+import { askByKey, closePane, leaveReader } from "./ask.ts";
 import { answer, count, type Desk, waiting } from "./cards.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
@@ -294,6 +294,7 @@ document.addEventListener("keydown", (event) => {
   if (askByKey(event)) return;
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
+  else if (closePane()) return;
   else if (open.what !== "nothing") shell.close();
   else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
 });

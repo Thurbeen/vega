@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::markdown::{self, Block};
 use crate::text::clean;
@@ -191,6 +192,21 @@ pub fn decisions(text: &str) -> Option<Vec<QItem>> {
     let ids: BTreeSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
     let whole = !items.is_empty() && ids.len() == items.len() && items.iter().all(usable);
     whole.then_some(items)
+}
+
+pub fn as_written(text: &str) -> Vec<(String, String)> {
+    let blocks = markdown::parse(text).blocks;
+    let written = blocks.iter().flat_map(|block| match block {
+        Block::Code { lang, text } if lang == "decision" => vec![text.as_str()],
+        Block::Code { lang, text } if lang == "decisions" => {
+            let list = serde_json::from_str::<Vec<&RawValue>>(text).unwrap_or_default();
+            list.into_iter().map(RawValue::get).collect()
+        }
+        _ => Vec::new(),
+    });
+    written
+        .filter_map(|json| Some((decision(json)?.id, json.to_owned())))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

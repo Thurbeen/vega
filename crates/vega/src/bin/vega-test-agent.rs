@@ -86,6 +86,12 @@ impl Wire<'_> {
         if question.contains("take long") {
             return Ok(());
         }
+        if question.contains("word by word") {
+            for piece in ["They wait ", "in a table.", "\nSOU", "RCE: \"Jobs wait"] {
+                text("agent_message_chunk", piece)?;
+            }
+            return Ok(());
+        }
         let answer = if question.contains("who pays") {
             "NOT THERE"
         } else if question.contains("make it up") {

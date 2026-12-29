@@ -81,18 +81,24 @@ export interface Artifact {
   missing?: string;
 }
 
+export interface Source {
+  part: "artifact" | "decisions" | "changes" | "brief";
+  quote: string;
+  decision?: string | null;
+}
+
 export interface Exchange {
   task: string;
   artifact: string;
   revision: number;
   id: string;
-  at: number;
   quote: string;
   question: string;
   stage: "waiting" | "said" | "silent" | "failed";
   answer: string;
-  source: { part: "artifact" | "decisions" | "changes" | "brief"; quote: string } | null;
+  source: Source | null;
   usage: { read: number; cached: number; written: number; microDollars: number };
+  firstWordMs: number | null;
   sent: boolean;
 }
 
@@ -163,6 +169,7 @@ export interface State {
   artifacts: Artifact[];
   reads: boolean;
   asked: Exchange[];
+  paneWidth: number | null;
 }
 
 export type Change = State & { from: number };

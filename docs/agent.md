@@ -115,20 +115,30 @@ a plan     it fills the window, each decision at its place in the text;
 
 ### Quick questions about a plan or document
 
-Select a passage and press `Ask`, or press `?`. With nothing selected, `?` asks
-about the whole plan. A reader answers at the passage: a small agent that VEGA
-starts for this one artifact and ends when you close it.
+`Ask` on the top line of a plan or document, or `?`, opens a pane on the right.
+Select a passage first and the question is about it; `Ask about this decision` on
+a decision does the same. A reader answers in the pane: a small agent that VEGA
+starts for this one artifact when the pane opens or you select a passage, and
+ends when you close the artifact.
 
 ```text
-you select a passage ──▶ question ──▶ reader: no tools, an empty folder
-                                         │
-                 answer, with its source ◀┘   or "The plan does not say."
-                     │
-                     ├─▶ Use as my own words   fills the answer of a decision
-                     └─▶ Send as a comment     fills a comment to the worker
-                                               neither goes before you press Enter
+Ask, or a passage ──▶ question ──▶ reader: no tools, an empty folder
+                                      │
+      answer, as it is written, ◀─────┘   or "The plan does not say."
+      then its source
+          │
+          ├─▶ Use as my own words          fills the answer of a decision
+          └─▶ Make it a comment to WORKER  fills a comment
+                                           neither goes before you press Enter
 ```
 
+- A click on the quote of a question, or on the source of an answer, goes to its
+  place in the plan. On a worker's own HTML page they are plain text. Escape closes
+  the pane, a second one the plan.
+- Drag the edge of the pane between 320 pixels and 45% of the window, or move it with
+  the left and right arrow keys. VEGA keeps the width in `pane-width` in its home. In
+  a window under 900 pixels the plan and the pane take turns, with a tab for each.
+- The pane stays open for the next plan until you close it.
 - The reader is given the artifact, what changed since earlier revisions VEGA
   holds, the open decisions, the brief of the worker's Task and the questions
   asked before. It sees neither your repository nor your conversation.
@@ -168,6 +178,20 @@ plan of 3,643 words, at list price:
 
 On a subscription nothing is billed per question; it counts against your usage.
 
+Each answer names the time from Enter to its first word. Measured through VEGA with
+`haiku` on an invented plan of 3,190 words, the pane open for three seconds first:
+
+| Question | First word | Median | Within the target |
+| --- | --- | --- | --- |
+| the first | 0.8 to 6.0 s | 3.4 s | 4 of 11 within 3 s |
+| each next one | 0.5 to 2.7 s | 1.3 s | 14 of 22 within 1.5 s |
+
+The reader needs about a second to start, so a pane that has been open is ready. Most
+of the rest is Haiku thinking before it writes. VEGA asks for no thinking and low
+effort, and Haiku still thinks at times. A first question costs about $0.0016 and a
+next one about $0.0003 at list price. The plan goes to the reader with the first
+question, so a pane that is opened and not used costs nothing.
+
 ### In WSL
 
 The build steps are tested on a clean Debian 13 and a clean Ubuntu 24.04, in
@@ -197,7 +221,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `ask`, `drop`, `comment`, `leave`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `read`, `ask`, `drop`, `comment`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
@@ -477,9 +501,11 @@ FLEET_BIN=/path/to/fleet cargo nextest run --workspace
 cargo deny check
 ```
 
-Two tests ask the real Claude, on your sign-in, and run only when named. One puts
+Three tests ask the real Claude, on your sign-in, and run only when named. One puts
 orders, a false end of the document, a command and a file name into a plan and
-checks that the reader follows none; the other prints what a question costs:
+checks that the reader follows none; one prints what a question costs; one prints
+the time to the first word of five questions that look something up, and fails when
+the first or the fifth is over its target:
 
 ```sh
 VEGA_ADAPTER=/path/to/adapter cargo nextest run -p vega --test reader --run-ignored only --no-capture
