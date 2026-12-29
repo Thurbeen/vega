@@ -1494,6 +1494,58 @@ fn every_answer_that_was_refused_says_why_until_its_own_card_is_dismissed() {
 }
 
 #[test]
+fn of_two_answers_on_their_way_only_the_one_fleet_refused_comes_back() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    let (Msg::Board(Ok(mut board)), Msg::Board(Ok(other))) = (a_plan(1), a_plan(1)) else {
+        panic!("a board");
+    };
+    board.plans.extend(other.plans);
+    "j".clone_into(&mut board.plans[1].key);
+    desk.update(Msg::Board(Ok(board)));
+    let version = shown_version(&desk);
+    let whole = |plan: &str| Action::Send {
+        plan: plan.to_owned(),
+        version: version.clone(),
+        answers: [("queue", "A"), ("name", "B")]
+            .map(|(item, key)| (item.to_owned(), key.to_owned()))
+            .into(),
+    };
+    for plan in ["k", "j"] {
+        for (item, key) in [("queue", "A"), ("name", "B")] {
+            let pick = Action::Pick {
+                plan: plan.to_owned(),
+                version: version.clone(),
+                item: item.to_owned(),
+                key: key.to_owned(),
+            };
+            act(&mut desk, pick).expect("offered");
+        }
+    }
+    let now = Instant::now();
+    let mut dones = Vec::new();
+    for plan in ["k", "j"] {
+        hold(&mut desk, plan, vec![whole(plan)], now).expect("held");
+        let effects = desk.update_at(Msg::Tick, now + TIME_TO_UNDO);
+        dones.extend(effects.into_iter().filter_map(|effect| match effect {
+            Effect::Send { plan, done, .. } => Some((plan, done)),
+            _ => None,
+        }));
+    }
+    assert_eq!(dones.len(), 2);
+    hold(&mut desk, "k", vec![whole("k")], now).expect_err("it is on its way");
+    for (plan, done) in dones {
+        let error = (plan == "k").then(|| "fleet is away".to_owned());
+        desk.update(Msg::Sent { plan, error, done });
+    }
+    let unsent = desk.view().rest["unsent"].clone();
+    assert_eq!(unsent.as_array().map(Vec::len), Some(1), "{unsent}");
+    assert_eq!(unsent[0]["card"], "k");
+    hold(&mut desk, "k", vec![whole("k")], now).expect("it can be answered again");
+    assert_eq!(desk.view().rest["unsent"], json!([]));
+}
+
+#[test]
 fn a_card_takes_one_answer_though_two_windows_give_one() {
     let scene = bare_scene();
     let (mut desk, agent, _) = attached(task_desk(&scene));

@@ -67,8 +67,9 @@ const given = new Map<string, Given[]>();
 const plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
 
 function lettersOf(keys: string[]): string[] {
-  const isPlain = keys.every((key) => key.length === 1 && LETTERS.includes(key));
-  return isPlain ? keys : keys.map((_, n) => LETTERS[n] ?? "");
+  const isLetter = (key: string) => key.length === 1 && LETTERS.includes(key);
+  const free = [...LETTERS].filter((letter) => !keys.includes(letter));
+  return keys.map((key) => (isLetter(key) ? key : (free.shift() ?? "")));
 }
 
 function headline(text: string, long = LONG_LINE): [string, string] {
@@ -157,10 +158,11 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
   const [kind, asks] = kindOf(plan, item);
   const [question, rest] = headline(item.question);
   const total = plan.items.length;
-  const said = answerInWords(plan, item);
+  const letters = lettersOf(item.options.map((option) => option.key));
+  const picked = item.options.findIndex((option) => option.key === pickOf(plan, item) && ownWordsOf(plan, item) === undefined);
+  const said = picked < 0 ? answerInWords(plan, item) : `${letters[picked]} · ${item.options[picked]?.label}`;
   const send: Action = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) };
   const advised = (key: string) => key === item.recommend;
-  const letters = lettersOf(item.options.map((option) => option.key));
   return {
     ...plain,
     ...ofWorker(plan),

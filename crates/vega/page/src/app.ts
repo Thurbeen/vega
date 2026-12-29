@@ -41,6 +41,7 @@ const shell: Shell & Desk = {
     closePop();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     render();
+    hearKeys();
   },
   send(plan) {
     const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
@@ -284,7 +285,8 @@ box.addEventListener("keydown", (event) => {
 });
 ignoreInputMeantForAPage();
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" || event.key.startsWith("Arrow")) hearKeys();
+  const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
+  const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();
   if (askByKey(event)) return;
   const isDeck = open.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
   if (event.key === "/" && !isReviewing() && !isField(event.target)) {
@@ -297,6 +299,7 @@ document.addEventListener("keydown", (event) => {
   else if (stopWriting(shell)) return;
   else if (closePane()) return;
   else if (open.what !== "nothing") shell.close();
+  else if (woke) return;
   else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
   else box.blur();
 });
