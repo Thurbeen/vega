@@ -452,12 +452,15 @@ agent's own screen, for a VEGA beside that one.
 | is not there | downloads the newest release, checks its checksum, unpacks it into `~/.local/share/vega` (or the name of the Task), links the program and runs `vega start` |
 | is from an older release, or does not run | puts the newest files in its folder, restarts the Tasks that run from that folder on their conversations and runs `vega start` |
 | is from the newest release | runs `vega start`, after any restart that did not work before |
-| was installed another way | stops and says where it is |
+| is from a release unpacked over a git clone | the same, on the files alone: commits, branches and the stash stay |
+| is in a checkout, or alone in a folder | stops and says where it is |
 
 One program serves every VEGA: a second Task started from it shares its folder, with
 your files in it. An update stops a turn that is at work, so paste the line between
 two turns. It replaces the instructions that came with VEGA and keeps
-`workspace/CUSTOM.md`, `workspace/private` and what you added. Workers keep running.
+`workspace/CUSTOM.md`, `workspace/private` and what you added. If you changed a file
+that came with VEGA, the line puts a copy in a folder beside VEGA's, such as
+`~/.local/share/vega.kept.Xa3f9Q`, and names it. Workers keep running.
 It does not update Claude Code, Fleet or the other tools. It never uses `sudo`.
 
 ## Set up a machine
