@@ -404,7 +404,7 @@ fn turning_it_on_adds_one_profile_and_off_takes_it_out() {
         "fleet signal working 2>/dev/null || true"
     );
     assert_eq!(hooks["PreToolUse"][1]["matcher"], "ExitPlanMode");
-    let this = env!("CARGO_BIN_EXE_vega");
+    let this = env!("CARGO_BIN_EXE_vega").replace('\\', "/");
     let command = |event: &str, at: usize| hooks[event][at]["hooks"][0]["command"].clone();
     assert_eq!(
         command("PreToolUse", 1),
