@@ -912,3 +912,36 @@ fn a_plan_answered_while_vega_was_away_keeps_no_questions() {
     assert_eq!(vega.state()["asked"], json!([]));
     assert_eq!(asked_files(&vega), Vec::<PathBuf>::new());
 }
+
+#[test]
+fn an_answer_reaches_fleet_after_its_time_to_undo_though_every_window_is_closed() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let question = json!({"kind": "Question", "id": "gate-go", "text": "1. Go on: A yes, B no"});
+    scene
+        .client
+        .declare("exporter", &question)
+        .expect("declared");
+    let vega = start(&scene, |_| {});
+    let find = |state: &Value| {
+        let plans = state["plans"].as_array()?;
+        let asked = plans.iter().find(|plan| plan["question"] == "gate-go")?;
+        Some(asked.clone())
+    };
+    let plan = find(&vega.until("the question", |state| find(state).is_some())).expect("asked");
+    let window = vega.window();
+    let take = |key: &str| {
+        json!({"op": "hold", "card": plan["key"], "said": key, "actions": [
+            {"op": "pick", "plan": plan["key"], "version": plan["version"], "item": "1", "key": key}]})
+    };
+    vega.does(take("B"));
+    vega.does(json!({"op": "undo", "card": plan["key"]}));
+    vega.does(take("A"));
+    drop(window);
+    assert!(!scene.fleet(&["get", "task", "exporter"]).contains("1: "));
+    soon("the answer in Fleet", || {
+        let told = scene.fleet(&["get", "task", "exporter"]);
+        assert!(!told.contains("1: B"), "{told}");
+        told.contains("1: A").then_some(())
+    });
+}
