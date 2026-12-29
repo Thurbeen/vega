@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::fleet::{Board, Client, Decl, Task, is_link};
 use crate::markdown;
 use crate::pages::{self, Copy, Server, Store};
-use crate::plan::{self, QItem, Source, State, WHOLE_QUESTION};
+use crate::plan::{self, APPROVE, Choice, QItem, Source, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
 const AGAIN: Duration = Duration::from_secs(2);
@@ -166,6 +166,7 @@ impl Reader {
             ..State::default()
         };
         let mut own = Vec::new();
+        let mut is_a_plan_read = false;
         if let Some(artifact) = task.artifact(&question.id) {
             state.artifact.clone_from(&artifact.id);
             state.title = clean(&artifact.title);
@@ -176,10 +177,14 @@ impl Reader {
                 shown.state.changing = true;
                 return Some(shown);
             }
-            let raw = copy
-                .ok()
-                .filter(crate::pages::Copy::markdown)
+            let has_all = matches!(copy, Ok(_) | Err(pages::Error::NoSource));
+            let markdown = copy.ok().filter(crate::pages::Copy::markdown);
+            let raw = markdown
+                .as_ref()
                 .and_then(|copy| crate::web::plain_file(&copy.main, crate::web::DOCUMENT_LIMIT));
+            is_a_plan_read = has_all
+                && markdown.is_some() == raw.is_some()
+                && artifact.is_plan_for(&question.id);
             if let Some(raw) = raw {
                 let raw = clean_typed(&String::from_utf8_lossy(&raw));
                 let plan = if artifact.questions.first() == Some(&question.id) {
@@ -195,7 +200,16 @@ impl Reader {
         if state.blocks.is_empty() {
             state.blocks = markdown::parse(&asked).blocks;
         }
-        let (items, source) = decisions(question, own);
+        let (mut items, source) = decisions(question, own);
+        state.approves =
+            is_a_plan_read && source == Source::Whole && !plan::holds_decisions(&asked);
+        if state.approves {
+            items[0].options = vec![Choice {
+                key: "A".to_owned(),
+                label: APPROVE.to_owned(),
+                then: String::new(),
+            }];
+        }
         state.intro = plan::around(&asked, &items, source);
         state.items = items;
         Some(Opened { key, state })

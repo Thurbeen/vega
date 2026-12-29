@@ -1,5 +1,5 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, answers, count, type Desk } from "./cards.ts";
+import { answer, answerInWords, answers, count, type Desk, ownWordsBox, withUnsentWords } from "./cards.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
@@ -44,7 +44,15 @@ const shell: Shell & Desk = {
     hearKeys();
   },
   send(plan) {
-    const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
+    const [item] = plan.items;
+    const unsent = withUnsentWords(plan);
+    if (unsent) {
+      goTo(plan, unsent.id);
+      render();
+      ownWordsBox(plan, unsent)?.focus();
+      return shell.tell("Your words are not in the answer yet: press Enter, or empty the box.");
+    }
+    const said = plan.approves && item ? answerInWords(plan, item) : plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
     const send = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) } as const;
     shell.close();
     void take(shell, plan.key, `${said} · ${plan.request}`, [send]);

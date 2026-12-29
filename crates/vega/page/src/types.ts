@@ -54,6 +54,7 @@ export interface Plan {
   own: Record<string, string>;
   sending: boolean;
   changing: boolean;
+  approves: boolean;
 }
 
 export interface Ended {

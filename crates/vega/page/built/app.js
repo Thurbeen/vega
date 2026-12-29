@@ -766,6 +766,7 @@ A quick reader answered from the ${kind}: `;
   var drafts = /* @__PURE__ */ new Map();
   var settled = /* @__PURE__ */ new Map();
   var SHORT = 3;
+  var WHAT_TO_CHANGE = "What should change? Then Enter";
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
       return item.question.length > 32 ? `${item.question.slice(0, 31)}…` : item.question;
@@ -803,13 +804,13 @@ A quick reader answered from the ${kind}: `;
   function timesSettled(plan, item) {
     return settled.get(`${plan.key}/${item.id}`) ?? 0;
   }
-  function ownWords(key, desk, send2) {
+  function ownWords(key, hint, desk, send2) {
     const input = h("input", {
       class: "own",
       type: "text",
       name: key,
       autocomplete: "off",
-      placeholder: "Or answer in your own words, then Enter",
+      placeholder: hint,
       "aria-label": "Your own answer",
       input: () => void drafts.set(key, input.value),
       keydown: (event) => {
@@ -827,6 +828,12 @@ A quick reader answered from the ${kind}: `;
     });
     input.value = drafts.get(key) ?? "";
     return input;
+  }
+  function withUnsentWords(plan) {
+    return plan.items.find((item) => {
+      const typed = drafts.get(`${plan.key}/${item.id}`)?.trim();
+      return !!typed && typed !== ownWordsOf(plan, item);
+    });
   }
   function propose(plan, item, text) {
     const key = `${plan.key}/${item.id}`;
@@ -861,7 +868,7 @@ A quick reader answered from the ${kind}: `;
     const card = h(
       "div",
       { class: `dec${said ? " answered" : ""}`, "data-decision": item.id },
-      h("div", { class: "who" }, h("span", {}, place)),
+      !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
       h("div", { class: "q" }, item.question),
       ...item.options.map(
         (o) => option(
@@ -874,7 +881,8 @@ A quick reader answered from the ${kind}: `;
         )
       ),
       item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-      ownWords(`${plan.key}/${item.id}`, desk, (text) => settle(plan, item, { text }, desk)),
+      plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus()),
+      ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
       said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
       ask2 && button("link ask-decision", ask2, "Ask about this decision")
     );
@@ -950,6 +958,7 @@ A quick reader answered from the ${kind}: `;
   // src/calls.ts
   var LONG_LINE = 140;
   var SHORT_WORDS = 60;
+  var CHANGING = "The worker is changing this question. The new text comes in a moment.";
   var LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
   var steps = /* @__PURE__ */ new Map();
   var given2 = /* @__PURE__ */ new Map();
@@ -1012,6 +1021,25 @@ A quick reader answered from the ${kind}: `;
       links: behind(state2, plan.task, plan.change, plan.artifact, table)
     };
   }
+  function approval(state2, plan, item, table) {
+    const about = { plan: plan.key, version: plan.version, item: item.id };
+    const settle2 = (action, said) => table.take(plan.key, plan.request, said, [action]);
+    const own = ownWordsOf(plan, item);
+    const choice2 = { then: "", recommended: false };
+    const [approve] = item.options;
+    const toRead = wholePlan(state2, plan, table);
+    const card = { ...toRead, context: item.question, go: toRead.go && { ...toRead.go, then: "" } };
+    if (plan.changing) return { ...card, note: CHANGING };
+    return {
+      ...card,
+      choices: [
+        ...approve ? [{ ...choice2, key: "A", label: approve.label, on: pickOf(plan, item) === approve.key, take: () => settle2({ op: "pick", ...about, key: approve.key }, quoted2(approve.label)) }] : [],
+        { ...choice2, key: "B", label: "Revise", on: own !== void 0, writes: true, take: () => table.write(plan.key) }
+      ],
+      note: whole(plan) ? `Your answer: ${answerInWords(plan, item)}. It is not sent yet.` : "",
+      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text) => settle2({ op: "own", ...about, text }, quoted2(text)) }
+    };
+  }
   function kindOf(plan, item) {
     if (/^gate-merge\b/.test(plan.question)) return ["merge", "asks for your go to merge"];
     if (/\(delete\)/i.test(item.question)) return ["permission", "asks to delete"];
@@ -1060,7 +1088,7 @@ A quick reader answered from the ${kind}: `;
         take: () => settle2({ op: "pick", ...about, key: option2.key }, quoted2(option2.label))
       })).toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
       reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option2) => advised(option2.key))] ?? item.recommend}: ${item.reason}` : "",
-      note: plan.changing ? "The worker is changing this question. The new text comes in a moment." : said && `Your answer: ${said}. It is not sent yet.`,
+      note: plan.changing ? CHANGING : said && `Your answer: ${said}. It is not sent yet.`,
       isClosed: plan.changing,
       go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted2(said), [send2]) } : null,
       own: { draft, hint: "Your answer, then Enter", take: (text) => settle2({ op: "own", ...about, text }, quoted2(text)) },
@@ -1208,9 +1236,14 @@ A quick reader answered from the ${kind}: `;
       go: { label: "Start it again", then: "", act: () => void act({ op: "start" }).then(table.tell) }
     };
   }
+  function ofPlan(state2, plan, table) {
+    const [item] = plan.items;
+    if (plan.approves && item) return approval(state2, plan, item, table);
+    return isReview(plan) ? wholePlan(state2, plan, table) : smallQuestion(state2, plan, table);
+  }
   function callsOf(state2, table) {
     const ofVega = state2.requests.map((ask2) => ask2.kind === "permission" ? permission(ask2, table) : agentQuestion(ask2, table));
-    const ofPlans = state2.plans.filter((plan) => !plan.sending).map((plan) => isReview(plan) ? wholePlan(state2, plan, table) : smallQuestion(state2, plan, table));
+    const ofPlans = state2.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state2, plan, table));
     const ofWorkers = [...ofPlans, ...state2.ended.map((ended) => stuck(state2, ended, table))].filter((call) => call !== null);
     return [
       ...state2.agent === "down" ? [down(state2, table)] : [],
@@ -1235,7 +1268,7 @@ A quick reader answered from the ${kind}: `;
   var given3 = /* @__PURE__ */ new Map();
   var leaving = /* @__PURE__ */ new Map();
   function tableOf(shell3) {
-    return { ...shell3, take: (card, from, said, actions) => void take(shell3, card, `${said} · ${from}`, actions) };
+    return { ...shell3, write: (card) => write(card, shell3), take: (card, from, said, actions) => void take(shell3, card, `${said} · ${from}`, actions) };
   }
   function calls(state2, shell3) {
     const open3 = callsOf(state2, tableOf(shell3));
@@ -1324,8 +1357,8 @@ A quick reader answered from the ${kind}: `;
     writing = null;
     shell3.redraw();
   }
-  function write(call, shell3) {
-    writing = call.key;
+  function write(card, shell3) {
+    writing = card;
     shell3.redraw();
     part("calls").querySelector("input.own")?.focus();
   }
@@ -1394,7 +1427,7 @@ A quick reader answered from the ${kind}: `;
       h(
         "div",
         { class: "foot" },
-        call.own && !isWriting(call) && button("link", () => write(call, shell3), "In your own words · O"),
+        call.own && !isWriting(call) && !call.choices.some((choice2) => choice2.writes) && button("link", () => write(call.key, shell3), "In your own words · O"),
         ...call.links.map(drawLink),
         h("span", { class: "space" }),
         !isAlone && button("link", () => later(shell3), "Later · S")
@@ -1478,7 +1511,7 @@ A quick reader answered from the ${kind}: `;
       j: () => step(1, shell3),
       k: () => step(-1, shell3),
       s: () => later(shell3),
-      o: () => call.own && write(call, shell3)
+      o: () => call.own && write(call.key, shell3)
     };
     const move = moves[key];
     const isPressed = target instanceof Element && !!target.closest("button, a, summary");
@@ -2112,7 +2145,15 @@ A quick reader answered from the ${kind}: `;
       hearKeys();
     },
     send(plan) {
-      const said = plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
+      const [item] = plan.items;
+      const unsent = withUnsentWords(plan);
+      if (unsent) {
+        goTo2(plan, unsent.id);
+        render();
+        ownWordsBox(plan, unsent)?.focus();
+        return shell2.tell("Your words are not in the answer yet: press Enter, or empty the box.");
+      }
+      const said = plan.approves && item ? answerInWords(plan, item) : plan.items.length === 1 ? "1 decision" : `${plan.items.length} decisions`;
       const send2 = { op: "send", plan: plan.key, version: plan.version, answers: answers(plan) };
       shell2.close();
       void take(shell2, plan.key, `${said} · ${plan.request}`, [send2]);
