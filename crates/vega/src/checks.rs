@@ -9,6 +9,7 @@ use serde_json::json;
 use crate::core::{CLAUDE, NODE, Programs, Version, status_says_yes};
 use crate::fleet::Client;
 use crate::paths::on_store;
+use crate::plans_with;
 use crate::supplies::{self, Supplies};
 use crate::text::clean;
 
@@ -214,29 +215,34 @@ fn tools(programs: &Programs) -> Check {
                 .is_file()
         })
     };
+    let has_thurstack = has_skills(".agents") && has_skills(".claude");
     let missing: Vec<&str> = [
         ("jq", programs.find("jq").is_some()),
         ("Node", has_node(programs)),
-        (
-            "thurstack's skills",
-            has_skills(".agents") && has_skills(".claude"),
-        ),
+        ("thurstack's skills", has_thurstack),
     ]
     .into_iter()
     .filter_map(|(name, here)| (!here).then_some(name))
     .collect();
+    let lacks_only_thurstack = !has_thurstack && missing.len() == 1;
     let mut tools = check(
         Gap::Tools,
         "thurstack and its tools",
         missing.is_empty(),
         if missing.is_empty() {
-            "jq, Node and the skills every worker runs".to_owned()
+            "jq, Node and the skills your workers run".to_owned()
+        } else if lacks_only_thurstack {
+            "thurstack gives your workers playbooks to plan, build, review and publish. VEGA works without it.".to_owned()
         } else {
-            format!("Every worker runs them. Missing: {}.", missing.join(", "))
+            format!(
+                "VEGA and your workers use them. Missing: {}.",
+                missing.join(", ")
+            )
         },
         THURSTACK_SETUP,
     );
     tools.can_fix = !tools.ok;
+    tools.needed = !lacks_only_thurstack;
     if !has_node(programs) && has_node_at_home() {
         tools.can_fix = false;
         tools.detail =
@@ -295,10 +301,12 @@ pub fn look(
     }
     let has_fleet = fleet.ok;
     let mut brings_node = false;
+    let mut runs_thurstack = false;
     let keeps_fleet = !fleet.ok && !fleet.can_fix;
     checks.push(fleet);
     if managed {
         let mut tools = tools(programs);
+        runs_thurstack = tools.ok;
         tools.comes_later = tools.can_fix && keeps_fleet;
         tools.can_fix &= !keeps_fleet;
         brings_node = tools.can_fix || tools.comes_later;
@@ -345,7 +353,7 @@ pub fn look(
     let has_store = store.ok;
     let gets_store = store.can_fix || store.comes_later;
     checks.push(store);
-    if managed && has_store {
+    if has_store && runs_thurstack {
         checks.push(plugin(client.config()));
     }
 
@@ -491,12 +499,20 @@ pub fn look(
             let delete = format!("fleet delete task {}", clean(parent));
             vega.run = on_store(&delete, client.config());
             vega.command.clone_from(&vega.run);
-        } else if own.is_some() {
+        } else if let Some(own) = own {
             vega.ok = true;
             vega.detail = format!(
                 "Already here: its instructions, private files and {} stay as they are",
                 crate::text::count(tasks.len() - 1, "Task", "Tasks")
             );
+            if let Some(plans) = own
+                .metadata
+                .labels
+                .get(plans_with::LABEL)
+                .filter(|plans| !plans.is_empty())
+            {
+                vega.detail.push_str(&format!(". Plans: {}", clean(plans)));
+            }
         }
     }
     checks.push(vega);
@@ -665,8 +681,11 @@ pub fn fix(
     harness: &str,
     programs: &Programs,
     supplies: &Supplies,
-) -> Result<(), String> {
-    match gap {
+) -> Result<String, String> {
+    if gap == Gap::Vega && !client.fake() {
+        return supplies.install_task(client.config(), parent);
+    }
+    let fixed = match gap {
         Gap::System => supplies::install_packages(&missing_packages(programs)),
         Gap::Agent => supplies.install_claude(),
         Gap::Fleet | Gap::Tools | Gap::Forge => supplies
@@ -683,7 +702,6 @@ pub fn fix(
         Gap::Store => write_store(client.config()).map_err(|why| why.to_string()),
         Gap::Service => client.widen_service().map_err(|why| why.to_string()),
         Gap::Adapter => CLAUDE.install(programs),
-        Gap::Vega if !client.fake() => supplies.install_task(client.config(), parent),
         Gap::Vega => {
             let harness = if harness == "stand-in" {
                 "claude"
@@ -699,5 +717,6 @@ pub fn fix(
                 .map_err(|why| why.to_string())
         }
         _ => Err("VEGA does not run that fix".to_owned()),
-    }
+    };
+    fixed.map(|()| String::new())
 }

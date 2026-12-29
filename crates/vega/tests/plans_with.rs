@@ -103,6 +103,7 @@ fn a_value_that_a_shell_or_another_system_reads_another_way_is_refused() {
     for value in [
         "skill:plan$(id)",
         "skill:it's",
+        "skill:a/../b",
         "skill:a\u{1}b",
         "files:C:/specs/*.md",
         "files:..\\specs",

@@ -110,10 +110,13 @@ workspace, replacing every example value, and never echo the brief in a reply.
 
 ## Brief
 
-Every worker runs thurstack: its router picks up the brief, and its
-fleet-worker and publish skills already say how to open, mark and declare a
-change, ask, wait, merge and record the result. Never repeat those rules in a
-brief. Write, in this order:
+Workers run thurstack where `skills/thurstack/SKILL.md` is in their agent's
+folder: `~/.claude`, or its harness profile's `CLAUDE_CONFIG_DIR`, for Claude
+Code; `~/.agents` for others. Elsewhere, write the brief as
+[references/without-thurstack.md](references/without-thurstack.md) says.
+
+thurstack's skills carry the rules of a worker: never repeat them. Write, in
+this order:
 
 1. The preamble, alone on the first line:
    - `Use the thurstack skill. Playbook: <name>. Stage: <id>.`, the playbook

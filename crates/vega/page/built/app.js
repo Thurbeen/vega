@@ -2032,7 +2032,12 @@ A quick reader answered from the ${kind}: `;
         press("Try again")
       ];
     }
-    return [h("h1", {}, "VEGA is starting"), h("p", {}, "VEGA opens here as soon as it runs. Until then, thurbox can show its session with no status.")];
+    const [plans] = setup.plans.split(" To use ");
+    return [
+      h("h1", {}, "VEGA is starting"),
+      h("p", {}, "VEGA opens here as soon as it runs. Until then, thurbox can show its session with no status."),
+      !!plans && h("p", { class: "dim" }, plans)
+    ];
   }
   function drawSetup(setup) {
     document.body.dataset.mode = "setup";

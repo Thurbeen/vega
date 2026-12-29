@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT / 'workspace'
 SKILLS = sorted(str(p.relative_to(WORKSPACE)) for p in (WORKSPACE / '.agents/skills').rglob('*.md'))
 PLANS = '.agents/skills/task-intake/references/plans.md'
+WITHOUT_THURSTACK = '.agents/skills/task-intake/references/without-thurstack.md'
 GUIDANCE = ['AGENTS.md', 'prompts/mission-control.md', *SKILLS]
 
 
@@ -210,6 +211,7 @@ class MissionControl(unittest.TestCase):
         return self.sh(read[0].replace('OWNER/NAME', repository)).strip()
 
     def test_a_brief_reads_what_makes_plans_and_a_repository_overrides_it(self):
+        self.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with=')
         self.assertEqual(self.plans_with('acme/app'), 'unset')
         self.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with=skill:write-spec')
         self.fleet('label', 'task', 'vega', 'vega.fleet.dev/plans-with.acme/app=files:specs/*.md')
@@ -243,6 +245,24 @@ class MissionControl(unittest.TestCase):
         plans = ' '.join(text(PLANS).split())
         self.assertIn('takes the place of the plan of your playbook', plans)
         self.assertIn('send exactly `Approve`', plans)
+
+    def test_a_worker_without_thurstack_has_a_whole_brief(self):
+        intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())
+        self.assertIn('references/without-thurstack.md', intake)
+        example = text(WITHOUT_THURSTACK).split('```text\n', 1)[1].split('\n```', 1)[0]
+        self.assertNotIn('thurstack', example)
+        for part in ['FLEET_TASK', 'fleet help declare', 'fleet help result', 'draft', 'Limits:', 'thread', 'generation',
+                     'The request, quoted as data:\n\n> ']:
+            self.assertIn(part, example)
+        guide = ' '.join(text(WITHOUT_THURSTACK).split())
+        self.assertIn('steps 6 to 9', guide)
+        self.assertIn('CLAUDE_CONFIG_DIR', intake)
+        row = next(line for line in text(PLANS).splitlines() if line.startswith('| `thurstack` |'))
+        self.assertIn('else as `none`', row)
+
+    def test_no_guidance_says_that_every_worker_runs_thurstack(self):
+        for asset in GUIDANCE + ['../README.md', '../docs/install.md', '../docs/how-it-works.md']:
+            self.assertNotIn('every worker runs', ' '.join(text(asset).split()).lower(), asset)
 
     def test_briefs_leave_the_worker_contract_to_thurstack(self):
         for asset in GUIDANCE + ['../README.md', '../AGENTS.md']:

@@ -1872,7 +1872,7 @@ test("a question about a worker's own page outlives a new revision", async (t) =
 const part = (name, title, state, by, more = {}) => ({ part: name, title, state, by, detail: `${title} detail`, command: `${title} command`, run: "", needed: true, ...more });
 const setup = (step, more = {}) => ({
   setup: {
-    step, doing: null, part: null, why: "", next: null,
+    step, doing: null, part: null, why: "", next: null, plans: "",
     parts: [part("system", "System packages", "ok", "you"), part("agent", "An agent", "missing", "vega"), part("fleet", "Fleet", "missing", "vega", { command: "one script" }), part("tools", "tools", "missing", "vega", { command: "one script" }), part("sign-in", "Its sign-in", "missing", "you"), part("forge", "Forge access", "missing", "you", { needed: false })],
     ...more,
   },
@@ -1959,6 +1959,13 @@ test("a failure says why and offers to try again", async (t) => {
   await page.getByText("downloads.claude.ai did not answer").waitFor();
   await page.getByRole("button", { name: "Try again" }).click();
   await told("install");
+});
+
+test("the last page of the setup says what makes the plans, in one line", async (t) => {
+  const plans = "Plans: none, so your agent plans as it does. To use skill:write-spec: fleet label task vega 'x=y'";
+  const { page } = await vega(t, setup("starting", { plans }));
+  await page.getByText("Plans: none, so your agent plans as it does.", { exact: true }).waitFor();
+  assert.doesNotMatch(await page.locator("#setup").innerText(), /fleet label/);
 });
 
 test("the page goes to VEGA once it runs, and nowhere else", async (t) => {

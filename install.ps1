@@ -5,6 +5,7 @@ param(
     [string]$Harness,
     [string]$Workers,
     [string]$Name = 'vega',
+    [string]$Plans,
     [switch]$Uninstall,
     [switch]$Help
 )
@@ -12,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 
 if ($Help) {
     @'
-Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Workers NAME] [-Name NAME]
+Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Workers NAME] [-Name NAME] [-Plans VALUE]
        ./install.ps1 -Uninstall [-Config PATH] [-Name NAME]
 
   -Config PATH   Fleet config to install into (else FLEET_CONFIG, then
@@ -25,6 +26,9 @@ Usage: ./install.ps1 [-Config PATH] [-Harness NAME] [-Workers NAME] [-Name NAME]
   -Workers NAME  The harness VEGA's workers run (default: as above)
   -Name NAME     The Task VEGA runs as (default: vega). Another name
                  installs a second VEGA beside the first, on the same store
+  -Plans VALUE   What makes the plans of its workers: thurstack, plan-mode,
+                 skill:NAME, files:GLOB or none (default: thurstack when the
+                 workers have its skills, else none)
   -Uninstall     Delete the Task; this checkout and its files stay
 
 To change the agent or the workers' harness, or to go back from VEGA's own
@@ -56,6 +60,10 @@ function Fleet([string[]]$Arguments, [string]$Stdin) {
 
 if ($Name -cnotmatch '\A[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\z') {
     Die "'$Name' is not a Fleet Task name: use 1-253 lowercase letters, digits, '-' or '.', starting and ending with a letter or digit"
+}
+
+if ($Plans -and $Plans -cnotmatch '\A(thurstack|plan-mode|none|skill:(?!(\S*/)?\.\.(/|\z))[A-Za-z0-9._:/-]+|files:(?!/)(?!(\S*/)?\.\.(/|\z))[A-Za-z0-9._/*?-]+)\z') {
+    Die "-Plans takes thurstack, plan-mode, skill:NAME, files:GLOB inside the repository, or none, not '$Plans'"
 }
 
 $here = $PSScriptRoot
@@ -108,19 +116,6 @@ if ($Uninstall) {
     exit 0
 }
 
-function Assert-Thurstack([string]$Dir) {
-    foreach ($skill in 'thurstack', 'fleet-worker') {
-        if (-not (Test-Path -LiteralPath (Join-Path $Dir "$skill/SKILL.md") -PathType Leaf)) {
-            Die @"
-thurstack is not installed in ${Dir}: every worker runs it. Run
-  npx skills add Thurbeen/thurstack --global --skill '*' --agent universal claude-code --yes
-then tell your agent "Set up thurstack." and run this again
-"@
-        }
-    }
-}
-Assert-Thurstack (Join-Path $HOME '.agents/skills')
-
 if ($Harness -ceq 'vega' -and $IsMacOS) {
     Die "VEGA's own program does not support macOS yet: it is released for Linux and Windows. Nothing was changed. Run this without -Harness vega to keep a coding agent as VEGA"
 }
@@ -172,7 +167,38 @@ if ($Harness -ceq 'vega') {
         Die "$profilePath is not this checkout's crates/vega/harness/vega.toml: copy that file over it, or remove it, and run this again"
     }
 }
-if ($workers -ceq 'claude') { Assert-Thurstack (Join-Path $HOME '.claude/skills') }
+
+$workersFile = Join-Path (Split-Path -Parent $Config) "harnesses/$Workers.toml"
+function Get-ProfileValue([string]$Key) {
+    if (-not (Test-Path -LiteralPath $workersFile -PathType Leaf)) { return '' }
+    $found = Get-Content -LiteralPath $workersFile | Where-Object { $_ -notmatch '^\s*#' } |
+        Select-String -Pattern "(?:^|[{,\s`"'])$Key[`"']?\s*=\s*[`"']([^`"']*)[`"']" | Select-Object -First 1
+    if ($found) { return $found.Matches[0].Groups[1].Value }
+    return ''
+}
+$agentFolder = Get-ProfileValue 'CLAUDE_CONFIG_DIR'
+if (-not $agentFolder) {
+    $isClaude = $Workers -ceq 'claude' -or (Get-ProfileValue 'program') -cmatch '(^|[/\\])claude(\.exe)?$'
+    $agentFolder = Join-Path $HOME $(if ($isClaude) { '.claude' } else { '.agents' })
+}
+$defaultPlans = 'none'
+$proposed = ''
+$absent = 'thurstack', 'fleet-worker' | Where-Object {
+    -not (Test-Path -LiteralPath (Join-Path $agentFolder "skills/$_/SKILL.md") -PathType Leaf)
+}
+if (-not $absent) {
+    $defaultPlans = 'thurstack'
+    $proposed = 'thurstack'
+} else {
+    $planners = @(Get-ChildItem -Path (Join-Path $agentFolder 'skills/*/SKILL.md') -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.Directory.Name } | Sort-Object)
+    $planners += @(Get-ChildItem -Path (Join-Path $agentFolder 'commands/*.md') -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.BaseName } | Sort-Object)
+    $planner = $planners | Where-Object {
+        $_ -match '\A[A-Za-z0-9._-]+\z' -and $_ -match '(\A|[._-])(plans?|planner|planning|specs?)([._-]|\z)'
+    } | Select-Object -First 1
+    if ($planner) { $proposed = "skill:$planner" }
+}
 
 $harnessFile = Join-Path (Split-Path -Parent $Config) "harnesses/$Harness.toml"
 $serves = $Harness -ceq 'vega' -or ((Test-Path -LiteralPath $harnessFile -PathType Leaf) -and
@@ -209,8 +235,13 @@ function Set-Owner($Metadata) {
     $Metadata.labels | Add-Member -NotePropertyName 'vega.fleet.dev/by' -NotePropertyValue $Name -Force
 }
 
+function Set-Planner($Metadata, [string]$Value) {
+    $Metadata.labels | Add-Member -NotePropertyName 'vega.fleet.dev/plans-with' -NotePropertyValue $Value -Force
+}
+
 $manifest.metadata.name = $Name
 Set-Owner $manifest.metadata
+Set-Planner $manifest.metadata $(if ($Plans) { $Plans } else { $defaultPlans })
 $manifest.spec.harness = $Harness
 $manifest.spec.workspace = @([System.Uri]::new($workspaceDir, [System.UriKind]::Absolute).AbsoluteUri)
 $wanted = [ordered]@{ FLEET_CONFIG = $Config }
@@ -275,6 +306,14 @@ if ($vega) {
         $r = Fleet @('--config', $Config, 'apply', '-f', '-') ($vega | ConvertTo-Json -Depth 20)
         if ($r.Code -ne 0) { Die $r.Err.Trim() }
     }
+    $keptPlans = $vega.metadata.labels.'vega.fleet.dev/plans-with'
+    if ($Plans -or -not $keptPlans) {
+        if (-not $Plans) { $Plans = $defaultPlans }
+        $r = Fleet @('--config', $Config, 'label', 'task', $Name, "vega.fleet.dev/plans-with=$Plans")
+        if ($r.Code -ne 0) { Die $r.Err.Trim() }
+    } else {
+        $Plans = $keptPlans
+    }
     Write-Output "VEGA is already installed in $Config."
 } else {
     Add-Profile
@@ -285,6 +324,16 @@ if ($vega) {
     }
     Write-Output "Installed VEGA in ${Config}: the Task $Name runs $Harness in $workspaceDir."
     if ($Harness -cne $workers) { Write-Output "Its workers run $workers." }
+}
+if (-not $Plans) { $Plans = $defaultPlans }
+if ($Plans -ceq 'thurstack' -and $defaultPlans -cne 'thurstack') {
+    Write-Output "Plans: thurstack, once its skills are in $(Join-Path $agentFolder 'skills')."
+} elseif ($Plans -cne 'none') {
+    Write-Output "Plans: $Plans."
+} elseif ($proposed) {
+    Write-Output "Plans: none, so your agent plans as it does. To use ${proposed}: fleet --config '$Config' label task $Name 'vega.fleet.dev/plans-with=$proposed'"
+} else {
+    Write-Output 'Plans: none, so your agent plans as it does.'
 }
 if ($added) { Write-Output "Added forge hosts to the config: $($added -join ' ')." }
 if ($profiled) { Write-Output "Added the harness profile $profiled." }
