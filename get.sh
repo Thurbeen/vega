@@ -24,14 +24,43 @@
 	}
 
 	unpack_release() {
-		archive=vega-$version-$(uname -m)-unknown-linux-musl.tar.gz
-		echo "Downloading VEGA ${version#v}" >&2
-		download "/download/$version/$archive" "$new/$archive"
-		download "/download/$version/vega-$version-sha256sums.txt" "$new/sums"
+		archive=vega-$1-$(uname -m)-unknown-linux-musl.tar.gz
+		echo "Downloading VEGA ${1#v}" >&2
+		download "/download/$1/$archive" "$new/$archive"
+		download "/download/$1/vega-$1-sha256sums.txt" "$new/sums"
 		(cd "$new" && grep "  $archive\$" sums | sha256sum -c - >/dev/null 2>&1) ||
 			stop "$archive is not the file that was released. Nothing was changed."
-		mkdir "$new/vega"
-		tar -xzof "$new/$archive" -C "$new/vega" --strip-components=1
+		mkdir "$new/$2"
+		tar -xzof "$new/$archive" -C "$new/$2" --strip-components=1
+	}
+
+	same() {
+		[ -f "$2" ] && [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ]
+	}
+
+	refuse_linked_folders() {
+		(cd "$new/vega" && find . -type d) | sed 's#^\./##' | while read -r place; do
+			[ ! -L "$folder/$place" ] ||
+				stop "$folder/$place is a link, and an update writes only in VEGA's own folder. Put a real folder in its place, then paste the line again. Nothing was changed."
+		done
+	}
+
+	keep_what_differs() {
+		echo "Looking for files that differ from the release you have" >&2
+		[ "$installed" = 0 ] || unpack_release "v$installed" installed
+		kept=
+		(cd "$new/vega" && find . ! -type d ! -path ./vega) | sed 's#^\./##' | while read -r file; do
+			[ -L "$folder/$file" ] || [ -e "$folder/$file" ] || continue
+			if [ ! -L "$folder/$file" ]; then
+				same "$folder/$file" "$new/installed/$file" && continue
+				same "$folder/$file" "$new/vega/$file" && continue
+			fi
+			kept=${kept:-$(mktemp -d "$folder.kept.XXXXXX")}
+			mkdir -p "$(dirname "$kept/$file")"
+			cp -P "$folder/$file" "$kept/$file"
+			[ ! -L "$folder/$file" ] || rm "$folder/$file"
+			echo "$file differs from the release. What you had is in $kept/$file" >&2
+		done
 	}
 
 	is_newer() {
@@ -40,7 +69,7 @@
 
 	update_files() {
 		mv "$new/vega/vega" "$new/program"
-		cp -R "$new/vega/." "$folder/"
+		cp -Rf "$new/vega/." "$folder/"
 		: >"$restart_due"
 		mv -f "$new/program" "$folder/vega"
 	}
@@ -121,8 +150,10 @@
 		installed=
 		if [ -e "$bin/vega" ]; then
 			folder=$(dirname "$(readlink -f "$bin/vega")")
-			[ -d "$folder/workspace" ] && [ ! -e "$folder/.git" ] ||
-				stop "$bin/vega was not installed by this line: it is in $folder. Update it the way you installed it."
+			[ -d "$folder/workspace" ] ||
+				stop "$bin/vega is in $folder, without the other files of a release. Update it the way you installed it."
+			[ ! -e "$folder/.git" ] || [ -f "$folder/vega.toml" ] ||
+				stop "$folder is a git checkout with no release unpacked in it. Update it there, with git."
 		elif [ -d "$folder/workspace" ] && [ -f "$folder/vega" ]; then
 			ln -sfn "$folder/vega" "$bin/vega"
 		elif [ -e "$folder" ]; then
@@ -141,11 +172,13 @@
 		version=$(newest_version)
 		[ -n "$version" ] || stop "no release was found at $releases"
 		if [ -z "$installed" ]; then
-			unpack_release
+			unpack_release "$version" vega
 			mv "$new/vega" "$folder"
 			ln -sfn "$folder/vega" "$bin/vega"
 		elif is_newer "${version#v}" "$installed"; then
-			unpack_release
+			unpack_release "$version" vega
+			refuse_linked_folders
+			keep_what_differs
 			update_files
 			echo "The files of VEGA are now ${version#v}" >&2
 		fi

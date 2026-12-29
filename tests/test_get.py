@@ -62,7 +62,7 @@ class OneLine(unittest.TestCase):
         for arch in ('x86_64', 'aarch64'):
             name = f'vega-{version}-{arch}-unknown-linux-musl'
             with tarfile.open(files / f'{name}.tar.gz', 'w:gz') as archive:
-                for path, text in (('vega', PROGRAM.format(version[1:])),
+                for path, text in (('vega', PROGRAM.format(version[1:])), ('vega.toml', 'program = "vega"'),
                                    ('workspace/AGENTS.md', f'rules of {version}')):
                     entry = tarfile.TarInfo(f'{name}/{path}')
                     entry.size, entry.mode = len(text), 0o755
@@ -93,6 +93,7 @@ class OneLine(unittest.TestCase):
         link = self.home / '.local/bin/vega'
         self.assertEqual(link.resolve(), (self.home / '.local/share/vega/vega').resolve())
         self.assertEqual(self.left(), ['.local/bin/vega', '.local/share/vega/vega',
+                                       '.local/share/vega/vega.toml',
                                        '.local/share/vega/workspace/AGENTS.md', 'vega-ran'])
 
     def test_pasted_again_it_only_opens(self):
@@ -213,13 +214,98 @@ class OneLine(unittest.TestCase):
         self.release('v0.1.9')
         self.assertNotIn('Downloading', self.paste().stderr)
 
-    def test_a_program_from_a_checkout_is_left_alone(self):
-        self.paste()
-        (self.home / '.local/share/vega/.git').mkdir()
+    def git(self, folder, *args):
+        return subprocess.run(['git', '-C', folder, '-c', 'user.name=a', '-c', 'user.email=a@example.test', *args],
+                              check=True, text=True, capture_output=True,
+                              env={'HOME': str(self.home), 'PATH': os.environ['PATH']}).stdout
+
+    def release_unpacked_over_a_clone(self):
+        folder, _ = self.two_vegas_and_another()
+        rules = folder / 'workspace/AGENTS.md'
+        self.git(folder, 'init', '-q')
+        released = rules.read_text()
+        rules.write_text('rules when it was cloned')
+        self.git(folder, 'add', 'workspace/AGENTS.md')
+        self.git(folder, 'commit', '-qm', 'cloned')
+        rules.write_text(released)
         self.release('v0.3.0')
+        return folder, rules
+
+    def test_a_release_unpacked_over_a_clone_is_updated(self):
+        folder, rules = self.release_unpacked_over_a_clone()
+        commit = self.git(folder, 'rev-parse', 'HEAD')
+        pasted = self.paste('--task', 'vega-next')
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        self.assertEqual(rules.read_text(), 'rules of v0.3.0')
+        self.assertEqual((folder / 'workspace/CUSTOM.md').read_text(), 'mine')
+        self.assertEqual(self.git(folder, 'rev-parse', 'HEAD'), commit)
+        self.assertEqual(self.restarts(), ['vega-next'])
+        self.assertEqual(self.ran()[-1], 'start --task vega-next')
+
+    def kept(self, folder):
+        return {str(path.relative_to(place)): path for place in folder.parent.glob('vega-next.kept.*')
+                for path in place.rglob('*') if not path.is_dir()}
+
+    def test_what_you_changed_is_kept_beside_the_folder_and_named(self):
+        folder, rules = self.release_unpacked_over_a_clone()
+        rules.write_text('my own rules')
+        self.git(folder, 'update-index', '--assume-unchanged', 'workspace/AGENTS.md')
+        (folder / 'vega.toml').write_text('my own profile')
+        rules.chmod(0o444)
+        pasted = self.paste()
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        self.assertEqual(rules.read_text(), 'rules of v0.3.0')
+        kept = self.kept(folder)
+        self.assertEqual({name: path.read_text() for name, path in kept.items()},
+                         {'workspace/AGENTS.md': 'my own rules', 'vega.toml': 'my own profile'})
+        for path in kept.values():
+            self.assertIn(str(path), pasted.stderr)
+        self.release('v0.4.0')
+        self.assertEqual(self.paste().returncode, 0)
+        self.assertEqual(self.kept(folder), kept)
+
+    def test_a_link_of_yours_is_kept_and_what_it_points_at_stays(self):
+        folder, rules = self.release_unpacked_over_a_clone()
+        own = self.home / 'own-rules.md'
+        own.write_text('my own rules')
+        rules.unlink()
+        rules.symlink_to(own)
+        pasted = self.paste()
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        self.assertEqual(own.read_text(), 'my own rules')
+        self.assertFalse(rules.is_symlink())
+        self.assertEqual(rules.read_text(), 'rules of v0.3.0')
+        self.assertEqual(self.kept(folder)['workspace/AGENTS.md'].readlink(), own)
+
+    def test_an_update_needs_no_tool_that_a_small_system_lacks(self):
+        folder, _ = self.release_unpacked_over_a_clone()
+        without = self.home / '.local/bin/cmp'
+        without.write_text('#!/bin/sh\nexit 127\n')
+        without.chmod(0o755)
+        self.assertEqual(self.paste().returncode, 0)
+        self.assertEqual(self.kept(folder), {})
+
+    def test_a_folder_that_is_a_link_stops_the_line_before_it_changes_anything(self):
+        folder, rules = self.release_unpacked_over_a_clone()
+        own = self.home / 'own-workspace'
+        (folder / 'workspace').rename(own)
+        (folder / 'workspace').symlink_to(own)
+        before = self.left()
         pasted = self.paste()
         self.assertNotEqual(pasted.returncode, 0)
-        self.assertIn('was not installed by this line', pasted.stderr)
+        self.assertIn(f'{folder}/workspace is a link', pasted.stderr)
+        self.assertEqual(self.left(), before)
+        self.assertEqual(rules.read_text(), 'rules of v0.2.0')
+
+    def test_a_program_from_a_checkout_is_left_alone(self):
+        folder, rules = self.release_unpacked_over_a_clone()
+        (folder / 'vega.toml').unlink()
+        before = self.left()
+        pasted = self.paste()
+        self.assertNotEqual(pasted.returncode, 0)
+        self.assertIn(f'{folder} is a git checkout', pasted.stderr)
+        self.assertEqual(self.left(), before)
+        self.assertEqual(rules.read_text(), 'rules of v0.2.0')
 
     def test_a_first_vega_under_another_name_gets_a_folder_of_that_name(self):
         pasted = self.paste('--task', 'vega-next')
