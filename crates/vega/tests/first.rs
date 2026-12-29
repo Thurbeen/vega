@@ -335,12 +335,9 @@ fn the_service_is_judged_by_what_vegas_own_session_searches() {
     let one = missed().expect("VEGA still needs claude");
     assert!(!one.contains("vega and"), "{one}");
 
-    let home = machine.home().join(".local/bin");
-    let bin = machine.dir.path().join("bin");
-    let path = format!("PATH = \"{}:{}\"", home.display(), bin.display());
-    let own = format!("{ours}\n[launch.env]\n{path}\n");
+    let own = format!("{ours}\n[launch.env]\nPATH = \"/opt\"\n");
     fs::write(&profile, own).expect("a PATH of its own");
-    assert_eq!(missed(), None);
+    assert_eq!(missed(), None, "their PATH is theirs to mend");
 
     fs::write(&profile, ours).expect("the first profile");
     write(&machine.home().join("ended"), "");
