@@ -130,11 +130,15 @@ function isReviewing(): boolean {
   return open.what === "plan" || open.what === "artifact";
 }
 
+function mayBeTyping(): boolean {
+  const active = document.activeElement;
+  return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
+}
+
 function render(): void {
-  const typing = isField(document.activeElement) ? document.activeElement : null;
+  const wasTyping = mayBeTyping();
   draw();
-  const now = document.activeElement;
-  if (typing && !(isField(now) && now.checkVisibility())) hearNoKeys();
+  if (wasTyping && !mayBeTyping()) hearNoKeys();
 }
 
 function draw(): void {

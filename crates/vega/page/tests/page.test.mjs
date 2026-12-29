@@ -307,6 +307,25 @@ test("words typed on after their plan closed answer no card", async (t) => {
   assert.deepEqual(acts, []);
 });
 
+test("words typed on in a worker's page after its plan closed answer no card", async (t) => {
+  const body = "<!doctype html><input>";
+  const { page, acts, show, settled, told } = await vega(t, { plans: [plan("one", four, { artifact: "plan", revision: 1 }), three[1]], artifacts: [htmlPlan] }, { body });
+  await page.getByRole("button", { name: OPEN }).click();
+  const field = page.frameLocator("#page iframe").locator("input");
+  await field.click();
+  await page.keyboard.type("half a ");
+  assert.equal(await field.inputValue(), "half a ");
+  show({ plans: [three[1]], artifacts: [] });
+  await settled();
+  await canAnswer(page);
+  await page.keyboard.type("bigger one");
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("b");
+  assert.equal((await told("hold")).card, "two");
+});
+
 test("a new question on the same card is not answered by the key that was on its way", async (t) => {
   const { page, acts, show, settled } = await vega(t, { plans: [plan("one", [decision("size"), decision("name")])] });
   await canAnswer(page);
