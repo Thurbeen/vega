@@ -17,7 +17,7 @@ export type Block =
   | { kind: "decision"; id: string };
 
 export interface Entry {
-  who: "you" | "answer" | "vega" | "tools" | "arriving" | "note" | "error";
+  who: "you" | "answer" | "vega" | "report" | "note" | "error";
   text: string;
   blocks?: Block[];
 }
@@ -66,6 +66,19 @@ export interface Ended {
   outcome: string;
   summary: string;
   holds: number;
+}
+
+export interface Answer extends Entry {
+  id: number;
+}
+
+export interface Finished {
+  request: string;
+  ended: string;
+  at: number;
+  tasks: string[];
+  results: string[];
+  changes: string[];
 }
 
 export interface Taken {
@@ -185,6 +198,9 @@ export interface State {
   task: string;
   busy: boolean;
   stopping: boolean;
+  asking: string;
+  answers: Answer[];
+  finished: Finished[];
   fleetError: string;
   workers: Worker[];
   ended: Ended[];
@@ -205,6 +221,6 @@ export type Change = State & { from: number };
 
 export type Open =
   | { what: "nothing" }
-  | { what: "talk" }
+  | { what: "earlier" }
   | { what: "plan"; key: string }
   | { what: "artifact"; task: string; id: string };

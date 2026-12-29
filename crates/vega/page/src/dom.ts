@@ -1,4 +1,4 @@
-type Child = Node | string | false | null | undefined;
+export type Child = Node | string | false | null | undefined;
 type Attributes = Record<string, string | boolean | ((event: Event) => void) | undefined>;
 
 export function h<K extends keyof HTMLElementTagNameMap>(

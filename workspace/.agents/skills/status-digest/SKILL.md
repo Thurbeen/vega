@@ -49,5 +49,5 @@ fleet get task NAME | jq '.spec.dispatch = true | .metadata.labels |= del(.["veg
 ```
 
 A `Concluded` line with no `ask:`, no `thread:` waiting on `worker` and no
-`attention:` is finished; report it once.
+`attention:` is finished.
 Delete a Task only when the user authorizes cleanup, as task-status explains.

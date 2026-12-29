@@ -1,22 +1,23 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
 import { answer, answerInWords, answers, count, type Desk, ownWordsBox, withUnsentWords } from "./cards.ts";
+import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
+import { drawEarlier } from "./earlier.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
-import { drawTalk, lastWord } from "./talk.ts";
 import type { Decision, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
+const EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
 
 const box = part<HTMLTextAreaElement>("box");
 let state: State | null = null;
 let open: Open = { what: "nothing" };
 let pasted: string[] = [];
-let heard = 0;
 
 const OWN: Command[] = [{ name: "raw", about: "open this conversation in Claude's own screen", run: askWhy }];
 
@@ -26,11 +27,7 @@ const shell: Shell & Desk = {
     forget();
     closePop();
     render();
-    if (next.what === "talk") {
-      part("talk").scrollTop = part("talk").scrollHeight;
-      box.focus();
-      return;
-    }
+    if (next.what === "earlier") return part("earlier").focus({ preventScroll: true });
     const plan = planOpen();
     const now = plan?.items.find((item) => answer(plan, item) === null);
     if (plan && now && plan.items.some((item) => answer(plan, item) !== null)) goTo(plan, now.id);
@@ -102,6 +99,11 @@ function askWhy(said: string): void {
   );
 }
 
+function showEarlier(): void {
+  if (open.what === "earlier") shell.close();
+  else shell.show({ what: "earlier" });
+}
+
 function showWorkers(): void {
   const now = state;
   if (!now) return;
@@ -158,21 +160,49 @@ function draw(): void {
     leavePage();
     leaveReader();
   }
-  document.body.dataset.mode = reviewing ? "review" : open.what === "talk" ? "talk" : "quiet";
+  document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
-  drawTalk(part("talk"), state);
   drawDeck(state, shell);
-  drawToTalk(state);
-  redraw(part("peek"), lastWord(state), () => [h("span", {}, state ? lastWord(state) : ""), h("b", {}, "Open the conversation")]);
+  drawEarlier(state, open.what === "earlier", shell);
+  drawStrip(state);
+  drawAnswers(state);
+  const isNew = !workers.length && !state.finished.length && !state.log.length;
+  box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
 }
 
-function drawToTalk(now: State): void {
-  const said = now.log.filter((entry) => entry.who === "vega" || entry.who === "error").length;
-  if (open.what === "talk" || now.agent === "starting") heard = said;
-  heard = Math.min(heard, said);
-  part("to-talk").textContent = open.what === "talk" ? "Close · Esc" : said > heard ? "Conversation · new" : "Conversation";
+function isAsking(now: State): boolean {
+  return now.asking !== "" || now.queued.length > 0;
+}
+
+function stop(): void {
+  void act({ op: "stop" }).then(shell.tell);
+}
+
+function dismiss(answer: number): void {
+  void act({ op: "dismiss", answer }).then(shell.tell);
+}
+
+function drawStrip(now: State): void {
+  const { asking, queued, busy, stopping } = now;
+  const line = (words: string, how: string) => h("div", {}, h("q", {}, words), h("span", {}, how));
+  redraw(part("strip"), [asking, queued, busy, stopping], () => [
+    asking && line(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
+    ...queued.map(({ text }) => line(text, "comes next")),
+    asking && busy && button("link", stop, "Stop · Esc"),
+  ]);
+  part("strip").hidden = !isAsking(now);
+}
+
+function drawAnswers({ answers: shown }: State): void {
+  redraw(part("answer"), shown, () =>
+    shown.toReversed().map(({ id, who, text, blocks }) => {
+      const words = blocks?.length ? drawBlocks(blocks, {}) : [h("p", {}, text)];
+      return h("div", {}, h("div", { class: `said ${who}` }, ...words), button("link", () => dismiss(id), "Dismiss"));
+    }),
+  );
+  part("answer").hidden = !shown.length;
 }
 
 function drawUnder(): void {
@@ -184,13 +214,9 @@ function drawUnder(): void {
         ? "VEGA is starting. You can type already."
         : state.fleetError
           ? `Fleet does not answer: ${state.fleetError}`
-          : state.busy
-            ? "VEGA is working. You can keep typing."
-            : "";
+          : "";
   part("under").hidden = !said;
-  part("working").textContent = said;
-  part("stop").hidden = !state.busy;
-  part("stop").textContent = open.what === "nothing" ? "Stop · Esc" : "Stop";
+  part("under").textContent = said;
 }
 
 function drawChips(): void {
@@ -249,7 +275,6 @@ async function say(typed: string): Promise<void> {
   if (!text) return;
   const kept = { typed, pasted };
   empty();
-  if (open.what === "talk") part("talk").scrollTop = part("talk").scrollHeight;
   const why = await act({ op: "say", text });
   shell.tell(why);
   if (why && !box.value) {
@@ -301,18 +326,21 @@ document.addEventListener("keydown", (event) => {
   const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();
   if (askByKey(event)) return;
   const isDeck = open.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
-  if (event.key === "/" && !isReviewing() && !isField(event.target)) {
+  const isPlain = !event.ctrlKey && !event.metaKey && !event.altKey && !isField(event.target) && !isReviewing();
+  if (event.key === "/" && isPlain) {
     event.preventDefault();
     return box.focus();
   }
   if (isDeck && deckByKey(event, shell)) return;
+  if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
   else if (stopWriting(shell)) return;
   else if (closePane()) return;
   else if (open.what !== "nothing") shell.close();
   else if (woke) return;
-  else if (state?.busy) void act({ op: "stop" }).then(shell.tell);
+  else if (state?.busy && state.asking) stop();
+  else if (state?.answers.length) dismiss(Math.max(...state.answers.map(({ id }) => id)));
   else box.blur();
 });
 document.addEventListener(
@@ -323,11 +351,10 @@ document.addEventListener(
   true,
 );
 part("workers").addEventListener("click", showWorkers);
-part("peek").addEventListener("click", () => shell.show({ what: "talk" }));
-part("to-talk").addEventListener("click", () => (open.what === "talk" ? shell.close() : shell.show({ what: "talk" })));
+part("to-earlier").addEventListener("click", showEarlier);
+part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", hearKeys, true);
 followSwipes(shell);
-part("stop").addEventListener("click", () => void act({ op: "stop" }).then(shell.tell));
 
 follow(
   (now) => {

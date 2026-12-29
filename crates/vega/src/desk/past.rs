@@ -6,15 +6,27 @@ use crate::text::{clean, clean_lines, clean_typed};
 
 const INTERRUPTED: &str = "[Request interrupted by user";
 const NOTHING_SAID: &str = "No response requested.";
+const A_BRIEF: &str = "You are VEGA";
 const FLEET_MESSAGE: &str = "<fleet-message ";
 
-pub(super) fn entries(past: Vec<Past>) -> Vec<Entry> {
+pub(super) fn entries(past: Vec<Past>, is_a_task: bool) -> Vec<Entry> {
     let mut log: Vec<Entry> = Vec::new();
+    let mut is_yours = false;
     for one in past {
         let (who, text) = match one {
-            Past::Typed(text) => typed(&text),
+            Past::Typed(text) => {
+                let (mut who, text) = typed(&text);
+                if is_a_task && who == Who::You && is_typed_by_fleet(&text) {
+                    who = Who::Fleet;
+                }
+                if who != Who::Note {
+                    keep_the_last_words(&mut log, is_yours);
+                    is_yours = who == Who::You;
+                }
+                (who, text)
+            }
             Past::Said(text) if text.trim() == NOTHING_SAID => continue,
-            Past::Said(text) => (Who::Vega, clean_typed(&text)),
+            Past::Said(text) => (Who::Aside, clean_typed(&text)),
             Past::Tool(tool) => {
                 let tool = clean(&tool);
                 if let Some(tools) = log.last_mut().filter(|entry| entry.who == Who::Tools) {
@@ -40,7 +52,24 @@ pub(super) fn entries(past: Vec<Past>) -> Vec<Entry> {
             log.push(Entry::new(who, text));
         }
     }
+    keep_the_last_words(&mut log, is_yours);
     log
+}
+
+fn keep_the_last_words(log: &mut [Entry], is_yours: bool) {
+    let in_turn = |entry: &&mut Entry| !matches!(entry.who, Who::You | Who::Fleet);
+    let last = log
+        .iter_mut()
+        .rev()
+        .take_while(in_turn)
+        .find(|entry| entry.who == Who::Aside);
+    if let Some(entry) = last {
+        entry.who = if is_yours { Who::Vega } else { Who::Report };
+    }
+}
+
+fn is_typed_by_fleet(text: &str) -> bool {
+    text.starts_with('/') || text.starts_with(A_BRIEF)
 }
 
 fn typed(text: &str) -> (Who, String) {
@@ -53,7 +82,7 @@ fn typed(text: &str) -> (Who, String) {
         .and_then(|rest| rest.split_once(">\n"))
         .and_then(|(_, rest)| rest.strip_suffix(MESSAGE_CLOSE));
     match delivered {
-        Some(message) => (Who::Note, format!("From Fleet:\n{}", clean_lines(message))),
+        Some(message) => (Who::Fleet, format!("From Fleet:\n{}", clean_lines(message))),
         None if own.starts_with(INTERRUPTED) => (Who::Note, "Stopped.".to_owned()),
         None => (Who::You, clean_lines(own)),
     }

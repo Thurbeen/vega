@@ -33,7 +33,7 @@ Record the user's ordering and limits on the Tasks, not in your memory:
   them in the brief.
 - A decision only the user can make before the work starts: create the Task
   with `dispatch` false and label `vega.fleet.dev/needs`, then ask.
-- Label `vega.fleet.dev/request` with the request in a few words.
+- Label `vega.fleet.dev/request` with a short title, shared by its Tasks.
 
 status-digest shows these labels and how to change them.
 
@@ -186,7 +186,7 @@ Tasks should share a harness or environment values.
 3. When its prerequisites are met, the work is authorized and it is not held,
    set only `spec.dispatch` to `true` in that file and run
    `fleet apply -f dispatch/NAME.json`.
-4. Reply at once with the `Dispatched:` line. Never wait for the spawn, poll
+4. Reply at once with `Under way.` Never wait for the spawn, poll
    `fleet list` or read the result in the same turn: the running `fleet up`
    reconciles it and Fleet delivers the worker's messages into your session.
 

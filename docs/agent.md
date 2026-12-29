@@ -92,8 +92,25 @@ never removed for you.
 the deck          only what needs you, one card on top; else "Nothing needs you."
 a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
-the conversation  behind the link beside the message box; "new" when VEGA wrote
+your order        a strip above the input while VEGA works on it, then one answer
+Earlier           a word beside the input, or N: one line for each finished request
 ```
+
+What VEGA's agent reads and does stays out of the window:
+
+| Text | Where |
+| --- | --- |
+| your own words | the strip while VEGA works on them, then Earlier |
+| the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
+| a line `Limit:` of any other turn, and an error | the same place, each until you dismiss it; an error also leaves when you write |
+| the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
+| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click |
+| the brief, messages from Fleet, tool calls, and the words between them | never; `/raw` shows them in the agent's own screen |
+
+- A request is finished when each worker with its label has a result for the last
+  thing it was asked. Then it is `done`, `nothing to do`, `stuck` or `failed`.
+- A worker that failed no longer counts once another one for the same request started after it.
+- `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to
   merge, or a worker that ended as stuck or failed. The permissions and questions of
@@ -184,7 +201,7 @@ a comment ──▶ t-1 · open ──▶ t-1 · answered ──▶ ✓ t-1 · s
   opens the comment, and a click on the quote goes back to the passage.
 - When a revision settles comments, the pane says so on top. When it no longer holds
   the passage of a comment, the comment stays, with the quote struck through.
-- Only the worker settles a comment. Its replies reach the conversation too.
+- Only the worker settles a comment. Its replies reach VEGA too.
 - Comments need no reader, so they work with every agent, and on an artifact of
   which VEGA has no copy. On a worker's own HTML page they are about the whole page.
 
@@ -271,13 +288,13 @@ action must also come from the same origin.
 
 | Address | It gives |
 | --- | --- |
-| `GET state` | the conversation, the requests of the agent, the open Questions, the Artifacts and their threads |
+| `GET state` | the words the window may show, the finished requests, the requests of the agent, the open Questions, the Artifacts and their threads |
 | `GET events` | the same as server-sent events, on each change |
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach |
-| `POST act` | one action, as JSON: `say`, `stop`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
@@ -389,7 +406,7 @@ claude 2.1.327 or newer. `vega setup` checks all three and, after a yes, runs
 folder of VEGA's home. A lock file in the program names every package with its
 checksum. An adapter there wins over one on PATH.
 
-A missing or older adapter is one line in the conversation when VEGA starts:
+A missing or older adapter is one line above the input when VEGA starts:
 run `vega setup`, then start VEGA again. VEGA never signs you in or out and
 reads no credential: when the agent says it is not signed in, VEGA repeats it
 and you sign in with `claude auth login`.
@@ -530,12 +547,13 @@ VEGA gives its agent one message from Fleet per turn, oldest first. When a
 turn fails, VEGA tries the same message again after 10 s, then after 20 s; a
 turn you type that works tries it sooner, and a new message from Fleet waits
 its turn. The third failed turn of a message sets it aside: it leaves the
-queue, the conversation shows it as set aside unread, and the next message
+queue, the window says that it was set aside unread, and the next message
 goes after 10 s.
 
 Fleet always types a brief, and a command such as `/compact`, into the
-terminal. `vega serve` reads its terminal for that: a line typed there is a
-message like any other, and `ctrl+c` ends VEGA.
+terminal. `vega serve` reads its terminal for that: a line typed there
+counts as Fleet's, so its answer goes to Earlier. After a restart, only briefs and
+commands still count as Fleet's. `ctrl+c` ends VEGA.
 
 Coming from a release with the terminal screen, take the new
 `crates/vega/harness/vega.toml` first, since the program is now started with

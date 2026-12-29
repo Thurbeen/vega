@@ -1,0 +1,171 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::{Desk, Entry, Who, conflict};
+use crate::text::cut;
+use crate::web::Refusal;
+
+const UNDER_WAY: &str = "Under way";
+const LIMIT: &str = "Limit:";
+const TIME_TO_SEE: Duration = Duration::from_secs(7);
+const LONGEST_ORDER: usize = 300;
+
+#[derive(Debug)]
+struct Shown {
+    id: u64,
+    entry: Arc<Entry>,
+    leaves_at: Option<Instant>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Told {
+    turn: u32,
+    order: Option<String>,
+    is_yours: bool,
+    has_new_words: bool,
+    shown: Vec<Shown>,
+    last_id: u64,
+}
+
+impl Who {
+    fn is_for_the_window(self) -> bool {
+        matches!(
+            self,
+            Self::You | Self::Answer | Self::Vega | Self::Report | Self::Note | Self::Error
+        )
+    }
+}
+
+fn leaves_by_itself(text: &str) -> bool {
+    text.trim().trim_end_matches(['.', '…']) == UNDER_WAY
+}
+
+fn limits_in(text: &str) -> Option<String> {
+    let limits: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with(LIMIT))
+        .collect();
+    (!limits.is_empty()).then(|| limits.join("\n"))
+}
+
+impl Desk {
+    pub(super) fn turn(&self) -> u32 {
+        self.told.turn
+    }
+
+    pub(super) fn begin_turn(&mut self, order: Option<&str>) {
+        self.told.turn += 1;
+        self.told.is_yours = order.is_some();
+        self.told.order = order.map(|order| cut(order, LONGEST_ORDER));
+    }
+
+    pub(super) fn settle_arriving(&mut self) {
+        for entry in &mut self.log {
+            if entry.who == Who::Arriving {
+                Arc::make_mut(entry).who = Who::Aside;
+                self.told.has_new_words = true;
+            }
+        }
+    }
+
+    pub(super) fn settle_before_a_tool(&mut self) {
+        self.settle_arriving();
+        self.told.has_new_words = false;
+    }
+
+    pub(super) fn end_words(&mut self, stopped: bool, now: Instant) {
+        self.told.order = None;
+        self.settle_arriving();
+        self.told.has_new_words = !stopped;
+        self.keep_new_words(now);
+    }
+
+    pub(super) fn has_new_words(&self) -> bool {
+        self.told.has_new_words || self.log.iter().any(|entry| entry.who == Who::Arriving)
+    }
+
+    pub(super) fn keep_new_words(&mut self, now: Instant) {
+        self.settle_arriving();
+        if !std::mem::take(&mut self.told.has_new_words) {
+            return;
+        }
+        let turn = self.told.turn;
+        let is_yours = self.told.is_yours;
+        let mut words = self.log.iter_mut().rev();
+        let last = words.find(|entry| entry.turn == turn && entry.is_words());
+        let Some(entry) = last.filter(|entry| entry.who == Who::Aside) else {
+            return;
+        };
+        Arc::make_mut(entry).who = if is_yours { Who::Vega } else { Who::Report };
+        let shown = if is_yours {
+            Some(Arc::clone(entry))
+        } else {
+            limits_in(&entry.text).map(|limits| Arc::new(Entry::new(Who::Report, limits)))
+        };
+        if let Some(entry) = shown {
+            self.show(entry, now);
+        }
+    }
+
+    pub(super) fn show(&mut self, entry: Arc<Entry>, now: Instant) {
+        let shown = &mut self.told.shown;
+        shown.retain(|one| match entry.who {
+            Who::Vega => one.entry.who != Who::Vega,
+            who => one.entry.who != who || one.entry.text != entry.text,
+        });
+        self.told.last_id += 1;
+        shown.push(Shown {
+            id: self.told.last_id,
+            leaves_at: leaves_by_itself(&entry.text).then(|| now + TIME_TO_SEE),
+            entry,
+        });
+    }
+
+    pub(super) fn drop_what_you_answer(&mut self) {
+        self.told.shown.retain(|one| one.entry.who == Who::Report);
+    }
+
+    pub(super) fn drop_the_last_error(&mut self) {
+        let shown = &mut self.told.shown;
+        if let Some(at) = shown.iter().rposition(|one| one.entry.who == Who::Error) {
+            shown.remove(at);
+        }
+    }
+
+    pub(super) fn dismiss(&mut self, id: u64) -> Result<(), Refusal> {
+        let before = self.told.shown.len();
+        self.told.shown.retain(|one| one.id != id);
+        if self.told.shown.len() == before {
+            return Err(conflict("that answer is not shown"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn drop_when_due(&mut self, now: Instant) {
+        let stays = |one: &Shown| one.leaves_at.is_none_or(|at| now < at);
+        self.told.shown.retain(stays);
+    }
+
+    pub(super) fn answers_view(&self) -> Value {
+        let view = |one: &Shown| {
+            json!({"id": one.id, "who": one.entry.who, "text": one.entry.text,
+                "blocks": one.entry.blocks})
+        };
+        self.told.shown.iter().map(view).collect()
+    }
+
+    pub(super) fn asking(&self) -> &str {
+        self.told.order.as_deref().unwrap_or_default()
+    }
+
+    pub(super) fn window_log(&self) -> Vec<Arc<Entry>> {
+        let is_shown = |entry: &&Arc<Entry>| {
+            let is_the_brief = entry.who == Who::You && self.holds_the_brief(&entry.text);
+            entry.who.is_for_the_window() && !is_the_brief
+        };
+        self.log.iter().filter(is_shown).cloned().collect()
+    }
+}
