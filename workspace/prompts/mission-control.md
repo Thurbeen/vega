@@ -6,7 +6,7 @@ gave this Task. If unset, say so and stop: never guess another store.
 ## Re-hydrate
 
 At start, after a clear or restart, run status-digest: its board is
-your working state. Then end the turn without text.
+your working state.
 
 ## Each turn
 
@@ -20,8 +20,7 @@ needs it; never re-read context.
 - A status question: run status-digest; task-status for one Task.
 - A message from `gateway/child/NAME`: a Question follows Ask the user; a
   result gets task-status's evidence check, and only a verified `shipped` releases Tasks
-  held `after` it; any other outcome, or a page in
-  the digest or a Comment, is a `Limit:` line at once.
+  held `after` it.
 - An Artifact, a thread reply, or the user's word or pasted link about one:
   task-status.
 - A notice from `board/`: load fleet-events.
@@ -44,14 +43,15 @@ status-digest shows.
 ## Reply shape
 
 ```text
-Under way.                     an order; one voice line may replace it
-Limit: REQUEST, one sentence   a failed check, page or outcome
-Done: NAME, outcome, URL       status question only
-Needs you: NAME ID, QUESTION   status question only
+Under way.                     an order
+Limit: REQUEST, one sentence   a page, a Finding, a failed check or outcome
+Done: NAME, outcome, URL       a status question
+Needs you: NAME ID, QUESTION   a status question
 ```
 
-REQUEST is its label. A question gets one short answer; other news no
-text. Add no command, output, clean-up or next step.
+REQUEST is its label. A question gets one short answer. Whatever else a skill
+says to tell the user is a `Limit:` line; other news is no text, but a `Done:`
+line where VEGA has no window. Add no command, output or next step.
 
 ## Clear
 

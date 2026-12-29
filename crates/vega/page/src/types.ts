@@ -68,6 +68,10 @@ export interface Ended {
   holds: number;
 }
 
+export interface Answer extends Entry {
+  id: number;
+}
+
 export interface Finished {
   request: string;
   ended: string;
@@ -194,7 +198,7 @@ export interface State {
   busy: boolean;
   stopping: boolean;
   asking: string;
-  answer: Entry | null;
+  answers: Answer[];
   finished: Finished[];
   fleetError: string;
   workers: Worker[];

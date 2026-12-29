@@ -13,7 +13,8 @@ const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
 
 #[derive(Debug)]
-struct Answer {
+struct Shown {
+    id: u64,
     entry: Arc<Entry>,
     leaves_at: Option<Instant>,
 }
@@ -23,7 +24,9 @@ pub(super) struct Told {
     turn: u32,
     order: Option<String>,
     is_yours: bool,
-    answer: Option<Answer>,
+    has_new_words: bool,
+    shown: Vec<Shown>,
+    last_id: u64,
 }
 
 impl Who {
@@ -39,17 +42,11 @@ fn leaves_by_itself(text: &str) -> bool {
     text.trim().trim_end_matches(['.', '…']) == UNDER_WAY
 }
 
-fn names(limit: &str, request: &str) -> bool {
-    let limit = limit.trim_start_matches(LIMIT).trim_start().to_lowercase();
-    limit.starts_with(&request.to_lowercase())
-}
-
-fn limits_in(text: &str, on_a_card: &[String]) -> Option<String> {
+fn limits_in(text: &str) -> Option<String> {
     let limits: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|line| line.starts_with(LIMIT))
-        .filter(|line| !on_a_card.iter().any(|request| names(line, request)))
         .collect();
     (!limits.is_empty()).then(|| limits.join("\n"))
 }
@@ -65,72 +62,96 @@ impl Desk {
         self.told.order = order.map(|order| cut(order, LONGEST_ORDER));
     }
 
-    pub(super) fn settle_arriving(&mut self, now: Instant) {
+    pub(super) fn settle_arriving(&mut self) {
         for entry in &mut self.log {
             if entry.who == Who::Arriving {
                 Arc::make_mut(entry).who = Who::Aside;
+                self.told.has_new_words = true;
             }
         }
-        if !self.busy {
-            self.keep_the_last_words(now);
-        }
     }
 
-    pub(super) fn end_words(&mut self, now: Instant) {
+    pub(super) fn settle_before_a_tool(&mut self) {
+        self.settle_arriving();
+        self.told.has_new_words = false;
+    }
+
+    pub(super) fn end_words(&mut self, stopped: bool, now: Instant) {
         self.told.order = None;
-        self.settle_arriving(now);
+        self.settle_arriving();
+        self.told.has_new_words = !stopped;
+        self.keep_new_words(now);
     }
 
-    fn keep_the_last_words(&mut self, now: Instant) {
+    pub(super) fn has_new_words(&self) -> bool {
+        self.told.has_new_words || self.log.iter().any(|entry| entry.who == Who::Arriving)
+    }
+
+    pub(super) fn keep_new_words(&mut self, now: Instant) {
+        self.settle_arriving();
+        if !std::mem::take(&mut self.told.has_new_words) {
+            return;
+        }
         let turn = self.told.turn;
-        let on_a_card = self.requests_that_went_wrong();
-        let last = self
-            .log
-            .iter_mut()
-            .rfind(|entry| entry.turn == turn && entry.is_words());
+        let is_yours = self.told.is_yours;
+        let mut words = self.log.iter_mut().rev();
+        let last = words.find(|entry| entry.turn == turn && entry.is_words());
         let Some(entry) = last.filter(|entry| entry.who == Who::Aside) else {
             return;
         };
-        let words = Arc::make_mut(entry);
-        words.who = if self.told.is_yours {
-            Who::Vega
-        } else {
-            Who::Report
-        };
-        let shown = if self.told.is_yours {
+        Arc::make_mut(entry).who = if is_yours { Who::Vega } else { Who::Report };
+        let shown = if is_yours {
             Some(Arc::clone(entry))
         } else {
-            limits_in(&entry.text, &on_a_card).map(|limits| Arc::new(Entry::new(Who::Vega, limits)))
+            limits_in(&entry.text).map(|limits| Arc::new(Entry::new(Who::Report, limits)))
         };
         if let Some(entry) = shown {
-            self.show_answer(entry, now);
+            self.show(entry, now);
         }
     }
 
-    pub(super) fn show_answer(&mut self, entry: Arc<Entry>, now: Instant) {
-        let leaves_at = leaves_by_itself(&entry.text).then(|| now + TIME_TO_SEE);
-        self.told.answer = Some(Answer { entry, leaves_at });
+    pub(super) fn show(&mut self, entry: Arc<Entry>, now: Instant) {
+        let shown = &mut self.told.shown;
+        shown.retain(|one| match entry.who {
+            Who::Vega => one.entry.who != Who::Vega,
+            who => one.entry.who != who || one.entry.text != entry.text,
+        });
+        self.told.last_id += 1;
+        shown.push(Shown {
+            id: self.told.last_id,
+            leaves_at: leaves_by_itself(&entry.text).then(|| now + TIME_TO_SEE),
+            entry,
+        });
     }
 
-    pub(super) fn drop_answer(&mut self) {
-        self.told.answer = None;
+    pub(super) fn drop_what_you_answer(&mut self) {
+        self.told.shown.retain(|one| one.entry.who == Who::Report);
     }
 
-    pub(super) fn dismiss(&mut self) -> Result<(), Refusal> {
-        let shown = self.told.answer.take();
-        shown
-            .map(drop)
-            .ok_or_else(|| conflict("no answer is shown"))
+    pub(super) fn drop_errors(&mut self) {
+        self.told.shown.retain(|one| one.entry.who != Who::Error);
     }
 
-    pub(super) fn drop_answer_when_due(&mut self, now: Instant) {
-        self.told
-            .answer
-            .take_if(|answer| answer.leaves_at.is_some_and(|at| at <= now));
+    pub(super) fn dismiss(&mut self, id: u64) -> Result<(), Refusal> {
+        let before = self.told.shown.len();
+        self.told.shown.retain(|one| one.id != id);
+        if self.told.shown.len() == before {
+            return Err(conflict("that answer is not shown"));
+        }
+        Ok(())
     }
 
-    pub(super) fn answer_view(&self) -> Value {
-        json!(self.told.answer.as_ref().map(|answer| &*answer.entry))
+    pub(super) fn drop_when_due(&mut self, now: Instant) {
+        let stays = |one: &Shown| one.leaves_at.is_none_or(|at| now < at);
+        self.told.shown.retain(stays);
+    }
+
+    pub(super) fn answers_view(&self) -> Value {
+        let view = |one: &Shown| {
+            json!({"id": one.id, "who": one.entry.who, "text": one.entry.text,
+                "blocks": one.entry.blocks})
+        };
+        self.told.shown.iter().map(view).collect()
     }
 
     pub(super) fn asking(&self) -> &str {

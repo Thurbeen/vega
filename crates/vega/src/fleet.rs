@@ -120,11 +120,12 @@ pub struct Outcome {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Metadata {
     pub name: String,
     pub uid: String,
     pub labels: BTreeMap<String, String>,
+    pub creation_timestamp: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]

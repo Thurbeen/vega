@@ -68,7 +68,7 @@ result's outputs when a later node must use it.
 
 Write it to `dispatch/NAME.json` and apply it with
 `fleet apply -f dispatch/NAME.json --create-only`. Reply with
-`Under way.` and nothing more.
+`Under way.`
 
 ## Follow
 

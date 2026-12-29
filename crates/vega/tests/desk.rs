@@ -1007,7 +1007,7 @@ fn an_answer_reaches_the_window_formatted() {
     desk.update(Msg::Agent(Event::Text("ld**".to_owned())));
     desk.update(done());
     assert_eq!(
-        desk.view().rest["answer"]["blocks"],
+        desk.view().rest["answers"][0]["blocks"],
         json!([{"kind": "para", "spans": [
             {"kind": "strong", "spans": [{"kind": "text", "text": "bold"}]}]}])
     );
@@ -1662,8 +1662,23 @@ fn window(desk: &Desk) -> Vec<(Who, String)> {
     log.iter().map(|e| (e.who, e.text.clone())).collect()
 }
 
+fn answers(desk: &Desk) -> Vec<String> {
+    let rest = desk.view().rest;
+    let shown = rest["answers"].as_array().expect("a list").iter();
+    shown
+        .map(|one| one["text"].as_str().expect("text").to_owned())
+        .collect()
+}
+
+fn dismiss(desk: &mut Desk) {
+    let id = desk.view().rest["answers"][0]["id"].as_u64();
+    let answer = id.expect("something is shown");
+    act(desk, Action::Dismiss { answer }).expect("dismissed");
+}
+
 fn shown_answer(desk: &Desk) -> Value {
-    desk.view().rest["answer"]["text"].clone()
+    let shown = answers(desk);
+    shown.last().cloned().map_or(Value::Null, Value::from)
 }
 
 #[test]
@@ -1737,8 +1752,23 @@ fn an_answer_that_ends_with_a_tool_call_is_still_an_answer() {
         desk.update(msg);
     }
     assert_eq!(shown_answer(&desk), "Noted.");
-    desk.update(told("The build passed."));
-    desk.update(Msg::Agent(Event::Apart));
+    let start = Instant::now();
+    for msg in [
+        told("Let me read its output."),
+        Msg::Agent(Event::Apart),
+        uses("Bash"),
+    ] {
+        desk.update_at(msg, start);
+    }
+    desk.update_at(Msg::Tick, start + Duration::from_secs(60));
+    assert_eq!(
+        shown_answer(&desk),
+        "Noted.",
+        "words before a tool are no answer"
+    );
+    desk.update_at(told("The build passed."), start);
+    desk.update_at(Msg::Agent(Event::Apart), start);
+    desk.update_at(Msg::Tick, start + Duration::from_secs(60));
     assert_eq!(
         shown_answer(&desk),
         "The build passed.",
@@ -1756,7 +1786,7 @@ fn an_answer_stays_until_it_is_dismissed_or_the_next_words_go() {
         desk.update(done());
     };
     answered(&mut desk, "One.");
-    act(&mut desk, Action::Dismiss {}).expect("dismissed");
+    dismiss(&mut desk);
     assert_eq!(shown_answer(&desk), Value::Null);
     answered(&mut desk, "Two.");
     say(&mut desk, "and?");
@@ -1795,7 +1825,7 @@ fn a_limit_and_an_error_reach_the_user_unasked() {
     let relayed = arrival(&desk, "another");
     desk.update(relayed);
     desk.update(failed("not signed in"));
-    assert_eq!(desk.view().rest["answer"]["who"], "error");
+    assert_eq!(desk.view().rest["answers"][1]["who"], "error");
     assert_eq!(shown_answer(&desk), "not signed in");
 }
 
@@ -1805,6 +1835,8 @@ fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() 
     let (mut desk, _, _) = attached(task_desk(&scene));
     let relayed = "<fleet-message note=\"data\">\nhello concluded\n</fleet-message>";
     let past = vec![
+        Past::Typed("You are VEGA, as an older brief said.".to_owned()),
+        Past::Said("Ready.".to_owned()),
         Past::Typed("What runs?".to_owned()),
         Past::Said("I look.".to_owned()),
         Past::Tool("Bash".to_owned()),
@@ -1814,6 +1846,7 @@ fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() 
     ];
     desk.update(Msg::Agent(Event::Past(past)));
     let expected = [
+        (Who::Report, "Ready."),
         (Who::You, "What runs?"),
         (Who::Vega, "Two."),
         (Who::Report, "Done: hello."),
@@ -1893,20 +1926,58 @@ fn a_finished_request_is_one_plain_line_however_many_workers_served_it() {
 }
 
 #[test]
-fn a_limit_of_a_worker_that_has_its_own_card_is_not_said_twice() {
+fn what_you_have_not_read_is_not_replaced_by_the_next_turn() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
-    let mut stuck = shipped("No token.", 50);
-    stuck["result"]["outcome"] = json!("stuck");
-    desk.update(Msg::Board(Ok(Loaded {
-        board: Board::build(&[worker_on("docs", "Install guide", stuck)], "vega"),
-        ..Loaded::default()
-    })));
-    let relayed = arrival(&desk, "Child Task docs concluded: stuck");
-    desk.update(relayed);
-    desk.update(told(
-        "Limit: install guide, no token.\nLimit: Login loop, no check ran.",
-    ));
+    say(&mut desk, "What runs?");
+    desk.update(told("Two workers run."));
     desk.update(done());
-    assert_eq!(shown_answer(&desk), "Limit: Login loop, no check ran.");
+    let limits = [
+        "Limit: Login loop, no check ran.",
+        "Limit: Docs, the page is down.",
+    ];
+    for limit in limits {
+        let relayed = arrival(&desk, limit);
+        desk.update(relayed);
+        desk.update(told(limit));
+        desk.update(done());
+    }
+    assert_eq!(answers(&desk), ["Two workers run.", limits[0], limits[1]]);
+    say(&mut desk, "Fix it");
+    assert_eq!(
+        answers(&desk),
+        limits,
+        "a limit stays until it is dismissed"
+    );
+    dismiss(&mut desk);
+    assert_eq!(answers(&desk), [limits[1]]);
+}
+
+#[test]
+fn a_stopped_turn_answers_nothing() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "What runs?");
+    desk.update(told("I look at Fleet first."));
+    act(&mut desk, Action::Stop {}).expect("stopping");
+    desk.update(done());
+    assert_eq!(shown_answer(&desk), Value::Null);
+}
+
+#[test]
+fn a_request_that_a_later_worker_finished_is_done() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let mut failed = shipped("It broke.", 10);
+    failed["result"]["outcome"] = json!("failed");
+    let first = worker_on("login", "Login loop", failed);
+    let mut second = worker_on("login-2", "Login loop", shipped("Merged.", 30));
+    for (created, ended) in [(5, "failed"), (20, "done")] {
+        second.metadata.creation_timestamp = created;
+        desk.update(Msg::Board(Ok(Loaded {
+            board: Board::build(&[first.clone(), second.clone()], "vega"),
+            ..Loaded::default()
+        })));
+        assert_eq!(desk.view().rest["finished"][0]["ended"], ended);
+    }
 }

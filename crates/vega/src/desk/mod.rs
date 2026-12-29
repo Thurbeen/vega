@@ -96,7 +96,7 @@ impl Entry {
 
     fn draw(&mut self) {
         if self.is_words() {
-            self.blocks = markdown::parse(&self.text).blocks;
+            self.blocks = markdown::parse(&self.text.replace('\n', "  \n")).blocks;
         }
     }
 
@@ -122,7 +122,9 @@ pub enum Action {
         text: String,
     },
     Stop {},
-    Dismiss {},
+    Dismiss {
+        answer: u64,
+    },
     Start {},
     Install {},
     SignIn {},
@@ -400,7 +402,7 @@ impl Desk {
 
     pub fn update_at(&mut self, msg: Msg, now: Instant) -> Vec<Effect> {
         self.send_held_when_due(now);
-        self.drop_answer_when_due(now);
+        self.drop_when_due(now);
         match msg {
             Msg::Tick => {
                 self.settle_quiet(now);
@@ -437,7 +439,7 @@ impl Desk {
         let acted = match action {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
-            Action::Dismiss {} => self.dismiss(),
+            Action::Dismiss { answer } => self.dismiss(answer),
             Action::Start {} => self.start_again(),
             Action::Install {} | Action::SignIn {} | Action::Terminal {} => {
                 Err(conflict("VEGA is set up already"))
@@ -547,7 +549,7 @@ impl Desk {
                 "busy": self.busy,
                 "stopping": self.stopping,
                 "asking": self.asking(),
-                "answer": self.answer_view(),
+                "answers": self.answers_view(),
                 "finished": self.finished_view(),
                 "fleetError": self.fleet_error,
                 "workers": self.workers_view(),
@@ -597,7 +599,7 @@ impl Desk {
         said.turn = self.turn();
         let said = Arc::new(said);
         if who == Who::Error {
-            self.show_answer(Arc::clone(&said), Instant::now());
+            self.show(Arc::clone(&said), Instant::now());
         }
         let arriving = self.log.last().is_some_and(|e| e.who == Who::Arriving);
         let at = self.log.len() - usize::from(arriving && !matches!(who, Who::You));

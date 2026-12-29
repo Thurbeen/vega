@@ -101,15 +101,16 @@ What VEGA's agent reads and does stays out of the window:
 | Text | Where |
 | --- | --- |
 | your own words | the strip while VEGA works on them, then Earlier |
-| the last words of a turn you started | the answer above the input, until you dismiss it or write again. `Under way.` leaves by itself |
-| a line `Limit:` of any other turn, and an error | the same place |
+| the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
+| a line `Limit:` of any other turn, and an error | the same place, each until you dismiss it; an error also leaves when you write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
 | the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click |
 | the brief, messages from Fleet, tool calls, and the words between them | never; `/raw` shows them in the agent's own screen |
 
 - A request is finished when each worker with its label has a result for the last
   thing it was asked. Then it is `done`, `nothing to do`, `stuck` or `failed`.
-- `Esc` stops VEGA only while it works on your order.
+- When a worker failed and a later one took the request over, only the later one counts.
+- `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to
   merge, or a worker that ended as stuck or failed. The permissions and questions of
@@ -548,8 +549,8 @@ queue, the window says that it was set aside unread, and the next message
 goes after 10 s.
 
 Fleet always types a brief, and a command such as `/compact`, into the
-terminal. `vega serve` reads its terminal for that: a line typed there is a
-message like any other, and `ctrl+c` ends VEGA.
+terminal. `vega serve` reads its terminal for that: a line typed there
+counts as Fleet's, so its answer goes to Earlier, and `ctrl+c` ends VEGA.
 
 Coming from a release with the terminal screen, take the new
 `crates/vega/harness/vega.toml` first, since the program is now started with

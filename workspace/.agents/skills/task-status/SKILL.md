@@ -165,9 +165,10 @@ in order and stop at the first that fails:
 4. A draft-only deliverable needs no ready or merge gate unless the user asked
    for one. Never infer authorization to publish that the request did not give.
 
-When every check passes, end the turn without text. When one fails, reply with
-`Limit: REQUEST, one sentence`: which check, and what the evidence shows. Only a
-status question of the user gets `Done: NAME, outcome, URL`.
+When every check passes and there is no Finding or Page, end the turn without
+text, or with `Done: NAME, outcome, URL` where VEGA has no window. Else reply
+with `Limit: REQUEST, one sentence`: the Finding, the Page, or the check that
+failed and what the evidence shows.
 
 A Concluded Task keeps its session and workspace until deletion. Delete only
 when the user authorizes cleanup and the conversation no longer needs it:

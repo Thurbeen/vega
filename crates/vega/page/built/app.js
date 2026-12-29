@@ -2247,7 +2247,7 @@ A quick reader answered from the ${kind}: `;
     drawDeck(state, shell2);
     drawEarlier(state, open2.what === "earlier", shell2);
     drawStrip(state);
-    drawAnswer2(state);
+    drawAnswers(state);
     const isNew = !workers.length && !state.finished.length && !state.log.length;
     box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
     drawUnder();
@@ -2258,8 +2258,8 @@ A quick reader answered from the ${kind}: `;
   function stop() {
     void act({ op: "stop" }).then(shell2.tell);
   }
-  function dismiss() {
-    void act({ op: "dismiss" }).then(shell2.tell);
+  function dismiss(answer2) {
+    void act({ op: "dismiss", answer: answer2 }).then(shell2.tell);
   }
   function drawStrip(now2) {
     const { asking, queued, busy, stopping } = now2;
@@ -2267,17 +2267,20 @@ A quick reader answered from the ${kind}: `;
     redraw(part("strip"), [asking, queued, busy, stopping], () => [
       asking && line(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
       ...queued.map(({ text }) => line(text, "comes next")),
-      isAsking2(now2) && busy && button("link", stop, "Stop · Esc")
+      asking && busy && button("link", stop, "Stop · Esc")
     ]);
     part("strip").hidden = !isAsking2(now2);
   }
-  function drawAnswer2({ answer: last }) {
-    redraw(part("answer"), last, () => {
-      if (!last) return [];
-      const words2 = last.blocks?.length ? draw(last.blocks, {}) : [h("p", {}, last.text)];
-      return [h("div", { class: `said ${last.who}` }, ...words2), button("link", dismiss, "Dismiss")];
-    });
-    part("answer").hidden = !last;
+  function drawAnswers({ answers: shown3 }) {
+    redraw(
+      part("answer"),
+      shown3,
+      () => shown3.map(({ id, who, text, blocks: blocks2 }) => {
+        const words2 = blocks2?.length ? draw(blocks2, {}) : [h("p", {}, text)];
+        return h("div", {}, h("div", { class: `said ${who}` }, ...words2), button("link", () => dismiss(id), "Dismiss"));
+      })
+    );
+    part("answer").hidden = !shown3.length;
   }
   function drawUnder() {
     if (!state) return;
@@ -2388,16 +2391,16 @@ A quick reader answered from the ${kind}: `;
       event.preventDefault();
       return box.focus();
     }
-    if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
     if (isDeck && deckByKey(event, shell2)) return;
+    if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
     if (event.key !== "Escape") return;
     if (!part("pop").hidden) closePop();
     else if (stopWriting(shell2)) return;
     else if (closePane()) return;
     else if (open2.what !== "nothing") shell2.close();
     else if (woke) return;
-    else if (state?.busy && isAsking2(state)) stop();
-    else if (state?.answer) dismiss();
+    else if (state?.busy && state.asking) stop();
+    else if (state?.answers.length) dismiss(Math.max(...state.answers.map(({ id }) => id)));
     else box.blur();
   });
   document.addEventListener(

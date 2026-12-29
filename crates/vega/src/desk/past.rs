@@ -8,13 +8,17 @@ const INTERRUPTED: &str = "[Request interrupted by user";
 const NOTHING_SAID: &str = "No response requested.";
 const FLEET_MESSAGE: &str = "<fleet-message ";
 
-pub(super) fn entries(past: Vec<Past>) -> Vec<Entry> {
+pub(super) fn entries(past: Vec<Past>, opens_with_a_brief: bool) -> Vec<Entry> {
+    let mut is_brief = opens_with_a_brief;
     let mut log: Vec<Entry> = Vec::new();
     let mut is_yours = false;
     for one in past {
         let (who, text) = match one {
             Past::Typed(text) => {
-                let (who, text) = typed(&text);
+                let (mut who, text) = typed(&text);
+                if std::mem::take(&mut is_brief) && who == Who::You {
+                    who = Who::Fleet;
+                }
                 if who != Who::Note {
                     keep_the_last_words(&mut log, is_yours);
                     is_yours = who == Who::You;

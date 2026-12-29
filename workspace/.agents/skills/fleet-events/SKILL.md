@@ -55,12 +55,11 @@ it to you.
   carries no outputs and no change URL.
 - A declared Question: answer the Task the event is about, as Ask the user
   says, with `fleet send SUBJECT --answers ID TEXT`.
-- A declared Artifact: show it to the user as task-status's Artifacts and
-  threads says.
-- A declared Page: tell the user at once. Other declarations need nothing.
+- A declared Artifact: task-status's Artifacts and threads says when to show it.
+- A declared Page: a `Limit:` line at once. Other declarations need nothing.
 - A declaration over 4096 bytes arrives as its `kind` only: read it on the
   Task with task-status.
-- A notice saying events expired: report the gap; never guess what it held.
+- A notice saying events expired: a `Limit:` line on the gap; never guess what it held.
 
 Never use the event wait or watch commands: they block the turn. Fleet
 delivers each notice into your inbox.

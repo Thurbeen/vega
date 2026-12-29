@@ -18,7 +18,7 @@ addEventListener("click", () => document.documentElement.requestFullscreen(), { 
 </script>`;
 
 const quiet = {
-  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answer: null, finished: [], fleetError: "",
+  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
@@ -61,7 +61,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
       state.held?.actions.forEach(perform);
       show({ held: { card: act.card, said: act.said, actions: act.actions }, unsent: [] });
     }
-    if (act.op === "dismiss") show({ answer: null });
+    
     if (act.op === "undo") show({ held: null, unsent: [] });
     if (act.op === "decide" || act.op === "answer") show({ requests: state.requests.filter((one) => one.id !== act.id) });
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
@@ -694,13 +694,14 @@ test("an order is a strip while VEGA works, then one answer until it is dismisse
   assert.match(await strip.innerText(), /Fix the login loop\s+VEGA is working on it\s+and the logo\s+comes next\s+Stop · Esc/);
   await page.keyboard.press("Escape");
   await told("stop");
-  show({ busy: false, asking: "", queued: [], answer: word("Two workers are on it.") });
+  show({ busy: false, asking: "", queued: [], answers: [{ id: 4, ...word("Two workers are on it.") }] });
   await settled();
   assert.equal(await strip.isVisible(), false);
   assert.match(await page.locator("#answer").innerText(), /^Two workers are on it\./);
   assert.equal(await card(page).isVisible(), true);
   await page.keyboard.press("Escape");
   await told("dismiss");
+  show({ answers: [] });
   await settled();
   assert.equal(await page.locator("#answer").isVisible(), false);
 });
@@ -749,6 +750,34 @@ test("news leaves an open line of Earlier open", async (t) => {
   assert.equal(await page.getByText("Install guide: done").isVisible(), true);
   assert.equal(await page.getByText("exit code 0").first().isVisible(), false);
   assert.equal(await page.getByText("Hello world printed").isVisible(), true);
+});
+
+test("each unread line has its own Dismiss, and Escape takes the newest", async (t) => {
+  const { page, acts, settled } = await vega(t, { answers: [{ id: 3, ...word("Limit: Login loop, no check ran.", "report") }, { id: 7, ...word("Two.") }] });
+  await page.keyboard.press("Escape");
+  await settled();
+  await page.locator("#answer > div").first().getByRole("button", { name: "Dismiss" }).click();
+  await settled();
+  assert.deepEqual(acts.filter(({ op }) => op === "dismiss").map(({ answer }) => answer), [7, 3]);
+});
+
+test("Escape does not stop a turn of Fleet while an order waits behind it", async (t) => {
+  const { page, acts, settled } = await vega(t, { busy: true, queued: [{ text: "Fix it" }] });
+  assert.match(await page.locator("#strip").innerText(), /Fix it\s+comes next$/);
+  await page.keyboard.press("Escape");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("N answers a card that offers it, and opens Earlier on any other", async (t) => {
+  const { page, told, settled } = await vega(t, { plans: [plan("one", [decision("size", [option("Y"), option("N")])]), three[1]] });
+  await canAnswer(page);
+  await page.keyboard.press("n");
+  assert.equal((await told("hold")).actions[0].key, "N");
+  await settled();
+  assert.equal(await page.locator("#earlier").isVisible(), false);
+  await page.keyboard.press("n");
+  assert.equal(await page.locator("#earlier").isVisible(), true);
 });
 
 test("a letter answers no card behind Earlier", async (t) => {

@@ -166,7 +166,7 @@ function draw(): void {
   drawDeck(state, shell);
   drawEarlier(state, open.what === "earlier", shell);
   drawStrip(state);
-  drawAnswer(state);
+  drawAnswers(state);
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
@@ -180,8 +180,8 @@ function stop(): void {
   void act({ op: "stop" }).then(shell.tell);
 }
 
-function dismiss(): void {
-  void act({ op: "dismiss" }).then(shell.tell);
+function dismiss(answer: number): void {
+  void act({ op: "dismiss", answer }).then(shell.tell);
 }
 
 function drawStrip(now: State): void {
@@ -190,18 +190,19 @@ function drawStrip(now: State): void {
   redraw(part("strip"), [asking, queued, busy, stopping], () => [
     asking && line(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
     ...queued.map(({ text }) => line(text, "comes next")),
-    isAsking(now) && busy && button("link", stop, "Stop · Esc"),
+    asking && busy && button("link", stop, "Stop · Esc"),
   ]);
   part("strip").hidden = !isAsking(now);
 }
 
-function drawAnswer({ answer: last }: State): void {
-  redraw(part("answer"), last, () => {
-    if (!last) return [];
-    const words = last.blocks?.length ? drawBlocks(last.blocks, {}) : [h("p", {}, last.text)];
-    return [h("div", { class: `said ${last.who}` }, ...words), button("link", dismiss, "Dismiss")];
-  });
-  part("answer").hidden = !last;
+function drawAnswers({ answers: shown }: State): void {
+  redraw(part("answer"), shown, () =>
+    shown.map(({ id, who, text, blocks }) => {
+      const words = blocks?.length ? drawBlocks(blocks, {}) : [h("p", {}, text)];
+      return h("div", {}, h("div", { class: `said ${who}` }, ...words), button("link", () => dismiss(id), "Dismiss"));
+    }),
+  );
+  part("answer").hidden = !shown.length;
 }
 
 function drawUnder(): void {
@@ -330,16 +331,16 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     return box.focus();
   }
-  if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
   if (isDeck && deckByKey(event, shell)) return;
+  if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
   else if (stopWriting(shell)) return;
   else if (closePane()) return;
   else if (open.what !== "nothing") shell.close();
   else if (woke) return;
-  else if (state?.busy && isAsking(state)) stop();
-  else if (state?.answer) dismiss();
+  else if (state?.busy && state.asking) stop();
+  else if (state?.answers.length) dismiss(Math.max(...state.answers.map(({ id }) => id)));
   else box.blur();
 });
 document.addEventListener(

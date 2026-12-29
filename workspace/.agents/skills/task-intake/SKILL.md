@@ -183,7 +183,7 @@ Tasks should share a harness or environment values.
 3. When its prerequisites are met, the work is authorized and it is not held,
    set only `spec.dispatch` to `true` in that file and run
    `fleet apply -f dispatch/NAME.json`.
-4. Reply at once with `Under way.` only. Never wait for the spawn, poll
+4. Reply at once with `Under way.` Never wait for the spawn, poll
    `fleet list` or read the result in the same turn: the running `fleet up`
    reconciles it and Fleet delivers the worker's messages into your session.
 

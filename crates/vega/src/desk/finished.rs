@@ -5,8 +5,19 @@ use serde_json::{Value, json};
 use super::Desk;
 use crate::fleet::Task;
 
+fn was_replaced(task: &Task, tasks: &[&Task]) -> bool {
+    let ended = task.status.concluded_at();
+    let went_wrong = matches!(task.outcome(), Some("stuck" | "failed"));
+    went_wrong
+        && ended > 0
+        && tasks
+            .iter()
+            .any(|other| other.metadata.creation_timestamp > ended)
+}
+
 fn ended_as(tasks: &[&Task]) -> &'static str {
-    let outcomes: Vec<&str> = tasks.iter().filter_map(|task| task.outcome()).collect();
+    let counts = tasks.iter().filter(|task| !was_replaced(task, tasks));
+    let outcomes: Vec<&str> = counts.filter_map(|task| task.outcome()).collect();
     let words = [
         ("failed", "failed"),
         ("stuck", "stuck"),
@@ -35,12 +46,6 @@ fn ended_at(tasks: &[&Task]) -> u64 {
 }
 
 impl Desk {
-    pub(super) fn requests_that_went_wrong(&self) -> Vec<String> {
-        let went_wrong = |task: &&Task| matches!(task.outcome(), Some("stuck" | "failed"));
-        let wrong = self.board.workers.iter().filter(went_wrong);
-        wrong.map(|task| task.request()).collect()
-    }
-
     pub(super) fn finished_view(&self) -> Vec<Value> {
         let mut requests: BTreeMap<String, Vec<&Task>> = BTreeMap::new();
         for task in &self.board.workers {
