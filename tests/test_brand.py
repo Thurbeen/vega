@@ -12,6 +12,7 @@ STILL_ONLY = ('mark-mono.svg', 'icon.svg')
 DRAWINGS = (*PAIRS, *PAIRS.values(), *STILL_ONLY)
 SHOWN_ONLY_IN_MOTION = {'lit', 'turn', 'pulse'}
 SVG = '{http://www.w3.org/2000/svg}'
+PNG_RGBA = 6
 RULES = 'https://github.com/Thurbeen/thurbeen.github.io/blob/main/brand/README.md'
 
 
@@ -91,6 +92,19 @@ class Brand(unittest.TestCase):
 
     def test_the_window_shows_the_icon_of_the_set(self):
         self.assertEqual((ROOT / 'window' / 'icons' / 'icon.png').read_bytes(), (BRAND / 'icon.png').read_bytes())
+
+    def test_the_icon_is_a_square_of_256_with_transparency_as_the_window_build_needs(self):
+        header = (BRAND / 'icon.png').read_bytes()[:26]
+        self.assertEqual(header[:8], b'\x89PNG\r\n\x1a\n')
+        width, height = (int.from_bytes(header[at:at + 4], 'big') for at in (16, 20))
+        bit_depth, colour_type = header[24], header[25]
+        self.assertEqual((width, height, bit_depth, colour_type), (256, 256, 8, PNG_RGBA))
+
+    def test_ci_runs_this_test_when_what_it_reads_changes(self):
+        workflow = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+        gate = workflow[workflow.index('            gate:\n'):workflow.index('            docs:\n')]
+        for watched in ('brand/**', 'README.md', 'window/icons/**', 'tests/**'):
+            self.assertIn(f"- '{watched}'", gate)
 
     def test_the_folder_says_where_the_rules_are(self):
         self.assertIn(RULES, (BRAND / 'README.md').read_text(encoding='utf-8'))
