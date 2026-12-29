@@ -756,9 +756,9 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
   var steps = /* @__PURE__ */ new Map();
   var given2 = /* @__PURE__ */ new Map();
   var plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
-  function headline(text) {
+  function headline(text, long = LONG_LINE) {
     const [first = "", ...more] = text.trim().split("\n");
-    const end = first.length > LONG_LINE ? first.search(/[.?!]\s/) + 1 : 0;
+    const end = first.length > long ? first.search(/[.?!]\s/) + 1 : 0;
     const question2 = end > 0 ? first.slice(0, end) : first;
     return [question2, [first.slice(question2.length), ...more].join("\n").trim()];
   }
@@ -958,7 +958,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     const about = `${ended.task} ended as ${ended.outcome}.`;
     const aside = { op: "aside", ended: ended.key };
     const tellVega = (said, text) => table.take(ended.key, ended.request, said, [{ op: "say", text: `${about} ${text}` }, aside]);
-    const [question2, context] = headline(ended.summary || "It gave no reason.");
+    const [question2, context] = headline(ended.summary || "It gave no reason.", 0);
     return {
       ...plain,
       ...ofWorker(ended),
@@ -1113,7 +1113,7 @@ A quick reader answered from the ${kind}: ${exchange.answer}`;
     return press2;
   }
   function drawGo(go, isClosed) {
-    const press2 = button("choice advised go", go.act, h("kbd", {}, "⏎"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
+    const press2 = button("choice advised go", go.act, h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
     press2.disabled = isClosed;
     return press2;
   }

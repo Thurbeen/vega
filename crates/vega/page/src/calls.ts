@@ -64,9 +64,9 @@ const given = new Map<string, Given[]>();
 
 const plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
 
-function headline(text: string): [string, string] {
+function headline(text: string, long = LONG_LINE): [string, string] {
   const [first = "", ...more] = text.trim().split("\n");
-  const end = first.length > LONG_LINE ? first.search(/[.?!]\s/) + 1 : 0;
+  const end = first.length > long ? first.search(/[.?!]\s/) + 1 : 0;
   const question = end > 0 ? first.slice(0, end) : first;
   return [question, [first.slice(question.length), ...more].join("\n").trim()];
 }
@@ -285,7 +285,7 @@ function stuck(state: State, ended: Ended, table: Table): Call {
   const about = `${ended.task} ended as ${ended.outcome}.`;
   const aside: Action = { op: "aside", ended: ended.key };
   const tellVega = (said: string, text: string) => table.take(ended.key, ended.request, said, [{ op: "say", text: `${about} ${text}` }, aside]);
-  const [question, context] = headline(ended.summary || "It gave no reason.");
+  const [question, context] = headline(ended.summary || "It gave no reason.", 0);
   return {
     ...plain,
     ...ofWorker(ended),

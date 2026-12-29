@@ -119,7 +119,7 @@ function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
 }
 
 function drawGo(go: Go, isClosed: boolean): HTMLElement {
-  const press = button("choice advised go", go.act, h("kbd", {}, "⏎"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
+  const press = button("choice advised go", go.act, h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
   press.disabled = isClosed;
   return press;
 }

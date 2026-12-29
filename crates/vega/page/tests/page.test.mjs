@@ -279,8 +279,10 @@ test("the kind of a card is read from what the worker declared", async (t) => {
 });
 
 test("a stuck worker is a card, and words about it go to VEGA", async (t) => {
-  const { page, told } = await vega(t, { ended: [stuck("docs")] });
-  assert.match(await card(page).innerText(), /Request docs is stuck\s+docs needs a token\./);
+  const { page, told } = await vega(t, { ended: [stuck("docs", { summary: "docs needs a token. Nothing changed after that." })] });
+  assert.match(await page.locator(".who").innerText(), /Request docs is stuck/);
+  assert.equal(await asks(page), "docs needs a token.");
+  assert.equal(await page.locator(".call p").innerText(), "Nothing changed after that.");
   await typeOwn(page, "Leave out the private pages");
   assert.deepEqual((await told("hold")).actions, [
     { op: "say", text: "docs ended as stuck. Leave out the private pages" },
@@ -424,6 +426,17 @@ test("the conversation is one click away, says when VEGA wrote, and closes with 
   assert.equal(await page.locator("#deck").isVisible(), true);
   assert.equal(await link.innerText(), "Conversation");
 });
+
+for (const [width, height] of [[1180, 720], [400, 700]]) {
+  test(`the card is whole in the middle and the message box is at the bottom, ${width} wide`, async (t) => {
+    const { page } = await vega(t, { plans: three });
+    await page.setViewportSize({ width, height });
+    assert.equal(await page.locator(".call.tall").count(), 0);
+    const [deck, own, box] = await Promise.all(["#deck", "#calls", "#box"].map((name) => page.locator(name).boundingBox()));
+    assert.ok(box.y + box.height > height - 40, `the box ends at ${box.y + box.height}`);
+    assert.ok(Math.abs(own.y + own.height / 2 - (deck.y + deck.height / 2)) < 60);
+  });
+}
 
 test("a card taller than a small window scrolls, and the message box stays", async (t) => {
   const options = Array.from({ length: 12 }, (_, n) => ({ ...option(String(n)), then: "a sentence of what follows from it" }));
