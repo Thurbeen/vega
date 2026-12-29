@@ -173,7 +173,7 @@ export interface State {
   workers: Worker[];
   ended: Ended[];
   held: Taken | null;
-  unsent: (Taken & { why: string }) | null;
+  unsent: (Taken & { why: string })[];
   commands: { name: string; about: string }[];
   requests: (Permission | AgentQuestion)[];
   queued: { text: string }[];
