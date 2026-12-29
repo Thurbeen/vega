@@ -64,7 +64,7 @@ impl Desk {
         }
     }
 
-    fn review(&mut self, (plan, version): Asked<'_>) -> Result<&mut Review, Refusal> {
+    pub(super) fn review(&mut self, (plan, version): Asked<'_>) -> Result<&mut Review, Refusal> {
         let review = self.reviews.get_mut(plan).ok_or_else(|| Refusal {
             status: 404,
             why: "this question is no longer open".to_owned(),
@@ -88,39 +88,45 @@ impl Desk {
 
     pub(super) fn send(
         &mut self,
-        plan: String,
+        plan: &str,
         version: &str,
         shown: &BTreeMap<String, String>,
         done: Done,
     ) {
+        let sending = self.sending(plan, version, shown, done.clone());
+        self.out
+            .push(sending.unwrap_or_else(|why| Effect::Reply(done, Err(why))));
+    }
+
+    pub(super) fn sending(
+        &mut self,
+        plan: &str,
+        version: &str,
+        shown: &BTreeMap<String, String>,
+        done: Done,
+    ) -> Result<Effect, Refusal> {
         if self.raw {
-            return self.out.push(Effect::Reply(done, Err(conflict(OPEN))));
+            return Err(conflict(OPEN));
         }
-        let ready = self.review((&plan, version)).and_then(|review| {
-            let outgoing = review.send(shown)?;
-            Ok((review.state().task.clone(), outgoing))
-        });
-        self.out.push(match ready {
-            Ok((task, outgoing)) => Effect::Send {
-                plan,
-                task,
-                outgoing,
-                done,
-            },
-            Err(why) => Effect::Reply(done, Err(why)),
-        });
+        let review = self.review((plan, version))?;
+        let outgoing = review.send(shown)?;
+        Ok(Effect::Send {
+            plan: plan.to_owned(),
+            task: review.state().task.clone(),
+            outgoing,
+            done,
+        })
     }
 
     pub(super) fn on_sent(&mut self, plan: &str, error: Option<String>, done: Done) {
+        let error = error.map(|why| format!("Fleet did not take the answers: {}", clean(&why)));
+        self.deck.plan_was_sent(plan, error.as_deref());
         let answer = match error {
             Some(why) => {
                 if let Some(review) = self.reviews.get_mut(plan) {
                     review.not_sent();
                 }
-                Err(conflict(format!(
-                    "Fleet did not take the answers: {}",
-                    clean(&why)
-                )))
+                Err(conflict(why))
             }
             None => {
                 if let Some(review) = self.reviews.remove(plan) {
@@ -142,6 +148,7 @@ impl Desk {
             Some(
                 json!({"key": key, "version": state.version, "intro": state.intro, "holds": self.held_up_by(&state.task),
                 "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
+                "request": self.request_of(&state.task), "change": self.change_of(&state.task),
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
                 "items": state.items, "picks": review.picks(), "own": review.own_words(),
                 "sending": review.sending(), "changing": state.changing}),
@@ -156,10 +163,20 @@ impl Desk {
         self.board.holds.get(task).copied().unwrap_or(1)
     }
 
+    fn worker(&self, task: &str) -> Option<&Task> {
+        self.board.workers.iter().find(|one| one.name() == task)
+    }
+
     fn repository_of(&self, task: &str) -> String {
-        let named = |worker: &&Task| worker.name() == task;
-        let worker = self.board.workers.iter().find(named);
-        worker.map(Task::repository).unwrap_or_default()
+        self.worker(task).map(Task::repository).unwrap_or_default()
+    }
+
+    fn request_of(&self, task: &str) -> String {
+        self.worker(task).map(Task::request).unwrap_or_default()
+    }
+
+    fn change_of(&self, task: &str) -> String {
+        self.worker(task).map(Task::change).unwrap_or_default()
     }
 
     pub(super) fn workers_view(&self) -> Vec<Value> {
@@ -183,6 +200,7 @@ impl Desk {
             let key = ended_key(task);
             (badly && !self.aside.contains(&key)).then(|| {
                 json!({"key": key, "task": task.name(), "repository": task.repository(),
+                    "request": task.request(), "change": task.change(),
                     "outcome": result.outcome, "summary": result.summary,
                     "holds": self.held_up_by(task.name())})
             })

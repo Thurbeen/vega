@@ -39,7 +39,7 @@ impl Desk {
             Some("the conversation is still being opened: try again in a moment")
         } else if self.busy {
             Some("VEGA is at work: stop the turn first, or wait for its end")
-        } else if self.reviews.values().any(|review| review.sending()) {
+        } else if self.deck.is_holding() || self.reviews.values().any(|review| review.sending()) {
             Some("answers are on their way to Fleet: try again in a moment")
         } else if !self.talked() {
             Some("say something first: there is no conversation to open yet")

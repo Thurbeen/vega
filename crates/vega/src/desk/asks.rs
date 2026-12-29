@@ -114,7 +114,7 @@ impl Desk {
         }
     }
 
-    fn request(&self, id: &str) -> Result<What, Refusal> {
+    pub(super) fn request(&self, id: &str) -> Result<What, Refusal> {
         let asked = self.asked.iter().find(|asked| asked.id == id);
         asked
             .map(|asked| asked.what.clone())

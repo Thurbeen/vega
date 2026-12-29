@@ -294,6 +294,7 @@ impl Watch {
 }
 
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
+const REQUEST_LABEL: &str = "vega.fleet.dev/request";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const WAKE_WAIT: Duration = Duration::from_secs(60);
 const RESTART_WAIT: Duration = Duration::from_secs(90);
@@ -356,6 +357,22 @@ impl Task {
         clean(name.strip_suffix(".git").unwrap_or(name))
     }
 
+    pub fn request(&self) -> String {
+        let named = self.metadata.labels.get(REQUEST_LABEL);
+        let request = named.map(|request| clean(request)).unwrap_or_default();
+        if request.trim().is_empty() {
+            self.name().to_owned()
+        } else {
+            request
+        }
+    }
+
+    pub fn change(&self) -> String {
+        let declared = self.status.declared.iter().rev();
+        let mut changes = declared.filter(|d| d.kind == "ChangeRequest" && is_link(&d.url));
+        changes.next().map(|d| d.url.clone()).unwrap_or_default()
+    }
+
     pub fn merges(&self) -> &'static str {
         let mut named = self.spec.brief.lines().filter_map(|line| {
             let line = line.trim().trim_start_matches(['-', '*', ' ', '`']);
@@ -408,6 +425,11 @@ impl Task {
             result.summary = clean(&result.summary);
         }
     }
+}
+
+pub fn is_link(url: &str) -> bool {
+    let web = ["https://", "http://"].iter().any(|s| url.starts_with(s));
+    web && clean(url) == url && !url.contains(char::is_whitespace)
 }
 
 fn held_up(tasks: &[Task], name: &str) -> usize {
