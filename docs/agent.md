@@ -363,6 +363,34 @@ pages/<task>.<uid>/<artifact>/r<revision>/
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
 
+### Claude Code's plan mode
+
+`vega plan-mode on claude` makes one file, `harnesses/claude-plans.toml` beside
+Fleet's config: a copy of the harness it names, one of yours too, with two hooks.
+`vega plan-mode off claude` removes that file and names the Tasks that still ask
+for the harness, which Fleet then cannot start. Your Claude settings are neither
+read nor written, and only workers with that harness have the hooks.
+
+```text
+worker calls ExitPlanMode ──▶ held: plan and Question declared ──▶ one card
+        ▲                                                            │
+        │ words: change the plan, or show it again                   │
+        ├────────────────────────────────────────────────────────────┤
+        ▼                                                            │
+ the approved plan goes on, in the worker's own permission mode ◀── Approve
+```
+
+Only the answer to that plan's own Question approves it, and only the text it
+was given for goes on. A changed plan is the next revision with a Question of
+its own, which takes the place of the earlier one on the card; Fleet itself
+keeps both. When Fleet does not take the plan, or `vega` is no longer where it
+was, the plan stays held and the worker says why.
+
+The plans are kept in `.vega-plans/` in the worker's folder, which git ignores.
+The harness runs `vega` by its path, so it is for workers on this machine. After
+a change of your harness or an update of VEGA, run `vega plan-mode on` again: the
+file is a copy, of your harness or of the `claude` that this VEGA knows.
+
 ### Libraries come with the page
 
 A page that loads three.js, a font or a stylesheet from a CDN shows without it,
@@ -594,6 +622,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega start` | opens VEGA: wakes it, or serves the [first screen](#the-window) until it is set up |
 | `vega serve` | runs VEGA |
 | `vega set plans.with VALUE` | says what makes the plans of your workers: `thurstack`, `plan-mode`, `skill:NAME`, `files:GLOB` such as `files:specs/*.md`, or `none`; `default` goes back. `--repository OWNER/NAME` sets it for one repository. It is kept as a label on VEGA's Task. Except with `thurstack`, a worker that plans waits for your answer |
+| `vega plan-mode on HARNESS` | adds the harness `HARNESS-plans`: Claude Code whose plan mode hands its plan to VEGA; `off` removes it. See [Claude Code's plan mode](#claude-codes-plan-mode) |
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
