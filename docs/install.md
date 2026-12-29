@@ -52,7 +52,7 @@ Name another with `--plans`, at any run:
 | `thurstack` | [thurstack](https://github.com/Thurbeen/thurstack)'s playbooks |
 | `skill:NAME` | a skill or command of your agent |
 | `files:GLOB` | the worker, as a file like the ones in your repository, such as `files:specs/*.md` |
-| `plan-mode` | the worker, as in its plan mode |
+| `plan-mode` | [Claude Code's plan mode](agent.md#claude-codes-plan-mode), or a worker that plans as in it |
 | `none` | the worker, as it usually does |
 
 Whatever makes it, a plain Markdown plan is one card in VEGA's window. Except

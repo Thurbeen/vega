@@ -13,6 +13,7 @@ pub mod pack;
 pub mod pages;
 pub mod paths;
 pub mod plan;
+pub mod plan_mode;
 pub mod plans_with;
 pub mod reader;
 pub mod setup;

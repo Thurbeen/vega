@@ -83,6 +83,10 @@ pub struct Decl {
 }
 
 impl Decl {
+    pub fn question(&self) -> String {
+        format!("{}-r{}", self.id, self.revision)
+    }
+
     pub fn is_plan_for(&self, question: &str) -> bool {
         let is_plan = ["", "plan", "design"].contains(&self.label.as_str());
         is_plan
@@ -162,6 +166,13 @@ pub struct Generation {
     pub generation: u64,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Letter {
+    pub key: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Status {
@@ -171,6 +182,7 @@ pub struct Status {
     pub conversation: Option<String>,
     pub declared: Vec<Decl>,
     pub answered: BTreeMap<String, Value>,
+    pub inbox: Vec<Letter>,
     pub threads: BTreeMap<String, Thread>,
     pub brief: Generation,
     pub result: Option<Outcome>,
@@ -361,7 +373,29 @@ impl Task {
             .declared
             .iter()
             .filter(|d| d.kind == "Question" && !self.status.answered.contains_key(&d.id))
+            .filter(|d| !self.gave_way(&d.id))
             .collect()
+    }
+
+    fn gave_way(&self, question: &str) -> bool {
+        let latest = self.artifacts();
+        let is_listed = |plan: &Decl| plan.questions.iter().any(|listed| listed == question);
+        !latest.iter().any(|plan| is_listed(plan))
+            && latest.iter().any(|plan| {
+                let next = plan.question();
+                let revision = question.strip_prefix(&format!("{}-r", plan.id));
+                revision.is_some_and(|revision| revision.parse::<u64>().is_ok())
+                    && plan.questions.contains(&next)
+                    && self.declares("Question", &next)
+                    && self.status.declared.iter().any(|earlier| {
+                        earlier.kind == "Artifact" && earlier.id == plan.id && is_listed(earlier)
+                    })
+            })
+    }
+
+    pub fn declares(&self, kind: &str, id: &str) -> bool {
+        let mut declared = self.status.declared.iter();
+        declared.any(|fact| fact.kind == kind && fact.id == id)
     }
 
     pub fn artifact(&self, question: &str) -> Option<&Decl> {
@@ -783,6 +817,16 @@ impl Client {
     pub fn wake(&self, task: &str) -> Result<()> {
         self.run_for(WAKE_WAIT, &["attach", task, "--wake", "--json"])
             .map(drop)
+    }
+
+    pub fn harnesses(&self) -> Result<Vec<String>> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Version {
+            harnesses: Vec<String>,
+        }
+        let raw = self.run(&["version", "--json"])?;
+        Self::parse::<Version>("version", &raw).map(|version| version.harnesses)
     }
 
     pub fn manager_held(&self) -> bool {
