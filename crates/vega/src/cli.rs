@@ -11,12 +11,11 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, first, inbox, pack, paths, plans_with, version, web};
+use crate::{demo, first, inbox, pack, paths, plan_mode, plans_with, version, web};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str =
-    "Commands: start, serve, setup, set, where, page pack, pages prune, post, seed, version";
+const USAGE: &str = "Commands: start, serve, setup, set, plan-mode, where, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -121,6 +120,7 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
             &asked.words[1..],
             asked.repository.as_deref(),
         ),
+        Some("plan-mode") => plan_in_plan_mode(&asked.words[1..]),
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),
@@ -142,6 +142,20 @@ pub fn failure(args: &[String]) -> u8 {
     match parse(args) {
         Ok(asked) if asked.words.len() == 3 && asked.words[0] == "post" => 1,
         _ => 2,
+    }
+}
+
+fn plan_in_plan_mode(words: &[String]) -> Result<String, String> {
+    match words {
+        [hook] if ["hold", "heard"].contains(&hook.as_str()) => match in_task() {
+            None => Ok(String::new()),
+            Some(task) if hook == "hold" => plan_mode::hold(&client()?, &task),
+            Some(task) => plan_mode::heard(client()?, task),
+        },
+        [way, harness] if ["on", "off"].contains(&way.as_str()) => {
+            plan_mode::turn(&client()?, way, harness)
+        }
+        _ => Err("plan-mode takes `on HARNESS` or `off HARNESS`".to_owned()),
     }
 }
 
