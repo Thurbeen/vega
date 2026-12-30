@@ -248,6 +248,12 @@ export interface State {
   threads: Thread[];
   paneWidth: number | null;
   opened: string | null;
+  look: Look;
+}
+
+export interface Look {
+  calm: boolean;
+  theme: "system" | "dark" | "light";
 }
 
 export type Change = State & { from: number };

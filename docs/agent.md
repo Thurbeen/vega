@@ -110,6 +110,10 @@ nothing waits, the sign of VEGA is drawn once; any key or click ends that. VEGA
 keeps the day in `opened-on` in its home. None of this moves when the system asks
 for reduced motion.
 
+The window stands in a night sky, or in a dawn when it is light. `Ctrl K`, then
+"Calm", turns the sky and every motion off; the same list chooses dark or light by
+hand. VEGA keeps both in `look` in its home.
+
 What VEGA's agent reads and does stays out of the window:
 
 | Text | Where |

@@ -5,6 +5,21 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Look {
+    pub calm: bool,
+    pub theme: Theme,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(from = "Kept")]
 pub struct Waiting {
@@ -185,6 +200,19 @@ impl Home {
 
     pub fn keep_opened_on(&self, day: &str) -> io::Result<()> {
         write_private(&self.opened(), format!("{day}\n").as_bytes())
+    }
+
+    fn look_file(&self) -> PathBuf {
+        self.dir.join("look")
+    }
+
+    pub fn look(&self) -> Look {
+        let kept = fs::read(self.look_file()).unwrap_or_default();
+        serde_json::from_slice(&kept).unwrap_or_default()
+    }
+
+    pub fn keep_look(&self, look: Look) -> io::Result<()> {
+        write_private(&self.look_file(), &serde_json::to_vec(&look)?)
     }
 
     pub fn pages(&self) -> PathBuf {

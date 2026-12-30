@@ -897,6 +897,36 @@ fn the_day_of_the_last_opening_outlives_vega() {
 }
 
 #[test]
+fn the_look_outlives_vega_and_a_broken_one_is_the_first_look() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let first = json!({"calm": false, "theme": "system"});
+    assert_eq!(vega.state()["look"], first);
+    let chosen = json!({"calm": true, "theme": "dark"});
+    vega.does(json!({"op": "look", "calm": true, "theme": "dark"}));
+    vega.until("the look", |state| state["look"] == chosen);
+    let kept = vega.home.join("look");
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
+    drop(vega);
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["look"], chosen);
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the second");
+    drop(vega);
+    fs::write(&kept, "purple").expect("a broken look");
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["look"], first);
+    fs::remove_file(&kept).expect("the broken look");
+    fs::create_dir(&kept).expect("a place where no look can be kept");
+    let (status, _) = vega.act(json!({"op": "look", "calm": true, "theme": "dark"}));
+    assert_eq!(status, 409);
+    assert_eq!(
+        vega.state()["look"],
+        first,
+        "a look that is not kept is not worn"
+    );
+}
+
+#[test]
 fn an_artifact_cannot_make_its_reader_act() {
     let scene = scene();
     asks_about_its_plan(&scene);

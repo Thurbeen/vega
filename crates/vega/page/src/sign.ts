@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { isStill } from "./motion.ts";
 import { act } from "./server.ts";
 import type { State } from "./types.ts";
 
@@ -42,7 +43,7 @@ export function open(state: State, isEmpty: boolean): void {
   const day = new Date().toLocaleDateString("sv");
   if (state.opened === day) return;
   void act({ op: "opened", day });
-  if (isInUse || !isEmpty || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (isInUse || !isEmpty || isStill()) return;
   document.body.classList.add("opening");
   window.setTimeout(endOpening, WHOLE_OPENING);
 }

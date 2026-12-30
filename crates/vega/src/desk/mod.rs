@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::core::{self, Agent, Programs};
 use crate::fleet::{Board, Client, Role};
 use crate::follow::{Loaded, Shown};
-use crate::home::{Home, Waiting};
+use crate::home::{Home, Look, Theme, Waiting};
 use crate::markdown::{self, Block};
 use crate::pages::Copy;
 use crate::plan::{Outgoing, Review};
@@ -186,6 +186,10 @@ pub enum Action {
     },
     Opened {
         day: String,
+    },
+    Look {
+        calm: bool,
+        theme: Theme,
     },
     Ask {
         task: String,
@@ -356,6 +360,7 @@ pub struct Desk {
     comments_on_their_way: BTreeSet<String>,
     pane_width: Option<u16>,
     opened_on: Option<String>,
+    look: Look,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
     handed: BTreeSet<String>,
@@ -401,6 +406,7 @@ impl Desk {
             session: cfg.resume.clone(),
             pane_width: cfg.home.pane_width(),
             opened_on: cfg.home.opened_on(),
+            look: cfg.home.look(),
             cfg,
             board: Board::default(),
             artifacts: Vec::new(),
@@ -565,6 +571,14 @@ impl Desk {
                 self.cfg.home.keep_pane_width(width).map_err(conflict)
             }
             Action::Opened { day } => self.open_on(day),
+            Action::Look { calm, theme } => {
+                let look = Look { calm, theme };
+                let kept = self.cfg.home.keep_look(look).map_err(conflict);
+                if kept.is_ok() {
+                    self.look = look;
+                }
+                kept
+            }
             Action::Leave { task, artifact } => {
                 self.leave(&task, &artifact);
                 Ok(())
@@ -649,6 +663,7 @@ impl Desk {
                 "threads": self.threads_view(),
                 "paneWidth": self.pane_width,
                 "opened": self.opened_on,
+                "look": self.look,
             }),
             plans: self.plans_whole(),
             documents: self.documents(),
