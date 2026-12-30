@@ -1,13 +1,23 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
 import { count, drafts } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
-import { callOff, flyToWorkers, growFromWorkers, play } from "./motion.ts";
+import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
+import type { Deed } from "./sheet.ts";
 import { endOpening, sign } from "./sign.ts";
 import type { State } from "./types.ts";
 
 const SWIPE = 50;
+const SLACK = 4;
 const TIME_TO_SEE = 400;
+
+interface Pull {
+  card: HTMLElement;
+  pointer: number;
+  x: number;
+  y: number;
+  isMoving: boolean;
+}
 
 type Shell = Omit<Table, "take" | "write">;
 
@@ -81,7 +91,7 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
   if (why) {
     leaving.delete(card);
     callOff(card);
-    returning ??= card;
+    if (known?.held?.card !== returning) returning = card;
     giveBack(card);
   } else if (leaving.has(card)) {
     leaving.set(card, "taken");
@@ -112,24 +122,30 @@ function sendOff(card: string): void {
 function step(by: number, shell: Shell): void {
   if (shown.length < 2) return;
   top = shown[(at + by + shown.length) % shown.length]?.key ?? null;
-  writing = null;
+  leaveWords();
   shell.redraw();
 }
 
 function later(shell: Shell): void {
   const call = shown[at];
   if (!call || shown.length < 2) return;
-  if (at === shown.length - 1) at = 0;
   order = [...order.filter((key) => key !== call.key), call.key];
-  top = null;
-  writing = null;
+  top = shown[(at + 1) % shown.length]?.key ?? null;
+  leaveWords();
   shell.redraw();
+}
+
+function leaveWords(): void {
+  writing = null;
+  part("calls").querySelector<HTMLInputElement>("input.own")?.blur();
 }
 
 function write(card: string, shell: Shell): void {
   writing = card;
   shell.redraw();
-  part("calls").querySelector<HTMLInputElement>("input.own")?.focus();
+  const field = part("calls").querySelector<HTMLInputElement>("input.own");
+  if (field && !field.disabled && shown[at]?.key === card) field.focus();
+  else hearNoKeys();
 }
 
 function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
@@ -202,7 +218,7 @@ function drawCall(call: Call, isAlone: boolean, shell: Shell): HTMLElement {
     h(
       "div",
       { class: "foot" },
-      call.own && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
+      call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
       ...call.links.map(drawLink),
       h("span", { class: "space" }),
       !isAlone && button("link", () => later(shell), "Later · S"),
@@ -308,7 +324,7 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
     j: () => step(1, shell),
     k: () => step(-1, shell),
     s: () => later(shell),
-    o: () => call.own && write(call.key, shell),
+    o: () => call.own && !call.isClosed && write(call.key, shell),
   };
   const move = moves[key];
   const isPressed = target instanceof Element && !!target.closest("button, a, summary");
@@ -320,19 +336,62 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   return true;
 }
 
-export function followSwipes(shell: Shell): void {
+function isOnScrollbar(card: HTMLElement, { target, offsetX }: PointerEvent): boolean {
+  return target === card && (offsetX < 0 || offsetX >= card.clientWidth);
+}
+
+function held(event: PointerEvent): Pull | null {
+  const { target, pointerType, pointerId: pointer, clientX: x, clientY: y } = event;
+  if (!(target instanceof Element) || isField(target) || event.button > 0 || shown.length < 2) return null;
+  const card = target.closest<HTMLElement>(".call");
+  const isTaken = pointerType !== "touch" && target.closest("button, a, .code");
+  return card && !isTaken && !isOnScrollbar(card, event) ? { card, pointer, x, y, isMoving: false } : null;
+}
+
+export function followPulls(shell: Shell): void {
   const place = part("calls");
-  let from: { x: number; y: number } | null = null;
-  place.addEventListener("pointerdown", (event) => {
-    from = event.pointerType === "mouse" || isField(event.target) ? null : { x: event.clientX, y: event.clientY };
-  });
-  place.addEventListener("pointercancel", () => (from = null));
-  place.addEventListener("pointerup", (event) => {
-    if (!from) return;
-    const [x, y] = [event.clientX - from.x, event.clientY - from.y];
+  let from: Pull | null = null;
+  const letGo = () => {
+    if (from) fallBack(from.card);
     from = null;
-    if (Math.abs(x) > SWIPE && Math.abs(x) > Math.abs(y)) step(x < 0 ? 1 : -1, shell);
-    else if (y < -SWIPE) later(shell);
+  };
+  const isHeldBy = ({ pointerId }: PointerEvent) => from?.pointer === pointerId;
+  place.addEventListener("pointerdown", (event) => {
+    if (from && !isHeldBy(event)) return;
+    letGo();
+    from = held(event);
+    if (from) place.setPointerCapture(event.pointerId);
+  });
+  place.addEventListener("pointermove", (event) => {
+    if (!from || !isHeldBy(event)) return;
+    if (!event.buttons || !from.card.isConnected) return letGo();
+    const [x, y] = [event.clientX - from.x, event.clientY - from.y];
+    if (!from.isMoving && Math.hypot(x, y) < SLACK) return;
+    from.isMoving = true;
+    pull(from.card, x, y);
+  });
+  place.addEventListener("lostpointercapture", (event) => isHeldBy(event) && letGo());
+  place.addEventListener("pointerup", (event) => {
+    if (!from || !isHeldBy(event)) return;
+    const { card, isMoving } = from;
+    const [x, y] = [event.clientX - from.x, event.clientY - from.y];
+    const isSideways = Math.abs(x) > SWIPE && Math.abs(x) > Math.abs(y);
+    if (!isMoving || !card.isConnected || (!isSideways && y >= -SWIPE)) return letGo();
+    from = null;
+    toss(card, x, y);
+    if (isSideways) step(x < 0 ? 1 : -1, shell);
+    else later(shell);
   });
   new ResizeObserver(markTall).observe(place);
+}
+
+export function deckDeeds(shell: Shell): Deed[] {
+  const call = shown[at];
+  const several = [
+    { name: "Next call", key: "→", run: () => step(1, shell) },
+    { name: "Previous call", key: "←", run: () => step(-1, shell) },
+    { name: "Put this call aside", key: "S", run: () => later(shell) },
+  ];
+  const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell) };
+  return [...(shown.length > 1 ? several : []), ...(call?.own && !call.isClosed ? [own] : [])];
 }

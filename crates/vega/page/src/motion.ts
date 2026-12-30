@@ -34,11 +34,8 @@ export function play(element: HTMLElement, name: keyof typeof MOTIONS): void {
   element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name, duration });
 }
 
-export function flyToWorkers(card: HTMLElement, key: string): void {
-  if (isStill()) return;
+function ghostOf(card: HTMLElement): HTMLElement {
   const { left, top, width, height } = card.getBoundingClientRect();
-  const [from, to] = [centreOf(card), centreOf(part("workers"))];
-  const [x, y] = [to.x - from.x, to.y - from.y];
   const ghost = card.cloneNode(true) as HTMLElement;
   ghost.className = "call flies";
   ghost.inert = true;
@@ -46,6 +43,36 @@ export function flyToWorkers(card: HTMLElement, key: string): void {
   Object.assign(ghost.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
   document.body.append(ghost);
   ghost.scrollTop = card.scrollTop;
+  return ghost;
+}
+
+function pulled(x: number, y: number): string {
+  return `translate(${x}px, ${Math.min(0, y)}px) rotate(${x / 45}deg)`;
+}
+
+export function pull(card: HTMLElement, x: number, y: number): void {
+  if (!isStill()) card.style.transform = pulled(x, y);
+}
+
+export function fallBack(card: HTMLElement): void {
+  const { transform } = card.style;
+  card.style.transform = "";
+  if (transform && !isStill()) card.animate([{ offset: 0, transform }], { id: "fall", duration: 200, easing: EASE });
+}
+
+export function toss(card: HTMLElement, x: number, y: number): void {
+  card.style.transform = "";
+  if (isStill()) return;
+  const ghost = ghostOf(card);
+  const frames = [{ transform: pulled(x, y) }, { transform: pulled(x * 3, y * 3), opacity: 0 }];
+  ghost.animate(frames, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
+}
+
+export function flyToWorkers(card: HTMLElement, key: string): void {
+  if (isStill()) return;
+  const [from, to] = [centreOf(card), centreOf(part("workers"))];
+  const [x, y] = [to.x - from.x, to.y - from.y];
+  const ghost = ghostOf(card);
   const flight = ghost.animate(
     [
       { transform: "none", opacity: 1 },

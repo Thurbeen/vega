@@ -42,7 +42,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {} } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
   const streams = new Set();
@@ -95,7 +95,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     return response.writeHead(blocks ? 200 : 404).end(JSON.stringify({ blocks }));
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  const page = await browser.newPage({ viewport: { width: 1180, height: 760 }, reducedMotion: "reduce", ...how });
+  const page = await on.newPage({ viewport: { width: 1180, height: 760 }, reducedMotion: "reduce", ...how });
   page.setDefaultTimeout(4000);
   t.after(async () => {
     await page.close();
@@ -118,7 +118,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     server.closeAllConnections();
     server.close();
   };
-  return { page, acts, held, show, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  return { page, acts, held, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 const several = {
@@ -660,6 +660,381 @@ test("a swipe turns the deck, up puts a card aside, and neither presses the choi
   assert.equal(await swipe(5, -90), "What about name?");
   assert.match(await place(page), /1 of 3/);
   assert.deepEqual(acts, []);
+});
+
+const sheet = (page) => page.locator("dialog[open]");
+const drag = async (page, from, dx, dy, look = async () => {}) => {
+  const { x, y } = await page.locator(from).first().boundingBox();
+  await page.mouse.move(x + 6, y + 6);
+  await page.mouse.down();
+  await page.mouse.move(x + 6 + dx / 2, y + 6 + dy / 2);
+  await page.mouse.move(x + 6 + dx, y + 6 + dy);
+  const seen = await look();
+  await page.mouse.up();
+  return seen;
+};
+
+test("the card follows the pointer, sideways turns the deck, up puts it aside, and a short pull lets it fall back", async (t) => {
+  const { page, acts, until } = await vega(t, { plans: three }, moving);
+  const left = () => card(page).evaluate((one) => Math.round(one.getBoundingClientRect().left));
+  const home = await left();
+  const pulled = await drag(page, ".call h2", 40, 0, left);
+  assert.ok(pulled - home > 25, `the card went from ${home} to ${pulled}`);
+  await until("the card at its place", async () => (await left()) === home);
+  assert.equal(await asks(page), "What about size?");
+  await drag(page, ".call h2", -120, 8);
+  await until("the next card", async () => (await asks(page)) === "What about name?");
+  await drag(page, ".call h2", 120, 8);
+  await until("the first card", async () => (await asks(page)) === "What about size?");
+  await drag(page, ".call h2", 8, -120);
+  await until("the card put aside", async () => (await asks(page)) === "What about name?");
+  await until("no card in the air", async () => (await flying(page).count()) === 0);
+  assert.deepEqual(acts, []);
+});
+
+test("a mouse that pulls at a choice, or at the only card, moves nothing", async (t) => {
+  const { page, acts, show, until } = await vega(t, { plans: three }, moving);
+  const still = () => card(page).evaluate((one) => one.style.transform === "" && !one.getAnimations().length);
+  await page.waitForTimeout(600);
+  assert.equal(await drag(page, ".choice", 0, -120, still), true);
+  assert.equal(await asks(page), "What about size?");
+  show({ plans: three.slice(0, 1) });
+  await until("the only card", async () => /only/.test(await place(page)));
+  await page.waitForTimeout(600);
+  assert.equal(await drag(page, ".call h2", 90, 0, still), true);
+  assert.notEqual(await page.evaluate(() => String(getSelection())), "", "its words can be selected");
+  assert.deepEqual(acts, []);
+});
+
+test("with reduced motion a pull still turns the deck, and the card stays where it is", async (t) => {
+  const { page } = await vega(t, { plans: three });
+  const transform = () => card(page).evaluate((one) => one.style.transform);
+  assert.equal(await drag(page, ".call h2", -120, 0, transform), "");
+  assert.equal(await asks(page), "What about name?");
+  assert.equal(await flying(page).count(), 0);
+});
+
+test("a question mark shows every key, and closes what it opened", async (t) => {
+  const { page, acts } = await vega(t, { plans: three, busy: true, asking: "Fix it" });
+  await page.keyboard.press("?");
+  assert.equal(await sheet(page).getAttribute("aria-label"), "Keys");
+  for (const key of ["A B C", "O", "S", "/", "W", "N", "?"]) await sheet(page).getByText(key, { exact: true }).waitFor();
+  await page.keyboard.press("b");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await asks(page), "What about size?", "the deck does not hear keys behind the sheet");
+  await page.keyboard.press("Escape");
+  assert.equal(await sheet(page).count(), 0);
+  await page.keyboard.press("?");
+  await page.keyboard.press("?");
+  assert.equal(await sheet(page).count(), 0);
+  assert.deepEqual(acts, [], "Escape closes the sheet and stops nothing");
+  await page.locator("#box").click();
+  await page.keyboard.type("why?");
+  assert.equal(await page.locator("#box").inputValue(), "why?");
+  assert.equal(await sheet(page).count(), 0);
+});
+
+test("Ctrl K finds what the window can do by name, by keyboard and by pointer", async (t) => {
+  const { page, acts, until } = await vega(t, { plans: three });
+  const marked = () => sheet(page).locator('[aria-selected="true"]').innerText();
+  await page.locator("#box").click();
+  await page.keyboard.press("Control+k");
+  assert.equal(await sheet(page).getAttribute("aria-label"), "Everything else");
+  const field = sheet(page).getByRole("combobox");
+  assert.equal(await field.evaluate((input) => input === document.activeElement), true);
+  await page.keyboard.type("aside");
+  assert.match(await marked(), /Put this call aside/);
+  assert.equal(await field.evaluate((input) => document.getElementById(input.getAttribute("aria-activedescendant"))?.ariaSelected), "true");
+  await page.keyboard.press("Enter");
+  assert.equal(await sheet(page).count(), 0);
+  await until("the next card", async () => (await asks(page)) === "What about name?");
+  await page.keyboard.press("Control+k");
+  const first = await marked();
+  await page.keyboard.press("ArrowDown");
+  assert.notEqual(await marked(), first);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await marked(), first);
+  await sheet(page).getByRole("option", { name: /Earlier/ }).click();
+  assert.equal(await page.locator("#earlier").isVisible(), true);
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("zzz");
+  await sheet(page).getByText("Nothing by that name.").waitFor();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+k");
+  assert.equal(await sheet(page).count(), 0);
+  assert.deepEqual(acts, []);
+});
+
+test("the palette offers no deck when there is none to turn, and a press beside it closes it", async (t) => {
+  const { page } = await vega(t, {});
+  await page.keyboard.press("Control+k");
+  const names = await sheet(page).getByRole("option").allInnerTexts();
+  assert.ok(names.length >= 3 && !names.some((name) => /call|own words/i.test(name)), names.join(" | "));
+  await page.mouse.click(8, 400);
+  assert.equal(await sheet(page).count(), 0);
+});
+
+test("a mouse on the scrollbar of a tall card scrolls it and does not put it aside", async (t) => {
+  const withBars = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium", args: ["--no-sandbox"], ignoreDefaultArgs: ["--hide-scrollbars"] });
+  t.after(() => withBars.close());
+  const { page, until } = await vega(t, { plans: three }, { on: withBars, how: { viewport: { width: 900, height: 330 } } });
+  await until("the tall card", () => page.locator(".call.tall").count());
+  const bar = await card(page).evaluate((one) => {
+    one.scrollTop = one.scrollHeight;
+    const { right, bottom } = one.getBoundingClientRect();
+    return { x: right - (one.offsetWidth - one.clientWidth) / 2, y: bottom - 40, width: one.offsetWidth - one.clientWidth, top: one.scrollTop };
+  });
+  assert.ok(bar.width > 5, `the scrollbar is ${bar.width} wide`);
+  await page.waitForTimeout(200);
+  await page.mouse.move(bar.x, bar.y);
+  await page.mouse.down();
+  await page.mouse.move(bar.x, bar.y - 60, { steps: 4 });
+  await until("the scroll", async () => (await card(page).evaluate((one) => one.scrollTop)) < bar.top);
+  await page.mouse.up();
+  assert.equal(await asks(page), "What about size?");
+});
+
+test("a second finger moves nothing, and a card whose release was lost falls back", async (t) => {
+  const { page } = await vega(t, { plans: three }, { how: { hasTouch: true, reducedMotion: "no-preference" } });
+  await page.waitForTimeout(600);
+  const touch = await page.context().newCDPSession(page);
+  const { x, y } = await page.locator(".call h2").boundingBox();
+  const [one, two] = [{ x: x + 10, y: y + 5, id: 1 }, { x: x + 300, y: y + 5, id: 2 }];
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [one] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [one, two] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [two] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.equal(await asks(page), "What about size?");
+  await page.evaluate(() => window.addEventListener("pointerup", (event) => event.stopImmediatePropagation(), { capture: true, once: true }));
+  await drag(page, ".call h2", 40, 0);
+  await page.mouse.move(x + 90, y + 40);
+  assert.equal(await card(page).evaluate((one) => one.style.transform), "");
+  assert.equal(await asks(page), "What about size?");
+});
+
+const leaves = async ({ page, show }) => {
+  show({ plans: three.slice(1) });
+  await canAnswer(page);
+};
+
+test("words meant for a card that left behind the palette answer no other card", async (t) => {
+  const window = await vega(t, { plans: three });
+  const { page, acts, settled } = window;
+  await page.keyboard.press("o");
+  await page.keyboard.press("Control+k");
+  await leaves(window);
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("because");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+for (const [name, typed] of [["own words", "because"], ["aside", ""]]) {
+  test(`"${name}" chosen for a card that left does nothing to the next`, async (t) => {
+    const window = await vega(t, { plans: three });
+    const { page, acts, settled } = window;
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type(name);
+    await leaves(window);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type(typed);
+    await settled();
+    assert.equal(await asks(page), "What about name?");
+    assert.deepEqual(acts, []);
+  });
+}
+
+test("own words go on in their field when another card arrives behind the palette", async (t) => {
+  const { page, acts, show, until, settled } = await vega(t, { plans: three.slice(0, 1) });
+  await page.keyboard.press("o");
+  await page.keyboard.type("so ");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Control+k");
+  show({ plans: three.slice(0, 2) });
+  await canAnswer(page);
+  await page.keyboard.press("Escape");
+  await until("two cards", async () => /1 of 2/.test(await place(page)));
+  await page.keyboard.type("because");
+  assert.equal(await page.locator("input.own").inputValue(), "sobecause ");
+  assert.deepEqual(acts, []);
+});
+
+test("words to revise a plan do not approve it when a card arrives behind the palette", async (t) => {
+  const { page, acts, show, until, settled } = await vega(t, { plans: [plainPlan], artifacts: [written] }, { documents: new Proxy({}, { get: () => plannedBlocks }) });
+  await page.keyboard.press("Enter");
+  await until("the plan", () => page.locator("#document").isVisible());
+  await page.keyboard.press("Escape");
+  await canAnswer(page);
+  await page.keyboard.press("o");
+  await page.keyboard.press("Control+k");
+  show({ plans: [plainPlan, three[1]] });
+  await canAnswer(page);
+  await page.keyboard.press("Escape");
+  await settled();
+  await page.keyboard.type("add tests first");
+  await settled();
+  assert.equal(await page.locator("#deck input.own").inputValue(), "add tests first");
+  assert.deepEqual(acts.filter(({ op }) => op === "hold"), []);
+});
+
+test("words for a card that closes behind the palette answer no other card", async (t) => {
+  const { page, acts, change, settled } = await vega(t, { plans: three });
+  await page.keyboard.press("o");
+  await page.keyboard.press("Control+k");
+  change("one", () => ({ changing: true }));
+  await canAnswer(page);
+  await page.keyboard.press("Escape");
+  await settled();
+  await page.keyboard.type("yes ");
+  await canAnswer(page);
+  await page.keyboard.type("because");
+  await settled();
+  assert.equal(await asks(page), "What about size?");
+  assert.deepEqual(acts, []);
+});
+
+test("the keys, chosen in the palette, give the focus back to the words", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: three.slice(0, 1) });
+  await page.keyboard.press("o");
+  await page.keyboard.press("Control+k");
+  show({ plans: three.slice(0, 2) });
+  await canAnswer(page);
+  await page.keyboard.type("keys");
+  await page.keyboard.press("Enter");
+  assert.equal(await sheet(page).getAttribute("aria-label"), "Keys");
+  await page.keyboard.press("Escape");
+  await settled();
+  await page.keyboard.type("because");
+  assert.equal(await page.locator("input.own").inputValue(), "because");
+  assert.deepEqual(acts, []);
+});
+
+for (const deed of ["next", "aside"]) {
+  test(`"${deed}" chosen from a field of own words leaves the letters of the next card alive`, async (t) => {
+    const { page, told } = await vega(t, { plans: three });
+    await page.keyboard.press("o");
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type(deed);
+    await page.keyboard.press("Enter");
+    await canAnswer(page);
+    await page.keyboard.press("a");
+    assert.equal((await told("hold")).card.startsWith("two"), true);
+  });
+}
+
+test("the card put aside from the palette goes, also when an earlier one left meanwhile", async (t) => {
+  const { page, show } = await vega(t, { plans: three });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Control+k");
+  show({ plans: three.slice(1) });
+  await canAnswer(page);
+  await page.keyboard.type("aside");
+  await page.keyboard.press("Enter");
+  assert.equal(await asks(page), "What about link?");
+});
+
+test("a card that is being changed takes no own words, and the other keys still work", async (t) => {
+  const { page } = await vega(t, { plans: [{ ...three[0], changing: true }, ...three.slice(1)] });
+  assert.equal(await page.getByRole("button", { name: /In your own words/ }).count(), 0);
+  await page.keyboard.press("o");
+  await page.keyboard.press("s");
+  assert.equal(await asks(page), "What about name?");
+});
+
+test("own words chosen with the mouse for a card that left answer no other card", async (t) => {
+  const window = await vega(t, { plans: three });
+  const { page, acts, settled } = window;
+  await page.keyboard.press("Control+k");
+  await leaves(window);
+  await sheet(page).getByRole("option", { name: /own words/ }).click();
+  await settled();
+  await page.keyboard.type("because");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("a card that came behind the keys can be answered once it was seen", async (t) => {
+  const { page, acts, show, told, until, settled } = await vega(t, {});
+  await page.keyboard.press("?");
+  show({ plans: three.slice(0, 1) });
+  await canAnswer(page);
+  await page.keyboard.press("Escape");
+  await until("the card", () => card(page).count());
+  await page.keyboard.press("a");
+  await settled();
+  assert.deepEqual(acts, [], "it was not seen yet");
+  await canAnswer(page);
+  await page.keyboard.press("a");
+  await told("hold");
+});
+
+test("holding the question mark shows the keys once", async (t) => {
+  const { page } = await vega(t, {});
+  for (let times = 0; times < 4; times += 1) await page.keyboard.down("?");
+  assert.equal(await sheet(page).count(), 1);
+});
+
+test("holding Ctrl K opens the palette once, and a selection pulled out of it leaves it open", async (t) => {
+  const { page } = await vega(t, { plans: three });
+  await page.keyboard.down("Control");
+  for (let times = 0; times < 4; times += 1) await page.keyboard.down("k");
+  await page.keyboard.up("k");
+  await page.keyboard.up("Control");
+  assert.equal(await sheet(page).count(), 1);
+  await page.keyboard.type("next");
+  const { x, y } = await sheet(page).getByRole("combobox").boundingBox();
+  await page.mouse.move(x + 60, y + 8);
+  await page.mouse.down();
+  await page.mouse.move(4, y + 8, { steps: 3 });
+  await page.mouse.up();
+  assert.equal(await sheet(page).count(), 1);
+});
+
+test("the palette opens on a keyboard without a Latin K", async (t) => {
+  const { page } = await vega(t, { plans: three });
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "л", code: "KeyK", ctrlKey: true, bubbles: true })));
+  assert.equal(await sheet(page).count(), 1);
+});
+
+test("the setup screen shows no list of keys", async (t) => {
+  const { page } = await vega(t, setup("person", { part: part("sign-in", "Its sign-in", "missing", "you", {}) }));
+  await page.keyboard.press("?");
+  assert.equal(await sheet(page).count(), 0);
+});
+
+test("W shows the workers and hides them again", async (t) => {
+  const { page } = await vega(t, { workers: [{ name: "a", repository: "", state: "works", merges: "" }] });
+  await page.keyboard.press("w");
+  assert.equal(await page.locator("#pop").isVisible(), true);
+  await page.keyboard.press("w");
+  assert.equal(await page.locator("#pop").isVisible(), false);
+});
+
+for (const colorScheme of ["dark", "light"]) {
+  test(`the keys and the palette are readable and fit a phone, ${colorScheme}`, async (t) => {
+    const { page } = await vega(t, { plans: three }, { how: { colorScheme, viewport: { width: 360, height: 340 } } });
+    for (const [key, texts] of [["?", ["dialog kbd", "dialog .keys span"]], ["Control+k", ["dialog [aria-selected=true] span", "dialog [aria-selected=false] kbd"]]]) {
+      await page.keyboard.press(key);
+      for (const text of texts) assert.ok((await contrast(page, text)) >= 4.5, text);
+      const { x, y, width, height } = await sheet(page).boundingBox();
+      assert.ok(x >= 0 && y >= 0 && x + width <= 360 && y + height <= 340, JSON.stringify({ x, y, width, height }));
+      assert.equal(await sheet(page).evaluate((one) => one.scrollWidth <= one.clientWidth), true);
+      await page.keyboard.press("Escape");
+    }
+  });
+}
+
+test("a refused card comes back to the top, also while a Dismiss waits for its reply", async (t) => {
+  const unsent = [{ card: "gone", said: "“A”", actions: [], why: "Fleet is away." }];
+  const late = (ms, why) => new Promise((done) => setTimeout(done, ms, why));
+  const { page, told, until } = await vega(t, { plans: three, unsent }, { refuses: ({ op }) => (op === "hold" ? late(500, "No.") : op === "undo" ? late(900, "") : "") });
+  await page.keyboard.press("b");
+  await told("hold");
+  await page.locator("#sent").getByRole("button", { name: "Dismiss" }).click();
+  await until("the refusal", () => page.locator("#notice").innerText());
+  assert.equal(await asks(page), "What about size?");
 });
 
 test("letters typed in a box, held down, or pressed as the next card rises answer nothing", async (t) => {
