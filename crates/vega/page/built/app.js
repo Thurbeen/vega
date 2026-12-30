@@ -77,39 +77,57 @@
     listen("blur", ({ target }) => target === window && letGo(pressed));
   }
   var drawn = /* @__PURE__ */ new WeakMap();
-  function redraw(place2, key, draw3) {
+  function redraw(place, key, draw3) {
     const now2 = JSON.stringify(key);
-    if (drawn.get(place2) === now2) return false;
-    drawn.set(place2, now2);
-    keepTyping(place2, () => place2.replaceChildren(...draw3().filter((child) => !!child)));
+    if (drawn.get(place) === now2) return false;
+    drawn.set(place, now2);
+    keepTyping(place, () => place.replaceChildren(...draw3().filter((child) => !!child)));
     return true;
   }
   var kept = /* @__PURE__ */ new WeakMap();
-  function keepEach(place2, items2) {
-    const before = kept.get(place2) ?? /* @__PURE__ */ new Map();
+  function keepEach(place, items2) {
+    const before = kept.get(place) ?? /* @__PURE__ */ new Map();
     const now2 = /* @__PURE__ */ new Map();
     for (const [key, make] of items2) {
       const name4 = JSON.stringify(key);
       now2.set(name4, before.get(name4) ?? make());
     }
-    kept.set(place2, now2);
+    kept.set(place, now2);
     for (const [name4, element] of before) if (!now2.has(name4)) element.remove();
-    let next3 = place2.firstChild;
+    let next3 = place.firstChild;
     for (const element of now2.values()) {
       if (element === next3) next3 = next3.nextSibling;
-      else place2.insertBefore(element, next3);
+      else place.insertBefore(element, next3);
     }
   }
-  function keepTyping(place2, draw3) {
+  function keepTyping(place, draw3) {
     const active = document.activeElement;
-    const typing = isField(active) && place2.contains(active) ? active : null;
+    const typing = isField(active) && place.contains(active) ? active : null;
     const at2 = typing?.selectionStart ?? null;
     draw3();
     if (typing?.name && !typing.isConnected) {
-      const again = [...place2.querySelectorAll("input, textarea")].filter(isField).find((field2) => field2.name === typing.name);
+      const again = [...place.querySelectorAll("input, textarea")].filter(isField).find((field2) => field2.name === typing.name);
       again?.focus({ preventScroll: true });
       if (at2 !== null) again?.setSelectionRange(at2, at2);
     }
+  }
+  var STAR = "M8 .5L9.6 6.4L15.5 8L9.6 9.6L8 15.5L6.4 9.6L.5 8L6.4 6.4Z";
+  var SVG = "http://www.w3.org/2000/svg";
+  function svg(kind, traits, ...children) {
+    const made = document.createElementNS(SVG, kind);
+    for (const [name4, value] of Object.entries(traits)) made.setAttribute(name4, String(value));
+    made.append(...children);
+    return made;
+  }
+  function line([from, to], traits) {
+    const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((part2) => part2.toFixed(1));
+    return svg("line", { x1, y1, x2, y2, ...traits });
+  }
+  function isSkyInSight() {
+    return document.body.classList.contains("in-sky");
+  }
+  function starOfVega() {
+    return isSkyInSight() && document.querySelector("#heavens .vega") || part("workers");
   }
 
   // src/passage.ts
@@ -122,8 +140,8 @@
   function lettersOf(text) {
     return [...text].filter(isLetter).join("").toLowerCase();
   }
-  function lettersIn(place2) {
-    const walker = document.createTreeWalker(place2, NodeFilter.SHOW_TEXT);
+  function lettersIn(place) {
+    const walker = document.createTreeWalker(place, NodeFilter.SHOW_TEXT);
     const from = [];
     let text = "";
     while (walker.nextNode()) {
@@ -141,9 +159,9 @@
     }
     return { text, from };
   }
-  function blockOf(place2, node) {
+  function blockOf(place, node) {
     const inside = node.parentElement?.closest("p, li, h1, h2, h3, h4, tr, blockquote, .code, .flow, .dec") ?? null;
-    return inside && place2.contains(inside) ? inside : null;
+    return inside && place.contains(inside) ? inside : null;
   }
   function finder() {
     const { text, from } = lettersIn(part("document"));
@@ -223,12 +241,12 @@
     return id.replace(/^t-/, "");
   }
   function holderIn(block) {
-    const place2 = block instanceof HTMLTableRowElement ? block.cells[block.cells.length - 1] ?? block : block;
-    const before = place2.querySelector(":scope > .pins");
+    const place = block instanceof HTMLTableRowElement ? block.cells[block.cells.length - 1] ?? block : block;
+    const before = place.querySelector(":scope > .pins");
     if (before) return before;
     const holder = h("span", { class: `pins${block.matches(STANDS_BESIDE) ? "" : " inside"}` });
-    place2.classList.add("pinned");
-    place2.append(holder);
+    place.classList.add("pinned");
+    place.append(holder);
     return holder;
   }
   function pinOf({ id, state: state2 }, open5) {
@@ -552,34 +570,34 @@ A quick reader answered from the ${kind}: `;
     const alone = [...asComments.values()].map((thread) => ({ id: thread.id, at: thread.opened, thread }));
     return [...questions, ...alone].sort((a, b) => a.at - b.at);
   }
-  function drawItem(reading2, item, place2) {
+  function drawItem(reading2, item, place) {
     const { id, exchange, thread } = item;
     const settled2 = exchange?.stage === "waiting" ? { ...exchange, answer: "", firstWordMs: null } : exchange;
     const shows = [reading2, settled2, thread, isGone(thread), costs.has(id)];
-    keepingTheKeyboard(place2, () => {
-      redraw(place2.querySelector(".told"), shows, () => message(reading2, item));
-      redraw(place2.querySelector(".offers"), shows, () => offers(reading2, item));
+    keepingTheKeyboard(place, () => {
+      redraw(place.querySelector(".told"), shows, () => message(reading2, item));
+      redraw(place.querySelector(".offers"), shows, () => offers(reading2, item));
     });
-    const drop = place2.querySelector(".drop");
+    const drop = place.querySelector(".drop");
     if (drop) drop.hidden = !!thread;
-    if (exchange) drawAnswer(place2, reading2.kind, exchange);
+    if (exchange) drawAnswer(place, reading2.kind, exchange);
   }
   function drawStream() {
     if (!now) return;
     const reading2 = now;
-    const before = new Map([...stream.children].map((place2) => [place2.dataset.exchange ?? "", place2]));
+    const before = new Map([...stream.children].map((place) => [place.dataset.exchange ?? "", place]));
     const wanted2 = items().filter(({ thread }) => filter === "all" || thread);
     const drawn2 = wanted2.map((item) => {
-      const place2 = before.get(item.id) ?? emptyItem(item);
-      drawItem(reading2, item, place2);
-      return place2;
+      const place = before.get(item.id) ?? emptyItem(item);
+      drawItem(reading2, item, place);
+      return place;
     });
     const asks = reading2.reads ? "Ask anything about" : "Comment on";
     const until = reading2.reads ? "What you ask stays with you until you make it a comment." : `${reading2.task} answers here.`;
     const shown3 = drawn2.length ? drawn2 : [h("p", { class: "dim" }, `${asks} this ${reading2.kind}. ${until}`)];
-    for (const place2 of [...stream.children]) if (!shown3.includes(place2)) place2.remove();
-    shown3.forEach((place2, at2) => {
-      if (stream.children[at2] !== place2) stream.insertBefore(place2, stream.children[at2] ?? null);
+    for (const place of [...stream.children]) if (!shown3.includes(place)) place.remove();
+    shown3.forEach((place, at2) => {
+      if (stream.children[at2] !== place) stream.insertBefore(place, stream.children[at2] ?? null);
     });
     keepTheEnd();
   }
@@ -591,8 +609,8 @@ A quick reader answered from the ${kind}: `;
     followsTheEnd = false;
     shell?.redraw();
     const item = items().find(({ thread }) => thread?.id === id);
-    const place2 = [...stream.children].find((one) => one.dataset.exchange === item?.id);
-    if (place2) light(place2);
+    const place = [...stream.children].find((one) => one.dataset.exchange === item?.id);
+    if (place) light(place);
     stream.focus({ preventScroll: true });
   }
   function drawMarks(version) {
@@ -969,13 +987,13 @@ A quick reader answered from the ${kind}: `;
     press2.disabled = !said2 || !nextOpen(plan, item);
     return h("div", { class: "state" }, h("span", { class: "given" }, said2 && given4), plan.items.length > 1 && press2);
   }
-  function decisionCard(plan, item, place2, desk, ask3) {
+  function decisionCard(plan, item, place, desk, ask3) {
     const picked = pickOf(plan, item);
     const said2 = answerInWords(plan, item);
     const card = h(
       "div",
       { class: `dec${said2 ? " answered" : ""}`, "data-decision": item.id, tabindex: "-1", role: "group", "aria-label": item.question },
-      !plan.approves && h("div", { class: "who" }, h("span", {}, place2)),
+      !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
       h("div", { class: "q" }, item.question),
       ...item.options.map(
         (o) => option(
@@ -1305,14 +1323,14 @@ A quick reader answered from the ${kind}: `;
   }
 
   // src/crew.ts
-  var STAR = "M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z";
+  var STAR2 = "M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z";
   var DIAMOND = "M8 2L14 8L8 14L2 8Z";
   var TICK2 = "M3 8.5L6.5 12L13 4.5";
   var RING = "M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5Z";
-  var SHAPES = { you: DIAMOND, stuck: DIAMOND, work: STAR, waits: DIAMOND, done: TICK2, replaced: RING, asleep: RING };
+  var SHAPES = { you: DIAMOND, stuck: DIAMOND, work: STAR2, waits: DIAMOND, done: TICK2, replaced: RING, asleep: RING };
   var WORDS = { you: "waits for you", stuck: "stuck", work: "at work", waits: "waits", done: "done", replaced: "replaced", asleep: "asleep" };
   var MOST_PRESSING_FIRST = ["you", "stuck", "work", "waits", "done", "replaced", "asleep"];
-  var ON_THE_DOT = [
+  var IN_THE_SKY = [
     ["work", "at work", "at work"],
     ["stuck", "stuck", "stuck"],
     ["you", "waits for you", "wait for you"],
@@ -1336,18 +1354,16 @@ A quick reader answered from the ${kind}: `;
   function byPressure(one, other) {
     return MOST_PRESSING_FIRST.indexOf(one.mark) - MOST_PRESSING_FIRST.indexOf(other.mark);
   }
-  function drawDot(workers) {
+  function countInWords(workers) {
     const front = workers.filter(isInFront);
-    const red = front.some((worker) => isStuck(worker) && !worker.lead);
-    const green = front.some(({ mark }) => mark === "work" || mark === "waits");
-    const words2 = ON_THE_DOT.flatMap(([mark, one, several]) => {
+    const counts = IN_THE_SKY.flatMap(([mark, one, several]) => {
       const n = front.filter((worker) => worker.mark === mark).length;
       return n ? [`${n} ${n === 1 ? one : several}`] : [];
-    }).join(", ");
-    const dot = part("workers");
-    dot.className = red ? "stuck" : green ? "" : "absent";
-    dot.title = words2;
-    dot.setAttribute("aria-label", `Workers: ${words2}`);
+    });
+    return counts.join(", ") || "none runs";
+  }
+  function needsStart(worker) {
+    return isStuck(worker) && !worker.lead;
   }
   function markOf({ mark }) {
     return drawing(`glyph ${mark}`, SHAPES[mark]);
@@ -1400,8 +1416,8 @@ A quick reader answered from the ${kind}: `;
     shell3.show({ what: "crew", worker });
     if (!worker && crew.worker) focusOn(crew.worker);
   }
-  function keyOf(place2) {
-    return place2.dataset.key ?? place2.innerText;
+  function keyOf(place) {
+    return place.dataset.key ?? place.innerText;
   }
   function focusOn(key) {
     const places = part("crew").querySelectorAll("button, a, summary");
@@ -1491,17 +1507,17 @@ A quick reader answered from the ${kind}: `;
     ];
   }
   function drawCrew(state2, crew, shell3) {
-    const place2 = part("crew");
-    place2.hidden = !crew;
+    const place = part("crew");
+    place.hidden = !crew;
     if (!crew) {
       note = null;
       unfolded.clear();
-      return void redraw(place2, null, () => []);
+      return void redraw(place, null, () => []);
     }
     const worker = state2.workers.find(({ name: name4 }) => name4 === crew.worker);
     const held2 = document.activeElement;
-    const key = held2 instanceof HTMLElement && place2 !== held2 && place2.contains(held2) ? keyOf(held2) : "";
-    const drawn2 = worker ? redraw(place2, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place2, state2.workers, () => list(state2, crew, shell3));
+    const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf(held2) : "";
+    const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place, state2.workers, () => list(state2, crew, shell3));
     if (drawn2 && key) focusOn(key);
   }
 
@@ -1899,7 +1915,7 @@ A quick reader answered from the ${kind}: `;
     fly(ghost, `name ${name4}`);
   }
   function fly(ghost, key) {
-    const [from, to] = [centreOf(ghost), centreOf(part("workers"))];
+    const [from, to] = [centreOf(ghost), centreOf(starOfVega())];
     const [x, y] = [to.x - from.x, to.y - from.y];
     const flight = ghost.animate(
       [
@@ -1916,7 +1932,7 @@ A quick reader answered from the ${kind}: `;
     flight.onfinish = () => {
       inTheAir.delete(key);
       ghost.remove();
-      play(part("workers"), "flare");
+      play(starOfVega(), "flare");
     };
   }
   function callOff(key) {
@@ -1925,7 +1941,7 @@ A quick reader answered from the ${kind}: `;
   }
   function growFromWorkers(card) {
     const { left: left2, top: top2 } = card.getBoundingClientRect();
-    const { x, y } = centreOf(part("workers"));
+    const { x, y } = centreOf(starOfVega());
     card.style.transformOrigin = `${x - left2}px ${y - top2}px`;
     play(card, "return");
   }
@@ -2088,14 +2104,61 @@ A quick reader answered from the ${kind}: `;
     return `scaleY(${TILT}) rotate(${(turn * 180 / Math.PI).toFixed(3)}deg)`;
   }
 
+  // src/corner.ts
+  var WIDE = 76;
+  var HIGH = 46;
+  var SCALE = WIDE / (2 * SKY.half);
+  var TARGET = 24;
+  var loud = /* @__PURE__ */ new Map();
+  function dot(star2, mark, turn) {
+    const { x, y, size, light: light2 } = seen(star2, turn, false);
+    const r = (mark === "work" ? 1 : 0.75) * size;
+    return svg("circle", { class: mark, cx: (x * SCALE).toFixed(1), cy: (y * SCALE).toFixed(1), r: r.toFixed(2), opacity: light2.toFixed(2) });
+  }
+  function buttonOf(body) {
+    const kept3 = loud.get(body.name);
+    if (kept3?.mark === body.mark) return kept3.button;
+    const button2 = h("button", { type: "button", tabindex: "-1", class: body.mark, click: body.open }, body.glyph());
+    loud.set(body.name, { mark: body.mark, button: button2 });
+    return button2;
+  }
+  function drawLoud(stars2, bodies, turn) {
+    const places = stars2.map((star2) => ({ body: bodies.get(star2.name), ...seen(star2, turn, true) }));
+    const buttons = places.map(({ body, x, y }) => {
+      const apart = places.map((other) => other.body === body ? TARGET : Math.hypot(other.x - x, other.y - y) * SCALE);
+      const button2 = buttonOf(body);
+      button2.title = body.words;
+      button2.setAttribute("aria-label", body.words);
+      button2.style.setProperty("--target", `${Math.min(TARGET, ...apart).toFixed(1)}px`);
+      button2.style.translate = `${(x * SCALE).toFixed(1)}px ${(y * SCALE).toFixed(1)}px`;
+      return button2;
+    });
+    for (const name4 of loud.keys()) if (!places.some(({ body }) => body.name === name4)) loud.delete(name4);
+    const place = part("loud");
+    if (buttons.some((button2, at2) => place.children[at2] !== button2) || place.children.length !== buttons.length) place.replaceChildren(...buttons);
+  }
+  function drawCorner(figures2, bodies, turn) {
+    const stars2 = figures2.flatMap((figure) => figure.stars);
+    const isLoud = ({ name: name4 }) => ["you", "stuck"].includes(bodies.get(name4).mark);
+    const art = figures2.flatMap(({ centre, glow, lines }) => [svg("circle", { class: "glow", cx: centre.x.toFixed(1), cy: centre.y.toFixed(1), r: glow.toFixed(0) }), ...lines.map((one) => line(one, {}))]);
+    const disc2 = svg("g", {}, ...art);
+    disc2.style.transform = `scale(${SCALE.toFixed(4)}) ${tilted(turn)}`;
+    const quiet = stars2.filter((star2) => !isLoud(star2)).map((star2) => dot(star2, bodies.get(star2.name).mark, turn));
+    const core = drawing("core", STAR);
+    for (const [name4, value] of Object.entries({ x: -8, y: -8, width: 16, height: 16 })) core.setAttribute(name4, String(value));
+    part("workers").replaceChildren(svg("svg", { viewBox: `${-WIDE / 2} ${-HIGH / 2} ${WIDE} ${HIGH}`, "aria-hidden": "true" }, disc2, ...quiet, core));
+    drawLoud(stars2.filter(isLoud), bodies, turn);
+  }
+  function loudInCorner(name4) {
+    return loud.get(name4)?.button;
+  }
+
   // src/sessions.ts
-  var STAR2 = "M8 .5L9.6 6.4L15.5 8L9.6 9.6L8 15.5L6.4 9.6L.5 8L6.4 6.4Z";
-  var SVG = "http://www.w3.org/2000/svg";
   var GLOW = [["0", 1], [".55", 0.6], ["1", 0]];
   var CROWD = 25;
   var CROWD_HOLDS_TO = 22;
   var SMALLEST = 0.4;
-  var TARGET = 24;
+  var TARGET2 = 24;
   var STEP_MS = 2e3;
   var WHOLE_TURN_MS = 36e5;
   var WHOLE_SPIN_MS = 4e5;
@@ -2104,7 +2167,8 @@ A quick reader answered from the ${kind}: `;
   var sky = h("div", { id: "heavens", role: "group", "aria-label": "Workers" });
   var title = h("span", { id: "session-name", "aria-hidden": "true" });
   var disc = svg("svg", { class: "disc", viewBox: `${-SKY.half} ${-SKY.half} ${2 * SKY.half} ${2 * SKY.half}`, "aria-hidden": "true" });
-  sky.append(disc, drawing("vega", STAR2));
+  var vega = button("vega", () => openAll(), drawing("core", STAR));
+  sky.append(disc, vega);
   var stars = [];
   var placed = "";
   var named = null;
@@ -2114,25 +2178,21 @@ A quick reader answered from the ${kind}: `;
   var scale = 0;
   var typedAt = -Infinity;
   var isCovered = () => false;
-  function svg(kind, traits, ...children) {
-    const made = document.createElementNS(SVG, kind);
-    for (const [name4, value] of Object.entries(traits)) made.setAttribute(name4, String(value));
-    made.append(...children);
-    return made;
-  }
+  var openAll = () => {
+  };
+  var figures = [];
   function hasSessions() {
     return sessions.size > 0;
   }
   function heavens() {
     return [sky, title];
   }
-  function line([from, to], traits) {
-    const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((part2) => part2.toFixed(1));
-    return svg("line", { x1, y1, x2, y2, ...traits });
+  function turnNow() {
+    return steps2 * STEP_MS / WHOLE_TURN_MS * 2 * Math.PI;
   }
-  function drawFigures(figures) {
+  function drawFigures() {
     const brightest = 0.1 * Math.min(1, CROWD / Math.max(1, stars.length));
-    const light2 = GLOW.map(([offset, part2]) => svg("stop", { offset, "stop-opacity": (brightest * part2).toFixed(3) }));
+    const light2 = GLOW.map(([offset, share]) => svg("stop", { offset, "stop-opacity": (brightest * share).toFixed(3) }));
     const glow = svg("radialGradient", { id: "glow" }, ...light2);
     const art = figures.flatMap(({ centre, glow: glow2, leash, lines, stars: stars2 }) => [
       svg("circle", { cx: centre.x.toFixed(1), cy: centre.y.toFixed(1), r: glow2.toFixed(0), fill: "url(#glow)" }),
@@ -2149,7 +2209,7 @@ A quick reader answered from the ${kind}: `;
     button2.style.setProperty("--light", worker.mark === "asleep" ? (light2 * 0.6).toFixed(2) : light2.toFixed(2));
   }
   function move() {
-    const turn = steps2 * STEP_MS / WHOLE_TURN_MS * 2 * Math.PI;
+    const turn = turnNow();
     disc.style.transform = tilted(turn);
     sky.style.setProperty("--spin", `${(steps2 * STEP_MS / WHOLE_SPIN_MS * 360).toFixed(2)}deg`);
     for (const star2 of stars) {
@@ -2157,9 +2217,11 @@ A quick reader answered from the ${kind}: `;
       if (session) put(session, seen(star2, turn, ["you", "stuck"].includes(session.worker.mark)));
     }
   }
-  function place() {
+  function placeSky() {
     scale = Math.min(sky.clientWidth / (2 * SKY.half), sky.clientHeight / (2 * SKY.tall));
     sky.classList.toggle("tiny", scale < SMALLEST);
+    const isShown = scale >= SMALLEST || !!document.querySelector(".sign")?.getClientRects().length;
+    document.body.classList.toggle("in-sky", isShown);
     if (!scale) return;
     disc.style.width = `${(2 * SKY.half * scale).toFixed(1)}px`;
     move();
@@ -2168,8 +2230,8 @@ A quick reader answered from the ${kind}: `;
   function keepApart() {
     const all = [...sessions.values()];
     for (const { button: button2, at: at2 } of all) {
-      const apart = all.map((other) => other.at && at2 && other.at !== at2 ? Math.hypot(other.at.x - at2.x, other.at.y - at2.y) : TARGET);
-      button2.style.setProperty("--target", `${Math.min(TARGET, ...apart).toFixed(1)}px`);
+      const apart = all.map((other) => other.at && at2 && other.at !== at2 ? Math.hypot(other.at.x - at2.x, other.at.y - at2.y) : TARGET2);
+      button2.style.setProperty("--target", `${Math.min(TARGET2, ...apart).toFixed(1)}px`);
     }
   }
   function mayTurn() {
@@ -2193,7 +2255,7 @@ A quick reader answered from the ${kind}: `;
     turning ||= window.setInterval(step, STEP_MS);
   }
   function stops() {
-    return [...sky.querySelectorAll("button")];
+    return [...sky.querySelectorAll(".star")];
   }
   function stopAt(stop2) {
     for (const one of stops()) one.tabIndex = one === stop2 ? 0 : -1;
@@ -2204,10 +2266,10 @@ A quick reader answered from the ${kind}: `;
   }
   function show({ button: button2, worker }) {
     const state2 = stateOf(worker);
-    button2.className = worker.mark;
+    if (!button2.classList.contains(worker.mark)) button2.replaceChildren(markOf(worker));
+    button2.className = `star ${worker.mark}`;
     button2.dataset.name = `${worker.title} · ${state2}`;
     button2.setAttribute("aria-label", `${worker.title}, ${worker.name}: ${state2}`);
-    button2.replaceChildren(markOf(worker));
   }
   function star(name4, open5) {
     const made = button("", ({ detail }) => {
@@ -2234,10 +2296,10 @@ A quick reader answered from the ${kind}: `;
     const shape = JSON.stringify(requests.map((some) => some.map(({ request: request2, name: name4 }) => [request2, name4])));
     if (shape !== placed) {
       placed = shape;
-      const figures = figuresOf(requests.map((some) => ({ key: some[0].request, sessions: some.map((worker) => worker.name) })));
+      figures = figuresOf(requests.map((some) => ({ key: some[0].request, sessions: some.map((worker) => worker.name) })));
       stars = figures.flatMap((figure) => figure.stars);
       sky.classList.toggle("crowded", stars.length > (sky.classList.contains("crowded") ? CROWD_HOLDS_TO : CROWD));
-      drawFigures(figures);
+      drawFigures();
     }
     stars.forEach(({ name: name4 }, at2) => {
       const worker = running.get(name4);
@@ -2251,27 +2313,42 @@ A quick reader answered from the ${kind}: `;
     const all = stops();
     stopAt(all.find((one) => one.tabIndex === 0) ?? all[0]);
     name2(named?.isConnected ? named : null);
-    place();
+    const words2 = countInWords(workers);
+    for (const star2 of [vega, part("workers")]) {
+      star2.title = words2;
+      star2.setAttribute("aria-label", `Workers: ${words2}`);
+    }
+    const bodies = [...sessions.values()].map(({ worker, button: button2 }) => {
+      const { name: name4, mark } = worker;
+      return [name4, { name: name4, mark, words: button2.getAttribute("aria-label"), glyph: () => markOf(worker), open: () => open5(name4) }];
+    });
+    drawCorner(figures, new Map(bodies), turnNow());
     startTurning();
+  }
+  function glyphOf(name4) {
+    const body = isSkyInSight() ? sessions.get(name4)?.button : loudInCorner(name4);
+    return body && isInSight(body) ? body.querySelector(".glyph") : null;
   }
   function next(key, at2, count2) {
     if (key === "ArrowRight" || key === "ArrowDown") return (at2 + 1) % count2;
-    if (key === "ArrowLeft" || key === "ArrowUp") return (at2 + count2 - 1) % count2;
+    if (key === "ArrowLeft" || key === "ArrowUp") return (Math.max(at2, 0) + count2 - 1) % count2;
     if (key === "Home") return 0;
     return key === "End" ? count2 - 1 : null;
   }
-  function followSessions(isSomethingOver) {
+  function followSessions(isSomethingOver, showAll) {
     isCovered = isSomethingOver;
-    const sessionAt = (target) => target instanceof Element ? target.closest("#heavens button") : null;
-    new ResizeObserver(place).observe(sky);
+    openAll = showAll;
+    const sessionAt = (target) => target instanceof Element ? target.closest("#heavens .star") : null;
+    new ResizeObserver(placeSky).observe(sky);
     matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", startTurning);
     document.addEventListener("input", () => typedAt = performance.now());
     for (const look2 of ["pointerenter", "focusin"]) sky.addEventListener(look2, keepApart);
     sky.addEventListener("pointerover", ({ target }) => name2(sessionAt(target) ?? sessionAt(document.activeElement)));
     sky.addEventListener("pointerleave", () => name2(sessionAt(document.activeElement)));
     sky.addEventListener("focusin", ({ target }) => {
-      stopAt(target);
-      name2(sessionAt(target));
+      const session = sessionAt(target);
+      if (session instanceof HTMLElement) stopAt(session);
+      name2(session);
     });
     sky.addEventListener("focusout", () => name2(null));
     sky.addEventListener("keydown", (event) => {
@@ -2558,17 +2635,17 @@ A quick reader answered from the ${kind}: `;
     const call = shown[at];
     top = call?.key ?? null;
     const isAlone = shown.length < 2;
-    const place2 = part("calls");
-    redraw(place2, [call, isAlone, call ? isWriting(call) : hasSessions()], () => call ? [drawCall(call, isAlone, shell3)] : nothing());
+    const place = part("calls");
+    redraw(place, [call, isAlone, call ? isWriting(call) : hasSessions()], () => call ? [drawCall(call, isAlone, shell3)] : nothing());
     if (call) endOpening();
-    else place2.querySelector(".nothing > span:last-child")?.toggleAttribute("hidden", !isKnown(state2));
-    place2.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
+    else place.querySelector(".nothing > span:last-child")?.toggleAttribute("hidden", !isKnown(state2));
+    place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
     const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
-    if (asked3 !== question2 && isInSight(place2)) {
+    if (asked3 !== question2 && isInSight(place)) {
       question2 = asked3;
       changedAt2 = performance.now();
     }
-    const card = place2.querySelector(".call");
+    const card = place.querySelector(".call");
     if (card && back && top === back && !wasHere) growFromWorkers(card);
     else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
     markTall();
@@ -2635,20 +2712,20 @@ A quick reader answered from the ${kind}: `;
     return card && !isTaken && !isOnScrollbar(card, event) ? { card, pointer, x, y, isMoving: false } : null;
   }
   function followPulls(shell3) {
-    const place2 = part("calls");
+    const place = part("calls");
     let from = null;
     const letGo = () => {
       if (from) fallBack(from.card);
       from = null;
     };
     const isHeldBy = ({ pointerId }) => from?.pointer === pointerId;
-    place2.addEventListener("pointerdown", (event) => {
+    place.addEventListener("pointerdown", (event) => {
       if (from && !isHeldBy(event)) return;
       letGo();
       from = held(event);
-      if (from) place2.setPointerCapture(event.pointerId);
+      if (from) place.setPointerCapture(event.pointerId);
     });
-    place2.addEventListener("pointermove", (event) => {
+    place.addEventListener("pointermove", (event) => {
       if (!from || !isHeldBy(event)) return;
       if (!event.buttons || !from.card.isConnected) return letGo();
       const [x, y] = [event.clientX - from.x, event.clientY - from.y];
@@ -2656,8 +2733,8 @@ A quick reader answered from the ${kind}: `;
       from.isMoving = true;
       pull(from.card, x, y);
     });
-    place2.addEventListener("lostpointercapture", (event) => isHeldBy(event) && letGo());
-    place2.addEventListener("pointerup", (event) => {
+    place.addEventListener("lostpointercapture", (event) => isHeldBy(event) && letGo());
+    place.addEventListener("pointerup", (event) => {
       if (!from || !isHeldBy(event)) return;
       const { card, isMoving } = from;
       const [x, y] = [event.clientX - from.x, event.clientY - from.y];
@@ -2668,7 +2745,7 @@ A quick reader answered from the ${kind}: `;
       if (isSideways) step2(x < 0 ? 1 : -1, shell3);
       else later(shell3);
     });
-    new ResizeObserver(markTall).observe(place2);
+    new ResizeObserver(markTall).observe(place);
   }
   function deckDeeds(shell3) {
     const call = shown[at];
@@ -2704,16 +2781,16 @@ A quick reader answered from the ${kind}: `;
   function fold2(title2, lines) {
     return lines.length > 0 && h("details", {}, h("summary", {}, title2), ...lines);
   }
-  function openLines(place2) {
-    return [...place2.querySelectorAll("details[open]")];
+  function openLines(place) {
+    return [...place.querySelectorAll("details[open]")];
   }
   function nameOf(line3) {
     return line3.querySelector("summary")?.firstChild?.textContent ?? "";
   }
-  function redrawLines(place2, key, lines) {
-    const wereOpen = new Set(openLines(place2).map(nameOf));
-    if (!redraw(place2, key, lines)) return;
-    for (const line3 of place2.querySelectorAll("details")) line3.open = wereOpen.has(nameOf(line3));
+  function redrawLines(place, key, lines) {
+    const wereOpen = new Set(openLines(place).map(nameOf));
+    if (!redraw(place, key, lines)) return;
+    for (const line3 of place.querySelectorAll("details")) line3.open = wereOpen.has(nameOf(line3));
   }
   function work(things, shell3) {
     if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
@@ -2764,12 +2841,12 @@ A quick reader answered from the ${kind}: `;
     ];
   }
   function drawThing(state2, request2, shell3) {
-    const place2 = part("thing");
+    const place = part("thing");
     const one = state2.finished.find((one2) => one2.request === request2);
-    place2.hidden = !one;
-    if (!one) return void redraw(place2, null, () => []);
+    place.hidden = !one;
+    if (!one) return void redraw(place, null, () => []);
     const thing = { ...thingOf(one, state2), opened: true, marked: false };
-    redrawLines(place2, thing, () => sheet2(thing, shell3));
+    redrawLines(place, thing, () => sheet2(thing, shell3));
   }
 
   // src/live.ts
@@ -2786,13 +2863,13 @@ A quick reader answered from the ${kind}: `;
     return h("iframe", { src: url, sandbox, allow: "fullscreen", referrerpolicy: "no-referrer", title: "The interface of a worker" });
   }
   function drawInterface(artifact, leavePage2) {
-    const place2 = part("page");
+    const place = part("page");
     const key = `${artifact.task}/${artifact.id}`;
     const shown3 = `${key} ${artifact.live}`;
-    if (place2.querySelector(".live")?.dataset.shown === shown3) return;
+    if (place.querySelector(".live")?.dataset.shown === shown3) return;
     leavePage2();
     const about = h("div", { class: "about live", "data-shown": shown3 });
-    place2.replaceChildren(about);
+    place.replaceChildren(about);
     const again = () => {
       const press2 = button("link", () => {
         press2.disabled = true;
@@ -2885,14 +2962,14 @@ A quick reader answered from the ${kind}: `;
   function goTo2(plan, id) {
     current = id;
     answered = null;
-    const place2 = part("document");
-    const slot = place2.querySelector(`[data-slot="${CSS.escape(id)}"]`);
+    const place = part("document");
+    const slot = place.querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) {
-      const isInView = slot.offsetTop >= place2.scrollTop && slot.offsetTop + slot.offsetHeight <= place2.scrollTop + place2.clientHeight;
-      const above = Math.max(EDGE, Math.min(ABOVE, place2.clientHeight - slot.offsetHeight - EDGE));
+      const isInView = slot.offsetTop >= place.scrollTop && slot.offsetTop + slot.offsetHeight <= place.scrollTop + place.clientHeight;
+      const above = Math.max(EDGE, Math.min(ABOVE, place.clientHeight - slot.offsetHeight - EDGE));
       if (!isInView) {
         markMoved();
-        place2.scrollTop = slot.offsetTop - above;
+        place.scrollTop = slot.offsetTop - above;
       }
     }
     const frame = part("page").querySelector("iframe");
@@ -3034,12 +3111,12 @@ A quick reader answered from the ${kind}: `;
     ];
   }
   function drawPage(task, artifact, copy2, plan, item, canAsk, shell3) {
-    const place2 = part("page");
+    const place = part("page");
     if (!copy2) {
       leavePage();
       return;
     }
-    if (place2.querySelector("iframe")?.dataset.copy !== copy2.url) {
+    if (place.querySelector("iframe")?.dataset.copy !== copy2.url) {
       const asking = h("div", { class: "about asks" });
       const about = h("div", { class: "about" });
       const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
@@ -3054,9 +3131,9 @@ A quick reader answered from the ${kind}: `;
         }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
       };
       open5("page");
-      place2.replaceChildren(asking, frame, h("div", { class: "over" }), about);
+      place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
     }
-    const over = place2.querySelector(".over");
+    const over = place.querySelector(".over");
     if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf2(plan, item), shell3, asksAbout(item, canAsk))] : []);
   }
   function leavePage() {
@@ -3180,8 +3257,8 @@ A quick reader answered from the ${kind}: `;
       h("span", { class: "ends" }, askButton(), button("link close", () => shell3.close(), "Close"))
     ]);
     redraw(part("done"), [plan, others2[0]?.from], () => plan ? sendBar(plan, others2[0], shell3) : []);
-    const place2 = part("document");
-    place2.hidden = !!copy2 || !!live;
+    const place = part("document");
+    place.hidden = !!copy2 || !!live;
     if (live) {
       keepTyping(part("page"), () => drawInterface(live, leavePage));
       drawMarks(null);
@@ -3199,20 +3276,20 @@ A quick reader answered from the ${kind}: `;
     const where = plan ? plan.key : `${task}/${artifact?.id}`;
     const isLoading = content === void 0 && where === shownIn;
     const drawDocument = () => {
-      const fresh = redraw(place2, [key, content === void 0, content === null, markdown ? null : artifact], () => {
+      const fresh = redraw(place, [key, content === void 0, content === null, markdown ? null : artifact], () => {
         if (content === void 0) return [];
         const slots = { ...around(state2, task, markdown, shell3), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
         return [...markdown ? [] : nothingToDraw(artifact), ...draw(content ?? [], slots)];
       });
       if (fresh) markChanged();
-      if (fresh && where !== shownIn) place2.scrollTop = 0;
+      if (fresh && where !== shownIn) place.scrollTop = 0;
       shownIn = where;
       for (const one of plan?.items ?? []) {
-        const slot = place2.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
+        const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
         if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf2(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), nextOpen(plan, one)?.id, !!asked3], () => [decisionCard(plan, one, placeOf2(plan, one), shell3, asksAbout(one, !!asked3))]);
       }
     };
-    keepTyping(place2, () => {
+    keepTyping(place, () => {
       if (!isLoading) drawDocument();
     });
     drawMarks(markdown && content ? key : null);
@@ -3283,8 +3360,8 @@ A quick reader answered from the ${kind}: `;
   function row2(one, { step: step3, doing }, said2) {
     const now2 = doing?.part === one.part;
     const state2 = now2 ? "installing" : one.state === "ok" ? "ready" : "";
-    const dot = now2 ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
-    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name3(one)), step3 === "ask" && !said2 && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state2));
+    const dot2 = now2 ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
+    return h("li", {}, h("i", { class: dot2 }), h("span", {}, h("b", {}, name3(one)), step3 === "ask" && !said2 && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state2));
   }
   function shown2(setup) {
     const { step: step3, part: named2, why } = setup;
@@ -3396,7 +3473,7 @@ ${at2}`;
     return h("span", { class: "trifle", role: "status" }, h("i", { class: "spark" }), h("span", {}, `${trifle.title}: ${trifle.ended}`));
   }
   function drawShelf(state2, shell3, showEarlier2) {
-    const place2 = part("shelf");
+    const place = part("shelf");
     const things = state2.finished.map((one) => thingOf(one, state2));
     const well = things.filter(wentWell);
     noticeNewTrifles(well, shell3.redraw);
@@ -3406,9 +3483,9 @@ ${at2}`;
     const items2 = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked, thing.at], () => tile(thing, true, shell3)]);
     if (more > 0) items2.push([more, () => button("link", showEarlier2, `and ${more} more`)]);
     if (trifle) items2.push([nameOf2(trifle), () => tick(trifle)]);
-    keepEach(place2, items2);
-    place2.hidden = !items2.length;
-    if (isInSight(place2)) made.slice(0, AT_MOST).forEach((thing, at2) => land(thing, place2.children[at2]));
+    keepEach(place, items2);
+    place.hidden = !items2.length;
+    if (isInSight(place)) made.slice(0, AT_MOST).forEach((thing, at2) => land(thing, place.children[at2]));
   }
   function land(thing, on) {
     if (thing.at <= performance.timeOrigin || landed.has(nameOf2(thing)) || !(on instanceof HTMLElement)) return;
@@ -3510,9 +3587,9 @@ ${at2}`;
       found = deeds2.filter(({ name: name4 }) => name4.toLowerCase().includes(field2.value.trim().toLowerCase()));
       marked2 = found.length ? (at2 + found.length) % found.length : 0;
       const options = found.map(
-        (deed, place2) => h(
+        (deed, place) => h(
           "div",
-          { id: `deed-${place2}`, role: "option", "aria-selected": String(place2 === marked2), click: () => run2(deed) },
+          { id: `deed-${place}`, role: "option", "aria-selected": String(place === marked2), click: () => run2(deed) },
           h("span", {}, deed.name),
           deed.key && h("kbd", {}, deed.key)
         )
@@ -3687,7 +3764,7 @@ ${at2}`;
     const before = placesOfAnswers();
     change();
     const after2 = placesOfAnswers();
-    if (before.some((place2, at2) => place2 && after2[at2] && place2 !== after2[at2])) markMoved();
+    if (before.some((place, at2) => place && after2[at2] && place !== after2[at2])) markMoved();
   }
   function render() {
     if (isSheetOpen() || isPressing()) return;
@@ -3713,12 +3790,12 @@ ${at2}`;
     }
     document.body.dataset.mode = reviewing ? "review" : "quiet";
     const { workers } = state;
-    drawDot(workers);
     drawSessions(workers, (worker) => shell2.show({ what: "crew", worker }));
-    drawCrew(state, open4.what === "crew" ? open4 : null, shell2);
-    sendOffTheNew(state);
-    drawDeck(state, shell2);
     if (open4.what === "thing" && !isFinished(state, open4.request)) open4 = { what: "nothing" };
+    drawCrew(state, open4.what === "crew" ? open4 : null, shell2);
+    drawDeck(state, shell2);
+    placeSky();
+    sendOffTheNew(state);
     drawEarlier(state, open4.what === "earlier", shell2);
     drawThing(state, open4.what === "thing" ? open4.request : null, shell2);
     drawShelf(state, shell2, showEarlier);
@@ -3736,14 +3813,15 @@ ${at2}`;
   var wasStuck = false;
   function sendOffTheNew(now2) {
     if (!isKnown(now2)) return;
-    const dot = part("workers");
-    const isStuck2 = dot.className === "stuck";
-    const isSeen2 = !atWork || open4.what === "nothing" && isInSight(dot);
-    if (atWork && isSeen2 && isStuck2 && !wasStuck) play(dot, "alarm");
+    const stuck2 = now2.workers.find(needsStart);
+    const isStuck2 = !!stuck2;
+    const glyph = stuck2 && glyphOf(stuck2.name);
+    const isSeen2 = !atWork || open4.what === "nothing" && !!glyph;
+    if (atWork && glyph && isSeen2 && !wasStuck) play(glyph, "alarm");
     if (isSeen2 || !isStuck2) wasStuck = isStuck2;
     const unfinished = now2.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
     const started = atWork && unfinished.find(({ name: name4, mark }) => mark !== "stuck" && !atWork?.has(name4));
-    if (started && hasOrdered && isInSight(part("workers")) && part("workers").className !== "absent") flyName(started.name, box);
+    if (started && hasOrdered && isInSight(starOfVega())) flyName(started.name, box);
     atWork = new Set(unfinished.map(({ name: name4 }) => name4));
     hasOrdered ||= !!now2.asking;
   }
@@ -3950,7 +4028,7 @@ ${at2}`;
   followPulls(shell2);
   whenSheetCloses(render);
   scatterStars();
-  followSessions(() => isSheetOpen() || open4.what !== "nothing" || !part("pop").hidden || !part("slash").hidden);
+  followSessions(() => isSheetOpen() || open4.what !== "nothing" || !part("pop").hidden || !part("slash").hidden, showWorkers);
   follow(
     (now2) => {
       if (now2.setup) return drawSetup(now2.setup);

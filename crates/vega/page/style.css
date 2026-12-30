@@ -134,10 +134,10 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #heavens .disc stop { stop-color: var(--amber); }
 #heavens .disc line { stroke: var(--accent); stroke-linecap: round; opacity: .62; }
 #heavens .disc .leash { stroke: var(--muted); stroke-width: .7; stroke-dasharray: 1.5 5; opacity: .26; }
-#heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; color: var(--green); }
-#heavens > .vega path { fill: currentColor; stroke: none; }
-#heavens button { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
-#heavens button .glyph { flex: none; pointer-events: none; width: 15px; height: 15px; transform: scale(var(--size)); opacity: var(--light); }
+#heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--green); cursor: pointer; }
+#heavens .core { width: 100%; height: 100%; } #heavens .core path, #workers .core path { fill: currentColor; stroke: none; }
+#heavens .star { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+#heavens .star .glyph { flex: none; pointer-events: none; width: 15px; height: 15px; transform: scale(var(--size)); opacity: var(--light); }
 #heavens .work .glyph { transform: rotate(var(--spin)) scale(var(--size)); }
 #heavens .waits .glyph { width: 12px; height: 12px; }
 body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you, .stuck)::before { content: ""; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 50%, transparent), color-mix(in srgb, var(--glow) 20%, transparent) 38%, color-mix(in srgb, var(--glow) 6%, transparent) 68%, transparent); }
@@ -146,7 +146,7 @@ body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you,
 #heavens.tiny::before { visibility: hidden; }
 #heavens .asleep .glyph { width: 9px; height: 9px; } #heavens .asleep .glyph path { fill: var(--muted); }
 #heavens .you, #heavens .stuck { z-index: 1; } #heavens .you .glyph, #heavens .stuck .glyph { width: 17px; height: 17px; }
-#heavens button:is(:hover, :focus-visible) .glyph { opacity: 1; scale: 1.3; }
+#heavens .star:is(:hover, :focus-visible) .glyph { opacity: 1; scale: 1.3; }
 #session-name { min-height: 1.4em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .nothing:has(#heavens) { gap: 4px; }
 .sign { position: relative; width: 120px; height: 133px; }
@@ -240,12 +240,20 @@ body[data-mode="review"] #shelf { display: none; }
 #thing .main { align-self: flex-start; padding: 7px 14px; border: 1px solid var(--text); border-radius: 8px; background: none; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
 #thing .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 #thing ul { margin: 6px 0 0; padding-left: 18px; }
-#workers { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--green); cursor: pointer; }
-#workers::before { content: ""; width: 14px; height: 14px; background: currentColor; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); forced-color-adjust: none; }
-#workers.stuck::before { clip-path: polygon(50% 4%, 96% 50%, 50% 96%, 4% 50%); }
-body[data-look="sky"] #workers { filter: drop-shadow(0 0 5px currentColor); }
-#workers.stuck { color: var(--accent); }
-#workers.absent { visibility: hidden; }
+#corner { position: relative; width: 76px; height: 46px; margin: -9px -4px -9px 0; }
+.in-sky #corner { visibility: hidden; }
+#workers { width: 76px; height: 46px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--green); cursor: pointer; }
+#top #workers svg { display: block; width: 76px; height: 46px; overflow: visible; }
+#top #workers .core { width: 16px; height: 16px; }
+#workers line { stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; opacity: .5; }
+#workers .glow { fill: var(--amber); opacity: .045; }
+#workers circle { fill: var(--muted); } #workers circle.work { fill: var(--green); }
+body[data-look="sky"] #workers .core { filter: drop-shadow(0 0 4px currentColor); }
+#loud button { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+#top #loud .glyph { flex: none; width: 9px; height: 9px; pointer-events: none; }
+body[data-look="sky"] #loud .you { filter: drop-shadow(0 0 3px var(--amber)); } body[data-look="sky"] #loud .stuck { filter: drop-shadow(0 0 3px var(--accent)); }
+#loud button:hover .glyph { scale: 1.3; }
+body:not([data-mode="setup"]) #top > svg { display: none; }
 .glyph { flex: none; width: 13px; height: 13px; vertical-align: -2px; }
 .glyph path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .glyph.work path { fill: var(--green); stroke: none; }
@@ -301,7 +309,7 @@ body[data-mode="review"] #notice, body[data-mode="quiet"]:has(#calls .call) #not
 #review { display: none; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; }
 #setup { display: none; flex: 1; overflow-y: auto; padding: 24px; zoom: var(--text-scale); }
 body[data-mode="setup"] #setup { display: flex; }
-body[data-mode="setup"] #conversation, body[data-mode="setup"] #workers { display: none; }
+body[data-mode="setup"] #conversation, body[data-mode="setup"] #corner { display: none; }
 #setup > div { width: 100%; max-width: 560px; margin: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 #setup h1 { font-family: var(--display); font-size: 19px; letter-spacing: -.02em; margin: 0; }
 #setup p { margin: 0; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }
@@ -425,7 +433,7 @@ button.entry { cursor: pointer; }
   .opening .sign .star { animation: pop .5s var(--ease) .1s 1 backwards; }
   .opening .sign .lines path:first-of-type { animation: draw .7s ease-out .5s 1 backwards; }
   .opening .sign .lines path:not(:first-of-type) { animation: pop .4s var(--ease) 1.05s 1 backwards; }
-  .opening .nothing span, .opening #compose, .opening #workers { animation: fade .6s ease-out 1.3s 1 backwards; }
+  .opening .nothing span, .opening #compose, .opening #corner { animation: fade .6s ease-out 1.3s 1 backwards; }
 }
 body[data-look="calm"] *, body[data-look="calm"] *::before, body[data-look="calm"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }

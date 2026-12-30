@@ -1,4 +1,4 @@
-import { h, part } from "./dom.ts";
+import { h, starOfVega } from "./dom.ts";
 
 const EASE = "cubic-bezier(.2, .8, .2, 1)";
 const MOTIONS = {
@@ -31,7 +31,7 @@ function centreOf(element: Element): { x: number; y: number } {
   return { x: left + width / 2, y: top + height / 2 };
 }
 
-export function play(element: HTMLElement, name: keyof typeof MOTIONS): void {
+export function play(element: Element, name: keyof typeof MOTIONS): void {
   if (isStill()) return;
   const [frames, duration, easing] = MOTIONS[name];
   element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name, duration });
@@ -87,7 +87,7 @@ export function flyName(name: string, from: HTMLElement): void {
 }
 
 function fly(ghost: HTMLElement, key: string): void {
-  const [from, to] = [centreOf(ghost), centreOf(part("workers"))];
+  const [from, to] = [centreOf(ghost), centreOf(starOfVega())];
   const [x, y] = [to.x - from.x, to.y - from.y];
   const flight = ghost.animate(
     [
@@ -104,7 +104,7 @@ function fly(ghost: HTMLElement, key: string): void {
   flight.onfinish = () => {
     inTheAir.delete(key);
     ghost.remove();
-    play(part("workers"), "flare");
+    play(starOfVega(), "flare");
   };
 }
 
@@ -115,7 +115,7 @@ export function callOff(key: string): void {
 
 export function growFromWorkers(card: HTMLElement): void {
   const { left, top } = card.getBoundingClientRect();
-  const { x, y } = centreOf(part("workers"));
+  const { x, y } = centreOf(starOfVega());
   card.style.transformOrigin = `${x - left}px ${y - top}px`;
   play(card, "return");
 }

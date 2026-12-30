@@ -3,14 +3,14 @@ import { answer, answerInWords, answers, count, type Desk, markMoved, nextOpen, 
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { drawCrew, drawDot } from "./crew.ts";
+import { drawCrew, needsStart } from "./crew.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
-import { button, followPresses, h, isField, isInSight, isPressing, part, redraw } from "./dom.ts";
+import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
-import { drawSessions, followSessions, returnToSession } from "./sessions.ts";
+import { drawSessions, followSessions, glyphOf, placeSky, returnToSession } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
 import { drawShelf } from "./shelf.ts";
@@ -215,12 +215,12 @@ function draw(): void {
   }
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
-  drawDot(workers);
   drawSessions(workers, (worker) => shell.show({ what: "crew", worker }));
-  drawCrew(state, open.what === "crew" ? open : null, shell);
-  sendOffTheNew(state);
-  drawDeck(state, shell);
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
+  drawCrew(state, open.what === "crew" ? open : null, shell);
+  drawDeck(state, shell);
+  placeSky();
+  sendOffTheNew(state);
   drawEarlier(state, open.what === "earlier", shell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);
   drawShelf(state, shell, showEarlier);
@@ -240,14 +240,15 @@ let wasStuck = false;
 
 function sendOffTheNew(now: State): void {
   if (!isKnown(now)) return;
-  const dot = part("workers");
-  const isStuck = dot.className === "stuck";
-  const isSeen = !atWork || (open.what === "nothing" && isInSight(dot));
-  if (atWork && isSeen && isStuck && !wasStuck) play(dot, "alarm");
+  const stuck = now.workers.find(needsStart);
+  const isStuck = !!stuck;
+  const glyph = stuck && glyphOf(stuck.name);
+  const isSeen = !atWork || (open.what === "nothing" && !!glyph);
+  if (atWork && glyph && isSeen && !wasStuck) play(glyph, "alarm");
   if (isSeen || !isStuck) wasStuck = isStuck;
   const unfinished = now.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
   const started = atWork && unfinished.find(({ name, mark }) => mark !== "stuck" && !atWork?.has(name));
-  if (started && hasOrdered && isInSight(part("workers")) && part("workers").className !== "absent") flyName(started.name, box);
+  if (started && hasOrdered && isInSight(starOfVega())) flyName(started.name, box);
   atWork = new Set(unfinished.map(({ name }) => name));
   hasOrdered ||= !!now.asking;
 }
@@ -478,7 +479,7 @@ document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
 whenSheetCloses(render);
 scatterStars();
-followSessions(() => isSheetOpen() || open.what !== "nothing" || !part("pop").hidden || !part("slash").hidden);
+followSessions(() => isSheetOpen() || open.what !== "nothing" || !part("pop").hidden || !part("slash").hidden, showWorkers);
 
 follow(
   (now) => {

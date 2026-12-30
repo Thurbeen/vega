@@ -257,12 +257,12 @@ for (const colorScheme of ["dark", "light"]) {
         answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two started.")] }],
       };
       const { page, show, until } = await vega(t, { ...busy, plans: [plan("one", [size], { intro: "About it" }), three[1]] }, { how: { colorScheme, viewport } });
-      const ground = ["#sent .unsent", "#shelf .link", "#workers", "#to-earlier", "#box", "#strip q", "#strip span", "#answer", ".tile b", "#notice", "#under", ...(viewport.width > 520 ? [".tile > span:last-child"] : [])];
+      const ground = ["#sent .unsent", "#shelf .link", "#workers .core", "#to-earlier", "#box", "#strip q", "#strip span", "#answer", ".tile b", "#notice", "#under", ...(viewport.width > 520 ? [".tile > span:last-child"] : [])];
       await page.evaluate(() => ["notice", "under"].forEach((id) => Object.assign(document.getElementById(id), { hidden: false, textContent: "Fleet is away." })));
       const measured = await worstOnPixels(page, [...ground, "#place span", ".call .who", ".call h2", ".call p"]);
       show({ plans: [], busy: false, asking: "", answers: [] });
       await until("nothing", () => page.locator(".nothing").count());
-      measured.push(...(await worstOnPixels(page, ["#workers", "#to-earlier", "#box", ...((await page.locator(".nothing > span:last-child").isVisible()) ? [".nothing > span:last-child"] : [])])));
+      measured.push(...(await worstOnPixels(page, ["#to-earlier", "#box", ...((await page.locator(".nothing > span:last-child").isVisible()) ? [".nothing > span:last-child"] : [])])));
       if (await sessions(page).first().isVisible()) {
         await sessions(page).first().focus();
         measured.push(...(await worstOnPixels(page, ["#session-name"])));
@@ -4547,7 +4547,9 @@ test("the page goes to VEGA once it runs, and nowhere else", async (t) => {
   await page.waitForURL(there.page.url());
 });
 
-const dot = (page) => page.locator("#workers");
+const dot = (page) => page.locator("body:not(.in-sky) #workers, .in-sky #heavens .vega");
+const isRed = (page) => page.locator("#loud button.stuck").count();
+const isGreen = async (page) => !(await isRed(page));
 const crew = (page) => page.locator("#crew");
 const rows = (page) => page.locator("#crew .worker:visible");
 const colour = (page, name) => page.evaluate((name) => {
@@ -4557,29 +4559,6 @@ const colour = (page, name) => page.evaluate((name) => {
   probe.remove();
   return found;
 }, name);
-
-test("the dot is absent, green or red, and says in words what runs", async (t) => {
-  const { page, show, settled } = await vega(t, {});
-  const cases = [
-    [[], null, ""],
-    [[member("a", "done"), member("b", "asleep"), member("c", "you")], null, ""],
-    [[member("a", "work"), member("b", "work"), member("c", "you")], "green", "2 at work, 1 waits for you"],
-    [[member("a", "waits")], "green", "1 waits"],
-    [[member("a", "work"), member("b", "stuck")], "accent", "1 at work, 1 stuck"],
-    [[member("a", "work"), member("b", "stuck", { aside: true })], "green", "1 at work"],
-    [[member("a", "work"), member("b", "stuck", { lead: "a" })], "green", "1 at work, 1 stuck"],
-  ];
-  for (const [workers, name, words] of cases) {
-    show({ workers });
-    await settled();
-    assert.equal(await dot(page).isVisible(), !!name, JSON.stringify(words));
-    if (!name) continue;
-    assert.equal(await dot(page).evaluate((one) => getComputedStyle(one).color), await colour(page, name));
-    assert.equal(await dot(page).getAttribute("title"), words);
-    assert.match(await dot(page).getAttribute("aria-label"), new RegExp(words));
-    assert.equal(await dot(page).innerText(), "", "a dot has no count");
-  }
-});
 
 test("W opens the workers under their requests, and Escape leaves no trace of them", async (t) => {
   const exports = { request: "Faster exports", title: "Faster exports" };
@@ -4748,11 +4727,11 @@ test("a failure beats three times at the dot, once, and not for one that was the
   const { page, show, until, settled } = await vega(t, { agent: "starting", workers: [] }, moving);
   await motions(page);
   show({ agent: "ready", workers: [member("old", "stuck")] });
-  await until("the red dot", () => page.locator("#workers.stuck").count());
+  await until("the red dot", () => isRed(page));
   await settled();
   assert.equal(await alarms(page), 0, "the window opened on it");
   show({ workers: [atWork("one")] });
-  await until("the green dot", async () => (await page.locator("#workers").getAttribute("class")) === "");
+  await until("the green dot", () => isGreen(page));
   await holdFlights(page);
   show({ workers: [member("one", "stuck")] });
   await until("the beat", async () => (await alarms(page)) === 1);
@@ -4766,12 +4745,12 @@ test("a failure while a plan is read, or while the window is hidden, beats once 
   await motions(page);
   await page.getByRole("button", { name: "Open the plan" }).click();
   show({ workers: [member("one", "stuck")] });
-  await until("the red dot", () => page.evaluate(() => document.getElementById("workers").className === "stuck"));
+  await until("the red dot", () => isRed(page));
   assert.equal(await alarms(page), 0, "nobody sees it behind the plan");
   await page.keyboard.press("Escape");
   await until("the beat", async () => (await alarms(page)) === 1);
   show({ workers: [atWork("one")] });
-  await until("the green dot", () => page.evaluate(() => document.getElementById("workers").className === ""));
+  await until("the green dot", () => isGreen(page));
   const hide = (isHidden) =>
     page.evaluate((isHidden) => {
       Object.defineProperty(document, "hidden", { configurable: true, value: isHidden });
@@ -4779,7 +4758,7 @@ test("a failure while a plan is read, or while the window is hidden, beats once 
     }, isHidden);
   await hide(true);
   show({ workers: [member("one", "stuck")] });
-  await until("the red dot", () => page.evaluate(() => document.getElementById("workers").className === "stuck"));
+  await until("the red dot", () => isRed(page));
   await settled();
   assert.equal(await alarms(page), 1, "nobody sees it in a hidden window");
   await hide(false);
@@ -4791,10 +4770,10 @@ test("a failure under an open sheet beats once the sheet is closed", async (t) =
   await motions(page);
   for (const [at, key] of ["n", "w"].entries()) {
     show({ workers: [atWork("one")] });
-    await until("the green dot", async () => (await page.locator("#workers").getAttribute("class")) === "");
+    await until("the green dot", () => isGreen(page));
     await page.keyboard.press(key);
     show({ workers: [member("one", "stuck")] });
-    await until("the red dot", () => page.locator("#workers.stuck").count());
+    await until("the red dot", () => isRed(page));
     await settled();
     assert.equal(await alarms(page), at, `${key} covers the dot`);
     await page.keyboard.press("Escape");
@@ -4807,31 +4786,16 @@ test("a failure does not beat in Calm or with reduced motion", async (t) => {
     const { page, show, until, settled } = await vega(t, { ...state, workers: [atWork("one")] }, how);
     await motions(page);
     show({ workers: [member("one", "stuck")] });
-    await until("the red dot", () => page.locator("#workers.stuck").count());
+    await until("the red dot", () => isRed(page));
     await settled();
     assert.equal(await alarms(page), 0);
   }
 });
 
-test("the dot is a star while all goes well and a diamond when one is stuck, with a glow only in the sky", async (t) => {
-  const { page, show, until } = await vega(t, { workers: [atWork("one")] });
-  const look = () => page.locator("#workers").evaluate((dot) => [getComputedStyle(dot, "::before").clipPath, getComputedStyle(dot).filter]);
-  const [star, glow] = await look();
-  assert.match(star, /polygon/);
-  assert.match(glow, /drop-shadow/);
-  show({ workers: [member("one", "stuck")] });
-  await until("the red dot", () => page.locator("#workers.stuck").count());
-  const [diamond] = await look();
-  assert.match(diamond, /polygon/);
-  assert.notEqual(diamond, star);
-  show({ look: { calm: true, theme: "system" } });
-  await until("no glow", async () => (await look())[1] === "none");
-});
-
 test("a failed worker leads to the result of its request, and one that was replaced asks for nothing", async (t) => {
   const failed = member("docs", "stuck", { request: "Install guide", title: "Install guide" });
   const { page, show, settled } = await vega(t, { workers: [failed], finished: [ended("Install guide", { ended: "failed", tasks: ["docs"] })] });
-  assert.equal(await page.locator("#workers").getAttribute("class"), "stuck");
+  assert.equal(await isRed(page), 1);
   await page.keyboard.press("w");
   await rows(page).first().click();
   await crew(page).getByText("The result").click();
@@ -4841,7 +4805,7 @@ test("a failed worker leads to the result of its request, and one that was repla
   const later = member("docs-2", "done", { request: "Install guide", title: "Install guide" });
   show({ workers: [later, replaced], finished: [ended("Install guide", { tasks: ["docs", "docs-2"] })] });
   await settled();
-  assert.equal(await page.locator("#workers").getAttribute("class"), "absent");
+  assert.equal(await isRed(page), 0);
   await page.keyboard.press("w");
   await page.getByText("1 request finished or asleep").click();
   assert.match(await rows(page).last().innerText(), /^replaced/);
@@ -4850,14 +4814,7 @@ test("a failed worker leads to the result of its request, and one that was repla
   assert.equal(await crew(page).getByText("Start it again").count(), 0);
 });
 
-test("no name flies when the dot is absent", async (t) => {
-  const { page, show } = await vega(t, { asking: "Go", busy: true }, moving);
-  show({ workers: [member("one", "you")] });
-  await page.waitForTimeout(EVENT_LAG + 100);
-  assert.equal(await page.locator(".name.flies").count(), 0);
-});
-
-const sessions = (page) => page.locator("#heavens button");
+const sessions = (page) => page.locator("#heavens .star");
 const starInFocus = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label"));
 const running = [member("csv", "work", { request: "one", title: "Export" }), member("login", "stuck", { request: "two", title: "Login" }), member("docs", "waits", { request: "one", title: "Export" }), member("shop", "you", { request: "three", title: "Shop" })];
 const crowd = (...figures) => figures.flatMap((size, at) => Array.from({ length: size }, (_, k) => member(`s${at}-${k}`, "work", { request: `r${at}`, title: `Request ${at}` })));
@@ -4865,7 +4822,7 @@ const places = (page) => sessions(page).evaluateAll((all) => Object.fromEntries(
 
 test("when nothing needs you each running session is a button in the sky, by request, and says what it does", async (t) => {
   const { page, show, until } = await vega(t, { workers: [...running, member("old", "done"), member("nap", "asleep"), member("gone", "stuck", { aside: true })] });
-  assert.deepEqual(await sessions(page).evaluateAll((all) => all.map((one) => [one.className, one.getAttribute("aria-label")])), [
+  assert.deepEqual(await sessions(page).evaluateAll((all) => all.map((one) => [one.className.replace("star ", ""), one.getAttribute("aria-label")])), [
     ["work", "Export, csv: at work"],
     ["waits", "Export, docs: waits for checks"],
     ["stuck", "Login, login: stuck"],
@@ -4920,7 +4877,7 @@ const turning = async (t, state) => {
 test("the sky turns once in an hour, and each line stays with its two stars", async (t) => {
   const { page } = await turning(t, { workers: crowd(4, 3, 2) });
   const joints = () => page.evaluate(() => {
-    const stars = [...document.querySelectorAll("#heavens button")].map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
+    const stars = [...document.querySelectorAll("#heavens .star")].map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
     return [...document.querySelectorAll("#heavens .disc line:not(.leash)")].flatMap((line) => [["x1", "y1"], ["x2", "y2"]].map(([x, y]) => {
       const end = new DOMPoint(line[x].baseVal.value, line[y].baseVal.value).matrixTransform(line.getScreenCTM());
       return Math.min(...stars.map(([a, b]) => Math.hypot(a - end.x, b - end.y)));
@@ -5231,6 +5188,83 @@ test("pointing at a session, or reaching it by key, writes its request and state
   assert.equal(await name(), "");
 });
 
+test("the star of VEGA says in words what runs, in the corner and in the sky", async (t) => {
+  const { page, show, settled } = await vega(t, {});
+  const cases = [
+    [[], "none runs"],
+    [[member("a", "done"), member("c", "you")], "1 waits for you"],
+    [[member("a", "work"), member("b", "work"), member("c", "you")], "2 at work, 1 waits for you"],
+    [[member("a", "work"), member("b", "stuck")], "1 at work, 1 stuck"],
+    [[member("a", "work"), member("b", "stuck", { aside: true })], "1 at work"],
+  ];
+  for (const plans of [[], three]) {
+    for (const [workers, words] of cases) {
+      show({ workers, plans });
+      await settled();
+      if (!plans.length && !workers.length) continue;
+      assert.equal(await dot(page).getAttribute("title"), words);
+      assert.equal(await dot(page).getAttribute("aria-label"), `Workers: ${words}`);
+    }
+  }
+});
+
+const loud = (page) => page.locator("#loud button");
+const manyInTheCorner = {
+  25: crowd(6, 5, 4, 3, 3, 2, 1, 1), 40: crowd(8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1), 5: crowd(2, 2, 1), 1: crowd(1), 0: [],
+};
+
+for (const [count, quiet] of Object.entries(manyInTheCorner)) {
+  test(`beside a card the corner is the same sky in small, with ${count} sessions`, async (t) => {
+    const workers = quiet.map((one, at) => (at === 3 ? { ...one, mark: "stuck" } : at % 11 === 4 ? { ...one, mark: "you" } : one));
+    const { page, show, until } = await vega(t, { workers });
+    const large = count === "0" ? {} : await places(page);
+    const width = await page.locator("#heavens").evaluate((sky) => sky.clientWidth).catch(() => 1);
+    assert.equal(await page.locator("#corner").evaluate((one) => getComputedStyle(one).visibility), "hidden", "one sky at a time");
+    show({ plans: three });
+    await until("a card", () => card(page).count());
+    const box = await page.locator("#workers").boundingBox();
+    assert.deepEqual([box.width, box.height], [76, 46]);
+    assert.equal(await page.locator("#top > svg").isVisible(), false, "one star of VEGA");
+    const needy = workers.filter(({ mark }) => mark !== "work");
+    assert.equal(await loud(page).count(), needy.length);
+    assert.equal(await page.locator("#workers circle:not(.glow)").count(), workers.length - needy.length);
+    const small = await loud(page).evaluateAll((all) => all.map((one) => [one.getAttribute("aria-label").split(/[,:] /)[1], one.getBoundingClientRect().toJSON()]));
+    const [cx, cy] = await middle(page.locator("#workers"));
+    for (const [name, { x, y, width: wide, height }] of small) {
+      const [here, there] = [[x + wide / 2 - cx, y + height / 2 - cy], large[name]];
+      const sky = [there.x + there.width / 2 - 590, there.y + there.height / 2];
+      assert.ok(Math.abs(here[0] - (sky[0] * 76) / width) < 1, `${name} is at ${here[0]}, not ${(sky[0] * 76) / width}`);
+      assert.ok(wide <= 24.1 && x >= box.x - 12 && y >= -12 && y + height <= box.y + 58, name);
+    }
+  });
+}
+
+test("in the corner only what waits or is stuck opens by itself, and the rest opens all", async (t) => {
+  const { page } = await vega(t, { plans: three, workers: running });
+  assert.deepEqual(await loud(page).evaluateAll((all) => all.map((one) => [one.className, one.getAttribute("aria-label"), one.tabIndex])), [
+    ["stuck", "Login, login: stuck", -1],
+    ["you", "Shop, shop: waits for you", -1],
+  ]);
+  await loud(page).first().click();
+  await crew(page).getByText("Start it again").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#workers").click({ position: { x: 3, y: 3 } });
+  assert.equal(await rows(page).count(), 4);
+});
+
+test("the corner stands still, and news leaves its buttons in place", async (t) => {
+  const { page, show, settled } = await vega(t, { plans: three, workers: running, opened: today() }, { ...moving, before: (page) => page.clock.install() });
+  await card(page).waitFor();
+  await loud(page).first().evaluate((one) => (one.dataset.mine = "yes"));
+  const drawn = () => page.locator("#corner").evaluate((one) => one.innerHTML);
+  const before = await drawn();
+  await turnsFor(page, 60_000);
+  assert.equal(await drawn(), before);
+  show({ workers: [...running, member("new", "work", { request: "four", title: "New" })] });
+  await settled();
+  assert.equal(await loud(page).first().getAttribute("data-mine"), "yes");
+});
+
 test("the sky is one stop for Tab, and the arrow keys walk it", async (t) => {
   const { page } = await vega(t, { workers: running });
   const isInSky = () => page.evaluate(() => !!document.activeElement.closest("#heavens"));
@@ -5250,6 +5284,7 @@ test("the sky is one stop for Tab, and the arrow keys walk it", async (t) => {
   await page.keyboard.press("Tab");
   assert.equal(await isInSky(), false, "one Tab leaves the sky");
   assert.match(await walk("Shift+Tab"), /shop/, "and one comes back to where it was");
+  assert.match(await walk("Shift+Tab"), /^Workers: /, "before the sessions stands the star that opens all");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await isInSky(), false);
 });
