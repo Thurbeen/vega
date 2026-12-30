@@ -262,10 +262,10 @@ test("three long answers that were not sent leave the words free", async (t) => 
   }
 });
 
-test("the constellation leaves every word free in a low window", async (t) => {
+for (const finished of [[], [1, 2, 3, 4, 5].map((at) => ended(`Request ${at}`, { opened: false, changes: [`https://example.test/pull/${at}`] }))]) test(`the constellation leaves every word free in a low window with ${finished.length} on the shelf`, async (t) => {
   const unsent = [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }];
   const answers = [{ id: 1, ...word("Two workers started. One measures how long an export takes for a large shop, the other one moves the work to a queue. ".repeat(3)) }];
-  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers }, { how: { viewport: { width: 400, height: 760 } } });
+  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers, finished }, { how: { viewport: { width: 400, height: 760 } } });
   const drawn = [];
   for (let height = 760; height >= 360; height -= 20) {
     await page.setViewportSize({ width: 400, height });
@@ -276,7 +276,7 @@ test("the constellation leaves every word free in a low window", async (t) => {
         .map(({ place, box }) => [place, box.top, box.bottom]),
     );
     if (boxes.some(([place]) => place === ".sign")) drawn.push(height);
-    assert.ok(height < 400 || boxes.some(([place]) => place === ".nothing span"), `the words are gone at ${height}`);
+    assert.ok(height < 400 || finished.length || boxes.some(([place]) => place === ".nothing span"), `the words are gone at ${height}`);
     boxes.slice(1).forEach(([place, top], at) => assert.ok(top >= boxes[at][2] - 1, `${place} starts over ${boxes[at][0]} at ${height}: ${JSON.stringify(boxes)}`));
   }
   assert.ok(drawn.includes(760) && !drawn.includes(360), `the sign is drawn at ${drawn}`);
