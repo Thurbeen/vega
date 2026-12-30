@@ -3,10 +3,11 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::clean::{Cleaner, Pace};
 use crate::core::Programs;
 use crate::desk::{self, Config};
 use crate::fleet::{Client, Role};
-use crate::home::Home;
+use crate::home::{self, Home};
 use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
@@ -15,7 +16,7 @@ use crate::{demo, first, inbox, look, pack, paths, plan_mode, plans_with, versio
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str = "Commands: start, serve, setup, remove, set, plan-mode, where, look, page pack, pages prune, post, seed, version";
+const USAGE: &str = "Commands: start, serve, setup, remove, set, plan-mode, where, look, clean, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -29,6 +30,8 @@ struct Asked {
     for_window: bool,
     repository: Option<String>,
     only: Option<BTreeSet<String>>,
+    pace: Option<Pace>,
+    end: Option<BTreeSet<u32>>,
     words: Vec<String>,
 }
 
@@ -73,6 +76,15 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
             "repository" => asked.repository = Some(value()?),
+            "pace" => {
+                let pace = Pace::named(&value()?);
+                asked.pace = Some(pace.ok_or("--pace takes on, slower or off")?);
+            }
+            "end" => {
+                let pids = value()?;
+                let pids = pids.split(',').map(str::parse).collect::<Result<_, _>>();
+                asked.end = Some(pids.map_err(|_| "--end takes the numbers of programs")?);
+            }
             "yes" => asked.yes = true,
             "json" => asked.json = true,
             "only" => asked.only = Some(value()?.split(',').map(str::to_owned).collect()),
@@ -138,6 +150,7 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
             [worker] => look::look(&client()?, worker),
             _ => Err("look takes the name of a Task".to_owned()),
         },
+        Some("clean") => clean_up(&task()?, &asked),
         Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
         Some("pages") => Err("pages takes `prune`".to_owned()),
         Some(gone @ ("run" | "open" | "logo")) => Err(went(gone)),
@@ -189,6 +202,22 @@ fn prune(client: &Client, task: &str) -> Result<String, String> {
     Ok(format!(
         "Removed the pages of {tasks} that Fleet no longer knows."
     ))
+}
+
+fn clean_up(task: &str, asked: &Asked) -> Result<String, String> {
+    let home = home(task)?;
+    if let Some(pace) = asked.pace {
+        home.keep_pace(pace).map_err(|why| why.to_string())?;
+        return Ok(format!("Clean up is {} now.", pace.name()));
+    }
+    let cleaner = Cleaner::new(Arc::new(client()?), task, home::pace(&home.dir));
+    match (&asked.words[1..], &asked.end) {
+        ([worker], Some(pids)) => cleaner.end_programs(worker, pids),
+        (_, Some(_)) => Err("--end takes the name of one worker too".to_owned()),
+        ([], None) => cleaner.report().map_err(|why| why.to_string()),
+        ([worker], None) => cleaner.clean_now(worker),
+        _ => Err("clean takes the name of one worker, or nothing".to_owned()),
+    }
 }
 
 fn seed(task: &str, kind: Option<&str>) -> Result<String, String> {

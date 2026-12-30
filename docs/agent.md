@@ -603,6 +603,35 @@ and, on the same page:
 The page does not name a button like this one. That it is allowed is our
 reading: VEGA starts Anthropic's own flow and takes no part in it.
 
+## Clean up
+
+A finished worker keeps its session, and with it an agent and its programs. VEGA
+ends the session. It looks once a minute, asks no model, and does nothing to a Task
+that is not its worker or a worker of one.
+
+```text
+result ──10 min──▶ end the session ──▶ `vega clean` lists it, and what it left running
+   ▲                     │
+   └── new work: the worker goes on, on the same conversation
+```
+
+- VEGA ends a session by itself only when Fleet has `fleet pause --if-idle` and its
+  manager runs that same release. Without it, a message that arrives just as the
+  session ends can be cut off. `vega clean NAME` still ends one session then, and VEGA
+  tells the worker to go on when that happened, also after VEGA itself was killed.
+- The 10 minutes count from the result, the agent's last change of state or the last
+  time its session was woken, whichever is latest. A message wakes the worker again.
+- A session stays while the last thing asked has no result, its agent works, a
+  question is open, a message waits, or you ran `fleet keep-alive` on it. An agent that
+  left a command running in the background counts as working.
+- On Linux, `vega clean` names the programs a worker started that outlived its session.
+  VEGA never ends them by itself: a worker can have started a program that you or
+  another worker use now. `vega clean NAME --end PID` ends the ones you name. It asks
+  them to stop, and kills them 3 seconds later.
+- The checkout, its files and the Task stay.
+- What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
+  events.
+
 ## Remove VEGA
 
 `vega remove`, in a terminal on Linux or WSL, shows what goes and what stays, and asks
@@ -790,6 +819,10 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega setup --yes --only PART,PART` | the yes covers only these parts, named as in the JSON list |
 | `vega where` | what `vega serve` would be here |
 | `vega look NAME` | shows the session of a worker in this terminal, and takes your keys; `Ctrl+]` leaves it |
+| `vega clean` | says for each finished worker what [cleaning](#clean-up) does next or why it stays, and what was cleaned |
+| `vega clean NAME` | cleans one finished worker now, without the wait; every other check holds |
+| `vega clean NAME --end PID` | ends programs that worker left running; several numbers go with commas |
+| `vega clean --pace on\|slower\|off` | 10 minutes (the default), one day, or no cleaning |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |
 | `vega post ADDRESS TEXT` | hands one message to a running VEGA; Fleet calls it, you do not |

@@ -1,0 +1,380 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::fleet::{Board, Client, Result, Task};
+use crate::home;
+use crate::text::clean;
+
+#[cfg(target_os = "linux")]
+mod programs;
+#[cfg(not(target_os = "linux"))]
+mod programs {
+    use crate::fleet::{Client, Result, Task};
+
+    #[derive(Debug)]
+    pub struct Program {
+        pub pid: u32,
+        pub name: String,
+    }
+
+    pub fn left_by(_client: &Client, _task: &Task) -> Result<Vec<Program>> {
+        Ok(Vec::new())
+    }
+
+    pub fn end(_left: &[Program]) -> bool {
+        false
+    }
+}
+
+use programs::Program;
+
+const CLEANING_LABEL: &str = "vega.fleet.dev/cleaning";
+const ENDING: &str = "ending-session-";
+const SETTLED: &str = "settled";
+const BOARD: &str = "vega-cleaned";
+const A_YEAR_IN_SECONDS: u64 = 365 * 24 * 60 * 60;
+const LISTED: usize = 20;
+const BETWEEN_PASSES: Duration = Duration::from_secs(60);
+const MINUTE: u64 = 60_000;
+const TIME_TO_ASK_FOR_A_PAUSE: u64 = 5 * MINUTE;
+const DAY: u64 = 24 * 60 * MINUTE;
+const GO_ON: &str = "VEGA was ending this session, which had finished, when new work reached it. Go on with the last message.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Pace {
+    #[default]
+    On,
+    Slower,
+    Off,
+}
+
+impl Pace {
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "on" => Some(Self::On),
+            "slower" => Some(Self::Slower),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Slower => "slower",
+            Self::Off => "off",
+        }
+    }
+
+    fn session_ends_after(self) -> Option<u64> {
+        match self {
+            Self::On => Some(10 * MINUTE),
+            Self::Slower => Some(DAY),
+            Self::Off => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Cleaned {
+    pub task: String,
+    pub what: String,
+    #[serde(skip)]
+    pub at: u64,
+}
+
+pub fn cleaned(client: &Client) -> Result<Vec<Cleaned>> {
+    let events = client.events(BOARD)?;
+    let read = events.iter().map(|event| Cleaned {
+        at: event["time"].as_u64().unwrap_or_default(),
+        ..Cleaned::deserialize(&event["data"]).unwrap_or_default()
+    });
+    Ok(read.collect())
+}
+
+fn now() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| {
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
+fn has_new_work(task: &Task) -> bool {
+    task.outcome().is_none() || !task.status.inbox.is_empty()
+}
+
+fn is_idle(task: &Task) -> bool {
+    task.status.agent_state == "idle"
+}
+
+fn why_it_stays(task: &Task) -> Option<&'static str> {
+    if task.spec.keep_alive {
+        Some("Fleet keeps it awake, as you asked")
+    } else if !task.open_questions().is_empty() {
+        Some("it has an open question")
+    } else if !task.status.inbox.is_empty() {
+        Some("a message waits for it")
+    } else if !task.status.is_paused() && !is_idle(task) {
+        Some("its agent still works")
+    } else {
+        None
+    }
+}
+
+fn last_heard(task: &Task) -> u64 {
+    let status = &task.status;
+    let concluded_or_changed = status.concluded_at().max(status.activity.at);
+    concluded_or_changed.max(status.resumed_at())
+}
+
+fn being_ended_since(task: &Task) -> Option<u64> {
+    let label = task.metadata.labels.get(CLEANING_LABEL)?;
+    label.strip_prefix(ENDING)?.parse().ok()
+}
+
+fn named(programs: &[Program]) -> String {
+    let each = programs
+        .iter()
+        .map(|one| format!("{} ({})", one.name, one.pid));
+    each.collect::<Vec<_>>().join(", ")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AskedBy {
+    Nobody,
+    APerson,
+}
+
+#[derive(Debug)]
+pub struct Cleaner {
+    client: Arc<Client>,
+    parent: String,
+    pace: Pace,
+}
+
+impl Cleaner {
+    pub fn new(client: Arc<Client>, parent: &str, pace: Pace) -> Self {
+        Self {
+            client,
+            parent: parent.to_owned(),
+            pace,
+        }
+    }
+
+    fn crew(&self) -> Result<Vec<Task>> {
+        let tasks = self.client.tasks()?;
+        let board = Board::build(&tasks, &self.parent);
+        Ok(board.crew().cloned().collect())
+    }
+
+    pub fn pass(&self, now: u64) -> Result<()> {
+        let mut first_failure = Ok(());
+        for task in self.crew()? {
+            let is_due = |after| now >= last_heard(&task).saturating_add(after);
+            let is_due = self.pace.session_ends_after().is_some_and(is_due);
+            first_failure = first_failure.and(self.step(&task, is_due, AskedBy::Nobody));
+        }
+        first_failure
+    }
+
+    pub fn clean_now(&self, name: &str) -> std::result::Result<String, String> {
+        let crew = self.crew().map_err(|why| why.to_string())?;
+        let task = crew.iter().find(|task| task.name() == name);
+        let task = task.ok_or_else(|| format!("{name} is not a worker of this VEGA"))?;
+        if task.outcome().is_none() {
+            return Err(format!("{name} has not finished. Nothing was cleaned."));
+        }
+        if let Some(why) = why_it_stays(task) {
+            return Err(format!("{name} stays: {why}. Nothing was cleaned."));
+        }
+        self.step(task, true, AskedBy::APerson)
+            .map_err(|why| why.to_string())?;
+        let after = self.read_again(task).map_err(|why| why.to_string())?;
+        Ok(format!(
+            "{name}: {}",
+            self.next(after.as_ref().unwrap_or(task), now())
+        ))
+    }
+
+    fn step(&self, task: &Task, is_due: bool, asked_by: AskedBy) -> Result<()> {
+        if let Some(since) = being_ended_since(task) {
+            return self.settle(task, since);
+        }
+        if !is_due || has_new_work(task) || why_it_stays(task).is_some() {
+            return Ok(());
+        }
+        if task.status.is_paused() || task.status.is_pausing() {
+            return Ok(());
+        }
+        if task.status.has_session() {
+            let is_safe = self.client.can_pause_only_if_idle();
+            if !is_safe && asked_by == AskedBy::Nobody {
+                return Ok(());
+            }
+            let ending = format!("{ENDING}{}", now());
+            self.client.label(task.name(), CLEANING_LABEL, &ending)?;
+            return if is_safe {
+                self.client.pause_only_if_idle(task.name())
+            } else {
+                self.client.pause(task.name())
+            };
+        }
+        Ok(())
+    }
+
+    fn settle(&self, task: &Task, since: u64) -> Result<()> {
+        let has_paused = task.status.is_paused() || task.status.paused_at() > 0;
+        if has_paused {
+            let was_cut_off = !is_idle(task) || task.outcome().is_none();
+            let fleet_resumes_it = !task.status.inbox.is_empty();
+            if was_cut_off && !fleet_resumes_it {
+                self.client.send(task.name(), &[], GO_ON)?;
+            } else if !fleet_resumes_it {
+                let ending = format!("session/{}/{}", task.metadata.uid, task.status.paused_at());
+                self.tell(task, &ending, "ended its session")?;
+            }
+        } else {
+            let not_asked_yet = task.status.pause_requested_at < since
+                && now() < since.saturating_add(TIME_TO_ASK_FOR_A_PAUSE);
+            if task.status.is_pausing() || not_asked_yet {
+                return Ok(());
+            }
+        }
+        self.client.label(task.name(), CLEANING_LABEL, SETTLED)
+    }
+
+    fn read_again(&self, task: &Task) -> Result<Option<Task>> {
+        let tasks = self.client.tasks()?;
+        let is_it = |one: &Task| one.metadata.uid == task.metadata.uid;
+        Ok(tasks.into_iter().find(is_it))
+    }
+
+    pub fn end_programs(
+        &self,
+        name: &str,
+        pids: &BTreeSet<u32>,
+    ) -> std::result::Result<String, String> {
+        let crew = self.crew().map_err(|why| why.to_string())?;
+        let task = crew.iter().find(|task| task.name() == name);
+        let task = task.ok_or_else(|| format!("{name} is not a worker of this VEGA"))?;
+        if !task.status.is_paused() || has_new_work(task) {
+            return Err(format!(
+                "{name} is awake or has new work. Nothing was ended."
+            ));
+        }
+        let left = programs::left_by(&self.client, task).map_err(|why| why.to_string())?;
+        let asked: Vec<Program> = left
+            .into_iter()
+            .filter(|one| pids.contains(&one.pid))
+            .collect();
+        if asked.len() < pids.len() {
+            return Err(format!(
+                "{name} did not leave all of these running. Nothing was ended."
+            ));
+        }
+        if !programs::end(&asked) {
+            return Err(format!("Not all of these ended: {}", named(&asked)));
+        }
+        let what = format!("left {} running, which was ended", named(&asked));
+        let key = format!("programs/{}/{}", task.metadata.uid, now());
+        self.tell(task, &key, &what)
+            .map_err(|why| why.to_string())?;
+        Ok(format!("{name}: ended {}", named(&asked)))
+    }
+
+    fn tell(&self, task: &Task, key: &str, what: &str) -> Result<()> {
+        if self.client.oldest_event(BOARD)?.is_none() {
+            let retention = json!({"maxAgeSeconds": A_YEAR_IN_SECONDS});
+            self.client
+                .apply(&json!({"apiVersion": "fleet/v1alpha1", "kind": "Board",
+                "metadata": {"name": BOARD}, "spec": {"retention": retention}}))?;
+        }
+        let data = json!({"task": task.name(), "what": what});
+        self.client.publish(BOARD, key, task.name(), &data)
+    }
+
+    fn next(&self, task: &Task, now: u64) -> String {
+        if let Some(why) = why_it_stays(task) {
+            return format!("stays, {why}");
+        }
+        if task.status.is_paused() || !task.status.has_session() {
+            return match programs::left_by(&self.client, task) {
+                Err(why) => {
+                    format!("its session has ended. What it left running is unknown: {why}")
+                }
+                Ok(left) if left.is_empty() => "its session has ended".to_owned(),
+                Ok(left) => format!(
+                    "its session has ended. It started {}, which still runs. If nothing else uses it, `vega clean {} --end PID` ends it",
+                    named(&left),
+                    task.name()
+                ),
+            };
+        }
+        if being_ended_since(task).is_some() {
+            return "its session is ending. If a message for it arrives right now, VEGA tells it to go on".to_owned();
+        }
+        let Some(after) = self.pace.session_ends_after() else {
+            return "its session stays".to_owned();
+        };
+        if !self.client.can_pause_only_if_idle() {
+            return format!(
+                "its session stays, since this Fleet can cut off a message that arrives while a session ends. `vega clean {}` ends it now",
+                task.name()
+            );
+        }
+        let waits = last_heard(task).saturating_add(after).saturating_sub(now);
+        format!("its session ends in {}", span(waits))
+    }
+
+    pub fn report(&self) -> Result<String> {
+        let mut lines = vec![match self.pace {
+            Pace::Off => "Clean up is off. `vega clean --pace on` turns it on.".to_owned(),
+            pace => format!("Clean up is {}.", pace.name()),
+        }];
+        let now = now();
+        let crew = self.crew()?;
+        let finished = crew.iter().filter(|task| task.outcome().is_some());
+        lines.extend(finished.map(|task| format!("{}: {}", task.name(), self.next(task, now))));
+        let cleaned = match cleaned(&self.client) {
+            Ok(cleaned) => cleaned,
+            Err(why) => {
+                lines.push(format!("What was cleaned cannot be read: {why}"));
+                Vec::new()
+            }
+        };
+        if !cleaned.is_empty() {
+            lines.push("Cleaned, newest first:".to_owned());
+        }
+        lines.extend(cleaned.iter().rev().take(LISTED).map(|one| {
+            let ago = span(now.saturating_sub(one.at));
+            clean(&format!("{ago} ago: {} {}", one.task, one.what))
+        }));
+        Ok(lines.join("\n"))
+    }
+}
+
+fn span(milliseconds: u64) -> String {
+    let minutes = milliseconds.div_ceil(MINUTE);
+    match minutes {
+        0..=119 => format!("{minutes} min"),
+        120..=2879 => format!("{} h", minutes / 60),
+        _ => format!("{} days", minutes / 60 / 24),
+    }
+}
+
+pub fn keep_cleaning(client: Arc<Client>, parent: String, home: PathBuf) {
+    thread::spawn(move || {
+        loop {
+            let cleaner = Cleaner::new(Arc::clone(&client), &parent, home::pace(&home));
+            let _ = cleaner.pass(now());
+            thread::sleep(BETWEEN_PASSES);
+        }
+    });
+}

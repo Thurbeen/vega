@@ -1,4 +1,5 @@
 pub mod checks;
+pub mod clean;
 pub mod cli;
 pub mod core;
 pub mod demo;
