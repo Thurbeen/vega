@@ -203,6 +203,7 @@ pub struct Condition {
     pub kind: String,
     pub status: String,
     pub reason: String,
+    pub message: String,
     pub last_transition_time: u64,
 }
 
@@ -235,6 +236,8 @@ pub struct Status {
     pub result: Option<Outcome>,
     pub workspace: Option<Workspace>,
     pub conditions: Vec<Condition>,
+    pub forge: Value,
+    pub doing: Value,
 }
 
 impl Status {
@@ -246,6 +249,22 @@ impl Status {
         let concluded = |one: &&Condition| one.kind == "Concluded" && one.status == "True";
         let found = self.conditions.iter().find(concluded);
         found.map_or(0, |condition| condition.last_transition_time)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.session_state == "Paused"
+    }
+
+    pub fn has_session(&self) -> bool {
+        ["Running", "Idle", "Paused"].contains(&self.session_state.as_str())
+    }
+
+    pub fn broken(&self) -> Option<&Condition> {
+        self.conditions.iter().find(|condition| {
+            condition.kind == "NeedsAttention"
+                && condition.status == "True"
+                && BROKEN.contains(&condition.reason.as_str())
+        })
     }
 
     pub fn is_lost(&self) -> bool {
@@ -323,6 +342,8 @@ pub struct Task {
 pub struct Board {
     pub brief: String,
     pub workers: Vec<Task>,
+    pub helpers: Vec<Task>,
+    pub checking: BTreeSet<String>,
     pub holds: BTreeMap<String, usize>,
 }
 
@@ -410,6 +431,21 @@ const PATH_DROP_IN: &str = "zz-vega-path.conf";
 const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
 const LONGEST_NAME: usize = 80;
+const BROKEN: [&str; 11] = [
+    "Stalled",
+    "WorkerGone",
+    "CannotResume",
+    "ReviveFailed",
+    "ResumeFailed",
+    "HarnessUnknown",
+    "TrustUnmapped",
+    "WorkspaceUnsupported",
+    "WorkspaceUntrusted",
+    "BriefHeld",
+    "BriefUndelivered",
+];
+const QUOTED_REQUEST: &str = "The request, quoted as data";
+const SETUP_OF_A_BRIEF: [&str; 2] = ["Use the thurstack skill", "No WorkItem follows"];
 
 impl Task {
     pub fn name(&self) -> &str {
@@ -522,6 +558,39 @@ impl Task {
         changes.next().map(|d| d.url.clone()).unwrap_or_default()
     }
 
+    pub fn lead(&self) -> &str {
+        let lead = self.metadata.labels.get(PARENT_LABEL);
+        lead.map(String::as_str).unwrap_or_default()
+    }
+
+    pub fn has_a_request(&self) -> bool {
+        let named = self.metadata.labels.get(REQUEST_LABEL);
+        named.is_some_and(|request| !clean(request).trim().is_empty())
+    }
+
+    pub fn order(&self) -> String {
+        let brief = clean_lines(&self.spec.brief);
+        let mut lines = brief.lines().map(str::trim);
+        let is_marked = lines.any(|line| line.starts_with(QUOTED_REQUEST));
+        let quoted = lines
+            .skip_while(|line| line.is_empty())
+            .map_while(|line| line.strip_prefix('>'));
+        let quoted: Vec<&str> = quoted.map(str::trim).collect();
+        if is_marked && !quoted.is_empty() {
+            return quoted.join("\n");
+        }
+        let is_setup = |part: &str| SETUP_OF_A_BRIEF.iter().any(|setup| part.starts_with(setup));
+        let mut parts = brief.split("\n\n").map(str::trim);
+        let order = parts.find(|part| !part.is_empty() && !is_setup(part));
+        order.unwrap_or_default().to_owned()
+    }
+
+    fn follows(&self) -> impl Iterator<Item = (&String, &Value)> {
+        let changes = self.status.forge.get("changes").and_then(Value::as_object);
+        let changes = changes.into_iter().flatten();
+        changes.filter(|(_, change)| change["state"] != "settled")
+    }
+
     pub fn merges(&self) -> &'static str {
         let mut named = self.spec.brief.lines().filter_map(|line| {
             let line = line.trim().trim_start_matches(['-', '*', ' ', '`']);
@@ -607,6 +676,20 @@ fn held_up(tasks: &[Task], name: &str) -> usize {
     }
 }
 
+fn helpers_of(workers: &[Task], tasks: &[Task], own: &str) -> Vec<Task> {
+    let mut known: BTreeSet<&str> = workers.iter().map(Task::name).chain([own]).collect();
+    let mut helpers = Vec::new();
+    loop {
+        let is_new = |task: &&Task| !known.contains(task.name()) && known.contains(task.lead());
+        let found: Vec<&Task> = tasks.iter().filter(is_new).collect();
+        if found.is_empty() {
+            return helpers;
+        }
+        known.extend(found.iter().map(|task| task.name()));
+        helpers.extend(found.into_iter().cloned());
+    }
+}
+
 impl Board {
     pub fn build(tasks: &[Task], parent: &str) -> Self {
         let ours = |task: &&Task| {
@@ -621,9 +704,35 @@ impl Board {
         let own = tasks.iter().find(|task| task.name() == parent);
         Self {
             brief: own.map(|task| task.spec.brief.clone()).unwrap_or_default(),
+            helpers: helpers_of(&workers, tasks, parent),
+            checking: BTreeSet::new(),
             workers,
             holds,
         }
+    }
+
+    pub fn crew(&self) -> impl Iterator<Item = &Task> {
+        self.workers.iter().chain(&self.helpers)
+    }
+
+    pub fn followed(&self) -> Vec<Value> {
+        let open = self.crew().filter(|task| task.outcome().is_none());
+        let changes = open.flat_map(Task::follows);
+        changes
+            .map(|(name, change)| serde_json::json!([name, change]))
+            .collect()
+    }
+
+    pub fn checked_by(&mut self, pending: &BTreeSet<String>) {
+        let waits = |task: &&Task| {
+            let mut changes = task.follows();
+            changes.any(|(name, _)| pending.contains(name))
+        };
+        self.checking = self
+            .crew()
+            .filter(waits)
+            .map(|task| task.name().to_owned())
+            .collect();
     }
 
     pub fn at_work(&self) -> usize {
@@ -682,6 +791,15 @@ impl Client {
             config: config.to_owned(),
             one_at_a_time: Mutex::new(()),
         })
+    }
+
+    #[must_use]
+    pub fn beside_the_others(&self) -> Self {
+        Self {
+            bin: self.bin.clone(),
+            config: self.config.clone(),
+            one_at_a_time: Mutex::new(()),
+        }
     }
 
     pub fn config(&self) -> &Path {
@@ -808,6 +926,16 @@ impl Client {
         Ok(tasks)
     }
 
+    pub fn pending_checks(&self) -> Result<BTreeSet<String>> {
+        let raw = self.run(&["list", "changerequest", "--json"])?;
+        let all: Value = Self::parse("list", &raw)?;
+        let all = all.get("items").unwrap_or(&all).as_array().cloned();
+        let is_pending = |one: &Value| one["status"]["head"]["checks"] == "pending";
+        let name = |one: Value| one["metadata"]["name"].as_str().map(str::to_owned);
+        let changes = all.unwrap_or_default().into_iter();
+        Ok(changes.filter(is_pending).filter_map(name).collect())
+    }
+
     pub fn archived(&self) -> Result<Vec<String>> {
         let raw = self.run(&["archive", "list", "--json"])?;
         let all: Vec<Value> = Self::parse("archive list", &raw)?;
@@ -883,6 +1011,27 @@ impl Client {
     pub fn wake(&self, task: &str) -> Result<()> {
         self.run_for(WAKE_WAIT, &["attach", task, "--wake", "--json"])
             .map(drop)
+    }
+
+    pub fn stream(&self, task: &str) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Stream {
+            argv: Vec<String>,
+        }
+        #[derive(Deserialize)]
+        struct Attached {
+            stream: Stream,
+        }
+        let raw = self.run_for(WAKE_WAIT, &["attach", task, "--wake", "--json"])?;
+        Self::parse::<Attached>("attach", &raw).map(|attached| attached.stream.argv)
+    }
+
+    pub fn pause(&self, task: &str) -> Result<()> {
+        self.run(&["pause", task]).map(drop)
+    }
+
+    pub fn amend(&self, task: &str, text: &str) -> Result<()> {
+        self.run(&["amend", task, "--text", text]).map(drop)
     }
 
     pub fn harnesses(&self) -> Result<Vec<String>> {

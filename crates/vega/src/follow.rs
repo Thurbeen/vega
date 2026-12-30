@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 use std::process::Child;
@@ -7,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::fleet::{Board, Client, Decl, Task, is_link};
@@ -307,6 +309,28 @@ enum News {
     Trouble(String),
 }
 
+#[derive(Default)]
+struct Checks {
+    followed: Vec<Value>,
+    pending: BTreeSet<String>,
+}
+
+impl Checks {
+    fn pending(&mut self, client: &Client, board: &Board) -> &BTreeSet<String> {
+        let followed = board.followed();
+        if followed != self.followed {
+            let read = if followed.is_empty() {
+                Ok(BTreeSet::new())
+            } else {
+                client.pending_checks()
+            };
+            self.followed = if read.is_ok() { followed } else { Vec::new() };
+            self.pending = read.unwrap_or_default();
+        }
+        &self.pending
+    }
+}
+
 fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> String {
     let started = match client.watch() {
         Ok(started) => started,
@@ -324,16 +348,16 @@ fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> Str
         }
     });
     let mut watch = started.watch;
+    let mut checks = Checks::default();
     loop {
         let tasks = match watch.next_change() {
             Ok(Some(tasks)) => tasks,
             Ok(None) => return "`fleet watch` ended".to_owned(),
             Err(why) => return why.to_string(),
         };
-        if news
-            .send(News::Changed(Board::build(&tasks, parent)))
-            .is_err()
-        {
+        let mut board = Board::build(&tasks, parent);
+        board.checked_by(checks.pending(client, &board));
+        if news.send(News::Changed(board)).is_err() {
             return String::new();
         }
     }

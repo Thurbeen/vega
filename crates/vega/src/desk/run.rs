@@ -236,6 +236,18 @@ impl Runner {
                     let _ = msgs.send(Msg::Commented { key, sent, done });
                 });
             }
+            Effect::Run { task, errand, done } => {
+                let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());
+                thread::spawn(move || {
+                    let ended = errand.run(&fleet, &task);
+                    let _ = msgs.send(Msg::Ran {
+                        task,
+                        errand,
+                        ended,
+                        done,
+                    });
+                });
+            }
             Effect::Reply(done, answer) => drop(done.send(answer)),
             Effect::OwnScreen { .. } => {
                 let why = Err("this needs a terminal".to_owned());
