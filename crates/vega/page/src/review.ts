@@ -9,7 +9,7 @@ import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types
 const CHIPS = 3;
 const ABOVE = 140;
 const EDGE = 16;
-const ROOM_BELOW = 100;
+const ROOM_BELOW = 75;
 const BROWSER_STARTS_WITHIN = 30_000;
 
 const read = new Map<string, Block[] | null>();
@@ -286,6 +286,10 @@ export function pinCard(): void {
   over.dataset.pinned = question;
 }
 
+export function followSizeOfPage(minding: (change: () => void) => void): void {
+  new ResizeObserver(() => minding(pinCard)).observe(part("page"));
+}
+
 export function pinCardAnew(): void {
   part("page").querySelector(".over")?.removeAttribute("data-pinned");
   pinCard();
@@ -301,6 +305,21 @@ function markWhatIsNew(plan: Plan, item: Decision | undefined): void {
   const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
   if (sends !== sendable) sendableAt = performance.now();
   sendable = sends;
+}
+
+function sendBar(plan: Plan, after: Call | undefined, shell: Shell): Node[] {
+  const isDone = !next(plan);
+  const total = plan.items.length;
+  const answered = plan.items.filter((item) => answer(plan, item) !== null).length;
+  const press = button("go-send", (event) => {
+    if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell.send(plan);
+  }, plan.sending ? "Sending" : `Send ${count(total, "answer")}`);
+  press.disabled = !isDone || plan.sending || plan.changing;
+  const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";
+  const coming = after ? ` Next for you: ${after.from}.` : " Nothing else waits.";
+  const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`);
+  const now = !isDone && h("span", {}, h("b", {}, `${answered} of ${total} answered.`));
+  return [h("div", { class: "said" }, whenDone, now), press];
 }
 
 export function drawReview(state: State, open: Open, others: Call[], shell: Shell): boolean {
@@ -331,18 +350,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
     h("span", { class: "ends" }, askButton(), button("link close", () => shell.close(), "Close")),
   ]);
 
-  const done = plan && !next(plan) ? plan : undefined;
-  redraw(part("done"), [done, others[0]?.from], () => {
-    if (!done) return [];
-    const total = count(done.items.length, "answer");
-    const press = button("go-send", (event) => {
-      if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell.send(done);
-    }, done.sending ? "Sending" : `Send ${total}`);
-    press.disabled = done.sending || done.changing;
-    const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
-    const coming = others[0] ? ` Next for you: ${others[0].from}.` : " Nothing else waits.";
-    return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
-  });
+  redraw(part("done"), [plan, others[0]?.from], () => (plan ? sendBar(plan, others[0], shell) : []));
 
   const place = part("document");
   place.hidden = !!copy;

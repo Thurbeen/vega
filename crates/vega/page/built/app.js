@@ -2401,7 +2401,7 @@ A quick reader answered from the ${kind}: `;
   var CHIPS = 3;
   var ABOVE = 140;
   var EDGE = 16;
-  var ROOM_BELOW = 100;
+  var ROOM_BELOW = 75;
   var BROWSER_STARTS_WITHIN = 3e4;
   var read2 = /* @__PURE__ */ new Map();
   var current = null;
@@ -2647,6 +2647,9 @@ A quick reader answered from the ${kind}: `;
     over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
     over.dataset.pinned = question3;
   }
+  function followSizeOfPage(minding2) {
+    new ResizeObserver(() => minding2(pinCard)).observe(part("page"));
+  }
   function pinCardAnew() {
     part("page").querySelector(".over")?.removeAttribute("data-pinned");
     pinCard();
@@ -2661,6 +2664,20 @@ A quick reader answered from the ${kind}: `;
     const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
     if (sends !== sendable) sendableAt = performance.now();
     sendable = sends;
+  }
+  function sendBar(plan, after2, shell3) {
+    const isDone = !next(plan);
+    const total = plan.items.length;
+    const answered = plan.items.filter((item) => answer(plan, item) !== null).length;
+    const press2 = button("go-send", (event) => {
+      if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell3.send(plan);
+    }, plan.sending ? "Sending" : `Send ${count(total, "answer")}`);
+    press2.disabled = !isDone || plan.sending || plan.changing;
+    const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";
+    const coming = after2 ? ` Next for you: ${after2.from}.` : " Nothing else waits.";
+    const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`);
+    const now2 = !isDone && h("span", {}, h("b", {}, `${answered} of ${total} answered.`));
+    return [h("div", { class: "said" }, whenDone, now2), press2];
   }
   function drawReview(state2, open5, others2, shell3) {
     const plan = open5.what === "plan" ? state2.plans.find((one) => one.key === open5.key) : void 0;
@@ -2688,18 +2705,7 @@ A quick reader answered from the ${kind}: `;
       from && button("link", () => shell3.show({ what: "plan", key: from.key }), "Back to the plan"),
       h("span", { class: "ends" }, askButton(), button("link close", () => shell3.close(), "Close"))
     ]);
-    const done = plan && !next(plan) ? plan : void 0;
-    redraw(part("done"), [done, others2[0]?.from], () => {
-      if (!done) return [];
-      const total = count(done.items.length, "answer");
-      const press2 = button("go-send", (event) => {
-        if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell3.send(done);
-      }, done.sending ? "Sending" : `Send ${total}`);
-      press2.disabled = done.sending || done.changing;
-      const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
-      const coming = others2[0] ? ` Next for you: ${others2[0].from}.` : " Nothing else waits.";
-      return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press2];
-    });
+    redraw(part("done"), [plan, others2[0]?.from], () => plan ? sendBar(plan, others2[0], shell3) : []);
     const place = part("document");
     place.hidden = !!copy2;
     keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked3, shell3));
@@ -3375,7 +3381,8 @@ ${at2}`;
     minding(showTold);
     render();
   });
-  window.addEventListener("resize", pinCardAnew);
+  window.addEventListener("resize", () => minding(pinCardAnew));
+  followSizeOfPage(minding);
   ignoreInputMeantForAPage();
   document.addEventListener("visibilitychange", render);
   keepFocusFromPictures();

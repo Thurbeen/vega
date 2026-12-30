@@ -8,7 +8,7 @@ import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, f
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName } from "./motion.ts";
-import { drawReview, forget, goTo, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
+import { drawReview, followSizeOfPage, forget, goTo, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
@@ -384,7 +384,8 @@ followPresses(() => {
   minding(showTold);
   render();
 });
-window.addEventListener("resize", pinCardAnew);
+window.addEventListener("resize", () => minding(pinCardAnew));
+followSizeOfPage(minding);
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();

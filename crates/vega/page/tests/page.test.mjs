@@ -150,7 +150,7 @@ const planSeen = async (page) => {
   await canAnswer(page);
 };
 const pressSend = async (page) => {
-  await page.locator(".go-send").waitFor();
+  await page.locator(".go-send:enabled").waitFor();
   await canAnswer(page);
   await page.locator(".go-send").click();
 };
@@ -1666,7 +1666,7 @@ for (const [length, count] of [["short", 0], ["long", 40]]) {
     await button("Revise").scrollIntoViewIfNeeded();
     const { y } = await button("Revise").boundingBox();
     await button("Approve").click();
-    await page.locator(".go-send").waitFor();
+    await page.locator(".go-send:enabled").waitFor();
     await settled();
     assert.equal((await button("Revise").boundingBox()).y, y);
   });
@@ -1705,7 +1705,7 @@ for (const [width, height] of [[800, 600], [360, 640]]) {
     const place = [width === 800 ? 700 : 100, approve.y + approve.height / 2];
     await page.mouse.click(...place);
     await told("pick");
-    await page.locator(".go-send").waitFor();
+    await page.locator(".go-send:enabled").waitFor();
     await page.locator(".go-send").dispatchEvent("click", { detail: 1 });
     await page.locator(".go-send").dispatchEvent("click", { detail: 2 });
     await page.mouse.click(...place);
@@ -1765,22 +1765,51 @@ const inLines = (count) => Array.from({ length: count }, (_, at) => `Line ${at} 
 const asking = (question, more = {}) => ({ ...plainPlan, items: [{ ...plainPlan.items[0], question, ...more }] });
 const topOf = async (page, name) => (await inPlan(page, name).boundingBox()).y;
 
-for (const [width, height] of [[1180, 760], [900, 640], [420, 700], [360, 640]]) {
-  for (const count of [1, 18, 30]) {
-    test(`the options of a plan on a page stay where they are after an approval, ${width} wide, ${count} lines`, async (t) => {
-      const { page, show, settled } = await vega(t, { plans: [asking(inLines(count))], artifacts: [htmlPlan] }, { how: { viewport: { width, height } } });
-      await page.keyboard.press("Enter");
-      await planSeen(page);
-      await inPlan(page, "Revise").scrollIntoViewIfNeeded();
-      await canAnswer(page);
-      const y = await topOf(page, "Revise");
-      await inPlan(page, "Approve").click();
-      await page.locator(".go-send").waitFor();
-      await settled();
-      assert.equal(await topOf(page, "Revise"), y);
-    });
+const placesToPress = (page) => page.evaluate(() => {
+  const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
+  return answers.flatMap((one) => {
+    const { left, right, y, height } = one.getBoundingClientRect();
+    return [left + 20, (left + right) / 2, right - 20].map((x) => ({ x, y: y + height / 2 }));
+  });
+});
+const underThem = (page, places) => page.evaluate((places) => places.map(({ x, y }) => {
+  const found = document.elementFromPoint(x, y)?.closest("button, input");
+  return found?.className.includes("own") ? "the box" : (found?.querySelector("b")?.textContent ?? found?.textContent ?? "");
+}), places);
+
+for (const [width, height] of [[1180, 760], [900, 640], [900, 480], [420, 700], [360, 640]]) {
+  for (const count of [1, 6, 18, 30]) {
+    for (const [kind, artifacts] of [["on a page", [htmlPlan]], ["in text", []]]) {
+      test(`an approval puts nothing else under the hand, a plan ${kind}, ${width}x${height}, ${count} lines`, async (t) => {
+        const documents = { "plan/one": [...lines, { kind: "decision", id: "answer" }] };
+        const { page, settled } = await vega(t, { plans: [{ ...asking(inLines(count)), holds: 4 }, another], artifacts }, { documents, how: { viewport: { width, height } } });
+        await page.keyboard.press("Enter");
+        await planSeen(page);
+        await page.locator("#review input.own").evaluate((box) => box.scrollIntoView({ block: "end", behavior: "instant" }));
+        await canAnswer(page);
+        const places = await placesToPress(page);
+        const before = await underThem(page, places);
+        assert.ok(before.includes("the box"));
+        await inPlan(page, "Approve").evaluate((approve) => approve.click());
+        await page.locator(".go-send:enabled").waitFor();
+        await settled();
+        assert.deepEqual(await underThem(page, places), before);
+      });
+    }
   }
 }
+
+test("a long message to VEGA does not cut off the choices of a plan on a page", async (t) => {
+  const { page, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await inPlan(page, "Approve").click();
+  await page.locator(".go-send:enabled").waitFor();
+  await settled();
+  await page.locator("#box").fill(inLines(8));
+  await settled();
+  assert.deepEqual(await canBeHit(page), [true, true, true]);
+});
 
 const canBeHit = (page) => page.evaluate(() => {
   const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
@@ -1799,12 +1828,12 @@ for (const [width, height] of [[1180, 760], [900, 640], [360, 640]]) {
       await planSeen(page);
       if (isApproved) {
         await inPlan(page, "Approve").click();
-        await page.locator(".go-send").waitFor();
+        await page.locator(".go-send:enabled").waitFor();
       }
       for (const paragraphs of [1, 4]) {
         show(reply(paragraphs));
         await settled();
-        const hasRoom = !(isApproved && width === 360 && paragraphs === 4);
+        const hasRoom = !(width === 360 && paragraphs === 4);
         assert.deepEqual(await canBeHit(page), [true, true, hasRoom], `${paragraphs} paragraphs`);
         const footer = await page.locator("#page .about").last().boundingBox();
         const below = await page.locator("#done, #conversation").evaluateAll((all) => Math.min(...all.filter((one) => one.offsetHeight).map((one) => one.getBoundingClientRect().top)));
