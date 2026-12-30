@@ -141,7 +141,7 @@ const canAnswer = (page) => page.waitForTimeout(TIME_TO_SEE);
 const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
 
 const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
-const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, marked: !!more.limits?.length && !more.opened, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], ...more });
+const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, marked: !!more.limits?.length && !more.opened, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], made: { tasks: [], results: [], changes: [] }, ...more });
 
 test("nothing waits: three words, the slim input and one word", async (t) => {
   const { page } = await vega(t, { log: [word("Hello")], finished: [ended("Hello world")] });
@@ -1720,6 +1720,43 @@ test("the lines of Earlier leave the button after a plan as it is", async (t) =>
   await page.getByRole("button", { name: OPEN }).click();
   const look = await page.locator(".after .line").evaluate((element) => [getComputedStyle(element).paddingTop, getComputedStyle(element).borderBottomWidth]);
   assert.deepEqual(look, ["0px", "0px"]);
+});
+
+test("one failure leaves what the other workers made on the shelf and in Earlier", async (t) => {
+  const page1 = made("hours", { title: "Opening hours" });
+  const group = { ended: "failed", opened: false, tasks: ["hours", "check"], limits: ["No index"], made: { tasks: ["hours"], results: [], changes: [] } };
+  const alone = { ended: "failed", opened: false, tasks: ["alone"], made: { tasks: [], results: [], changes: [] } };
+  const { page } = await vega(t, { finished: [ended("site jobs", group), ended("alone", alone)], artifacts: [page1, made("alone"), made("check")] });
+  assert.deepEqual(await page.locator("#shelf .tile").allInnerTexts(), ["Site jobs"]);
+  assert.equal(await page.locator("#shelf .marked").count(), 1);
+  await page.getByRole("button", { name: "Earlier" }).click();
+  assert.deepEqual(await page.locator("#earlier .tile").allInnerTexts(), ["Site jobs"]);
+  assert.deepEqual(await page.locator("#earlier .past-line span").allInnerTexts(), ["Site jobs: failed", "Alone: failed"]);
+  await page.locator("#earlier .tile").click();
+  await page.locator("#thing").getByRole("button", { name: "Open the page" }).click();
+  await page.locator("#done, #steps", { hasText: "Opening hours" }).first().waitFor();
+});
+
+test("a picture that a worker made is shown whole, and named as one", async (t) => {
+  const url = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="red"/></svg>')}`;
+  const loaf = made("loaf", { copies: [{ revision: 1, summary: "", url, markdown: false, picture: true }] });
+  const { page, held } = await vega(t, { finished: [ended("loaf picture", { opened: false, tasks: ["loaf"] })], artifacts: [loaf] });
+  const whole = async (place) => {
+    const image = page.locator(`${place} .picture img`);
+    await image.waitFor();
+    const look = await image.evaluate((image) => {
+      const [own, frame] = [image, image.parentElement].map((one) => [one.clientWidth, one.clientHeight]);
+      return { own, frame, fit: getComputedStyle(image).objectFit, natural: image.naturalWidth };
+    });
+    assert.deepEqual([look.own, look.fit, look.natural], [look.frame, "contain", 480], place);
+  };
+  await whole("#shelf");
+  await page.getByRole("button", { name: "Earlier" }).click();
+  await whole("#earlier");
+  await page.locator("#earlier .tile").click();
+  await whole("#thing");
+  assert.deepEqual(held, [], "a picture needs no page of its own");
+  await page.locator("#thing").getByRole("button", { name: "Open the picture" }).waitFor();
 });
 
 test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {

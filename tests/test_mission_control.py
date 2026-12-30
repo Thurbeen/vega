@@ -106,7 +106,7 @@ class MissionControl(unittest.TestCase):
         shape = text('prompts/mission-control.md').split('## Reply shape', 1)[1].split('\n## ', 1)[0]
         flat = ' '.join(shape.split())
         self.assertIn('Under way. an order', flat)
-        self.assertIn('other news is no text, but a `Done:` line where VEGA has no window', flat)
+        self.assertIn('Otherwise write no text, at most `Standing by.`: progress and results show themselves. Without a window, news is a `Done:` line.', flat)
         self.assertNotIn('Dispatched:', flat)
         for asset in GUIDANCE:
             self.assertNotIn('Dispatched:', text(asset), asset)

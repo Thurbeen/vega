@@ -47,8 +47,8 @@ function redrawLines(place: HTMLElement, key: unknown, lines: () => Child[]): vo
 
 function work(things: Thing[], shell: Shell): Child[] {
   if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
-  const made = things.filter((thing) => wentWell(thing) && (thing.look || thing.marked));
-  const lines = things.filter((thing) => !made.includes(thing)).map((thing) => line(thing, shell));
+  const made = things.filter((thing) => thing.isMade);
+  const lines = things.filter((thing) => !thing.isMade || !wentWell(thing)).map((thing) => line(thing, shell));
   return [
     made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell))),
     ...(lines.length > FEW ? [fold("Nothing to look at", lines)] : lines),
@@ -69,6 +69,7 @@ function mainButton({ look }: Thing, shell: Shell): Child {
   if (look.kind === "release") return outside("main", look.href, "Open the release");
   if (look.kind === "change") return outside("main", look.href, "Open the change");
   const [link] = look.artifact.links;
+  if (look.artifact.copies.at(-1)?.picture) return pageButton("main", look.artifact, "Open the picture", shell);
   return look.artifact.copies.length || !link ? pageButton("main", look.artifact, "Open the page", shell) : outside("main", link, "Open the page");
 }
 

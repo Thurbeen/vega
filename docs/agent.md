@@ -117,7 +117,7 @@ What VEGA's agent reads and does stays out of the window:
 | a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it |
 | an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
-| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. More than a nod puts a mark on the word `Earlier` until you open it; reading the board again after a start is no news |
+| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. They put a mark on the word `Earlier` until you open it. A message that carries nothing, such as `Standing by.`, is left out; reading the board again after a start is no news |
 | the brief, messages from Fleet, tool calls, and the words between them | never; `/raw` shows them in the agent's own screen |
 
 - A request is finished when each worker with its label has a result for the last
@@ -126,10 +126,11 @@ What VEGA's agent reads and does stays out of the window:
 - The shelf shows one picture for one request: its release (the version in a
   `/releases/tag/` address), else its page, else its change (the number: Fleet does
   not record its size). A page is the page itself, small, and it
-  reaches no host, whatever you allowed the page.
+  reaches no host, whatever you allowed the page. A picture is shown whole.
 - A request with nothing to look at that ends while the window is open ticks for
   seven seconds and leaves no trace (of several at once, one ticks),
-  unless it has a limit. A worker that is stuck or failed is a card, never a picture.
+  unless it has a limit. A worker that is stuck or failed is a card, never a picture;
+  what the other workers of its request made is still on the shelf and in Earlier.
 - A Finding or a Page of the worker is a limit too. A click on a picture opens the
   result, with `Evidence` (the output `evidence`) and `Not checked` folded.
 - What you opened is the label `vega.fleet.dev/opened` on the worker's Task, so every

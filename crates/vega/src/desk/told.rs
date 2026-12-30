@@ -12,7 +12,18 @@ const UNDER_WAY: &str = "Under way";
 const LIMIT: &str = "Limit:";
 const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
-const WORDS_OF_A_NOD: usize = 2;
+const DONE: &str = "Done:";
+const ENDS_OF_A_SENTENCE: [char; 9] = ['.', ',', ';', ':', '!', '?', '…', '—', '\n'];
+const WORDS_OF_A_NOD: &str = "\
+    acknowledged all am and around as be before board calm clear done everything fine good \
+    got here holding horde i i'm is it listening noted now ok okay on quiet ready set slayer \
+    so far stand standing still thank thanks the then unchanged under understood \
+    waiting watching way well will by";
+const WORDS_OF_NOTHING: &str = "\
+    action add at attention board change changed changes demons do else for from further here \
+    is me more moment need needed needs new news no none nothing now on report required \
+    right say slayer so far still tell that the there there's this to update updates you your \
+    yet";
 
 #[derive(Debug)]
 struct Shown {
@@ -59,10 +70,27 @@ pub(super) fn limit_about(line: &str, request: &str) -> Option<String> {
     name.eq_ignore_ascii_case(request).then(|| sentence(rest))
 }
 
+fn is_a_nod(sentence: &str) -> bool {
+    let sentence = sentence.to_lowercase().replace('’', "'");
+    let is_apart = |letter: char| !letter.is_alphanumeric() && letter != '\'';
+    let words = || sentence.split(is_apart).filter(|word| !word.is_empty());
+    let is_negative = words().any(|word| ["no", "none", "nothing"].contains(&word));
+    let empty = if is_negative {
+        WORDS_OF_NOTHING
+    } else {
+        WORDS_OF_A_NOD
+    };
+    words().all(|word| empty.split_whitespace().any(|one| one == word))
+}
+
+fn says_nothing(text: &str) -> bool {
+    text.split(ENDS_OF_A_SENTENCE).all(is_a_nod)
+}
+
 fn is_news(text: &str) -> bool {
     let lines = text.lines().map(str::trim);
-    let new = lines.filter(|line| !line.starts_with("Done:") && !line.starts_with(LIMIT));
-    new.flat_map(str::split_whitespace).count() > WORDS_OF_A_NOD
+    let mut new = lines.filter(|line| !line.starts_with(DONE) && !line.starts_with(LIMIT));
+    !new.all(says_nothing)
 }
 
 impl Told {
@@ -226,7 +254,8 @@ impl Desk {
     pub(super) fn window_log(&self) -> Vec<Arc<Entry>> {
         let is_shown = |entry: &&Arc<Entry>| {
             let is_the_brief = entry.who == Who::You && self.holds_the_brief(&entry.text);
-            entry.who.is_for_the_window() && !is_the_brief
+            let is_empty = entry.who == Who::Report && says_nothing(&entry.text);
+            entry.who.is_for_the_window() && !is_the_brief && !is_empty
         };
         self.log.iter().filter(is_shown).cloned().collect()
     }

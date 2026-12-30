@@ -36,11 +36,12 @@ function tick(trifle: Thing): HTMLElement {
 
 export function drawShelf(state: State, shell: Shell & { redraw(): void }, showEarlier: () => void): void {
   const place = part("shelf");
-  const things = state.finished.filter(wentWell).map((one) => thingOf(one, state));
-  noticeNewTrifles(things, shell.redraw);
-  const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
+  const things = state.finished.map((one) => thingOf(one, state));
+  const well = things.filter(wentWell);
+  noticeNewTrifles(well, shell.redraw);
+  const made = things.filter((thing) => !thing.opened && thing.isMade).sort((a, b) => Number(b.marked) - Number(a.marked));
   const more = made.length - AT_MOST;
-  const trifle = things.find((thing) => nameOf(thing) === ticking);
+  const trifle = well.find((thing) => nameOf(thing) === ticking);
   const items: Kept[] = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked, thing.at], () => tile(thing, true, shell)]);
   if (more > 0) items.push([more, () => button("link", showEarlier, `and ${more} more`)]);
   if (trifle) items.push([nameOf(trifle), () => tick(trifle)]);

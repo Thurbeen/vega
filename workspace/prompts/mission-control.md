@@ -50,8 +50,9 @@ Needs you: NAME ID, QUESTION   a status question
 ```
 
 REQUEST is its label. A question gets one short answer. Whatever else a skill
-says to tell the user is a `Limit:` line; other news is no text, but a `Done:`
-line where VEGA has no window. Add no command, output or next step.
+says to tell the user is a `Limit:` line. Otherwise write no text, at most
+`Standing by.`: progress and results show themselves. Without a window, news is
+a `Done:` line.
 
 ## Clear
 

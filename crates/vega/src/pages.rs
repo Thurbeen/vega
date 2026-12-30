@@ -59,6 +59,11 @@ pub struct Copy {
 }
 
 impl Copy {
+    pub fn picture(&self) -> bool {
+        let name = self.main.file_name().and_then(|name| name.to_str());
+        name.is_some_and(|name| picture_kind(name).is_some())
+    }
+
     pub fn markdown(&self) -> bool {
         let extension = self.main.extension().and_then(|ext| ext.to_str());
         extension.is_some_and(|ext| {

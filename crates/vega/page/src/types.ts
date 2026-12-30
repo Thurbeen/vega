@@ -72,18 +72,22 @@ export interface Answer extends Entry {
   id: number;
 }
 
-export interface Finished {
+export interface Made {
+  tasks: string[];
+  results: string[];
+  changes: string[];
+}
+
+export interface Finished extends Made {
   request: string;
   ended: string;
   at: number;
-  tasks: string[];
+  made: Made;
   opened: boolean;
   marked: boolean;
-  results: string[];
   limits: string[];
   evidence: string[];
   unchecked: string[];
-  changes: string[];
 }
 
 export interface Taken {
@@ -96,6 +100,7 @@ export interface Copy {
   summary: string;
   url: string;
   markdown: boolean;
+  picture: boolean;
 }
 
 export interface Artifact {

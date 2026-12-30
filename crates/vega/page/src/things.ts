@@ -1,6 +1,6 @@
 import { button, h, type Child } from "./dom.ts";
 import { openPage } from "./server.ts";
-import type { Artifact, Finished, Open, State } from "./types.ts";
+import type { Artifact, Finished, Made, Open, State } from "./types.ts";
 
 const SETTLES_WITHIN = 1200;
 const LOADS_WITHIN = 8000;
@@ -21,6 +21,7 @@ type Look =
 export interface Thing extends Finished {
   title: string;
   look: Look | null;
+  isMade: boolean;
   others: { pages: Artifact[]; changes: string[] };
 }
 
@@ -29,13 +30,14 @@ function numberOf(change: string): string {
   return number ? `#${number}` : "change";
 }
 
-function releaseOf({ results, changes }: Finished): Look | null {
+function releaseOf({ results, changes }: Made): Look | null {
   const isItsOwn = (href: string) => !changes.length || changes.some((change) => change.startsWith(href.slice(0, href.indexOf("/releases/tag/") + 1)));
   const [href, name] = [...results.join("\n").matchAll(RELEASE)].find(([href]) => isItsOwn(href)) ?? [];
   return href && name ? { kind: "release", name: name.replace(/^v(?=\d)/, ""), href } : null;
 }
 
-function lookOf(one: Finished, pages: Artifact[]): Look | null {
+function lookOf(one: Made, all: Artifact[]): Look | null {
+  const pages = all.filter(({ task }) => one.tasks.includes(task));
   const release = releaseOf(one);
   if (release) return release;
   const made = pages.find(({ questions }) => !questions.length);
@@ -47,11 +49,13 @@ function lookOf(one: Finished, pages: Artifact[]): Look | null {
 
 export function thingOf(one: Finished, state: State): Thing {
   const pages = state.artifacts.filter(({ task, copies, links }) => one.tasks.includes(task) && (copies.length > 0 || links.length > 0));
-  const look = lookOf(one, pages);
+  const made = wentWell(one) ? null : lookOf(one.made, pages);
+  const look = made ?? lookOf(one, pages);
   return {
     ...one,
     title: one.request.charAt(0).toUpperCase() + one.request.slice(1),
     look,
+    isMade: wentWell(one) ? !!look || one.marked : !!made,
     others: {
       pages: pages.filter((page) => look?.kind !== "page" || page !== look.artifact),
       changes: one.changes.filter((change) => look?.kind !== "change" || change !== look.href),
@@ -139,6 +143,7 @@ export function picture({ look, marked }: Thing, isLive = false): HTMLElement {
   if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
   const { task, id, copies } = look.artifact;
   const copy = copies.at(-1);
+  if (copy?.picture) return h("span", { class: `picture page${isMarked}` }, h("img", { src: copy.url, alt: "", loading: "lazy" }));
   const page = isLive && copy && !copy.markdown && livePage(`${task}/${id}/${copy.revision}`);
   return h("span", { class: `picture page${isMarked}` }, sketch(), page);
 }

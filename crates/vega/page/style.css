@@ -178,6 +178,7 @@ body[data-mode="review"] #shelf { display: none; }
 .picture.none { width: auto; border: 0; background: none; box-shadow: none; }
 .picture iframe { position: absolute; top: 0; left: 0; width: 1150px; height: 851px; border: 0; background: #fff; visibility: hidden; transform: scale(var(--scale)); transform-origin: 0 0; pointer-events: none; }
 .picture iframe.loaded { visibility: visible; }
+.picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
 .marked::after { content: ""; position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; background: var(--amber); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .picture.none.marked { padding-right: 14px; }
 .spark, #to-earlier.news::before { display: inline-block; flex: none; width: 13px; height: 13px; background: var(--green); clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }

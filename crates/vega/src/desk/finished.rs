@@ -153,6 +153,18 @@ impl Finished<'_> {
         ["stuck", "failed"].contains(&ended_as(&self.tasks))
     }
 
+    fn made(&self) -> Value {
+        let well = self.tasks.iter();
+        let well: Vec<&&Task> = well
+            .filter(|task| task.outcome() == Some("shipped"))
+            .collect();
+        let results = well.iter().filter_map(|task| task.status.result.as_ref());
+        let changes = well.iter().map(|task| task.change());
+        json!({"tasks": well.iter().map(|task| task.name()).collect::<Vec<_>>(),
+            "results": results.map(|result| &result.summary).collect::<Vec<_>>(),
+            "changes": changes.filter(|change| !change.is_empty()).collect::<Vec<_>>()})
+    }
+
     fn view(&self, was_opened: bool, is_marked: bool) -> Value {
         let results = self
             .tasks
@@ -167,7 +179,7 @@ impl Finished<'_> {
         json!({"request": self.request, "ended": ended_as(&self.tasks),
             "at": ended_at(&self.tasks), "opened": was_opened, "marked": is_marked,
             "tasks": self.tasks.iter().map(|task| task.name()).collect::<Vec<_>>(),
-            "results": told, "limits": self.limits,
+            "results": told, "limits": self.limits, "made": self.made(),
             "evidence": results.iter().flat_map(|result| evidence(result)).collect::<Vec<_>>(),
             "unchecked": unchecked.into_iter().flatten().collect::<Vec<_>>(),
             "changes": changes.filter(|change| !change.is_empty()).collect::<Vec<_>>()})
