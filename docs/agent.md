@@ -109,7 +109,7 @@ up by itself, and so does one that changed. A reload brings all back. `?` lists 
 `Ctrl K` (`⌘ K` on a Mac) finds what else the window can do by its name.
 
 An answered card flies to the session that asked, and `Undo` brings it back. When a worker
-starts after your order, its name flies there from the input; when several start at
+starts after your order, its name flies from the input to the star of VEGA; when several start at
 once, one name flies. New work lands on the shelf. At the first opening of a day, if
 nothing waits and no session runs, the sign of VEGA is drawn once; any key or click ends that. VEGA
 keeps the day in `opened-on` in its home. None of this moves when the system asks
