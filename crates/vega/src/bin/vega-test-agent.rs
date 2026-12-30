@@ -15,6 +15,20 @@ fn set(name: &str) -> bool {
     std::env::var_os(name).is_some()
 }
 
+fn sign_in() -> Option<String> {
+    let kept = std::env::var_os("VEGA_TEST_SIGN_IN")?;
+    fs::read_to_string(kept).ok()
+}
+
+fn sign_in_anew() -> ! {
+    loop {
+        match sign_in().as_deref() {
+            Some("expired") => std::thread::sleep(Duration::from_millis(20)),
+            renewed => std::process::exit(i32::from(renewed != Some("renewed"))),
+        }
+    }
+}
+
 fn say(message: &Value) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "{message}")?;
@@ -115,6 +129,14 @@ impl Wire<'_> {
     fn prompt(&mut self, request: &Value) -> io::Result<()> {
         if self.reads_an_artifact {
             return self.read_artifact(request);
+        }
+        if sign_in().is_some_and(|sign_in| sign_in != "renewed") {
+            if let Some(history) = std::env::var_os("VEGA_TEST_HISTORY") {
+                let refused = json!({"sessionUpdate": "user_message_chunk", "messageId": "refused",
+                    "content": request["params"]["prompt"][0]});
+                keep_line(Path::new(&history), &refused.to_string())?;
+            }
+            return refuse(request, -32000, "Authentication required");
         }
         if set("VEGA_TEST_GONE") {
             return refuse(request, -32002, "Resource not found");
@@ -356,6 +378,11 @@ fn main() -> io::Result<()> {
             println!("{}", adapter_version());
         }
         (_, ["--version"]) => println!("2.1.358 (Claude Code)"),
+        (_, ["auth", "login"]) => sign_in_anew(),
+        (_, ["auth", "status"]) if set("VEGA_TEST_SIGN_IN") => println!(
+            "{}",
+            json!({"loggedIn": true, "loginExpiresAt": sign_in(), "email": "MARKED"})
+        ),
         (_, [_, "status"]) => std::process::exit(i32::from(name.starts_with("signed-out"))),
         (_, ["--resume", session, ..]) => own_screen(session)?,
         (_, ["exec", ..]) => std::thread::sleep(Duration::from_secs(30)),

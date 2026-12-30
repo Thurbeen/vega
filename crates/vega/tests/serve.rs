@@ -1186,3 +1186,69 @@ fn an_answer_reaches_fleet_after_its_time_to_undo_though_every_window_is_closed(
         told.contains("1: A").then_some(())
     });
 }
+
+fn signed_out(scene: &Scene) -> (Vega, PathBuf) {
+    let sign_in = scene.dir.path().join("sign-in");
+    fs::write(&sign_in, "expired").expect("a sign-in");
+    let history = scene.dir.path().join("history");
+    fs::write(&history, "").expect("an empty history");
+    let vega = start(scene, |command| {
+        command.env("VEGA_TEST_SIGN_IN", &sign_in);
+        command.env("VEGA_TEST_HISTORY", &history);
+    });
+    vega.until("the agent", |state| state["agent"] == "ready");
+    vega.does(json!({"op": "say", "text": "build it"}));
+    let state = vega.until("the card", |state| state["signing"] == "no");
+    assert_eq!(state["agent"], "down");
+    assert_eq!(state["answers"], json!([]), "the card says it all");
+    (vega, sign_in)
+}
+
+fn goes_on(vega: &Vega) {
+    let state = vega.until("the turn that waited", |state| {
+        state["requests"]
+            .as_array()
+            .is_some_and(|open| !open.is_empty())
+    });
+    assert_eq!(state["signing"], Value::Null);
+    let log = state["log"].as_array().expect("the log").iter();
+    let sent = log.filter(|entry| entry["who"] == "you" && entry["text"] == "build it");
+    assert_eq!(sent.count(), 1, "{state}");
+    assert!(!state.to_string().contains("MARKED"), "{state}");
+}
+
+#[test]
+fn an_expired_sign_in_is_one_press_and_the_turn_that_waited_goes_on() {
+    let scene = scene();
+    let (vega, sign_in) = signed_out(&scene);
+    vega.does(json!({"op": "signin"}));
+    vega.until("the browser", |state| state["signing"] == "browser");
+    fs::write(&sign_in, "refused").expect("a refusal");
+    vega.until("the end of it", |state| state["signing"] == "failed");
+    fs::write(&sign_in, "expired").expect("a sign-in");
+    vega.does(json!({"op": "signin"}));
+    vega.until("the browser", |state| state["signing"] == "browser");
+    fs::write(&sign_in, "renewed").expect("a new sign-in");
+    goes_on(&vega);
+    let (status, why) = vega.act(json!({"op": "signin"}));
+    assert_eq!(status, 409, "{why}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_sign_in_done_in_a_terminal_is_seen_without_another_press() {
+    use std::os::unix::fs::PermissionsExt;
+    let scene = scene();
+    let (vega, sign_in) = signed_out(&scene);
+    let (status, why) = vega.act(json!({"op": "terminal"}));
+    assert_eq!(status, 409);
+    assert!(why.contains("claude auth login"), "{why}");
+    assert_eq!(vega.state()["signing"], "no", "no terminal opened");
+    let terminal = scene.dir.path().join("bin/x-terminal-emulator");
+    fs::write(&terminal, "#!/bin/sh\nexit 0\n").expect("a terminal");
+    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).expect("it can run");
+    vega.does(json!({"op": "terminal"}));
+    vega.until("the terminal", |state| state["signing"] == "terminal");
+    fs::write(&sign_in, "renewed").expect("a new sign-in");
+    goes_on(&vega);
+}

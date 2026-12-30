@@ -51,6 +51,7 @@ function signIn(signing: Setup["signing"], command: HTMLElement): (Node | string
   }
   return [
     h("h1", {}, "Sign in with Claude Code"),
+    signing === "failed" && h("p", {}, "The sign-in did not finish."),
     h("p", {}, "Claude Code opens Anthropic's page in your browser. VEGA does not see your login."),
     press("Open Claude Code's sign-in", "signin"),
     h("p", { class: "dim" }, "Or run this in a terminal of yours:"),
