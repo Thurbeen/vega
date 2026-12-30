@@ -4,6 +4,7 @@ import type { Artifact, Finished, Open, State } from "./types.ts";
 
 const SETTLES_WITHIN = 1200;
 const LOADS_WITHIN = 8000;
+const LOOKS_EVERY = 250;
 const RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/;
 
 export interface Shell {
@@ -28,9 +29,17 @@ function numberOf(change: string): string {
   return number ? `#${number}` : "change";
 }
 
+function releaseOf({ results, changes }: Finished): Look | null {
+  const [href, name] = results.join("\n").match(RELEASE) ?? [];
+  if (!href || !name) return null;
+  const repository = href.slice(0, href.indexOf("/releases/tag/") + 1);
+  const isItsOwn = !changes.length || changes.some((change) => change.startsWith(repository));
+  return isItsOwn ? { kind: "release", name: name.replace(/^v(?=\d)/, ""), href } : null;
+}
+
 function lookOf(one: Finished, pages: Artifact[]): Look | null {
-  const release = [...one.results, ...one.evidence].join("\n").match(RELEASE);
-  if (release?.[1]) return { kind: "release", name: release[1].replace(/^v(?=\d)/, ""), href: release[0] };
+  const release = releaseOf(one);
+  if (release) return release;
   const made = pages.find(({ questions }) => !questions.length);
   if (made) return { kind: "page", artifact: made };
   const change = one.changes.at(-1);
@@ -93,10 +102,12 @@ function load(frame: HTMLIFrameElement, key: string): Promise<void> {
     if (!frame.isConnected) return loaded();
     const end = () => {
       clearTimeout(late);
+      clearInterval(watch);
       close();
       loaded();
     };
     const late = setTimeout(end, LOADS_WITHIN);
+    const watch = setInterval(() => frame.isConnected || end(), LOOKS_EVERY);
     const close = openPage(
       key,
       "page",
@@ -124,8 +135,8 @@ function sketch(): HTMLElement {
   return h("i", { class: "sketch" }, h("i"), h("i"), h("i"), h("i"));
 }
 
-export function picture({ look, limits }: Thing, isLive = false): HTMLElement {
-  const isMarked = limits.length > 0 ? " marked" : "";
+export function picture({ look, marked }: Thing, isLive = false): HTMLElement {
+  const isMarked = marked ? " marked" : "";
   if (!look) return h("span", { class: `picture none${isMarked}` }, h("i", { class: "star" }));
   if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
   const { task, id, copies } = look.artifact;

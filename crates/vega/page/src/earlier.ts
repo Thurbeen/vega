@@ -84,7 +84,7 @@ function sheet(thing: Thing, shell: Shell): Child[] {
   ];
   return [
     h("div", { class: "head" }, h("b", {}, thing.title), button("link", shell.close, "Close · Esc")),
-    thing.look && h("div", { class: "big" }, picture({ ...thing, limits: [] }, true)),
+    thing.look && h("div", { class: "big" }, picture({ ...thing, marked: false }, true)),
     ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), limit)),
     ...thing.results.map((result) => h("p", {}, result)),
     mainButton(thing, shell),
@@ -100,6 +100,6 @@ export function drawThing(state: State, request: string | null, shell: Shell): v
   const one = state.finished.find((one) => one.request === request);
   place.hidden = !one;
   if (!one) return void redraw(place, null, () => []);
-  const thing = { ...thingOf(one, state), opened: true };
+  const thing = { ...thingOf(one, state), opened: true, marked: false };
   redrawLines(place, thing, () => sheet(thing, shell));
 }

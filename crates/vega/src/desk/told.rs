@@ -65,6 +65,18 @@ fn is_news(text: &str) -> bool {
     new.flat_map(str::split_whitespace).count() > WORDS_OF_A_NOD
 }
 
+impl Told {
+    pub(super) fn lines(&self) -> impl Iterator<Item = String> {
+        let limits = self.shown.iter().filter(|one| one.entry.who == Who::Report);
+        limits.map(|one| one.entry.text.clone())
+    }
+
+    pub(super) fn drop_limits(&mut self, read: &[String]) {
+        self.shown
+            .retain(|one| one.entry.who != Who::Report || !read.contains(&one.entry.text));
+    }
+}
+
 impl Desk {
     pub(super) fn turn(&self) -> u32 {
         self.told.turn
@@ -126,11 +138,8 @@ impl Desk {
         }
         let may_be_news = !self.told.is_reading_the_board && !self.board.workers.is_empty();
         self.told.has_news |= may_be_news && is_news(&entry.text);
-        let unplaced = limits_in(&entry.text).filter(|limit| !self.carries(limit));
-        let unplaced: Vec<&str> = unplaced.collect();
-        if !unplaced.is_empty() {
-            let limits = Entry::new(Who::Report, unplaced.join("\n"));
-            self.show(Arc::new(limits), now);
+        for limit in limits_in(&entry.text) {
+            self.show(Arc::new(Entry::new(Who::Report, limit.to_owned())), now);
         }
     }
 
@@ -190,7 +199,9 @@ impl Desk {
             json!({"id": one.id, "who": one.entry.who, "text": one.entry.text,
                 "blocks": one.entry.blocks})
         };
-        self.told.shown.iter().map(view).collect()
+        let is_carried = self.carried();
+        let is_said = |one: &&Shown| one.entry.who != Who::Report || !is_carried(&one.entry.text);
+        self.told.shown.iter().filter(is_said).map(view).collect()
     }
 
     pub(super) fn asking(&self) -> &str {

@@ -2038,7 +2038,17 @@ fn finished(desk: &Desk) -> Value {
 }
 
 fn looked_at(desk: &mut Desk, request: &str) -> Vec<Effect> {
-    let action = json!({"op": "looked", "requests": [request]});
+    let shown = desk.view().rest["finished"].clone();
+    let shown = shown.as_array().expect("a list").iter();
+    let seen = shown.filter(|one| one["request"] == request);
+    let seen: Vec<Value> = seen
+        .map(|one| json!({"request": request, "at": one["at"], "limits": one["limits"]}))
+        .collect();
+    look(desk, json!(seen), false)
+}
+
+fn look(desk: &mut Desk, seen: Value, earlier: bool) -> Vec<Effect> {
+    let action = json!({"op": "looked", "seen": seen, "earlier": earlier});
     let action = serde_json::from_value(action).expect("an action");
     let (done, _answer) = std::sync::mpsc::channel();
     desk.update(Msg::Act(action, done))
@@ -2072,11 +2082,10 @@ fn a_limit_marks_the_finished_request_until_it_is_opened() {
     assert_eq!(finished(&desk)["opened"], false);
 
     let effects = format!("{:?}", looked_at(&mut desk, "Login loop"));
-    assert!(
-        effects.contains("Opened") && effects.contains("1.1"),
-        "{effects}"
-    );
+    let label = effects.split('"').find(|part| part.starts_with("1."));
+    let label = label.expect("a label").to_owned();
     assert_eq!(finished(&desk)["opened"], true);
+    assert_eq!(finished(&desk)["marked"], false);
 
     unasked(&mut desk, "Limit: Login loop, the page is down.");
     assert_eq!(
@@ -2084,10 +2093,118 @@ fn a_limit_marks_the_finished_request_until_it_is_opened() {
         false,
         "a new limit marks it again"
     );
-    let label = "vega.fleet.dev/opened".to_owned();
-    login.metadata.labels.insert(label, "1.2".to_owned());
+    let opened = "vega.fleet.dev/opened".to_owned();
+    login.metadata.labels.insert(opened, label);
+    let other = bare_scene();
+    let (mut again, _, _) = attached(task_desk(&other));
+    show_board(&mut again, &[login]);
+    unasked(&mut again, "Limit: Login loop, the page is down.");
+    assert_eq!(
+        finished(&again)["marked"],
+        true,
+        "one limit was seen, not this one"
+    );
+    unasked(
+        &mut again,
+        "Limit: Login loop, no check ran on the merged head.",
+    );
+    let _ = looked_at(&mut again, "Login loop");
+    assert_eq!(finished(&again)["opened"], true);
+}
+
+fn login_with_a_limit(scene: &Scene, limit: &str) -> (Desk, Task) {
+    let (mut desk, _, _) = attached(task_desk(scene));
+    let login = worker_on("login", "Login loop", shipped("Merged.", 30));
+    show_board(&mut desk, std::slice::from_ref(&login));
+    unasked(&mut desk, limit);
+    (desk, login)
+}
+
+#[test]
+fn a_limit_nobody_saw_is_said_again_when_its_request_is_no_longer_finished() {
+    let scene = bare_scene();
+    let limit = "Limit: Login loop, no check ran.";
+    let (mut desk, mut login) = login_with_a_limit(&scene, limit);
+    login.status.result = None;
+    show_board(&mut desk, std::slice::from_ref(&login));
+    assert_eq!(answers(&desk), [limit], "it runs again");
+    let mut stuck = shipped("It broke.", 40);
+    stuck["result"]["outcome"] = json!("stuck");
+    show_board(&mut desk, &[worker_on("login", "Login loop", stuck)]);
+    assert_eq!(answers(&desk), [limit], "it is stuck");
+
+    let (mut desk, mut login) = login_with_a_limit(&scene, limit);
+    let _ = looked_at(&mut desk, "Login loop");
+    login.status.result = None;
     show_board(&mut desk, &[login]);
-    assert_eq!(finished(&desk)["opened"], true, "another window opened it");
+    assert_eq!(answers(&desk), Vec::<String>::new(), "you saw it");
+}
+
+#[test]
+fn a_limit_you_saw_does_not_mark_the_next_generation() {
+    let scene = bare_scene();
+    let limit = "Limit: Login loop, no check ran.";
+    let (mut desk, _) = login_with_a_limit(&scene, limit);
+    let _ = looked_at(&mut desk, "Login loop");
+    unasked(&mut desk, limit);
+    assert_eq!(finished(&desk)["limits"], json!(["No check ran."]));
+    assert_eq!(finished(&desk)["opened"], true, "said twice, seen once");
+    let mut again = shipped("Now the check ran.", 60);
+    again["result"]["generation"] = json!(2);
+    show_board(&mut desk, &[worker_on("login", "Login loop", again)]);
+    assert_eq!(finished(&desk)["opened"], false);
+    assert_eq!(finished(&desk)["marked"], false);
+}
+
+#[test]
+fn a_limit_belongs_to_the_longest_request_it_names() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let tasks = [
+        worker_on("shop", "Shop", shipped("Merged.", 30)),
+        worker_on("two", "Shop, part two", json!({})),
+    ];
+    show_board(&mut desk, &tasks);
+    let limit = "Limit: Shop, part two, no check ran.";
+    unasked(&mut desk, limit);
+    assert_eq!(finished(&desk)["limits"], json!([]));
+    assert_eq!(answers(&desk), [limit]);
+}
+
+#[test]
+fn a_finding_hides_no_other_limit() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut status = shipped("Merged.", 30);
+    status["declared"] = json!([{"kind": "Finding", "id": "f", "title": "CI", "text": "red"}]);
+    show_board(&mut desk, &[worker_on("shop", "Shop", status)]);
+    unasked(&mut desk, "Limit: Shop, the special prices are wrong.");
+    let both = json!(["CI", "The special prices are wrong."]);
+    assert_eq!(finished(&desk)["limits"], both);
+    unasked(
+        &mut desk,
+        "Limit: Shop, a Finding says \"CI\", so no check ran.",
+    );
+    assert_eq!(
+        finished(&desk)["limits"],
+        json!([
+            "The special prices are wrong.",
+            "A Finding says \"CI\", so no check ran."
+        ])
+    );
+}
+
+#[test]
+fn only_what_the_page_showed_counts_as_seen() {
+    let scene = bare_scene();
+    let (mut desk, _) = login_with_a_limit(&scene, "Limit: Login loop, no check ran.");
+    let at = finished(&desk)["at"].clone();
+    let early = json!([{"request": "Login loop", "at": at, "limits": []}]);
+    let _ = look(&mut desk, early, false);
+    assert_eq!(finished(&desk)["marked"], true);
+    let old = json!([{"request": "Login loop", "at": 1, "limits": ["No check ran."]}]);
+    let _ = look(&mut desk, old, false);
+    assert_eq!(finished(&desk)["opened"], false, "an older result");
 }
 
 #[test]
@@ -2106,7 +2223,7 @@ fn a_limit_of_no_finished_request_is_said() {
         "Limit: Install guide, no script.",
     ];
     unasked(&mut desk, &limits.join("\n"));
-    assert_eq!(answers(&desk), [limits.join("\n")]);
+    assert_eq!(answers(&desk), limits);
 }
 
 #[test]
@@ -2123,13 +2240,14 @@ fn what_a_worker_found_and_did_not_check_is_kept_apart_from_its_result() {
     show_board(&mut desk, &[worker_on("page", "Changelog", status)]);
     unasked(
         &mut desk,
-        "Limit: Changelog, a Finding says that macOS was not built.",
+        "Limit: Changelog, a Finding says \"macOS was not built\".",
     );
     let one = finished(&desk);
     assert_eq!(one["results"], json!(["The page is built."]));
     assert_eq!(one["unchecked"], json!(["Other browsers."]));
     assert_eq!(one["evidence"], json!(["31 links answer"]));
-    assert_eq!(one["limits"], json!(["macOS was not built"]));
+    let limit = "A Finding says \"macOS was not built\".";
+    assert_eq!(one["limits"], json!([limit]));
 }
 
 #[test]
@@ -2152,7 +2270,9 @@ fn news_without_a_limit_marks_earlier_until_it_is_opened() {
     }
     unasked(&mut desk, "The site is down.");
     assert_eq!(desk.view().rest["news"], true);
-    let _ = looked_at(&mut desk, "nothing by this name");
+    let _ = look(&mut desk, json!([]), false);
+    assert_eq!(desk.view().rest["news"], true, "Earlier is not open");
+    let _ = look(&mut desk, json!([]), true);
     assert_eq!(desk.view().rest["news"], false);
 }
 
@@ -2188,7 +2308,6 @@ fn a_crash_brings_back_no_words_that_were_held_back() {
     say(&mut desk, "What runs?");
     desk.update(told("I look at Fleet first."));
     act(&mut desk, Action::Stop {}).expect("stopping");
-    desk.update(done());
     let why = "killed".to_owned();
     desk.update(Msg::Agent(Event::Closed { why }));
     assert_eq!(answers(&desk).len(), 1, "only that the agent stopped");

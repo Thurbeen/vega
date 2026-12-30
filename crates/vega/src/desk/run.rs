@@ -197,7 +197,8 @@ impl Runner {
                     let label = |(task, look): &(String, String)| {
                         fleet.label(task, OPENED_LABEL, look).err()
                     };
-                    if let Some(why) = looks.iter().find_map(label) {
+                    let failed: Vec<_> = looks.iter().filter_map(label).collect();
+                    if let Some(why) = failed.first() {
                         let _ = msgs.send(Msg::Trouble(format!(
                             "Fleet did not keep what you opened: {why}"
                         )));

@@ -126,7 +126,8 @@ pub enum Action {
         answer: u64,
     },
     Looked {
-        requests: Vec<String>,
+        seen: Vec<finished::Seen>,
+        earlier: bool,
     },
     Start {},
     Install {},
@@ -319,7 +320,7 @@ pub struct Desk {
     pane_width: Option<u16>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
-    opened_requests: BTreeMap<String, String>,
+    opened_requests: BTreeMap<String, finished::Opened>,
     deck: held::Deck,
     commands: Vec<core::Command>,
     agent: Option<Box<dyn Agent>>,
@@ -446,9 +447,11 @@ impl Desk {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
             Action::Dismiss { answer } => self.dismiss(answer),
-            Action::Looked { requests } => {
-                self.look_at(&requests);
-                self.told_news_is_read();
+            Action::Looked { seen, earlier } => {
+                self.look_at(&seen);
+                if earlier {
+                    self.told_news_is_read();
+                }
                 Ok(())
             }
             Action::Start {} => self.start_again(),

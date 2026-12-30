@@ -1,9 +1,9 @@
-import type { Block, Change, State } from "./types.ts";
+import type { Block, Change, Finished, State } from "./types.ts";
 
 export type Action =
   | { op: "say"; text: string }
   | { op: "dismiss"; answer: number }
-  | { op: "looked"; requests: string[] }
+  | { op: "looked"; seen: Pick<Finished, "request" | "at" | "limits">[]; earlier: boolean }
   | { op: "stop" | "start" | "install" | "signin" | "terminal" }
   | { op: "raw"; why: string }
   | { op: "decide"; id: string; verdict: "once" | "always" | "deny" }

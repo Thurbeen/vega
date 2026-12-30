@@ -103,7 +103,7 @@ What VEGA's agent reads and does stays out of the window:
 | --- | --- |
 | your own words | the strip while VEGA works on them, then Earlier |
 | the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
-| a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that; for any other request, the same place as an answer, until you dismiss it |
+| a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it |
 | an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
 | the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. More than a nod puts a mark on the word `Earlier` until you open it; reading the board again after a start is no news |
@@ -115,12 +115,14 @@ What VEGA's agent reads and does stays out of the window:
 - The shelf shows one picture for one request: its release (the version in a
   `/releases/tag/` address), else its page, else its change (the number: Fleet does
   not record its size). A page is the page itself, small and out of reach.
-- A request with nothing to look at ticks for seven seconds and leaves no trace,
+- A request with nothing to look at that ends while the window is open ticks for
+  seven seconds and leaves no trace (of several at once, one ticks),
   unless it has a limit. A worker that is stuck or failed is a card, never a picture.
 - A Finding or a Page of the worker is a limit too. A click on a picture opens the
   result, with `Evidence` (the output `evidence`) and `Not checked` folded.
 - What you opened is the label `vega.fleet.dev/opened` on the worker's Task, so every
-  window agrees. Opening Earlier counts for all that has no limit.
+  window agrees: the generation of its result and a short hash of each limit you saw.
+  Opening Earlier counts for all that has no unseen limit.
 - `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to

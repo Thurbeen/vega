@@ -11,7 +11,7 @@ import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { drawShelf } from "./shelf.ts";
 import { keepFocusFromPictures } from "./things.ts";
-import type { Decision, Open, Plan, State } from "./types.ts";
+import type { Decision, Finished, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
 const EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
@@ -30,7 +30,6 @@ const shell: Shell & Desk = {
     closePop();
     render();
     if (next.what === "earlier" || next.what === "thing") {
-      look(next.what === "thing" ? next.request : null);
       return part(next.what).focus({ preventScroll: true });
     }
     const plan = planOpen();
@@ -169,6 +168,7 @@ function draw(): void {
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
   drawDeck(state, shell);
+  if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawEarlier(state, open.what === "earlier", shell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);
   drawShelf(state, shell, showEarlier);
@@ -179,14 +179,24 @@ function draw(): void {
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
+  tellWhatYouSee(state);
 }
 
-function look(request: string | null): void {
-  if (!state) return;
-  const unopened = state.finished.filter((one) => !one.opened);
-  const seen = unopened.filter((one) => (request === null ? !one.limits.length : one.request === request));
-  if (!seen.length && !(request === null && state.news)) return;
-  void act({ op: "looked", requests: seen.map((one) => one.request) }).then(shell.tell);
+function isFinished({ finished }: State, request: string): boolean {
+  return finished.some((one) => one.request === request);
+}
+
+let looked = "";
+
+function tellWhatYouSee({ finished, news }: State): void {
+  if (document.hidden) return;
+  const earlier = open.what === "earlier";
+  const isSeen = (one: Finished) => (open.what === "thing" ? one.request === open.request : earlier && !one.marked);
+  const seen = finished.filter((one) => !one.opened && isSeen(one)).map(({ request, at, limits }) => ({ request, at, limits }));
+  const now = seen.length || (earlier && news) ? JSON.stringify([seen, earlier, news]) : "";
+  if (now === looked) return;
+  looked = now;
+  if (now) void act({ op: "looked", seen, earlier }).then(shell.tell);
 }
 
 function isAsking(now: State): boolean {
@@ -338,6 +348,7 @@ box.addEventListener("keydown", (event) => {
   }
 });
 ignoreInputMeantForAPage();
+document.addEventListener("visibilitychange", draw);
 keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
   const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");

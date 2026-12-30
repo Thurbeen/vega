@@ -40,6 +40,26 @@ export function redraw(place: HTMLElement, key: unknown, draw: () => Child[]): b
   return true;
 }
 
+export type Kept = [key: unknown, make: () => HTMLElement];
+
+const kept = new WeakMap<HTMLElement, Map<string, HTMLElement>>();
+
+export function keepEach(place: HTMLElement, items: Kept[]): void {
+  const before = kept.get(place) ?? new Map<string, HTMLElement>();
+  const now = new Map<string, HTMLElement>();
+  for (const [key, make] of items) {
+    const name = JSON.stringify(key);
+    now.set(name, before.get(name) ?? make());
+  }
+  kept.set(place, now);
+  for (const [name, element] of before) if (!now.has(name)) element.remove();
+  let next = place.firstChild;
+  for (const element of now.values()) {
+    if (element === next) next = next.nextSibling;
+    else place.insertBefore(element, next);
+  }
+}
+
 export function keepTyping(place: HTMLElement, draw: () => void): void {
   const active = document.activeElement;
   const typing = isField(active) && place.contains(active) ? active : null;

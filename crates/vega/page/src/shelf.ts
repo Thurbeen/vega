@@ -1,26 +1,24 @@
-import { button, h, part, redraw } from "./dom.ts";
+import { button, h, type Kept, keepEach, part } from "./dom.ts";
 import { inWords, type Shell, type Thing, thingOf, tile, wentWell } from "./things.ts";
 import type { State } from "./types.ts";
 
 const AT_MOST = 4;
 const TIME_TO_SEE = 7000;
 
-let known: Set<string> | null = null;
+const known = new Set<string>();
 let ticking = "";
 
 function nameOf({ request, at }: Thing): string {
   return `${request}\n${at}`;
 }
 
-function isTrivial({ look, limits }: Thing): boolean {
-  return !look && !limits.length;
+function isTrivial({ look, marked }: Thing): boolean {
+  return !look && !marked;
 }
 
-function noticeNewTrifles(things: Thing[], state: State, again: () => void): void {
-  if (state.agent === "starting") return;
-  const seen = known;
-  known = new Set(things.map(nameOf));
-  const fresh = seen && things.find((thing) => isTrivial(thing) && !seen.has(nameOf(thing)));
+function noticeNewTrifles(things: Thing[], again: () => void): void {
+  const fresh = things.find((thing) => isTrivial(thing) && thing.at > performance.timeOrigin && !known.has(nameOf(thing)));
+  for (const thing of things) known.add(nameOf(thing));
   if (!fresh) return;
   const mine = (ticking = nameOf(fresh));
   setTimeout(() => {
@@ -30,18 +28,20 @@ function noticeNewTrifles(things: Thing[], state: State, again: () => void): voi
   }, TIME_TO_SEE);
 }
 
+function tick(trifle: Thing): HTMLElement {
+  return h("span", { class: "trifle", role: "status" }, h("i", { class: "star" }), h("span", {}, `${trifle.title}: ${trifle.ended}`));
+}
+
 export function drawShelf(state: State, shell: Shell & { redraw(): void }, showEarlier: () => void): void {
   const place = part("shelf");
   const things = state.finished.filter(wentWell).map((one) => thingOf(one, state));
-  noticeNewTrifles(things, state, shell.redraw);
-  const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.limits.length > 0) - Number(a.limits.length > 0));
-  const shown = made.slice(0, AT_MOST);
-  const more = made.length - shown.length;
-  const trifle = shown.length ? undefined : things.find((thing) => nameOf(thing) === ticking);
-  redraw(place, [shown.map((thing) => [inWords(thing), thing.look]), more, trifle && nameOf(trifle)], () => [
-    ...shown.map((thing) => tile(thing, true, shell)),
-    more > 0 && button("link", showEarlier, `and ${more} more`),
-    trifle && h("span", { class: "trifle", role: "status" }, h("i", { class: "star" }), `${trifle.title}: ${trifle.ended}`),
-  ]);
-  place.hidden = !shown.length && !trifle;
+  noticeNewTrifles(things, shell.redraw);
+  const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
+  const more = made.length - AT_MOST;
+  const trifle = things.find((thing) => nameOf(thing) === ticking);
+  const items: Kept[] = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked], () => tile(thing, true, shell)]);
+  if (more > 0) items.push([more, () => button("link", showEarlier, `and ${more} more`)]);
+  if (trifle) items.push([nameOf(trifle), () => tick(trifle)]);
+  keepEach(place, items);
+  place.hidden = !items.length;
 }

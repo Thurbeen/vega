@@ -168,7 +168,7 @@ body[data-mode="review"] #shelf { display: none; }
 .sketch { display: flex; flex-direction: column; gap: 8%; width: 76%; height: 72%; }
 .sketch i { height: 9%; background: var(--muted); opacity: .55; } .sketch i:first-child { width: 45%; height: 15%; background: var(--text); opacity: 1; } .sketch i:nth-child(3) { width: 80%; }
 .sketch i:last-child { width: 28%; height: 17%; background: var(--accent); opacity: 1; }
-.trifle { display: inline-flex; gap: 6px; align-items: center; }
+.trifle { display: inline-flex; gap: 6px; align-items: center; min-width: 0; } .trifle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 10px; }
 .line { display: flex; gap: 12px; justify-content: space-between; width: 100%; padding: 7px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .line:hover span { text-decoration: underline; } .line span { overflow-wrap: anywhere; } .line small, #thing small { flex: none; color: var(--muted); }

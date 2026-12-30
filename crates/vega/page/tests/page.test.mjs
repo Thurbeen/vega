@@ -140,7 +140,7 @@ const canAnswer = (page) => page.waitForTimeout(TIME_TO_SEE);
 const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
 
 const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
-const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], ...more });
+const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, marked: !!more.limits?.length && !more.opened, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], ...more });
 
 test("nothing waits: three words, the slim input and one word", async (t) => {
   const { page } = await vega(t, { log: [word("Hello")], finished: [ended("Hello world")] });
@@ -851,14 +851,14 @@ test("the shelf holds what was made since you looked, four at most, limits first
   await shelf.locator(".tile").first().click();
   await settled();
   assert.match(await page.locator("#thing").innerText(), /Limit\. macOS was not built\.[\s\S]*Open the release/);
-  assert.deepEqual(acts, [{ op: "looked", requests: ["Release"] }]);
+  assert.deepEqual(acts, [{ op: "looked", seen: [{ request: "Release", at: 0, limits: ["macOS was not built."] }], earlier: false }]);
   await page.keyboard.press("Escape");
   show({ finished: names.concat("five", "six").map((name) => ended(name, { opened: false, tasks: [name], limits: name === "six" ? ["Down."] : [] })), artifacts: names.concat("five", "six").map((name) => made(name)) });
   await settled();
   assert.deepEqual(await shelf.locator(".tile").allInnerTexts(), ["Six", "One", "Two", "Three"]);
   await shelf.getByRole("button", { name: "and 2 more" }).click();
   await settled();
-  assert.deepEqual(acts.at(-1), { op: "looked", requests: names.concat("five") });
+  assert.deepEqual([acts.at(-1).earlier, acts.at(-1).seen.map(({ request }) => request)], [true, names.concat("five")]);
 });
 
 test("a page on the shelf is the page itself, loaded one at a time and out of reach", async (t) => {
@@ -875,6 +875,36 @@ test("a page on the shelf is the page itself, loaded one at a time and out of re
   assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
 });
 
+test("news leaves the other pictures and your place alone", async (t) => {
+  const two = ["one", "two"].map((name) => ended(name, { opened: false, tasks: [name] }));
+  const pages = ["zero", "one", "two"].map((name) => made(name));
+  const { page, show, settled } = await vega(t, { finished: two, artifacts: pages }, { body: "<p>The changelog</p>" });
+  await page.locator("#shelf iframe.loaded >> nth=1").waitFor();
+  await page.locator("#shelf .tile").last().focus();
+  await page.evaluate(() => { for (const frame of document.querySelectorAll("#shelf iframe")) frame.mine = true; });
+  show({ finished: [ended("zero", { opened: false, tasks: ["zero"] }), ...two] });
+  await settled();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#shelf iframe")].map((frame) => !!frame.mine)), [false, true, true]);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Two");
+});
+
+test("a result that is worked on again closes, and its keys go to the card", async (t) => {
+  const { page, show, settled } = await vega(t, { finished: [ended("Login loop")] });
+  await page.keyboard.press("n");
+  await page.getByRole("button", { name: "Login loop: done" }).click();
+  show({ finished: [] });
+  await settled();
+  show({ finished: [ended("Login loop")] });
+  await settled();
+  assert.equal(await page.locator("#thing").isVisible(), false);
+});
+
+test("the release of another project is not the picture", async (t) => {
+  const other = "Uses https://example.test/other/lib/releases/tag/v3.0.0 now.";
+  const { page } = await vega(t, { finished: [ended("Bump lib", { opened: false, results: [other], changes: ["https://example.test/shop/pull/9"] })] });
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "#9 Bump lib");
+});
+
 test("a page that takes the focus gives it back to what you type", async (t) => {
   const { page, show } = await vega(t, {}, { body: "<p>The changelog</p><input autofocus>" });
   await page.locator("#box").pressSequentially("fix the ");
@@ -889,7 +919,16 @@ test("a trivial result ticks for a moment and leaves nothing", async (t) => {
   const { page, show, settled } = await vega(t, { finished: [ended("Old one", { opened: false })] });
   await page.clock.install();
   assert.equal(await page.locator("#shelf").isVisible(), false, "it was there before you came");
-  show({ finished: [ended("hello world", { opened: false, at: 5 }), ended("Old one", { opened: false })] });
+  const change = { opened: false, changes: ["https://example.test/pull/38"] };
+  show({ finished: [ended("Late old one", { opened: false, at: 5 }), ended("Login loop", change)] });
+  await settled();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "#38 Login loop", "it ended before you came");
+  const hello = ended("hello world", { opened: false, at: Date.now() + 1000 });
+  show({ finished: [hello, ended("Login loop", change)] });
+  await settled();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "#38 Login loop Hello world: done");
+  show({ finished: [hello] });
+  await settled();
   await page.locator("#shelf").waitFor();
   assert.equal(inWords(await page.locator("#shelf").innerText()), "Hello world: done");
   await page.clock.runFor(7100);
@@ -898,12 +937,17 @@ test("a trivial result ticks for a moment and leaves nothing", async (t) => {
 });
 
 test("words that VEGA wrote unasked mark Earlier until it is opened", async (t) => {
-  const { page, acts, settled } = await vega(t, { news: true, log: [word("The docs worker waits for a key.", "report")] });
+  const { page, acts, show, settled } = await vega(t, { news: true, log: [word("The docs worker waits for a key.", "report")] });
   const earlier = page.locator("#to-earlier");
   assert.equal(await earlier.evaluate((element) => element.classList.contains("news")), true);
   await earlier.click();
   await settled();
-  assert.deepEqual(acts, [{ op: "looked", requests: [] }]);
+  assert.deepEqual(acts, [{ op: "looked", seen: [], earlier: true }]);
+  show({ news: false });
+  await settled();
+  show({ news: true });
+  await settled();
+  assert.equal(acts.length, 2, "it is open, so you see what comes");
 });
 
 test("each unread line has its own Dismiss, and Escape takes the newest", async (t) => {

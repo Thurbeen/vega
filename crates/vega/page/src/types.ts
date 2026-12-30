@@ -78,6 +78,7 @@ export interface Finished {
   at: number;
   tasks: string[];
   opened: boolean;
+  marked: boolean;
   results: string[];
   limits: string[];
   evidence: string[];
