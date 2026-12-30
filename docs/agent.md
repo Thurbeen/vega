@@ -96,6 +96,11 @@ your order        a strip above the input while VEGA works on it, then one answe
 Earlier           a word beside the input, or N: one line for each finished request
 ```
 
+An answered card flies to the workers, and `Undo` brings it back. At the first
+opening of a day, if nothing waits, the sign of VEGA is drawn once; any key or click
+ends that. VEGA keeps the day in `opened-on` in its home. None of this moves
+when the system asks for reduced motion.
+
 What VEGA's agent reads and does stays out of the window:
 
 | Text | Where |

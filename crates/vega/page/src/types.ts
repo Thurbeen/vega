@@ -215,6 +215,7 @@ export interface State {
   asked: Exchange[];
   threads: Thread[];
   paneWidth: number | null;
+  opened: string | null;
 }
 
 export type Change = State & { from: number };
