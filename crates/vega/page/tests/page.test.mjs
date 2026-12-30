@@ -1672,19 +1672,43 @@ for (const [length, count] of [["short", 0], ["long", 40]]) {
   });
 }
 
-test("a press meant for one decision does not answer the next one that takes its place", async (t) => {
+test("the card of a plan on a page goes on to the next decision only when asked", async (t) => {
   const two = [decision("size"), decision("name")];
-  const { page, acts, told } = await vega(t, { plans: [plan("one", two, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] });
+  const { page, acts, told, settled } = await vega(t, { plans: [plan("one", two, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] });
   await page.keyboard.press("Enter");
   await planSeen(page);
+  const goOn = page.getByRole("button", { name: "Next decision" });
+  assert.equal(await goOn.count(), 0);
   await page.locator("[data-decision=size] .opt").first().click();
   await told("pick");
-  await page.locator("[data-decision=name]").waitFor();
+  await settled();
+  assert.equal(await page.locator("[data-decision=size]").count(), 1);
+  await goOn.click();
   await page.locator("[data-decision=name] .opt").first().dispatchEvent("click", { detail: 1 });
   assert.deepEqual(acts.filter((act) => act.op === "pick").map((act) => act.item), ["size"]);
-  await page.waitForTimeout(TIME_TO_SEE);
+  await canAnswer(page);
   await page.locator("[data-decision=name] .opt").first().click();
-  await told("pick", 2);
+  assert.equal((await told("pick", 2)).item, "name");
+});
+
+test("the next decision is whole in sight, in a very low window too", async (t) => {
+  const ids = ["size", "table-name", "c1", "d1"];
+  const documents = { "plan/one": ids.map((id) => ({ kind: "decision", id })) };
+  const { page, told, settled } = await vega(t, { plans: [plan("one", ids.map((id) => decision(id)))] }, { documents, how: { viewport: { width: 360, height: 480 } } });
+  await page.getByRole("button", { name: OPEN }).click();
+  await planSeen(page);
+  for (const [at, id] of ids.slice(0, -1).entries()) {
+    await slotOf(page, id).locator(".opt").first().click();
+    await told("pick", at + 1);
+    await settled();
+    await slotOf(page, id).getByRole("button", { name: "Next decision" }).click();
+    await page.waitForTimeout(2 * TIME_TO_SEE);
+    const isWhole = await slotOf(page, ids[at + 1]).locator(".opt").evaluateAll((options) => {
+      const view = document.querySelector("#document").getBoundingClientRect();
+      return options.every((option) => option.getBoundingClientRect().top >= view.top && option.getBoundingClientRect().bottom <= view.bottom);
+    });
+    assert.ok(isWhole, ids[at + 1]);
+  }
 });
 
 const lines = Array.from({ length: 40 }, (_, at) => ({ kind: "para", spans: [{ kind: "text", text: `line ${at}` }] }));
@@ -1766,6 +1790,7 @@ const asking = (question, more = {}) => ({ ...plainPlan, items: [{ ...plainPlan.
 const topOf = async (page, name) => (await inPlan(page, name).boundingBox()).y;
 
 const inWideLetters = (page) => page.addStyleTag({ content: "* { font-family: monospace !important; }" });
+const slotOf = (page, id) => page.locator(`[data-decision="${id}"]`);
 const placesToPress = (page) => page.evaluate(() => {
   const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
   return answers.flatMap((one) => {
@@ -1892,6 +1917,82 @@ test("the card of a plan is at its place when the pane before it closes", async 
   await page.keyboard.press("Escape");
   await inPlan(page, "Revise").waitFor();
   assert.equal(await topOf(page, "Revise"), y);
+});
+
+const placesOfAll = (page, where) => page.evaluate((where) => [...document.querySelectorAll(where)].flatMap((one) => {
+  const { x, y, width, height } = one.getBoundingClientRect();
+  const decision = one.closest("[data-decision]")?.dataset.decision ?? "";
+  return one.matches(".roomy *") ? [] : [`${decision} ${one.tagName} ${[x, y, width, height].map(Math.round)}`];
+}), where);
+const IN_PLAN = "#review button, #review input";
+const LONG_WORDS = "Keep the old table for a month, copy the rows at night, and tell everybody who reads it before it goes away for good.";
+const noMore = "This question changed while you answered it. Read it again, then answer.";
+const actsInPlan = {
+  "an answer that is refused": async ({ page, first, refuse }) => {
+    refuse(noMore);
+    await slotOf(page, first).locator(".opt").first().click();
+    await page.locator("#notice", { hasText: "Read it again" }).waitFor();
+    assert.ok(await page.locator("#notice").evaluate((notice) => notice.scrollHeight <= notice.clientHeight), "the reason can be read");
+  },
+  "the same answer, taken": async ({ page, first, refuse, told }) => {
+    refuse("");
+    await slotOf(page, first).locator(".opt").first().click();
+    await told("pick", 2);
+  },
+  "words nobody entered, then Send": async ({ page, first }) => {
+    await slotOf(page, first).locator("input").fill("Not yet");
+    await page.locator(".go-send").evaluate((send) => send.click());
+  },
+  "long words of one's own": async ({ page, first, told }) => {
+    await slotOf(page, first).locator("input").fill(LONG_WORDS);
+    await canAnswer(page);
+    await page.keyboard.press("Enter");
+    await told("own");
+  },
+  "an answer to all the others": async ({ page, show, open }) => {
+    show({ plans: [{ ...open, picks: Object.fromEntries(open.items.map(({ id }) => [id, "A"])) }, another] });
+    await page.locator(".go-send:enabled").waitFor();
+  },
+};
+
+for (const [width, height] of [[1180, 640], [900, 480], [360, 640]]) {
+  for (const [kind, artifacts] of [["on a page", [htmlPlan]], ["in text", []]]) {
+    for (const ids of [["answer"], ["size", "table-name", "c1"], ["size", "table-name", "c1", "d1", "e1"]]) {
+      for (const end of ["start", "end"]) {
+        if (kind === "on a page" && end === "end") continue;
+        test(`no act of the person moves a button, a plan ${kind}, ${width}x${height}, ${ids.length} decisions, at its ${end}`, async (t) => {
+          const items = ids.length === 1 ? plainPlan.items : ids.map((id) => decision(id));
+          const open = { ...plan("one", items, { title: "CSV export", artifact: "plan", revision: 1 }), approves: ids.length === 1 };
+          const documents = { "plan/one": [...(end === "end" ? lines : []), ...ids.map((id) => ({ kind: "decision", id }))] };
+          let why = "";
+          const { page, show, told, settled } = await vega(t, { plans: [open, another], artifacts }, { documents, refuses: (act) => (["pick", "own"].includes(act.op) ? why : ""), how: { viewport: { width, height } } });
+          await page.evaluate(() => document.querySelector("#calls .go")?.click());
+          await planSeen(page);
+          const first = end === "end" ? ids.at(-1) : ids[0];
+          if (end === "end") await page.locator("#document").evaluate((place) => place.scrollTo({ top: place.scrollHeight, behavior: "instant" }));
+          await canAnswer(page);
+          const before = await placesOfAll(page, IN_PLAN);
+          for (const [act, does] of Object.entries(actsInPlan)) {
+            await does({ page, first, told, show, open, refuse: (said) => (why = said) });
+            await settled();
+            await canAnswer(page);
+            assert.deepEqual(await placesOfAll(page, IN_PLAN), before, act);
+          }
+        });
+      }
+    }
+  }
+}
+
+test("an answer that is refused moves no choice of its card", async (t) => {
+  let why = noMore;
+  const { page, told, settled } = await vega(t, { plans: [plainPlan, another] }, { refuses: (act) => (act.op === "hold" ? why : "") });
+  const before = await placesOfAll(page, "#calls button");
+  await page.keyboard.press("a");
+  await told("hold");
+  await page.locator("#notice", { hasText: "Read it again" }).waitFor();
+  await settled();
+  assert.deepEqual(await placesOfAll(page, "#calls button"), before);
 });
 
 test("a press let go over a worker's page does not stop the window", async (t) => {

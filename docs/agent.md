@@ -160,6 +160,8 @@ What VEGA's agent reads and does stays out of the window:
   words. Enter opens it first, and the same two are at its end.
 - A Question with up to three decisions and no plan is asked on its card, one after
   the other. The last answer sends them all.
+- An answer moves nothing: every button of an open plan stays where it is, also when
+  VEGA refuses the answer and says why. `Next decision` below your answer goes on.
 - One press gives one answer, to what was on the screen when it began. While you hold
   a button, nothing on the page is drawn again. A question that just changed and
   choices that just moved take no answer for 0.4 seconds, and `Send` none when the
