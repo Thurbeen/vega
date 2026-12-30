@@ -28,6 +28,7 @@ let top: string | null = null;
 let wanted: string[] = [];
 let returning: string | null = null;
 let at = 0;
+let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
 let writing: string | null = null;
@@ -138,11 +139,15 @@ function step(by: number, shell: Shell): void {
   shell.redraw();
 }
 
+function askedBy({ version, asks, question, context }: Call): string {
+  return JSON.stringify([version, asks, question, context]);
+}
+
 function later(shell: Shell): void {
   const call = shown[at];
   if (!call) return;
   order = [...order.filter((key) => key !== call.key), call.key];
-  aside.set(call.key, call.version);
+  aside.set(call.key, askedBy(call));
   wanted = others(1).filter((key) => !aside.has(key));
   leaveWords();
   shell.redraw();
@@ -279,7 +284,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const isFirst = !known;
   heardFrom(state);
   const open = calls(state, shell);
-  for (const [key, version] of aside) if (!open.some((call) => call.key === key && call.version === version)) aside.delete(key);
+  for (const [key, asked] of aside) if (!open.some((call) => call.key === key && askedBy(call) === asked)) aside.delete(key);
   const next = wanted.find((key) => open.some((call) => call.key === key));
   if (next) aside.delete(next);
   top = next ?? top;
@@ -304,7 +309,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const place = part("calls");
   redraw(place, [call, call ? isWriting(call) : [hasSessions(), aside.size]], () => (call ? [drawCall(call, shell)] : nothing(shell)));
   if (call) endOpening();
-  else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !isKnown(state));
+  else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !aside.size && !isKnown(state));
   place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
@@ -314,6 +319,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const card = place.querySelector<HTMLElement>(".call");
   if (card && back && top === back && !wasHere) growFromWorkers(card);
   else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
+  if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();
   redraw(part("place"), [at, shown.length], () => {
     if (!call) return [];
@@ -353,18 +359,20 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   const { target } = event;
   if (isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  if (!call) {
-    if (key !== "s" || !aside.size) return false;
+  if (!call && (key !== "s" || !aside.size)) return false;
+  if (key === "s") {
     event.preventDefault();
-    if (!event.repeat) bringBack(shell);
+    if (event.repeat || performance.now() - cameUpOnSkyAt < TIME_TO_SEE) return true;
+    if (call) later(shell);
+    else bringBack(shell);
     return true;
   }
+  if (!call) return false;
   const moves: Record<string, () => void> = {
     ArrowRight: () => step(1, shell),
     ArrowLeft: () => step(-1, shell),
     j: () => step(1, shell),
     k: () => step(-1, shell),
-    s: () => later(shell),
     o: () => call.own && !call.isClosed && write(call.key, shell),
   };
   const move = moves[key];

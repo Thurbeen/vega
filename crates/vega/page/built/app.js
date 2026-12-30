@@ -2461,6 +2461,7 @@ A quick reader answered from the ${kind}: `;
   var wanted = [];
   var returning = null;
   var at = 0;
+  var cameUpOnSkyAt = -Infinity;
   var changedAt2 = 0;
   var shown = [];
   var writing = null;
@@ -2555,11 +2556,14 @@ A quick reader answered from the ${kind}: `;
     leaveWords();
     shell3.redraw();
   }
+  function askedBy({ version, asks, question: question4, context }) {
+    return JSON.stringify([version, asks, question4, context]);
+  }
   function later(shell3) {
     const call = shown[at];
     if (!call) return;
     order = [...order.filter((key) => key !== call.key), call.key];
-    aside.set(call.key, call.version);
+    aside.set(call.key, askedBy(call));
     wanted = others(1).filter((key) => !aside.has(key));
     leaveWords();
     shell3.redraw();
@@ -2682,7 +2686,7 @@ A quick reader answered from the ${kind}: `;
     const isFirst = !known;
     heardFrom(state2);
     const open5 = calls(state2, shell3);
-    for (const [key, version] of aside) if (!open5.some((call2) => call2.key === key && call2.version === version)) aside.delete(key);
+    for (const [key, asked4] of aside) if (!open5.some((call2) => call2.key === key && askedBy(call2) === asked4)) aside.delete(key);
     const next3 = wanted.find((key) => open5.some((call2) => call2.key === key));
     if (next3) aside.delete(next3);
     top = next3 ?? top;
@@ -2707,7 +2711,7 @@ A quick reader answered from the ${kind}: `;
     const place = part("calls");
     redraw(place, [call, call ? isWriting(call) : [hasSessions(), aside.size]], () => call ? [drawCall(call, shell3)] : nothing(shell3));
     if (call) endOpening();
-    else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !isKnown(state2));
+    else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !aside.size && !isKnown(state2));
     place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
     const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
     if (asked3 !== question2 && isInSight(place)) {
@@ -2717,6 +2721,7 @@ A quick reader answered from the ${kind}: `;
     const card = place.querySelector(".call");
     if (card && back && top === back && !wasHere) growFromWorkers(card);
     else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
+    if (card && !before && !next3 && !back) cameUpOnSkyAt = performance.now();
     markTall();
     redraw(part("place"), [at, shown.length], () => {
       if (!call) return [];
@@ -2752,18 +2757,20 @@ A quick reader answered from the ${kind}: `;
     const { target } = event;
     if (isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (!call) {
-      if (key !== "s" || !aside.size) return false;
+    if (!call && (key !== "s" || !aside.size)) return false;
+    if (key === "s") {
       event.preventDefault();
-      if (!event.repeat) bringBack(shell3);
+      if (event.repeat || performance.now() - cameUpOnSkyAt < TIME_TO_SEE) return true;
+      if (call) later(shell3);
+      else bringBack(shell3);
       return true;
     }
+    if (!call) return false;
     const moves = {
       ArrowRight: () => step2(1, shell3),
       ArrowLeft: () => step2(-1, shell3),
       j: () => step2(1, shell3),
       k: () => step2(-1, shell3),
-      s: () => later(shell3),
       o: () => call.own && !call.isClosed && write(call.key, shell3)
     };
     const move2 = moves[key];
@@ -3168,7 +3175,7 @@ A quick reader answered from the ${kind}: `;
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
-  function askedBy({ asks, mistake }, reopen) {
+  function askedBy2({ asks, mistake }, reopen) {
     if (mistake) return [h("p", {}, h("span", {}, "This page asks for the network, and VEGA cannot read its vega.json."))];
     if (!asks.length) return [];
     const no = button("link", () => no.parentElement?.remove(), "No");
@@ -3202,7 +3209,7 @@ A quick reader answered from the ${kind}: `;
         closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, reach, (opened) => {
           if (mine !== latest) return;
           frame.src = current ? `${opened.url}#${current}` : opened.url;
-          asking.replaceChildren(...askedBy(opened, open5));
+          asking.replaceChildren(...askedBy2(opened, open5));
           about.replaceChildren(...aboutPage(opened, copy2, open5));
         }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
       };
