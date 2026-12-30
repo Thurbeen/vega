@@ -22,6 +22,8 @@ interface Pull {
 type Shell = Omit<Table, "take" | "write">;
 
 let order: string[] = [];
+const NONE = -1;
+const aside = new Map<string, string>();
 let top: string | null = null;
 let wanted: string[] = [];
 let returning: string | null = null;
@@ -138,11 +140,25 @@ function step(by: number, shell: Shell): void {
 
 function later(shell: Shell): void {
   const call = shown[at];
-  if (!call || shown.length < 2) return;
+  if (!call) return;
   order = [...order.filter((key) => key !== call.key), call.key];
-  wanted = others(1);
+  aside.set(call.key, call.version);
+  wanted = others(1).filter((key) => !aside.has(key));
   leaveWords();
   shell.redraw();
+}
+
+function bringBack(shell: Shell): void {
+  aside.clear();
+  wanted = order.slice(0, 1);
+  shell.redraw();
+}
+
+function placeOfNext(): number {
+  const found = shown.findIndex(({ key }) => key === top);
+  const from = found >= 0 ? found : shown[at] ? at : 0;
+  const after = [...shown.slice(from), ...shown.slice(0, from)].find(({ key }) => !aside.has(key));
+  return after ? shown.indexOf(after) : NONE;
 }
 
 function leaveWords(): void {
@@ -210,7 +226,7 @@ function isWriting(call: Call): boolean {
   return !!call.own && (writing === call.key || !!drafts.get(call.own.draft)?.trim() || !call.choices.length);
 }
 
-function drawCall(call: Call, isAlone: boolean, shell: Shell): HTMLElement {
+function drawCall(call: Call, shell: Shell): HTMLElement {
   const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
   const about = h("span", {}, ...who, ` ${call.asks}`);
   about.title = call.worker;
@@ -232,7 +248,7 @@ function drawCall(call: Call, isAlone: boolean, shell: Shell): HTMLElement {
       call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
       ...call.links.map(drawLink),
       h("span", { class: "space" }),
-      !isAlone && button("link", () => later(shell), "Later · S"),
+      button("link", () => later(shell), "Later · S"),
     ),
   );
 }
@@ -249,8 +265,10 @@ function drawSent(state: State, shell: Shell): Node[] {
   ];
 }
 
-function nothing(): Node[] {
-  return [h("div", { class: "nothing" }, ...(hasSessions() ? heavens() : [sign()]), h("span", {}, "Nothing needs you."))];
+function nothing(shell: Shell): Node[] {
+  const words = `Put aside: ${aside.size}. S brings ${aside.size === 1 ? "it" : "them"} back.`;
+  const last = aside.size ? button("link", () => bringBack(shell), words) : h("span", {}, "Nothing needs you.");
+  return [h("div", { class: "nothing" }, ...(hasSessions() ? heavens() : [sign()]), last)];
 }
 
 export function isKnown(state: State): boolean {
@@ -261,7 +279,10 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const isFirst = !known;
   heardFrom(state);
   const open = calls(state, shell);
-  top = wanted.find((key) => open.some((call) => call.key === key)) ?? top;
+  for (const [key, version] of aside) if (!open.some((call) => call.key === key && call.version === version)) aside.delete(key);
+  const next = wanted.find((key) => open.some((call) => call.key === key));
+  if (next) aside.delete(next);
+  top = next ?? top;
   wanted = [];
   const before = top;
   const isHere = (card: string | null) => shown.some((call) => call.key === card);
@@ -272,19 +293,19 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   if (back) {
     callOff(back);
     giveBack(back);
+    aside.delete(back);
     if (!isTyping()) top = back;
   }
   if (state.held?.card !== returning) returning = null;
-  const found = shown.findIndex((call) => call.key === top);
-  at = found >= 0 ? found : at < shown.length ? at : 0;
+  at = placeOfNext();
   const call = shown[at];
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  redraw(place, [call, isAlone, call ? isWriting(call) : hasSessions()], () => (call ? [drawCall(call, isAlone, shell)] : nothing()));
+  redraw(place, [call, call ? isWriting(call) : [hasSessions(), aside.size]], () => (call ? [drawCall(call, shell)] : nothing(shell)));
   if (call) endOpening();
-  else place.querySelector(".nothing > span:last-child")?.toggleAttribute("hidden", !isKnown(state));
-  place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
+  else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !isKnown(state));
+  place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
     question = asked;
@@ -330,8 +351,14 @@ export function stopWriting(shell: Shell): boolean {
 export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   const call = shown[at];
   const { target } = event;
-  if (!call || isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
+  if (isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (!call) {
+    if (key !== "s" || !aside.size) return false;
+    event.preventDefault();
+    if (!event.repeat) bringBack(shell);
+    return true;
+  }
   const moves: Record<string, () => void> = {
     ArrowRight: () => step(1, shell),
     ArrowLeft: () => step(-1, shell),
@@ -405,8 +432,9 @@ export function deckDeeds(shell: Shell): Deed[] {
   const several = [
     { name: "Next call", key: "→", run: () => step(1, shell) },
     { name: "Previous call", key: "←", run: () => step(-1, shell) },
-    { name: "Put this call aside", key: "S", run: () => later(shell) },
   ];
+  const putAside = { name: "Put this call aside", key: "S", run: () => later(shell) };
+  const back = { name: "Bring back what is put aside", key: "S", run: () => bringBack(shell) };
   const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell) };
-  return [...(shown.length > 1 ? several : []), ...(call?.own && !call.isClosed ? [own] : [])];
+  return [...(call && shown.length > 1 ? several : []), ...(call ? [putAside] : aside.size ? [back] : []), ...(call?.own && !call.isClosed ? [own] : [])];
 }

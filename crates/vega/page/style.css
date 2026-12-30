@@ -126,7 +126,7 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #sent { max-height: 40cqh; overflow-y: auto; flex: none; max-width: 560px; min-height: 40px; margin-top: 8px; padding: 4px; display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 11.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 #sent .unsent { color: var(--accent); }
 .nothing { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 22px; color: var(--muted); font-family: var(--display); font-size: 13px; letter-spacing: .04em; }
-.nothing > span { flex: none; }
+.nothing > span, .nothing > .link { flex: none; }
 #heavens { position: relative; flex: 0 1 auto; min-height: 0; width: min(var(--widest, 580px), 100cqw - 12px, (100cqh - 90px) * 1.72); aspect-ratio: 580 / 337; }
 #heavens.crowded { --widest: 740px; }
 #heavens.tiny > * { visibility: hidden; }
