@@ -1,6 +1,6 @@
 import { type Figure, figuresOf, type Point, type Seen, seen, SKY, type Star, tilted } from "./constellations.ts";
 import { byRequest, isInFront, markOf, stateOf } from "./crew.ts";
-import { button, drawing, h, isInSight, isPressing } from "./dom.ts";
+import { button, drawing, h, isInSight } from "./dom.ts";
 import { isStill } from "./motion.ts";
 import type { Worker } from "./types.ts";
 
@@ -16,6 +16,7 @@ const STAR = "M8 .5L9.6 6.4L15.5 8L9.6 9.6L8 15.5L6.4 9.6L.5 8L6.4 6.4Z";
 const SVG = "http://www.w3.org/2000/svg";
 const GLOW: [string, number][] = [["0", 1], [".55", 0.6], ["1", 0]];
 const CROWD = 25;
+const CROWD_HOLDS_TO = 22;
 const SMALLEST = 0.4;
 const TARGET = 24;
 const STEP_MS = 2000;
@@ -111,7 +112,7 @@ function mayTurn(): boolean {
 }
 
 function isAtRest(): boolean {
-  const isLookedAt = sky.matches(":hover, :focus-within") || isPressing();
+  const isLookedAt = sky.matches(":hover, :focus-within");
   const isTyping = performance.now() - typedAt < TYPING_LASTS_MS;
   return !document.hasFocus() || !isInSight(sky) || isCovered() || isLookedAt || isTyping;
 }
@@ -124,6 +125,10 @@ function step(): void {
     steps += 1;
     move();
   }
+}
+
+function startTurning(): void {
+  turning ||= window.setInterval(step, STEP_MS);
 }
 
 function stops(): HTMLElement[] {
@@ -176,7 +181,7 @@ export function drawSessions(workers: Worker[], open: Open): void {
     placed = shape;
     const figures = figuresOf(requests.map((some) => ({ key: some[0]!.request, sessions: some.map((worker) => worker.name) })));
     stars = figures.flatMap((figure) => figure.stars);
-    sky.classList.toggle("crowded", stars.length > CROWD);
+    sky.classList.toggle("crowded", stars.length > (sky.classList.contains("crowded") ? CROWD_HOLDS_TO : CROWD));
     drawFigures(figures);
   }
   stars.forEach(({ name }, at) => {
@@ -192,7 +197,7 @@ export function drawSessions(workers: Worker[], open: Open): void {
   stopAt(all.find((one) => one.tabIndex === 0) ?? all[0]);
   name(named?.isConnected ? named : null);
   place();
-  turning ||= window.setInterval(step, STEP_MS);
+  startTurning();
 }
 
 function next(key: string, at: number, count: number): number | null {
@@ -206,6 +211,7 @@ export function followSessions(isSomethingOver: () => boolean): void {
   isCovered = isSomethingOver;
   const sessionAt = (target: EventTarget | null) => (target instanceof Element ? target.closest("#heavens button") : null);
   new ResizeObserver(place).observe(sky);
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", startTurning);
   document.addEventListener("input", () => (typedAt = performance.now()));
   for (const look of ["pointerenter", "focusin"]) sky.addEventListener(look, keepApart);
   sky.addEventListener("pointerover", ({ target }) => name(sessionAt(target) ?? sessionAt(document.activeElement)));

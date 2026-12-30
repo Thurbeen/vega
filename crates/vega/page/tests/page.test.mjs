@@ -4961,6 +4961,18 @@ test("the sky rests while you point, walk it, type or read, and when nothing wor
   assert.equal(await moved(), false, "while the workers are open");
   await page.keyboard.press("Escape");
   assert.equal(await moved(), true, "it goes on after them");
+  await page.locator("#box").focus();
+  await page.keyboard.type("/");
+  await page.locator("#slash").waitFor();
+  await turnsFor(page, 6000);
+  assert.equal(await moved(), false, "while the list of commands is open");
+  await page.locator("#box").fill("");
+  await page.locator("#slash").waitFor({ state: "hidden" });
+  await page.evaluate(() => document.activeElement.blur());
+  await turnsFor(page, 6000);
+  await page.evaluate(() => (document.getElementById("pop").hidden = false));
+  assert.equal(await moved(), false, "while a small panel is open");
+  await page.evaluate(() => (document.getElementById("pop").hidden = true));
   await page.evaluate(() => (document.hasFocus = () => false));
   assert.equal(await moved(), false, "while the window is not in front");
   await page.evaluate(() => delete document.hasFocus);
@@ -4986,6 +4998,62 @@ for (const [width, figures] of [[1180, [6, 5, 4, 3, 3, 2, 1, 1]], [1600, [8, 6, 
     assert.ok(Math.max(...steps) > 0.3 && Math.max(...steps) <= 1.25, `the longest step is ${Math.max(...steps)}`);
   });
 }
+
+test("the sky keeps its pace after it stood still", async (t) => {
+  const { page, show, until } = await turning(t, { workers: crowd(3, 2) });
+  const path = async () => {
+    const before = await centres(page);
+    await turnsFor(page, 60_000);
+    return apart((await centres(page))["s0-0"], before["s0-0"]);
+  };
+  const first = await path();
+  for (const isCalm of [true, false, true, false]) {
+    show({ look: { ...calm, calm: isCalm } });
+    await until("the look", () => page.evaluate((look) => document.body.dataset.look === look, isCalm ? "calm" : "sky"));
+    await turnsFor(page, 2500);
+  }
+  const later = await path();
+  assert.ok(first > 5 && later < first * 1.5, `${first.toFixed(1)} a minute became ${later.toFixed(1)}`);
+});
+
+test("the sky turns again once the system allows motion again", async (t) => {
+  const { page, until } = await turning(t, { workers: crowd(3, 2) });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await turnsFor(page, 5000);
+  const still = await centres(page);
+  await turnsFor(page, 20_000);
+  assert.deepEqual(await centres(page), still);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await until("the turning", async () => {
+    await turnsFor(page, 4000);
+    return apart((await centres(page))["s0-0"], still["s0-0"]) > 1;
+  });
+});
+
+test("pointing at a turned sky gives each star the room it has now", async (t) => {
+  const { page } = await turning(t, { workers: crowd(8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1) });
+  await turnsFor(page, 900_000);
+  await page.mouse.move(...(await middle(page.locator("#heavens > .vega"))));
+  const all = Object.values(await places(page)).map(({ x, y, width, height }) => ({ width, place: [x + width / 2, y + height / 2] }));
+  for (const [at, { width, place }] of all.entries()) {
+    const near = Math.min(24, ...all.filter((_, other) => other !== at).map((other) => apart(place, other.place)));
+    assert.ok(Math.abs(width - near) < 0.3, `a star has ${width.toFixed(1)} of ${near.toFixed(1)}`);
+  }
+});
+
+test("the sky keeps its width while a 26th session comes and goes", async (t) => {
+  const many = crowd(6, 6, 6, 5, 3);
+  const { page, show, until } = await vega(t, { workers: many });
+  const width = () => page.locator("#heavens").evaluate((sky) => sky.clientWidth);
+  const wide = await width();
+  for (const count of [25, 26, 24]) {
+    show({ workers: many.slice(0, count) });
+    await until(`${count} sessions`, async () => (await sessions(page).count()) === count);
+    assert.equal(await width(), wide, `with ${count}`);
+  }
+  show({ workers: many.slice(0, 20) });
+  await until("a smaller crowd", async () => (await width()) < wide);
+});
 
 test("the sky does not turn with reduced motion", async (t) => {
   const { page } = await vega(t, { workers: running }, { before: (page) => page.clock.install() });

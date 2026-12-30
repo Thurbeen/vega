@@ -478,7 +478,7 @@ document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
 whenSheetCloses(render);
 scatterStars();
-followSessions(() => isSheetOpen() || open.what !== "nothing");
+followSessions(() => isSheetOpen() || open.what !== "nothing" || !part("pop").hidden || !part("slash").hidden);
 
 follow(
   (now) => {

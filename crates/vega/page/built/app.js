@@ -2093,6 +2093,7 @@ A quick reader answered from the ${kind}: `;
   var SVG = "http://www.w3.org/2000/svg";
   var GLOW = [["0", 1], [".55", 0.6], ["1", 0]];
   var CROWD = 25;
+  var CROWD_HOLDS_TO = 22;
   var SMALLEST = 0.4;
   var TARGET = 24;
   var STEP_MS = 2e3;
@@ -2175,7 +2176,7 @@ A quick reader answered from the ${kind}: `;
     return sky.isConnected && !isStill2() && [...sessions.values()].some(({ worker }) => worker.mark === "work");
   }
   function isAtRest() {
-    const isLookedAt = sky.matches(":hover, :focus-within") || isPressing();
+    const isLookedAt = sky.matches(":hover, :focus-within");
     const isTyping2 = performance.now() - typedAt < TYPING_LASTS_MS;
     return !document.hasFocus() || !isInSight(sky) || isCovered() || isLookedAt || isTyping2;
   }
@@ -2187,6 +2188,9 @@ A quick reader answered from the ${kind}: `;
       steps2 += 1;
       move();
     }
+  }
+  function startTurning() {
+    turning ||= window.setInterval(step, STEP_MS);
   }
   function stops() {
     return [...sky.querySelectorAll("button")];
@@ -2232,7 +2236,7 @@ A quick reader answered from the ${kind}: `;
       placed = shape;
       const figures = figuresOf(requests.map((some) => ({ key: some[0].request, sessions: some.map((worker) => worker.name) })));
       stars = figures.flatMap((figure) => figure.stars);
-      sky.classList.toggle("crowded", stars.length > CROWD);
+      sky.classList.toggle("crowded", stars.length > (sky.classList.contains("crowded") ? CROWD_HOLDS_TO : CROWD));
       drawFigures(figures);
     }
     stars.forEach(({ name: name4 }, at2) => {
@@ -2248,7 +2252,7 @@ A quick reader answered from the ${kind}: `;
     stopAt(all.find((one) => one.tabIndex === 0) ?? all[0]);
     name2(named?.isConnected ? named : null);
     place();
-    turning ||= window.setInterval(step, STEP_MS);
+    startTurning();
   }
   function next(key, at2, count2) {
     if (key === "ArrowRight" || key === "ArrowDown") return (at2 + 1) % count2;
@@ -2260,6 +2264,7 @@ A quick reader answered from the ${kind}: `;
     isCovered = isSomethingOver;
     const sessionAt = (target) => target instanceof Element ? target.closest("#heavens button") : null;
     new ResizeObserver(place).observe(sky);
+    matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", startTurning);
     document.addEventListener("input", () => typedAt = performance.now());
     for (const look2 of ["pointerenter", "focusin"]) sky.addEventListener(look2, keepApart);
     sky.addEventListener("pointerover", ({ target }) => name2(sessionAt(target) ?? sessionAt(document.activeElement)));
@@ -3945,7 +3950,7 @@ ${at2}`;
   followPulls(shell2);
   whenSheetCloses(render);
   scatterStars();
-  followSessions(() => isSheetOpen() || open4.what !== "nothing");
+  followSessions(() => isSheetOpen() || open4.what !== "nothing" || !part("pop").hidden || !part("slash").hidden);
   follow(
     (now2) => {
       if (now2.setup) return drawSetup(now2.setup);
