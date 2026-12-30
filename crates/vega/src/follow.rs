@@ -17,6 +17,7 @@ use crate::text::{clean, clean_lines, clean_typed, cut};
 
 const PARTLY_READ: &str =
     "VEGA could not read all of this question: its worker may ask more than you see here.";
+const NOT_READ: &str = "A question VEGA could not read";
 const AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -82,7 +83,7 @@ pub fn key(task: &Task, question: &str) -> String {
 }
 
 fn sendable(id: &str) -> bool {
-    !id.starts_with('-') && clean(id) == id
+    !id.is_empty() && !id.starts_with('-') && clean(id) == id
 }
 
 fn decisions(question: &Decl, in_plan: Vec<QItem>) -> (Vec<QItem>, Source) {
@@ -163,10 +164,6 @@ impl Reader {
         if task.altered || question.altered || !sendable(&question.id) {
             return None;
         }
-        if question.unread.is_some() && question.text.trim().is_empty() && question.items.is_empty()
-        {
-            return None;
-        }
         let key = key(task, &question.id);
         let mut state = State {
             task: task.name().to_owned(),
@@ -223,6 +220,9 @@ impl Reader {
             state.blocks = markdown::parse(&asked).blocks;
         }
         let (mut items, source) = decisions(question, own);
+        if question.unread.is_some() && source == Source::Whole && asked.trim().is_empty() {
+            items[0].question = NOT_READ.to_owned();
+        }
         state.approves =
             is_a_plan_read && source == Source::Whole && !plan::holds_decisions(&asked);
         if state.approves {

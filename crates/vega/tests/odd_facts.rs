@@ -361,3 +361,28 @@ fn a_question_vega_cannot_read_whole_says_so_and_offers_no_approve() {
     assert_eq!(count["items"][0]["question"], "Drop the old table?");
     assert_eq!(state["artifacts"][0]["missing"], Value::Null, "{state}");
 }
+
+#[test]
+fn a_question_without_readable_words_takes_the_place_of_the_approve_it_follows() {
+    let scene = scene_with(&["exporter"]);
+    write_settled(&plan_folder(&scene, "exporter").join("plan.md"), PLAN);
+    shows_a_plan(&scene, 1, json!({"path": "plan.md"}), json!(["gate"]));
+    asks(&scene, "gate");
+    for fact in [
+        json!({"kind": "Question", "id": "gate", "text": ["Also drop the old table?"]}),
+        json!({"kind": "Question", "id": 7, "text": "Which region?"}),
+        json!({"kind": "Question", "id": "last", "text": "Which format?"}),
+    ] {
+        declares(&scene, "exporter", fact);
+    }
+    let vega = serves(&scene);
+    let state = vega.until("the last question", |state| {
+        plan_of(state, "last").is_some()
+    });
+    let plan = plan_of(&state, "gate").expect("the question");
+    assert_eq!(
+        (&plan["approves"], &plan["items"][0]["question"]),
+        (&json!(false), &json!("A question VEGA could not read"))
+    );
+    assert!(plan_of(&state, "").is_none(), "no answer can name it");
+}
