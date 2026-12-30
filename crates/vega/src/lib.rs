@@ -17,6 +17,7 @@ pub mod plan_mode;
 pub mod plans_with;
 pub mod reader;
 pub mod setup;
+mod sign_in;
 pub mod supplies;
 mod terminal_window;
 pub mod text;

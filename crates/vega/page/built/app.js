@@ -1354,6 +1354,27 @@ A quick reader answered from the ${kind}: `;
       go: { label: "Start it again", then: "", act: () => void act({ op: "start" }).then(table.tell) }
     };
   }
+  function signedOut(state2, signing, table) {
+    const press2 = (op) => () => void act({ op }).then(table.tell);
+    const card = { ...down(state2, table), asks: "is signed out", go: null };
+    const isDone = { label: "I have signed in", act: press2("start") };
+    const notices = "VEGA notices when you are done.";
+    if (signing === "browser") {
+      const links = [{ label: "No browser opened, or it shows a code", act: press2("terminal") }, isDone];
+      return { ...card, question: "Finish in your browser.", context: notices, links };
+    }
+    if (signing === "terminal") {
+      const links = [{ label: "Start again", act: press2("signin") }, isDone];
+      return { ...card, question: "Finish in the terminal window.", context: notices, code: "claude auth login", links };
+    }
+    return {
+      ...card,
+      question: "Sign in to Claude Code again.",
+      context: signing === "failed" ? "The sign-in did not finish." : "VEGA does not see your login.",
+      go: { label: "Open the sign-in", then: "", act: press2("signin") },
+      links: [{ label: "In a terminal", act: press2("terminal") }, isDone]
+    };
+  }
   function ofPlan(state2, plan, table) {
     const [item] = plan.items;
     if (plan.approves && item) return approval(state2, plan, item, table);
@@ -1364,7 +1385,7 @@ A quick reader answered from the ${kind}: `;
     const ofPlans = state2.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state2, plan, table));
     const ofWorkers = [...ofPlans, ...state2.ended.map((ended) => stuck(state2, ended, table))].filter((call) => call !== null);
     return [
-      ...state2.agent === "down" ? [down(state2, table)] : [],
+      ...state2.agent === "down" ? [state2.signing ? signedOut(state2, state2.signing, table) : down(state2, table)] : [],
       ...ofVega.filter((call) => call !== null),
       ...ofWorkers.sort((a, b) => b.holds - a.holds)
     ];
@@ -2400,6 +2421,7 @@ A quick reader answered from the ${kind}: `;
     }
     return [
       h("h1", {}, "Sign in with Claude Code"),
+      signing === "failed" && h("p", {}, "The sign-in did not finish."),
       h("p", {}, "Claude Code opens Anthropic's page in your browser. VEGA does not see your login."),
       press("Open Claude Code's sign-in", "signin"),
       h("p", { class: "dim" }, "Or run this in a terminal of yours:"),

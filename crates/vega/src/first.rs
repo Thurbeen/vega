@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::fs::{File, TryLockError};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, mpsc::Receiver};
 use std::thread;
@@ -12,11 +12,12 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::checks::out_of_reach;
-use crate::core::Programs;
+use crate::core::{CLAUDE, Programs};
 use crate::desk::{ADDRESS_FILE, Action, View};
 use crate::fleet::{Client, Status};
 use crate::home::Home;
 use crate::paths::{on_store, start_command};
+use crate::sign_in::{self, SignIn, Signing};
 use crate::terminal_window;
 use crate::web::{self, Hub, Limits, Refusal};
 
@@ -25,7 +26,6 @@ const TURN_FILE: &str = "first.lock";
 const TAKE_OVER_WITHIN: Duration = Duration::from_millis(500);
 const WAKE_AGAIN: Duration = Duration::from_millis(500);
 const TIME_TO_FOLLOW: Duration = Duration::from_secs(5);
-const SIGN_IN: &str = "claude auth login";
 const PARTS_A_TERMINAL_RUNS: [&str; 3] = ["system", "sign-in", "vega"];
 const PARTS_THAT_COME_FIRST: [&str; 4] = ["system", "fleet", "tools", "service"];
 
@@ -69,15 +69,6 @@ struct Screen {
     signing: Signing,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Signing {
-    #[default]
-    No,
-    Browser,
-    Terminal,
-}
-
 struct First {
     fleet: Arc<Client>,
     task: String,
@@ -90,7 +81,7 @@ struct First {
     part_failed: bool,
     stands_still: bool,
     wake_wait: Duration,
-    sign_in: Option<Child>,
+    sign_in: SignIn,
 }
 
 pub fn run(
@@ -154,7 +145,7 @@ pub fn run(
         part_failed: false,
         stands_still: false,
         wake_wait,
-        sign_in: None,
+        sign_in: SignIn::default(),
     };
     hub.show(first.view());
     let mut window = web::open_window(Arc::clone(&hub), act, Limits::default())
@@ -187,12 +178,6 @@ fn refusal(why: &str) -> Refusal {
     Refusal {
         status: 409,
         why: why.to_owned(),
-    }
-}
-
-impl Drop for First {
-    fn drop(&mut self) {
-        self.end_sign_in();
     }
 }
 
@@ -247,7 +232,7 @@ impl First {
             .unwrap_or_default()
             .to_owned();
         match action {
-            Action::SignIn {} if run == SIGN_IN => self.start_sign_in(),
+            Action::SignIn {} if run == sign_in::COMMAND => self.start_sign_in(),
             Action::Terminal {} if !run.is_empty() => self.open_terminal(&run),
             Action::Install {} if self.busy => Err(refusal("VEGA is already at it")),
             Action::Install {} => {
@@ -273,38 +258,18 @@ impl First {
     }
 
     fn start_sign_in(&mut self) -> Result<(), Refusal> {
-        self.end_sign_in();
-        let mut words = SIGN_IN.split(' ');
-        let started = Command::new(words.next().unwrap_or_default())
-            .args(words)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|why| refusal(&format!("Claude Code could not be started: {why}")))?;
-        self.sign_in = Some(started);
+        let started = self.sign_in.open_browser(Path::new(CLAUDE.agent));
+        started.map_err(|why| refusal(&why))?;
         self.screen.signing = Signing::Browser;
         Ok(())
     }
 
-    fn end_sign_in(&mut self) {
-        if let Some(mut sign_in) = self.sign_in.take() {
-            let _ = sign_in.kill();
-            let _ = sign_in.wait();
-        }
-        self.screen.signing = Signing::No;
-    }
-
     fn open_terminal(&mut self, command: &str) -> Result<(), Refusal> {
-        terminal_window::run_in_one(command).map_err(|why| {
-            refusal(&format!(
-                "{why}. Please copy the command into a terminal of yours: {command}"
-            ))
-        })?;
-        self.end_sign_in();
-        if command == SIGN_IN {
-            self.screen.signing = Signing::Terminal;
+        if command != sign_in::COMMAND {
+            return terminal_window::run_in_one(command).map_err(|why| refusal(&why));
         }
+        self.sign_in.open_terminal().map_err(|why| refusal(&why))?;
+        self.screen.signing = Signing::Terminal;
         Ok(())
     }
 
@@ -371,9 +336,10 @@ impl First {
             self.screen.step = Step::Failed;
             return;
         }
-        let ended = |sign_in: &mut Child| !matches!(sign_in.try_wait(), Ok(None));
-        if self.sign_in.as_mut().is_some_and(ended) {
-            self.end_sign_in();
+        match self.sign_in.take_outcome() {
+            Some(true) => self.screen.signing = Signing::No,
+            Some(false) => self.screen.signing = Signing::Failed,
+            None => {}
         }
         if self.screen.parts.is_empty() {
             return self.fail(why);

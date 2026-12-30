@@ -1,6 +1,6 @@
 import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, WHAT_TO_CHANGE, whole } from "./cards.ts";
 import { type Action, act } from "./server.ts";
-import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, State } from "./types.ts";
+import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Signing, State } from "./types.ts";
 
 const LONG_LINE = 140;
 const SHORT_WORDS = 60;
@@ -366,6 +366,28 @@ function down(state: State, table: Table): Call {
   };
 }
 
+function signedOut(state: State, signing: Signing, table: Table): Call {
+  const press = (op: "signin" | "terminal" | "start") => () => void act({ op }).then(table.tell);
+  const card = { ...down(state, table), asks: "is signed out", go: null };
+  const isDone = { label: "I have signed in", act: press("start") };
+  const notices = "VEGA notices when you are done.";
+  if (signing === "browser") {
+    const links = [{ label: "No browser opened, or it shows a code", act: press("terminal") }, isDone];
+    return { ...card, question: "Finish in your browser.", context: notices, links };
+  }
+  if (signing === "terminal") {
+    const links = [{ label: "Start again", act: press("signin") }, isDone];
+    return { ...card, question: "Finish in the terminal window.", context: notices, code: "claude auth login", links };
+  }
+  return {
+    ...card,
+    question: "Sign in to Claude Code again.",
+    context: signing === "failed" ? "The sign-in did not finish." : "VEGA does not see your login.",
+    go: { label: "Open the sign-in", then: "", act: press("signin") },
+    links: [{ label: "In a terminal", act: press("terminal") }, isDone],
+  };
+}
+
 function ofPlan(state: State, plan: Plan, table: Table): Call | null {
   const [item] = plan.items;
   if (plan.approves && item) return approval(state, plan, item, table);
@@ -377,7 +399,7 @@ export function callsOf(state: State, table: Table): Call[] {
   const ofPlans = state.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state, plan, table));
   const ofWorkers = [...ofPlans, ...state.ended.map((ended) => stuck(state, ended, table))].filter((call) => call !== null);
   return [
-    ...(state.agent === "down" ? [down(state, table)] : []),
+    ...(state.agent === "down" ? [state.signing ? signedOut(state, state.signing, table) : down(state, table)] : []),
     ...ofVega.filter((call) => call !== null),
     ...ofWorkers.sort((a, b) => b.holds - a.holds),
   ];

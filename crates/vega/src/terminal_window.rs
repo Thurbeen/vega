@@ -29,6 +29,12 @@ fn find() -> Option<(PathBuf, &'static [&'static str])> {
 }
 
 pub fn run_in_one(command: &str) -> Result<(), String> {
+    open(command).map_err(|why| {
+        format!("{why}. Please copy the command into a terminal of yours: {command}")
+    })
+}
+
+fn open(command: &str) -> Result<(), String> {
     let (program, before) = find().ok_or("no terminal was found")?;
     let mut child = Command::new(program)
         .args(before)
