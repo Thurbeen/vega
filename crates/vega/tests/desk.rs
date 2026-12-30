@@ -2337,6 +2337,19 @@ fn a_dismissed_limit_stays_seen_after_a_restart() {
 }
 
 #[test]
+fn outputs_of_another_shape_cost_only_the_evidence() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    for outputs in [json!(null), json!("none"), json!({"evidence": 3})] {
+        let mut status = shipped("Merged.", 30);
+        status["result"]["outputs"] = outputs;
+        show_board(&mut desk, &[worker_on("login", "Login loop", status)]);
+        assert_eq!(finished(&desk)["results"], json!(["Merged."]));
+        assert_eq!(finished(&desk)["evidence"], json!([]));
+    }
+}
+
+#[test]
 fn a_limit_belongs_to_the_longest_request_it_names() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));

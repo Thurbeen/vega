@@ -167,7 +167,7 @@ pub struct Outcome {
     pub generation: u64,
     pub outcome: String,
     pub summary: String,
-    pub outputs: BTreeMap<String, Value>,
+    pub outputs: Value,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
