@@ -4,6 +4,7 @@ import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
 import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
+import { hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
 import type { State } from "./types.ts";
 
@@ -249,7 +250,7 @@ function drawSent(state: State, shell: Shell): Node[] {
 }
 
 function nothing(): Node[] {
-  return [h("div", { class: "nothing" }, sign(), h("span", {}, "Nothing needs you."))];
+  return [h("div", { class: "nothing" }, ...(hasSessions() ? heavens() : [sign()]), h("span", {}, "Nothing needs you."))];
 }
 
 export function isKnown(state: State): boolean {
@@ -280,9 +281,9 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  redraw(place, [call, isAlone, call && isWriting(call)], () => (call ? [drawCall(call, isAlone, shell)] : nothing()));
+  redraw(place, [call, isAlone, call ? isWriting(call) : hasSessions()], () => (call ? [drawCall(call, isAlone, shell)] : nothing()));
   if (call) endOpening();
-  else place.querySelector(".nothing span")?.toggleAttribute("hidden", !isKnown(state));
+  else place.querySelector(".nothing > span:last-child")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {

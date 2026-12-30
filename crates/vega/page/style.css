@@ -125,15 +125,34 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #place button:hover { color: var(--text); }
 #sent { max-height: 40cqh; overflow-y: auto; flex: none; max-width: 560px; min-height: 40px; margin-top: 8px; padding: 4px; display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 11.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 #sent .unsent { color: var(--accent); }
-.nothing { display: flex; flex-direction: column; align-items: center; gap: 22px; color: var(--muted); font-family: var(--display); font-size: 13px; letter-spacing: .04em; }
+.nothing { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 22px; color: var(--muted); font-family: var(--display); font-size: 13px; letter-spacing: .04em; }
+.nothing > span { flex: none; }
+#heavens { position: relative; flex: 0 1 auto; min-height: 0; width: min(var(--widest, 580px), 100cqw - 12px, (100cqh - 90px) * 1.72); aspect-ratio: 580 / 337; }
+#heavens.crowded { --widest: 740px; }
+#heavens.tiny > * { visibility: hidden; }
+#heavens .disc { position: absolute; inset: 50% auto auto 50%; width: 100%; aspect-ratio: 1; translate: -50% -50%; fill: none; overflow: visible; pointer-events: none; }
+#heavens .disc stop { stop-color: var(--amber); }
+#heavens .disc line { stroke: var(--accent); stroke-linecap: round; opacity: .62; }
+#heavens .disc .leash { stroke: var(--muted); stroke-width: .7; stroke-dasharray: 1.5 5; opacity: .26; }
+#heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; color: var(--green); }
+#heavens > .vega path { fill: currentColor; stroke: none; }
+body[data-look="sky"] #heavens > .vega { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--green) 60%, transparent)); }
+#heavens button { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+#heavens button .glyph { flex: none; pointer-events: none; width: 15px; height: 15px; transform: scale(var(--size)); opacity: var(--light); }
+#heavens .waits .glyph { width: 12px; height: 12px; }
+#heavens .asleep .glyph { width: 9px; height: 9px; } #heavens .asleep .glyph path { fill: var(--muted); }
+#heavens .you, #heavens .stuck { z-index: 1; } #heavens .you .glyph, #heavens .stuck .glyph { width: 17px; height: 17px; }
+body[data-look="sky"] #heavens .you .glyph { filter: drop-shadow(0 0 5px var(--amber)); }
+body[data-look="sky"] #heavens .stuck .glyph { filter: drop-shadow(0 0 5px var(--accent)); }
+#heavens button:is(:hover, :focus-visible) .glyph { opacity: 1; transform: scale(calc(var(--size) * 1.3)); }
+#session-name { min-height: 1.4em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.nothing:has(#heavens) { gap: 4px; }
 .sign { position: relative; width: 120px; height: 133px; }
 .sign svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sign .star { transform-origin: 26.5% 32.7%; }
 .sign .star path { fill: var(--green); }
-.sign .lines path { fill: none; stroke: var(--accent); stroke-width: .95; transform-box: fill-box; transform-origin: center; }
+.sign .lines path { fill: none; stroke: var(--muted); stroke-width: .95; transform-box: fill-box; transform-origin: center; }
 .sign .lines path:first-of-type { stroke-width: .6; stroke-dasharray: 1; opacity: .75; }
-.sign .lines path:nth-of-type(2) { stroke: var(--green); }
-.sign .lines path:nth-of-type(3) { stroke: var(--amber); }
 .dec { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 7px; }
 .dec .who { display: flex; justify-content: space-between; gap: 8px; font-family: var(--display); font-size: 11px; color: var(--muted); }
 .dec .q { font-weight: 650; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -374,7 +393,7 @@ button.entry { cursor: pointer; }
   body[data-look="sky"] .sign { width: 190px; height: 210px; }
 }
 @container deck (max-height: 320px) {
-  .sign, #place:empty { display: none; }
+  .sign, #heavens, #session-name, #place:empty { display: none; }
 }
 @container deck (max-height: 70px) {
   .nothing { display: none; }
@@ -400,7 +419,6 @@ button.entry { cursor: pointer; }
   .choice { transition: transform .12s var(--ease), box-shadow .12s, border-color .12s; }
   .choice:enabled:hover { transform: translateY(-1px); }
   .choice:enabled:active { transform: translateY(1px); }
-  body[data-look="sky"] .sign .star { animation: breathe 5s ease-in-out 6; }
   .opening .sign .star { animation: pop .5s var(--ease) .1s 1 backwards; }
   .opening .sign .lines path:first-of-type { animation: draw .7s ease-out .5s 1 backwards; }
   .opening .sign .lines path:not(:first-of-type) { animation: pop .4s var(--ease) 1.05s 1 backwards; }
@@ -409,7 +427,6 @@ button.entry { cursor: pointer; }
 body[data-look="calm"] *, body[data-look="calm"] *::before, body[data-look="calm"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }
 @keyframes pulse { from { opacity: .25; } to { opacity: 1; } }
-@keyframes breathe { 50% { transform: scale(.9); opacity: .75; } }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes pop { from { transform: scale(0); opacity: 0; } }
 @keyframes fade { from { opacity: 0; } }

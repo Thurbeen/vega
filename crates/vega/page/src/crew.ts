@@ -43,7 +43,7 @@ function isStuck({ mark, aside }: Worker): boolean {
   return mark === "stuck" && !aside;
 }
 
-function isInFront(worker: Worker): boolean {
+export function isInFront(worker: Worker): boolean {
   return isStuck(worker) || ["you", "work", "waits"].includes(worker.mark);
 }
 
@@ -65,11 +65,11 @@ export function drawDot(workers: Worker[]): void {
   dot.setAttribute("aria-label", `Workers: ${words}`);
 }
 
-function markOf({ mark }: Worker): SVGSVGElement {
+export function markOf({ mark }: Worker): SVGSVGElement {
   return drawing(`glyph ${mark}`, SHAPES[mark]);
 }
 
-function stateOf({ mark, waits }: Worker): string {
+export function stateOf({ mark, waits }: Worker): string {
   return waits ? `waits for ${waits}` : WORDS[mark];
 }
 
@@ -100,7 +100,7 @@ function request(workers: Worker[], crew: Crew, shell: Shell): HTMLElement {
   );
 }
 
-function byRequest(workers: Worker[]): Worker[][] {
+export function byRequest(workers: Worker[]): Worker[][] {
   const requests = new Map<string, Worker[]>();
   for (const worker of workers) requests.set(worker.request, [...(requests.get(worker.request) ?? []), worker]);
   return [...requests.values()];
