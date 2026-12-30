@@ -39,6 +39,10 @@ function next(plan: Plan): Decision | undefined {
   return plan.items.find((item) => answer(plan, item) === null);
 }
 
+export function stayAt(id: string): void {
+  current = id;
+}
+
 export function goTo(plan: Plan, id: string): void {
   current = id;
   const slot = part("document").querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);

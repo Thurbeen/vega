@@ -35,6 +35,31 @@
   function isField(element) {
     return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
   }
+  var pressed = null;
+  function isPressing() {
+    return pressed !== null;
+  }
+  function followPresses(released) {
+    const isOnButton = ({ target }) => target instanceof Element && !!target.closest("button, a, summary");
+    const letGo = (by) => {
+      if (!pressed || by && by !== pressed) return;
+      pressed = null;
+      window.setTimeout(released);
+    };
+    const listen = (name3, heard) => window.addEventListener(name3, heard, true);
+    listen("pointerdown", (event) => {
+      if (event.button === 0 && isOnButton(event)) pressed = "pointer";
+    });
+    listen("pointermove", ({ buttons }) => !buttons && letGo("pointer"));
+    listen("pointerup", () => letGo("pointer"));
+    listen("pointercancel", () => letGo("pointer"));
+    listen("contextmenu", () => letGo("pointer"));
+    listen("keydown", (event) => {
+      if (event.key === " " && isOnButton(event)) pressed = "space";
+    });
+    listen("keyup", ({ key }) => key === " " && letGo("space"));
+    listen("blur", ({ target }) => target === window && letGo());
+  }
   var drawn = /* @__PURE__ */ new WeakMap();
   function redraw(place, key, draw3) {
     const now2 = JSON.stringify(key);
@@ -487,10 +512,10 @@ A quick reader answered from the ${kind}: `;
     redraw(item.querySelector(".arriving"), [said2, arrives], () => [said2, arrives && h("i", { class: "cursor" })]);
   }
   function keepingTheKeyboard(item, draw3) {
-    const pressed = item.contains(document.activeElement) ? document.activeElement : null;
+    const pressed2 = item.contains(document.activeElement) ? document.activeElement : null;
     draw3();
-    if (!(pressed instanceof HTMLButtonElement) || pressed.isConnected) return;
-    const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed.textContent);
+    if (!(pressed2 instanceof HTMLButtonElement) || pressed2.isConnected) return;
+    const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed2.textContent);
     again?.focus({ preventScroll: true });
   }
   function items() {
@@ -795,6 +820,8 @@ A quick reader answered from the ${kind}: `;
   var drafts = /* @__PURE__ */ new Map();
   var settled = /* @__PURE__ */ new Map();
   var SHORT = 3;
+  var TIME_TO_SEE = 400;
+  var movedAt = -TIME_TO_SEE;
   var WHAT_TO_CHANGE = "What should change? Then Enter";
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
@@ -833,6 +860,9 @@ A quick reader answered from the ${kind}: `;
   function timesSettled(plan, item) {
     return settled.get(`${plan.key}/${item.id}`) ?? 0;
   }
+  function movedByItself() {
+    movedAt = performance.now();
+  }
   function ownWords(key, hint, desk, send2) {
     const input = h("input", {
       class: "own",
@@ -843,13 +873,13 @@ A quick reader answered from the ${kind}: `;
       "aria-label": "Your own answer",
       input: () => void drafts.set(key, input.value),
       keydown: (event) => {
-        const { key: pressed, isComposing } = event;
-        if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
+        const { key: pressed2, isComposing } = event;
+        if (pressed2 !== "Enter" || isComposing || !input.value.trim()) return;
         event.preventDefault();
         const text = input.value;
-        drafts.delete(key);
+        drafts.set(key, text);
         void send2(text).then((sent) => {
-          if (!sent && !drafts.has(key)) drafts.set(key, text);
+          if (sent && drafts.get(key) === text) drafts.delete(key);
           settled.set(key, (settled.get(key) ?? 0) + 1);
           desk.redraw();
         });
@@ -877,7 +907,7 @@ A quick reader answered from the ${kind}: `;
     return button(
       `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
       (event) => {
-        if (event.detail <= 1) pick();
+        if (event.detail <= 1 && performance.now() - movedAt >= TIME_TO_SEE) pick();
       },
       h("b", {}, key),
       h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
@@ -1893,7 +1923,6 @@ A quick reader answered from the ${kind}: `;
   // src/deck.ts
   var SWIPE = 50;
   var SLACK = 4;
-  var TIME_TO_SEE = 400;
   var order = [];
   var top = null;
   var wanted = [];
@@ -2040,6 +2069,7 @@ A quick reader answered from the ${kind}: `;
         const text = input.value.trim();
         if (key !== "Enter" || isComposing || !text) return;
         event.preventDefault();
+        if (!isSeen()) return;
         drafts.delete(own.draft);
         writing = null;
         input.blur();
@@ -2126,7 +2156,7 @@ A quick reader answered from the ${kind}: `;
     else place.querySelector(".nothing span")?.toggleAttribute("hidden", !isKnown(state2));
     place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
     const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
-    if (asked3 !== question2) {
+    if (asked3 !== question2 && isInSight(place)) {
       question2 = asked3;
       changedAt = performance.now();
     }
@@ -2355,6 +2385,9 @@ A quick reader answered from the ${kind}: `;
   }
   function next(plan) {
     return plan.items.find((item) => answer(plan, item) === null);
+  }
+  function stayAt(id) {
+    current = id;
   }
   function goTo2(plan, id) {
     current = id;
@@ -3005,7 +3038,11 @@ ${at2}`;
   function moveOn(shown3, item) {
     const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
     const left2 = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-    goTo2(plan, left2?.id ?? item.id);
+    if (!left2) stayAt(item.id);
+    else if (!isPressing()) {
+      goTo2(plan, left2.id);
+      movedByItself();
+    }
     render();
   }
   function closePop() {
@@ -3054,7 +3091,7 @@ ${at2}`;
     return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
   }
   function render() {
-    if (isSheetOpen()) return;
+    if (isSheetOpen() || isPressing()) return;
     const wasTyping = mayBeTyping();
     draw2();
     if (wasTyping && !mayBeTyping()) hearNoKeys();
@@ -3288,6 +3325,7 @@ ${at2}`;
   part("earlier-close").addEventListener("click", shell2.close);
   document.addEventListener("pointerdown", hearKeys, true);
   followPulls(shell2);
+  followPresses(render);
   whenSheetCloses(render);
   scatterStars();
   follow(

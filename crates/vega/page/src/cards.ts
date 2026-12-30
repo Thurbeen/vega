@@ -5,6 +5,8 @@ import type { Decision, Plan } from "./types.ts";
 export const drafts = new Map<string, string>();
 const settled = new Map<string, number>();
 const SHORT = 3;
+export const TIME_TO_SEE = 400;
+let movedAt = -TIME_TO_SEE;
 export const WHAT_TO_CHANGE = "What should change? Then Enter";
 
 export interface Desk {
@@ -60,6 +62,10 @@ export function timesSettled(plan: Plan, item: Decision): number {
   return settled.get(`${plan.key}/${item.id}`) ?? 0;
 }
 
+export function movedByItself(): void {
+  movedAt = performance.now();
+}
+
 function ownWords(key: string, hint: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
@@ -74,9 +80,9 @@ function ownWords(key: string, hint: string, desk: Desk, send: (text: string) =>
       if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
       event.preventDefault();
       const text = input.value;
-      drafts.delete(key);
+      drafts.set(key, text);
       void send(text).then((sent) => {
-        if (!sent && !drafts.has(key)) drafts.set(key, text);
+        if (sent && drafts.get(key) === text) drafts.delete(key);
         settled.set(key, (settled.get(key) ?? 0) + 1);
         desk.redraw();
       });
@@ -108,7 +114,7 @@ function option(key: string, on: boolean, recommended: boolean, label: string, t
   return button(
     `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
     (event) => {
-      if (event.detail <= 1) pick();
+      if (event.detail <= 1 && performance.now() - movedAt >= TIME_TO_SEE) pick();
     },
     h("b", {}, key),
     h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),

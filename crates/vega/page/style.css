@@ -294,7 +294,7 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 .after .line { display: flex; gap: 5px; min-width: 0; }
 .after .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .after u { white-space: nowrap; }
-#done { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: var(--mark); border-bottom: 1px solid var(--amber); font-size: 13px; }
+#done { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: var(--mark); border-top: 1px solid var(--amber); font-size: 13px; }
 #done:empty { display: none; }
 #done span { flex: 1; min-width: 200px; }
 .go-send { background: var(--accent); border: 1px solid var(--accent); color: var(--bg); font-weight: 650; font-size: 13px; border-radius: 999px; padding: 4px 14px; cursor: pointer; }

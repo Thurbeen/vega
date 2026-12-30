@@ -1,14 +1,14 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, answerInWords, answers, count, type Desk, ownWordsBox, withUnsentWords } from "./cards.ts";
+import { answer, answerInWords, answers, count, type Desk, movedByItself, ownWordsBox, withUnsentWords } from "./cards.ts";
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { drawCrew, drawDot } from "./crew.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
-import { button, h, isField, isInSight, part, redraw } from "./dom.ts";
+import { button, followPresses, h, isField, isInSight, isPressing, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName } from "./motion.ts";
-import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
+import { drawReview, forget, goTo, leavePage, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
@@ -85,7 +85,11 @@ function planOpen(): Plan | undefined {
 function moveOn(shown: Plan, item: Decision): void {
   const plan = state?.plans.find((one) => one.key === shown.key) ?? shown;
   const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-  goTo(plan, left?.id ?? item.id);
+  if (!left) stayAt(item.id);
+  else if (!isPressing()) {
+    goTo(plan, left.id);
+    movedByItself();
+  }
   render();
 }
 
@@ -143,7 +147,7 @@ function mayBeTyping(): boolean {
 }
 
 function render(): void {
-  if (isSheetOpen()) return;
+  if (isSheetOpen() || isPressing()) return;
   const wasTyping = mayBeTyping();
   draw();
   if (wasTyping && !mayBeTyping()) hearNoKeys();
@@ -404,6 +408,7 @@ part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
+followPresses(render);
 whenSheetCloses(render);
 scatterStars();
 

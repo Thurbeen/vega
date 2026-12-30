@@ -45,6 +45,34 @@ export function isField(element: unknown): element is HTMLInputElement | HTMLTex
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
 }
 
+let pressed: "pointer" | "space" | null = null;
+
+export function isPressing(): boolean {
+  return pressed !== null;
+}
+
+export function followPresses(released: () => void): void {
+  const isOnButton = ({ target }: Event) => target instanceof Element && !!target.closest("button, a, summary");
+  const letGo = (by?: typeof pressed) => {
+    if (!pressed || (by && by !== pressed)) return;
+    pressed = null;
+    window.setTimeout(released);
+  };
+  const listen = <K extends keyof WindowEventMap>(name: K, heard: (event: WindowEventMap[K]) => void) => window.addEventListener(name, heard, true);
+  listen("pointerdown", (event) => {
+    if (event.button === 0 && isOnButton(event)) pressed = "pointer";
+  });
+  listen("pointermove", ({ buttons }) => !buttons && letGo("pointer"));
+  listen("pointerup", () => letGo("pointer"));
+  listen("pointercancel", () => letGo("pointer"));
+  listen("contextmenu", () => letGo("pointer"));
+  listen("keydown", (event) => {
+    if (event.key === " " && isOnButton(event)) pressed = "space";
+  });
+  listen("keyup", ({ key }) => key === " " && letGo("space"));
+  listen("blur", ({ target }) => target === window && letGo());
+}
+
 const drawn = new WeakMap<Element, string>();
 
 export function redraw(place: HTMLElement, key: unknown, draw: () => Child[]): boolean {

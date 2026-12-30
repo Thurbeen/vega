@@ -1,6 +1,6 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
-import { count, drafts } from "./cards.ts";
-import { button, h, isField, part, redraw } from "./dom.ts";
+import { count, drafts, TIME_TO_SEE } from "./cards.ts";
+import { button, h, isField, isInSight, part, redraw } from "./dom.ts";
 import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
@@ -9,7 +9,6 @@ import type { State } from "./types.ts";
 
 const SWIPE = 50;
 const SLACK = 4;
-const TIME_TO_SEE = 400;
 
 interface Pull {
   card: HTMLElement;
@@ -189,6 +188,7 @@ function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
       const text = input.value.trim();
       if (key !== "Enter" || isComposing || !text) return;
       event.preventDefault();
+      if (!isSeen()) return;
       drafts.delete(own.draft);
       writing = null;
       input.blur();
@@ -281,7 +281,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   else place.querySelector(".nothing span")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
-  if (asked !== question) {
+  if (asked !== question && isInSight(place)) {
     question = asked;
     changedAt = performance.now();
   }

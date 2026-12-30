@@ -156,6 +156,9 @@ What VEGA's agent reads and does stays out of the window:
   words. Enter opens it first, and the same two are at its end.
 - A Question with up to three decisions and no plan is asked on its card, one after
   the other. The last answer sends them all.
+- One press gives one answer, to what was on the screen when it began. While you hold
+  a button, nothing on the page is drawn again. A question that just changed or moved
+  into place takes no answer for 0.4 seconds; words you typed stay in their box.
 
 | | Keyboard | Mouse | Touch |
 | --- | --- | --- | --- |
