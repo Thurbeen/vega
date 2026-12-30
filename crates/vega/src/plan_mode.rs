@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use toml::Table;
 
 use crate::fleet::{Client, Decl, Task};
+use crate::home::make_private;
 use crate::markdown::{self, Block};
 use crate::plan::APPROVE;
 use crate::text::clean;
@@ -97,7 +98,14 @@ fn keep(plan: &str, root: &Path) -> Result<String, String> {
     Ok(kept)
 }
 
-fn folder() -> Result<PathBuf, String> {
+fn folder(client: &Client, task: &Task) -> Result<PathBuf, String> {
+    if !task.has_workspace() {
+        let folder = client.scratch_workspace(task.name());
+        return match make_private(&folder) {
+            Ok(()) => Ok(folder),
+            Err(why) => Err(format!("{}: {why}", folder.display())),
+        };
+    }
     std::env::var_os("CLAUDE_PROJECT_DIR").map_or_else(
         || std::env::current_dir().map_err(|why| why.to_string()),
         |folder| Ok(PathBuf::from(folder)),
@@ -139,7 +147,7 @@ fn hand_over(client: &Client, task: &Task, plan: &str) -> Result<(), String> {
     } else {
         let revision = before.map_or(1, |before| before.revision + 1);
         let question = format!("{PLAN}-r{revision}");
-        let kept = keep(plan, &folder()?)?;
+        let kept = keep(plan, &folder(client, task)?)?;
         let artifact = json!({"kind": "Artifact", "id": PLAN, "type": PLAN, "title": title(plan, task),
             "revision": revision, "source": {"path": kept, "media": "text/markdown"}, "questions": [question]});
         declare(client, task, &artifact)?;

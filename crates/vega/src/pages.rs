@@ -42,6 +42,10 @@ pub enum Error {
     Unsettled,
     #[error("its worker runs on another host, and VEGA reads only this one")]
     Elsewhere,
+    #[error("its worker declared it in a form VEGA cannot read")]
+    Unread,
+    #[error("its Task has no workspace, so VEGA does not know where its file is")]
+    NoWorkspace,
     #[error(transparent)]
     Source(#[from] fleet::Error),
     #[error("it could not be copied: {0}")]
@@ -106,6 +110,9 @@ impl Store {
     }
 
     pub fn keep(&self, client: &Client, task: &Task, artifact: &Decl) -> Result<Copy, Error> {
+        if artifact.unread.is_some() {
+            return Err(Error::Unread);
+        }
         if let Some(kept) = self.find(task, artifact)? {
             return Ok(kept);
         }
@@ -127,6 +134,8 @@ impl Store {
         let real = fleet::in_workspace(&roots, &source.path).map_err(|why| {
             if task.runs_elsewhere() {
                 Error::Elsewhere
+            } else if !task.has_workspace() && !roots.iter().any(|root| root.is_dir()) {
+                Error::NoWorkspace
             } else {
                 Error::Source(why)
             }

@@ -15,6 +15,9 @@ use crate::pages::{self, Copy, Server, Store};
 use crate::plan::{self, APPROVE, Choice, QItem, Source, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
+const PARTLY_READ: &str =
+    "VEGA could not read all of this question: its worker may ask more than you see here.";
+const NOT_READ: &str = "A question VEGA could not read";
 const AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -80,7 +83,7 @@ pub fn key(task: &Task, question: &str) -> String {
 }
 
 fn sendable(id: &str) -> bool {
-    !id.starts_with('-') && clean(id) == id
+    !id.is_empty() && !id.starts_with('-') && clean(id) == id
 }
 
 fn decisions(question: &Decl, in_plan: Vec<QItem>) -> (Vec<QItem>, Source) {
@@ -137,9 +140,12 @@ impl Reader {
             copies,
             may_come: match kept {
                 Err(pages::Error::Unsettled) => true,
-                Err(pages::Error::Source(_) | pages::Error::NoIndex | pages::Error::Io(_)) => {
-                    task.status.result.is_none()
-                }
+                Err(
+                    pages::Error::NoWorkspace
+                    | pages::Error::Source(_)
+                    | pages::Error::NoIndex
+                    | pages::Error::Io(_),
+                ) => task.status.result.is_none(),
                 _ => false,
             },
             document: kept
@@ -148,7 +154,7 @@ impl Reader {
                 .filter(|copy| copy.markdown())
                 .map(|copy| copy.main.clone()),
             missing: match kept {
-                Err(why) if latest.source.is_some() => why.to_string(),
+                Err(why) if latest.source.is_some() || latest.unread.is_some() => why.to_string(),
                 _ => String::new(),
             },
         }
@@ -178,6 +184,12 @@ impl Reader {
                 return Some(shown);
             }
             let has_all = matches!(copy, Ok(_) | Err(pages::Error::NoSource));
+            if let Err(why) = &copy
+                && !has_all
+            {
+                state.not_shown = format!("VEGA cannot show “{}”: {why}.", state.title);
+                state.artifact.clear();
+            }
             let markdown = copy.ok().filter(crate::pages::Copy::markdown);
             let raw = markdown
                 .as_ref()
@@ -196,11 +208,21 @@ impl Reader {
                 own = plan.decisions;
             }
         }
+        if question.unread.is_some() {
+            is_a_plan_read = false;
+            state.artifact.clear();
+            if state.not_shown.is_empty() {
+                state.not_shown = PARTLY_READ.to_owned();
+            }
+        }
         let asked = clean_typed(&question.text);
         if state.blocks.is_empty() {
             state.blocks = markdown::parse(&asked).blocks;
         }
         let (mut items, source) = decisions(question, own);
+        if question.unread.is_some() && source == Source::Whole && asked.trim().is_empty() {
+            items[0].question = NOT_READ.to_owned();
+        }
         state.approves =
             is_a_plan_read && source == Source::Whole && !plan::holds_decisions(&asked);
         if state.approves {

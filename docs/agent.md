@@ -381,6 +381,14 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` on Debian and Ubuntu.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
+- A Task with an empty `spec.workspace` starts in the runtime's default folder,
+  which Fleet does not name, so VEGA cannot find a file its worker declares. The
+  card of such a plan says so and takes an answer in your own words. A plan of
+  Claude Code's plan mode has no such limit.
+- Fleet takes facts whose fields are not what VEGA expects, such as a `source`
+  that is a text. VEGA leaves out that field alone and names the fact in
+  one line. A plan or a question declared so stays on its card, which says so and
+  offers no `Approve`.
 
 ### Claude Code's plan mode
 
@@ -405,7 +413,8 @@ its own, which takes the place of the earlier one on the card; Fleet itself
 keeps both. When Fleet does not take the plan, or `vega` is no longer where it
 was, the plan stays held and the worker says why.
 
-The plans are kept in `.vega-plans/` in the worker's folder, which git ignores.
+The plans are kept in `.vega-plans/` in the worker's folder, which git ignores. A
+Task without a workspace has them in `workspaces/<task>/` beside Fleet's config.
 The harness runs `vega` by its path, so it is for workers on this machine. After
 a change of your harness or an update of VEGA, run `vega plan-mode on` again: the
 file is a copy, of your harness or of the `claude` that this VEGA knows.
