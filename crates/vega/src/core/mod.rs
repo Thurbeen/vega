@@ -34,7 +34,9 @@ pub enum Event {
     Unready {
         why: String,
     },
-    SignedOut,
+    SignedOut {
+        why: String,
+    },
     Text(String),
     Tool {
         tool: String,

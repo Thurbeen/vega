@@ -1710,7 +1710,7 @@ A quick reader answered from the ${kind}: `;
   }
   function signedOut(state2, signing, table) {
     const press2 = (op) => () => void act({ op }).then(table.tell);
-    const card = { ...down(state2, table), asks: "is signed out", go: null };
+    const card = { ...down(state2, table), asks: state2.refusal ? "cannot start" : "is signed out", go: null };
     const isDone = { label: "I have signed in", act: press2("start") };
     const notices = "VEGA notices when you are done.";
     if (signing === "browser") {
@@ -1723,8 +1723,8 @@ A quick reader answered from the ${kind}: `;
     }
     return {
       ...card,
-      question: "Sign in to Claude Code again.",
-      context: signing === "failed" ? "The sign-in did not finish." : "VEGA does not see your login.",
+      question: state2.refusal ? "Claude Code refuses this sign-in." : "Sign in to Claude Code again.",
+      context: [signing === "failed" && "The sign-in did not finish.", state2.refusal].filter(Boolean).join(" ") || "VEGA does not see your login.",
       go: { label: "Open the sign-in", then: "", act: press2("signin") },
       links: [{ label: "In a terminal", act: press2("terminal") }, isDone]
     };

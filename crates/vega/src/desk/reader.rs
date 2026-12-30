@@ -376,7 +376,7 @@ impl Desk {
             Event::Unready { why } | Event::Closed { why } | Event::Failed { text: why, .. } => {
                 self.on_reader_failed(id, &why);
             }
-            Event::SignedOut => self.on_reader_failed(id, "Claude Code is not signed in"),
+            Event::SignedOut { .. } => self.on_reader_failed(id, "Claude Code is not signed in"),
             Event::Ready { .. }
             | Event::Mode(_)
             | Event::Commands(_)
