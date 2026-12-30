@@ -9,6 +9,11 @@ const TIME_TO_SEE = 7000;
 const known = new Set<string>();
 const landed = new Set<string>();
 let ticking = "";
+const tiles = new Map<string, Element>();
+
+export function tileOf(request: string): Element | undefined {
+  return tiles.get(request);
+}
 
 function nameOf({ request, at }: Thing): string {
   return `${request}\n${at}`;
@@ -47,7 +52,13 @@ export function drawShelf(state: State, shell: Shell & { redraw(): void }, showE
   if (trifle) items.push([nameOf(trifle), () => tick(trifle)]);
   keepEach(place, items);
   place.hidden = !items.length;
-  if (isInSight(place)) made.slice(0, AT_MOST).forEach((thing, at) => land(thing, place.children[at]));
+  tiles.clear();
+  if (!isInSight(place)) return;
+  made.slice(0, AT_MOST).forEach((thing, at) => {
+    const tile = place.children[at];
+    if (tile) tiles.set(thing.request, tile);
+    land(thing, tile);
+  });
 }
 
 function land(thing: Thing, on: Element | undefined): void {

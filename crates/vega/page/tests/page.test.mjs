@@ -5544,6 +5544,117 @@ test("each worker that gets stuck beats on its own, also beside one that was stu
   assert.equal(await alarms(page), 2);
 });
 
+const atMoment = (page, id, when) =>
+  page.evaluate(([id, when]) => {
+    const all = document.getAnimations().filter((one) => one.id === id);
+    all.forEach((one) => {
+      one.pause();
+      one.currentTime = when === "end" ? one.effect.getComputedTiming().endTime - 1 : one.effect.getTiming().delay + when;
+    });
+    return all.map(({ effect: { target } }) => {
+      const { x, y, width, height } = target.getBoundingClientRect();
+      return { name: target.closest("button")?.dataset.name ?? "", at: [x + width / 2, y + height / 2] };
+    });
+  }, [id, when]);
+
+test("a session that starts comes out of the star of VEGA to its place, and no other moves", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running }, moving);
+  await motions(page);
+  show({ workers: [...running, member("new", "work", { request: "one", title: "Export" })] });
+  await until("a star that comes out", () => page.evaluate(() => window.moved.includes("born")));
+  assert.equal(await page.evaluate(() => window.moved.filter((name) => name === "born").length), 1);
+  const [born] = await atMoment(page, "born", 1);
+  assert.ok(apart(born.at, await middle(page.locator("#heavens .vega"))) < 4, `it starts at ${born.at}`);
+  assert.equal(await page.evaluate(() => window.moved.filter((name) => name === "drawn").length), 1, "one line is drawn");
+  const [there] = await atMoment(page, "born", "end");
+  const star = page.locator('#heavens .star[aria-label*="new:"]');
+  assert.ok(apart(there.at, await middle(star)) < 4, `it ends at ${there.at}`);
+});
+
+test("no star comes out when the window opens, beside a card, in Calm, or when Fleet was away", async (t) => {
+  const later = [...running, member("new", "work", { request: "four" })];
+  const born = (page) => page.evaluate(() => window.moved.filter((name) => name === "born").length);
+  for (const [state, how, news] of [
+    [{ agent: "starting", workers: [] }, moving, [{ agent: "ready", workers: running }]],
+    [{ plans: three, workers: running }, moving, [{ workers: later }, { plans: [] }]],
+    [{ look: calm, workers: running }, moving, [{ workers: later }]],
+    [{ workers: running }, {}, [{ workers: later }]],
+    [{ workers: running }, moving, [{ fleetError: "no store", workers: [] }, { fleetError: "", workers: running }]],
+  ]) {
+    const { page, show, settled } = await vega(t, state, how);
+    await motions(page);
+    for (const one of news) {
+      show(one);
+      await settled();
+    }
+    assert.equal(await born(page), 0, JSON.stringify(state).slice(0, 60));
+  }
+});
+
+const leaving = (page) => page.locator("body > .leaves");
+
+test("a session that ends drifts away from VEGA, and those of a finished request leave together", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running }, moving);
+  const from = await centres(page);
+  await motions(page);
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      const motion = animate.apply(this, how);
+      if (motion.id === "drift") motion.pause();
+      return motion;
+    };
+  });
+  show({ workers: running.filter(({ request }) => request !== "one").concat(member("csv", "done", { request: "one" })) });
+  await until("two that leave", async () => (await leaving(page).count()) === 2);
+  assert.equal(await leaving(page).first().getAttribute("aria-hidden"), "true");
+  const vegaAt = await middle(page.locator("#heavens .vega"));
+  const starts = (await atMoment(page, "drift", 1)).map(({ at }) => at);
+  const ends = (await atMoment(page, "drift", "end")).map(({ at }) => at);
+  const own = [from.csv, from.docs];
+  for (const [at, start] of starts.entries()) {
+    assert.ok(Math.min(...own.map((one) => apart(one, start))) < 4, `one starts at ${start}`);
+    assert.ok(apart(ends[at], vegaAt) > apart(start, vegaAt) + 40, "it goes away from VEGA");
+  }
+  await page.evaluate(() => document.getAnimations().filter(({ id }) => id === "drift").forEach((one) => one.finish()));
+  await until("nothing left behind", async () => (await leaving(page).count()) === 0);
+});
+
+test("a session that made something falls onto the shelf, on the picture of its request", async (t) => {
+  const { page, show, until } = await vega(t, { workers: [atWork("one"), atWork("two")] }, moving);
+  const made = { ...ended("Request one"), at: Date.now() + 5000, opened: false, changes: ["https://example.test/pull/41"], tasks: ["one"] };
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      const motion = animate.apply(this, how);
+      if (motion.id === "drift") motion.pause();
+      return motion;
+    };
+  });
+  show({ workers: [member("one", "done"), atWork("two")], finished: [made] });
+  await until("one that leaves", async () => (await leaving(page).count()) === 1);
+  const [{ at }] = await atMoment(page, "drift", "end");
+  const tile = await page.locator("#shelf > *").first().boundingBox();
+  assert.ok(at[0] > tile.x - 6 && at[0] < tile.x + tile.width && Math.abs(at[1] - tile.y - tile.height / 2) < 30, `it ends at ${at}, the picture is at ${JSON.stringify(tile)}`);
+});
+
+for (const count of [2, 1]) {
+  test(`an answer flies to the session that asked, with ${count} cards`, async (t) => {
+    const asking = [member("one", "you"), member("two", "you"), atWork("other")];
+    const { page, told, until } = await vega(t, { plans: three.slice(0, count), workers: asking }, moving);
+    await motions(page);
+    await holdFlights(page);
+    await canAnswer(page);
+    await page.keyboard.press("b");
+    await told("hold");
+    await until("the next screen", async () => (count === 2 ? (await asks(page)) === "What about name?" : page.locator(".nothing").count()));
+    await atMoment(page, "flight", "end");
+    const body = page.locator(count === 2 ? '#loud button[aria-label*="one:"]' : '#heavens .star[aria-label*="one:"]');
+    const [landed, there] = [await middle(flying(page).first()), await middle(body)];
+    assert.ok(apart(landed, there) < 12, `lands at ${landed}, the session is at ${there}`);
+  });
+}
+
 test("the sky is one stop for Tab, and the arrow keys walk it", async (t) => {
   const { page } = await vega(t, { workers: running });
   const isInSky = () => page.evaluate(() => !!document.activeElement.closest("#heavens"));

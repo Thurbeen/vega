@@ -1,10 +1,10 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
 import { count, drafts, isStill, TIME_TO_SEE } from "./cards.ts";
 import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
-import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
+import { callOff, fallBack, flyTo, growFrom, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
-import { hasSessions, heavens } from "./sessions.ts";
+import { bodyOf, hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
 import type { State } from "./types.ts";
 
@@ -125,7 +125,8 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
 
 function sendOff(card: string): void {
   const shownCard = part("calls").querySelector<HTMLElement>(".call");
-  if (shownCard && top === card) flyToWorkers(shownCard, card);
+  const task = shown[at]?.task ?? "";
+  if (shownCard && top === card) flyTo(() => bodyOf(task), shownCard, card);
 }
 
 function others(by: number): string[] {
@@ -318,7 +319,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");
-  if (card && back && top === back && !wasHere) growFromWorkers(card);
+  if (card && back && top === back && !wasHere) growFrom(bodyOf(call?.task ?? ""), card);
   else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
   if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();

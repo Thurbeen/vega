@@ -10,10 +10,10 @@ import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
-import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession } from "./sessions.ts";
+import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession, showMoments } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
-import { drawShelf } from "./shelf.ts";
+import { drawShelf, tileOf } from "./shelf.ts";
 import { type Deed, isPaletteKey, isSheetOpen, showKeys, showPalette, whenSheetCloses } from "./sheet.ts";
 import { open as openTheDay } from "./sign.ts";
 import { keepFocusFromPictures } from "./things.ts";
@@ -236,6 +236,7 @@ function draw(): void {
 
 let atWork: Set<string> | null = null;
 let hasOrdered = false;
+const NAME_ARRIVES_AFTER = 400;
 const toldStuck = new Set<string>();
 
 function tellStuck(stuck: string[]): void {
@@ -253,7 +254,9 @@ function sendOffTheNew(now: State): void {
   tellStuck(now.workers.filter(needsStart).map(({ name }) => name));
   const unfinished = now.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
   const started = atWork && unfinished.find(({ name, mark }) => mark !== "stuck" && !atWork?.has(name));
-  if (started && hasOrdered && isInSight(starOfVega())) flyName(started.name, box);
+  const isNameFlying = !!started && hasOrdered && isInSight(starOfVega());
+  if (isNameFlying) flyName(started.name, box);
+  showMoments(!!atWork && open.what === "nothing", isNameFlying ? NAME_ARRIVES_AFTER : 0, tileOf);
   atWork = new Set(unfinished.map(({ name }) => name));
   hasOrdered ||= !!now.asking;
 }

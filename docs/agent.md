@@ -108,7 +108,7 @@ aside the sky is there, and `S` or the words under it bring them back. A new car
 up by itself, and so does one that changed. A reload brings all back. `?` lists the keys, and
 `Ctrl K` (`⌘ K` on a Mac) finds what else the window can do by its name.
 
-An answered card flies to the workers, and `Undo` brings it back. When a worker
+An answered card flies to the session that asked, and `Undo` brings it back. When a worker
 starts after your order, its name flies there from the input; when several start at
 once, one name flies. New work lands on the shelf. At the first opening of a day, if
 nothing waits and no session runs, the sign of VEGA is drawn once; any key or click ends that. VEGA
@@ -250,6 +250,10 @@ or the corner           a mark, a state in words, one plain line      its reques
   hollow one waits, a dim point is asleep. A figure keeps its place while its request
   has a session. It moves a little when a session joins or leaves it, and takes another
   size or a turn when the sky gets fuller or emptier. A reload lays the sky anew.
+- In the sky a session that starts comes out of the star of VEGA and its line is drawn.
+  One that ends drifts away, or falls onto the shelf when its request has something new
+  there. The sessions of a finished request leave together. None of it plays beside a
+  card, in Calm or with reduced motion.
 - While a session works, the sky turns once in an hour, in steps of about a pixel two
   seconds apart. It rests while you point at it, walk it by key or type, while something lies over
   it or the window is not in front, and always in Calm and with reduced motion.

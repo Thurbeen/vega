@@ -13,8 +13,8 @@ const MOTIONS = {
   ],
   beat: [[{ offset: 0, transform: "none" }, { offset: 0.4, transform: "scale(1.35)", color: "var(--amber)" }], 500, EASE],
   return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
-  flare: [[{ offset: 0, transform: "none" }, { offset: 0.3, transform: "scale(1.7)", filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
-  alarm: [[0, 1, 2].flatMap((beat) => [{ offset: beat / 3, transform: "none" }, { offset: (beat + 0.5) / 3, transform: "scale(1.9)" }]), 1350, "ease-in-out"],
+  flare: [[{ offset: 0, scale: 1 }, { offset: 0.3, scale: 1.7, filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
+  alarm: [[0, 1, 2].flatMap((beat) => [{ offset: beat / 3, scale: 1 }, { offset: (beat + 0.5) / 3, scale: 1.9 }]), 1350, "ease-in-out"],
   land: [[{ offset: 0, transform: "translateY(-22px)", opacity: 0 }, { offset: 0.7, transform: "translateY(2px)", opacity: 1 }], 550, EASE],
   lit: [[{ offset: 0, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }, { offset: 0.4, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }], 1400, "ease-out"],
 } satisfies Record<string, [Keyframe[], number, string]>;
@@ -33,7 +33,7 @@ export function isStill(): boolean {
   return document.body.dataset.look === "calm" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function centreOf(element: Element): { x: number; y: number } {
+export function centreOf(element: Element): { x: number; y: number } {
   const { left, top, width, height } = element.getBoundingClientRect();
   return { x: left + width / 2, y: top + height / 2 };
 }
@@ -80,8 +80,8 @@ export function toss(card: HTMLElement, x: number, y: number): void {
   ghost.animate(frames, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
 }
 
-export function flyToWorkers(card: HTMLElement, key: string): void {
-  if (!isStill()) fly(ghostOf(card), key);
+export function flyTo(target: () => Element, card: HTMLElement, key: string): void {
+  if (!isStill()) fly(ghostOf(card), key, target);
 }
 
 export function flyName(name: string, from: HTMLElement): void {
@@ -90,22 +90,22 @@ export function flyName(name: string, from: HTMLElement): void {
   const ghost = h("div", { class: "name flies", "aria-hidden": "true" }, name);
   Object.assign(ghost.style, { left: `${left + 10}px`, top: `${top + 6}px` });
   document.body.append(ghost);
-  fly(ghost, `name ${name}`);
+  fly(ghost, `name ${name}`, starOfVega);
 }
 
-function fly(ghost: HTMLElement, key: string): void {
+function fly(ghost: HTMLElement, key: string, target: () => Element): void {
   const from = centreOf(ghost);
-  let star = starOfVega();
+  let end = target();
   const land = () => {
     inTheAir.delete(key);
     ghost.remove();
-    play(star, "flare");
+    play(end, "flare");
   };
   const wayTo = (to: Element): [number, number] => {
     const { x, y } = centreOf(to);
     return [x - from.x, y - from.y];
   };
-  const [x, y] = wayTo(star);
+  const [x, y] = wayTo(end);
   let flight = ghost.animate(
     [
       { transform: "none", opacity: 1 },
@@ -116,12 +116,12 @@ function fly(ghost: HTMLElement, key: string): void {
   );
   flight.onfinish = land;
   const aim = () => {
-    if (star === starOfVega()) return;
-    star = starOfVega();
+    if (end === target()) return;
+    end = target();
     const { transform, opacity } = getComputedStyle(ghost);
     const duration = Math.max(SHORTEST_FLIGHT, WHOLE_FLIGHT - Number(flight.currentTime));
     flight.cancel();
-    flight = ghost.animate([{ transform, opacity }, landing(...wayTo(star))], { ...FLIGHT, duration });
+    flight = ghost.animate([{ transform, opacity }, landing(...wayTo(end))], { ...FLIGHT, duration });
     flight.onfinish = land;
   };
   const callOff = () => {
@@ -135,7 +135,7 @@ function landing(x: number, y: number): Keyframe {
   return { transform: `translate(${x}px, ${y}px) scale(.03)`, opacity: 0.2 };
 }
 
-export function aimAtTheStar(): void {
+export function aimAnew(): void {
   for (const { aim } of inTheAir.values()) aim();
 }
 
@@ -144,9 +144,9 @@ export function callOff(key: string): void {
   inTheAir.delete(key);
 }
 
-export function growFromWorkers(card: HTMLElement): void {
+export function growFrom(source: Element, card: HTMLElement): void {
   const { left, top } = card.getBoundingClientRect();
-  const { x, y } = centreOf(starOfVega());
+  const { x, y } = centreOf(source);
   card.style.transformOrigin = `${x - left}px ${y - top}px`;
   play(card, "return");
 }

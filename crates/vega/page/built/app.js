@@ -1528,7 +1528,7 @@ A quick reader answered from the ${kind}: `;
   var LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
   var steps = /* @__PURE__ */ new Map();
   var given2 = /* @__PURE__ */ new Map();
-  var plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
+  var plain = { version: "", task: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
   function lettersOf2(keys) {
     const isLetter2 = (key) => key.length === 1 && LETTERS.includes(key);
     const free = [...LETTERS].filter((letter) => !keys.includes(letter));
@@ -1563,7 +1563,7 @@ A quick reader answered from the ${kind}: `;
   }
   function ofWorker(one) {
     const worker = one.repository ? `${one.task} · ${one.repository}` : one.task;
-    return { key: one.key, holds: one.holds, isVega: false, from: one.request, worker };
+    return { key: one.key, holds: one.holds, isVega: false, from: one.request, worker, task: one.task };
   }
   function wholePlan(state2, plan, table) {
     const total = plan.items.length;
@@ -1853,8 +1853,8 @@ A quick reader answered from the ${kind}: `;
     ],
     beat: [[{ offset: 0, transform: "none" }, { offset: 0.4, transform: "scale(1.35)", color: "var(--amber)" }], 500, EASE],
     return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
-    flare: [[{ offset: 0, transform: "none" }, { offset: 0.3, transform: "scale(1.7)", filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
-    alarm: [[0, 1, 2].flatMap((beat) => [{ offset: beat / 3, transform: "none" }, { offset: (beat + 0.5) / 3, transform: "scale(1.9)" }]), 1350, "ease-in-out"],
+    flare: [[{ offset: 0, scale: 1 }, { offset: 0.3, scale: 1.7, filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
+    alarm: [[0, 1, 2].flatMap((beat) => [{ offset: beat / 3, scale: 1 }, { offset: (beat + 0.5) / 3, scale: 1.9 }]), 1350, "ease-in-out"],
     land: [[{ offset: 0, transform: "translateY(-22px)", opacity: 0 }, { offset: 0.7, transform: "translateY(2px)", opacity: 1 }], 550, EASE],
     lit: [[{ offset: 0, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }, { offset: 0.4, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }], 1400, "ease-out"]
   };
@@ -1905,8 +1905,8 @@ A quick reader answered from the ${kind}: `;
     const frames = [{ transform: pulled(x, y) }, { transform: pulled(x * 3, y * 3), opacity: 0 }];
     ghost.animate(frames, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
   }
-  function flyToWorkers(card, key) {
-    if (!isStill2()) fly(ghostOf(card), key);
+  function flyTo(target, card, key) {
+    if (!isStill2()) fly(ghostOf(card), key, target);
   }
   function flyName(name4, from) {
     if (isStill2()) return;
@@ -1914,21 +1914,21 @@ A quick reader answered from the ${kind}: `;
     const ghost = h("div", { class: "name flies", "aria-hidden": "true" }, name4);
     Object.assign(ghost.style, { left: `${left2 + 10}px`, top: `${top2 + 6}px` });
     document.body.append(ghost);
-    fly(ghost, `name ${name4}`);
+    fly(ghost, `name ${name4}`, starOfVega);
   }
-  function fly(ghost, key) {
+  function fly(ghost, key, target) {
     const from = centreOf(ghost);
-    let star2 = starOfVega();
+    let end = target();
     const land2 = () => {
       inTheAir.delete(key);
       ghost.remove();
-      play(star2, "flare");
+      play(end, "flare");
     };
     const wayTo = (to) => {
       const { x: x2, y: y2 } = centreOf(to);
       return [x2 - from.x, y2 - from.y];
     };
-    const [x, y] = wayTo(star2);
+    const [x, y] = wayTo(end);
     let flight = ghost.animate(
       [
         { transform: "none", opacity: 1 },
@@ -1939,12 +1939,12 @@ A quick reader answered from the ${kind}: `;
     );
     flight.onfinish = land2;
     const aim = () => {
-      if (star2 === starOfVega()) return;
-      star2 = starOfVega();
+      if (end === target()) return;
+      end = target();
       const { transform, opacity } = getComputedStyle(ghost);
       const duration = Math.max(SHORTEST_FLIGHT, WHOLE_FLIGHT - Number(flight.currentTime));
       flight.cancel();
-      flight = ghost.animate([{ transform, opacity }, landing(...wayTo(star2))], { ...FLIGHT, duration });
+      flight = ghost.animate([{ transform, opacity }, landing(...wayTo(end))], { ...FLIGHT, duration });
       flight.onfinish = land2;
     };
     const callOff2 = () => {
@@ -1956,16 +1956,16 @@ A quick reader answered from the ${kind}: `;
   function landing(x, y) {
     return { transform: `translate(${x}px, ${y}px) scale(.03)`, opacity: 0.2 };
   }
-  function aimAtTheStar() {
+  function aimAnew() {
     for (const { aim } of inTheAir.values()) aim();
   }
   function callOff(key) {
     inTheAir.get(key)?.callOff();
     inTheAir.delete(key);
   }
-  function growFromWorkers(card) {
+  function growFrom(source, card) {
     const { left: left2, top: top2 } = card.getBoundingClientRect();
-    const { x, y } = centreOf(starOfVega());
+    const { x, y } = centreOf(source);
     card.style.transformOrigin = `${x - left2}px ${y - top2}px`;
     play(card, "return");
   }
@@ -1984,6 +1984,7 @@ A quick reader answered from the ${kind}: `;
   var SOME = 14;
   var HOLDS_FOR = 3;
   var SKY = { half: HALF, tall: HALF * TILT + 12 };
+  var LINE_GAP = 9;
   var kept2 = /* @__PURE__ */ new Map();
   var spread = 1.5;
   function chanceOf(word) {
@@ -2103,7 +2104,7 @@ A quick reader answered from the ${kind}: `;
       const lines = standing2.flatMap(({ node, at: at2 }) => {
         const root = rootOf(node.from);
         const other = root >= 0 ? all[root] : at2 === standing2[0].at ? null : standing2[0].node;
-        return other ? [[toward(other, node, 9), toward(node, other, 9)]] : [];
+        return other ? [[toward(other, node, LINE_GAP), toward(node, other, LINE_GAP)]] : [];
       });
       const origin = { x: 0, y: 0 };
       const near = standing2.reduce((one, other) => distance(other.node, origin) < distance(one.node, origin) ? other : one).node;
@@ -2180,6 +2181,36 @@ A quick reader answered from the ${kind}: `;
     return loud.get(name4)?.button;
   }
 
+  // src/moments.ts
+  var COMES_OUT = { id: "born", duration: 700, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" };
+  var DRAWS = { id: "drawn", duration: 500, easing: "ease-out", fill: "backwards" };
+  var LEAVES = { id: "drift", duration: 900, easing: "cubic-bezier(.5, 0, .8, .6)" };
+  var AWAY = 70;
+  function leaverOf(name4, request2, star2) {
+    const glyph = star2.querySelector(".glyph");
+    if (!glyph) return null;
+    return { name: name4, request: request2, picture: glyph.cloneNode(true), size: parseFloat(getComputedStyle(glyph).width), at: centreOf(star2) };
+  }
+  function comeOut(star2, lines, delay) {
+    const glyph = star2.querySelector(".glyph");
+    if (isStill2() || !glyph) return;
+    const [from, to] = [centreOf(starOfVega()), centreOf(star2)];
+    glyph.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(.2)`, opacity: 0 }, {}], { ...COMES_OUT, delay });
+    for (const line3 of lines) line3.animate([{ opacity: 0 }, {}], { ...DRAWS, delay: delay + Number(COMES_OUT.duration) / 2 });
+  }
+  function leave({ picture: picture3, size, at: at2 }, tile2) {
+    if (isStill2()) return;
+    const vega2 = centreOf(starOfVega());
+    const far = Math.hypot(at2.x - vega2.x, at2.y - vega2.y) || 1;
+    const end = tile2 ? centreOf(tile2) : { x: at2.x + (at2.x - vega2.x) / far * AWAY, y: at2.y + (at2.y - vega2.y) / far * AWAY };
+    const ghost = h("div", { class: "leaves", "aria-hidden": "true" });
+    Object.assign(ghost.style, { left: `${at2.x - size / 2}px`, top: `${at2.y - size / 2}px`, width: `${size}px`, height: `${size}px` });
+    ghost.append(picture3);
+    document.body.append(ghost);
+    const last2 = { transform: `translate(${end.x - at2.x}px, ${end.y - at2.y}px) scale(.5)`, opacity: tile2 ? 0.7 : 0 };
+    ghost.animate([{ transform: "none", opacity: 1 }, last2], LEAVES).onfinish = () => ghost.remove();
+  }
+
   // src/sessions.ts
   var GLOW = [["0", 1], [".55", 0.6], ["1", 0]];
   var CROWD = 25;
@@ -2197,6 +2228,8 @@ A quick reader answered from the ${kind}: `;
   var vega = button("vega", openAllFrom, drawing("core", STAR));
   sky.append(disc, vega);
   var stars = [];
+  var leavers = [];
+  var greeted = /* @__PURE__ */ new Set();
   var placed = "";
   var named = null;
   var lastReached = null;
@@ -2246,11 +2279,14 @@ A quick reader answered from the ${kind}: `;
     }
   }
   function placeSky() {
+    fitSky();
+    aimAnew();
+  }
+  function fitSky() {
     scale = Math.min(sky.clientWidth / (2 * SKY.half), sky.clientHeight / (2 * SKY.tall));
     sky.classList.toggle("tiny", scale < SMALLEST);
     const isShown = scale >= SMALLEST || !!document.querySelector(".sign")?.getClientRects().length;
     document.body.classList.toggle("in-sky", isShown);
-    aimAtTheStar();
     if (!scale) return;
     disc.style.width = `${(2 * SKY.half * scale).toFixed(1)}px`;
     move();
@@ -2332,9 +2368,13 @@ A quick reader answered from the ${kind}: `;
   function drawSessions(workers, open5) {
     const requests = byRequest(workers.filter((worker) => isInFront(worker) || worker.mark === "asleep"));
     const running = new Map(requests.flat().map((worker) => [worker.name, worker]));
-    for (const [key, { button: button2 }] of sessions) {
+    const isShown = isSkyInSight() && isInSight(sky);
+    leavers = [];
+    for (const [key, { button: button2, worker }] of sessions) {
       if (running.has(key)) continue;
       const next3 = button2 === document.activeElement ? button2.nextElementSibling ?? button2.previousElementSibling : null;
+      const leaver = isShown && !isStill2() ? leaverOf(key, worker.request, button2) : null;
+      if (leaver) leavers.push(leaver);
       button2.remove();
       sessions.delete(key);
       if (next3 instanceof HTMLElement) next3.focus();
@@ -2370,6 +2410,26 @@ A quick reader answered from the ${kind}: `;
     });
     drawCorner(figures, new Map(bodies), turnNow());
     startTurning();
+  }
+  function linesTo({ x, y }) {
+    return [...disc.querySelectorAll("line:not(.leash)")].filter((one) => {
+      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((end) => Number(one.getAttribute(end)));
+      return Math.min(Math.hypot(x1 - x, y1 - y), Math.hypot(x2 - x, y2 - y)) < LINE_GAP + 1;
+    });
+  }
+  function showMoments(isWatched, delay, tileOf2) {
+    if (isWatched && isSkyInSight()) {
+      for (const star2 of stars) {
+        const session = sessions.get(star2.name);
+        if (session && !greeted.has(star2.name)) comeOut(session.button, linesTo(star2), delay);
+      }
+      for (const leaver of leavers) leave(leaver, tileOf2(leaver.request));
+    }
+    leavers = [];
+    greeted = new Set(sessions.keys());
+  }
+  function bodyOf(name4) {
+    return glyphOf(name4) ?? starOfVega();
   }
   function glyphOf(name4) {
     const body = isSkyInSight() ? sessions.get(name4)?.button : loudInCorner(name4);
@@ -2545,7 +2605,8 @@ A quick reader answered from the ${kind}: `;
   }
   function sendOff(card) {
     const shownCard = part("calls").querySelector(".call");
-    if (shownCard && top === card) flyToWorkers(shownCard, card);
+    const task = shown[at]?.task ?? "";
+    if (shownCard && top === card) flyTo(() => bodyOf(task), shownCard, card);
   }
   function others(by) {
     const { length } = shown;
@@ -2720,7 +2781,7 @@ A quick reader answered from the ${kind}: `;
       changedAt2 = performance.now();
     }
     const card = place.querySelector(".call");
-    if (card && back && top === back && !wasHere) growFromWorkers(card);
+    if (card && back && top === back && !wasHere) growFrom(bodyOf(call?.task ?? ""), card);
     else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
     if (card && !before && !next3 && !back) cameUpOnSkyAt = performance.now();
     markTall();
@@ -3545,6 +3606,10 @@ A quick reader answered from the ${kind}: `;
   var known2 = /* @__PURE__ */ new Set();
   var landed = /* @__PURE__ */ new Set();
   var ticking = "";
+  var tiles = /* @__PURE__ */ new Map();
+  function tileOf(request2) {
+    return tiles.get(request2);
+  }
   function nameOf2({ request: request2, at: at2 }) {
     return `${request2}
 ${at2}`;
@@ -3579,7 +3644,13 @@ ${at2}`;
     if (trifle) items2.push([nameOf2(trifle), () => tick(trifle)]);
     keepEach(place, items2);
     place.hidden = !items2.length;
-    if (isInSight(place)) made.slice(0, AT_MOST).forEach((thing, at2) => land(thing, place.children[at2]));
+    tiles.clear();
+    if (!isInSight(place)) return;
+    made.slice(0, AT_MOST).forEach((thing, at2) => {
+      const tile2 = place.children[at2];
+      if (tile2) tiles.set(thing.request, tile2);
+      land(thing, tile2);
+    });
   }
   function land(thing, on) {
     if (thing.at <= performance.timeOrigin || landed.has(nameOf2(thing)) || !(on instanceof HTMLElement)) return;
@@ -3783,16 +3854,16 @@ ${at2}`;
     part("pop").hidden = true;
   }
   function askWhy(said2) {
-    const leave = (why) => {
+    const leave2 = (why) => {
       closePop();
       void act({ op: "raw", why }).then(shell2.tell);
     };
-    if (said2) return leave(said2);
+    if (said2) return leave2(said2);
     shell2.pop(
       h("b", {}, "What do you miss here?"),
       h("small", { class: "dim" }, "The answer is kept in Fleet, on VEGA's own Task. Then Claude's own screen opens in its terminal."),
       ...["typing", "reading", "something else"].map(
-        (why) => button("entry", () => leave(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1)))
+        (why) => button("entry", () => leave2(why), h("i", { class: "dot" }), h("span", {}, why.charAt(0).toUpperCase() + why.slice(1)))
       )
     );
   }
@@ -3904,6 +3975,7 @@ ${at2}`;
   }
   var atWork = null;
   var hasOrdered = false;
+  var NAME_ARRIVES_AFTER = 400;
   var toldStuck = /* @__PURE__ */ new Set();
   function tellStuck(stuck2) {
     for (const name4 of toldStuck) if (!stuck2.includes(name4)) toldStuck.delete(name4);
@@ -3919,7 +3991,9 @@ ${at2}`;
     tellStuck(now2.workers.filter(needsStart).map(({ name: name4 }) => name4));
     const unfinished = now2.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
     const started = atWork && unfinished.find(({ name: name4, mark }) => mark !== "stuck" && !atWork?.has(name4));
-    if (started && hasOrdered && isInSight(starOfVega())) flyName(started.name, box);
+    const isNameFlying = !!started && hasOrdered && isInSight(starOfVega());
+    if (isNameFlying) flyName(started.name, box);
+    showMoments(!!atWork && open4.what === "nothing", isNameFlying ? NAME_ARRIVES_AFTER : 0, tileOf);
     atWork = new Set(unfinished.map(({ name: name4 }) => name4));
     hasOrdered ||= !!now2.asking;
   }

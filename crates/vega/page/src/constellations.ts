@@ -13,6 +13,8 @@ const HOLDS_FOR = 3;
 
 export const SKY = { half: HALF, tall: HALF * TILT + 12 };
 
+export const LINE_GAP = 9;
+
 export interface Point {
   x: number;
   y: number;
@@ -178,7 +180,7 @@ export function figuresOf(requests: Request[]): Figure[] {
     const lines = standing.flatMap(({ node, at }): [Point, Point][] => {
       const root = rootOf(node.from);
       const other = root >= 0 ? all[root]! : at === standing[0]!.at ? null : standing[0]!.node;
-      return other ? [[toward(other, node, 9), toward(node, other, 9)]] : [];
+      return other ? [[toward(other, node, LINE_GAP), toward(node, other, LINE_GAP)]] : [];
     });
     const origin = { x: 0, y: 0 };
     const near = standing.reduce((one, other) => (distance(other.node, origin) < distance(one.node, origin) ? other : one)).node;

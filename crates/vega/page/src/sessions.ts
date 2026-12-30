@@ -1,8 +1,9 @@
-import { type Figure, figuresOf, type Point, type Seen, seen, SKY, type Star, tilted } from "./constellations.ts";
+import { type Figure, figuresOf, LINE_GAP, type Point, type Seen, seen, SKY, type Star, tilted } from "./constellations.ts";
 import { type Body, drawCorner, loudInCorner } from "./corner.ts";
 import { byRequest, countInWords, isInFront, markOf, stateOf } from "./crew.ts";
 import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, starOfVega, svg } from "./dom.ts";
-import { aimAtTheStar, isStill } from "./motion.ts";
+import { comeOut, leave, type Leaver, leaverOf } from "./moments.ts";
+import { aimAnew, isStill } from "./motion.ts";
 import type { Worker } from "./types.ts";
 
 type Open = (worker: string) => void;
@@ -31,6 +32,8 @@ const vega = button("vega", openAllFrom, drawing("core", STAR));
 sky.append(disc, vega);
 
 let stars: Star[] = [];
+let leavers: Leaver[] = [];
+let greeted = new Set<string>();
 let placed = "";
 let named: Element | null = null;
 let lastReached: EventTarget | null = null;
@@ -86,11 +89,15 @@ function move(): void {
 }
 
 export function placeSky(): void {
+  fitSky();
+  aimAnew();
+}
+
+function fitSky(): void {
   scale = Math.min(sky.clientWidth / (2 * SKY.half), sky.clientHeight / (2 * SKY.tall));
   sky.classList.toggle("tiny", scale < SMALLEST);
   const isShown = scale >= SMALLEST || !!document.querySelector(".sign")?.getClientRects().length;
   document.body.classList.toggle("in-sky", isShown);
-  aimAtTheStar();
   if (!scale) return;
   disc.style.width = `${(2 * SKY.half * scale).toFixed(1)}px`;
   move();
@@ -187,9 +194,13 @@ export function keepingTheStar(change: () => void): void {
 export function drawSessions(workers: Worker[], open: Open): void {
   const requests = byRequest(workers.filter((worker) => isInFront(worker) || worker.mark === "asleep"));
   const running = new Map(requests.flat().map((worker) => [worker.name, worker]));
-  for (const [key, { button }] of sessions) {
+  const isShown = isSkyInSight() && isInSight(sky);
+  leavers = [];
+  for (const [key, { button, worker }] of sessions) {
     if (running.has(key)) continue;
     const next = button === document.activeElement ? (button.nextElementSibling ?? button.previousElementSibling) : null;
+    const leaver = isShown && !isStill() ? leaverOf(key, worker.request, button) : null;
+    if (leaver) leavers.push(leaver);
     button.remove();
     sessions.delete(key);
     if (next instanceof HTMLElement) next.focus();
@@ -225,6 +236,29 @@ export function drawSessions(workers: Worker[], open: Open): void {
   });
   drawCorner(figures, new Map(bodies), turnNow());
   startTurning();
+}
+
+function linesTo({ x, y }: Star): Element[] {
+  return [...disc.querySelectorAll("line:not(.leash)")].filter((one) => {
+    const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((end) => Number(one.getAttribute(end))) as [number, number, number, number];
+    return Math.min(Math.hypot(x1 - x, y1 - y), Math.hypot(x2 - x, y2 - y)) < LINE_GAP + 1;
+  });
+}
+
+export function showMoments(isWatched: boolean, delay: number, tileOf: (request: string) => Element | undefined): void {
+  if (isWatched && isSkyInSight()) {
+    for (const star of stars) {
+      const session = sessions.get(star.name);
+      if (session && !greeted.has(star.name)) comeOut(session.button, linesTo(star), delay);
+    }
+    for (const leaver of leavers) leave(leaver, tileOf(leaver.request));
+  }
+  leavers = [];
+  greeted = new Set(sessions.keys());
+}
+
+export function bodyOf(name: string): Element {
+  return glyphOf(name) ?? starOfVega();
 }
 
 export function glyphOf(name: string): Element | null {
