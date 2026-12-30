@@ -1744,7 +1744,7 @@ test("a new picture lands on the shelf and lights up once, and the ones that lay
 });
 
 test("a name flies from the input to the workers when a worker starts, and only then", async (t) => {
-  const { page, show, until, settled } = await vega(t, { workers: [atWork("one")] }, moving);
+  const { page, show, until, settled } = await vega(t, { workers: [atWork("one")], asking: "Make exports faster", busy: true }, moving);
   await holdFlights(page);
   assert.equal(await flying(page).count(), 0);
   show({ workers: [atWork("one"), atWork("csv-export"), atWork("docs")] });
@@ -1759,8 +1759,46 @@ test("a name flies from the input to the workers when a worker starts, and only 
   assert.equal(await flying(page).count(), 0);
 });
 
+for (const first of [{ agent: "starting" }, { fleetError: "no store" }, {}]) {
+  test(`work that was there before the window knew of it moves nothing, first ${JSON.stringify(first)}`, async (t) => {
+    const { page, show, until, settled } = await vega(t, first, moving);
+    await motions(page);
+    await holdFlights(page);
+    show({ agent: "ready", fleetError: "", workers: [atWork("old")], finished: [{ ...pictured("Changelog"), at: Date.now() - 600_000 }] });
+    await until("the tile", () => page.locator(".tile").count());
+    await settled();
+    assert.equal(await flying(page).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.moved.filter((name) => ["land", "lit"].includes(name))), []);
+  });
+}
+
+test("a result lands when its change arrives after it", async (t) => {
+  const { page, show, until } = await vega(t, {}, moving);
+  await motions(page);
+  const late = pictured("Changelog");
+  show({ finished: [{ ...late, changes: [] }] });
+  await until("the tick", () => page.locator(".trifle").count());
+  show({ finished: [late] });
+  await until("the landing", () => page.evaluate(() => window.moved.includes("land")));
+});
+
+test("while a plan is open no name flies, and a new result lands after it", async (t) => {
+  const state = { ...planned, workers: [atWork("one")], asking: "Go", busy: true };
+  const { page, show, until, settled } = await vega(t, state, { documents: new Proxy({}, { get: () => plannedBlocks }), ...moving });
+  await motions(page);
+  await holdFlights(page);
+  await page.getByRole("button", { name: "Open the plan" }).click();
+  show({ workers: [atWork("one"), atWork("two")], finished: [pictured("Changelog")] });
+  await settled();
+  assert.equal(await flying(page).count(), 0);
+  assert.equal(await page.evaluate(() => window.moved.includes("land")), false);
+  await page.keyboard.press("Escape");
+  await until("the landing", () => page.evaluate(() => window.moved.includes("land")));
+  assert.equal(await flying(page).count(), 0);
+});
+
 test("with reduced motion no name flies and no picture lands", async (t) => {
-  const { page, show, until } = await vega(t, { workers: [atWork("one")], finished: [] });
+  const { page, show, until } = await vega(t, { workers: [atWork("one")], finished: [], asking: "Go", busy: true });
   await motions(page);
   show({ workers: [atWork("one"), atWork("two")], finished: [pictured("Changelog")] });
   await until("the tile", () => page.locator(".tile").count());
@@ -1772,7 +1810,9 @@ for (const colorScheme of ["dark", "light"]) {
   test(`the input shows where the words go, and a long one stays clear of its star, ${colorScheme}`, async (t) => {
     const { page } = await vega(t, { finished: [pictured("Changelog")] }, { how: { colorScheme } });
     const box = page.locator("#box");
-    const ring = () => box.evaluate((one) => getComputedStyle(one).borderColor);
+    const ring = () => box.evaluate((one) => getComputedStyle(one).boxShadow);
+    assert.equal(await box.evaluate((one) => (one.focus(), getComputedStyle(one).outlineStyle)), "solid", "forced colours keep an outline");
+    await box.blur();
     const quiet = await ring();
     const { width: star } = await page.evaluate(() => ({ width: parseFloat(getComputedStyle(document.getElementById("line"), "::before").width) }));
     assert.ok(star >= 12, `the star is ${star} wide`);

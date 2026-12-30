@@ -4,7 +4,7 @@ import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
-import { button, h, isField, part, redraw } from "./dom.ts";
+import { button, h, isField, isInSight, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName } from "./motion.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
@@ -14,7 +14,7 @@ import { drawShelf } from "./shelf.ts";
 import { type Deed, isPaletteKey, isSheetOpen, showKeys, showPalette, whenSheetCloses } from "./sheet.ts";
 import { open as openTheDay } from "./sign.ts";
 import { keepFocusFromPictures } from "./things.ts";
-import type { Decision, Finished, Open, Plan, State, Worker } from "./types.ts";
+import type { Decision, Finished, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
 const EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
@@ -185,7 +185,7 @@ function draw(): void {
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
-  sendOffTheNew(workers);
+  sendOffTheNew(state);
   drawDeck(state, shell);
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawEarlier(state, open.what === "earlier", shell);
@@ -202,11 +202,14 @@ function draw(): void {
 }
 
 let atWork: Set<string> | null = null;
+let hasOrdered = false;
 
-function sendOffTheNew(workers: Worker[]): void {
-  const started = atWork && workers.find(({ name }) => !atWork?.has(name));
-  if (started) flyName(started.name, box);
-  atWork = new Set(workers.map(({ name }) => name));
+function sendOffTheNew(now: State): void {
+  if (!isKnown(now)) return;
+  const started = atWork && now.workers.find(({ name }) => !atWork?.has(name));
+  if (started && hasOrdered && isInSight(part("workers"))) flyName(started.name, box);
+  atWork = new Set(now.workers.map(({ name }) => name));
+  hasOrdered ||= !!now.asking;
 }
 
 function isFinished({ finished }: State, request: string): boolean {

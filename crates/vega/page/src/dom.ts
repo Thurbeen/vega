@@ -26,6 +26,10 @@ export function part<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
+export function isInSight(element: HTMLElement): boolean {
+  return !document.hidden && element.getClientRects().length > 0;
+}
+
 export function isField(element: unknown): element is HTMLInputElement | HTMLTextAreaElement {
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
 }

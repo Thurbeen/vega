@@ -19,6 +19,9 @@
     if (!found) throw new Error(`the page has no #${id}`);
     return found;
   }
+  function isInSight(element) {
+    return !document.hidden && element.getClientRects().length > 0;
+  }
   function isField(element) {
     return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
   }
@@ -1721,7 +1724,7 @@ A quick reader answered from the ${kind}: `;
     return state2.agent !== "starting" && !state2.fleetError;
   }
   function drawDeck(state2, shell3) {
-    const isFirst2 = !known;
+    const isFirst = !known;
     heardFrom(state2);
     const open5 = calls(state2, shell3);
     top = wanted.find((key) => open5.some((call2) => call2.key === key)) ?? top;
@@ -1755,7 +1758,7 @@ A quick reader answered from the ${kind}: `;
     }
     const card = place.querySelector(".call");
     if (card && back && top === back && !wasHere) growFromWorkers(card);
-    else if (card && top !== before && !isFirst2) play(card, before ? "rise" : "arrive");
+    else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
     markTall();
     redraw(part("place"), [at, shown.length], () => {
       if (!call) return [];
@@ -2496,7 +2499,7 @@ A quick reader answered from the ${kind}: `;
   var AT_MOST = 4;
   var TIME_TO_SEE2 = 7e3;
   var known2 = /* @__PURE__ */ new Set();
-  var isFirst = true;
+  var landed = /* @__PURE__ */ new Set();
   var ticking = "";
   function nameOf2({ request, at: at2 }) {
     return `${request}
@@ -2522,10 +2525,7 @@ ${at2}`;
   function drawShelf(state2, shell3, showEarlier2) {
     const place = part("shelf");
     const things = state2.finished.filter(wentWell).map((one) => thingOf(one, state2));
-    const isNew = (thing) => !isFirst && !known2.has(nameOf2(thing));
-    const landing = new Set(things.filter(isNew).map(nameOf2));
     noticeNewTrifles(things, shell3.redraw);
-    isFirst = false;
     const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
     const more = made.length - AT_MOST;
     const trifle = things.find((thing) => nameOf2(thing) === ticking);
@@ -2534,13 +2534,14 @@ ${at2}`;
     if (trifle) items2.push([nameOf2(trifle), () => tick(trifle)]);
     keepEach(place, items2);
     place.hidden = !items2.length;
-    made.slice(0, AT_MOST).forEach((thing, at2) => {
-      const landed = place.children[at2];
-      if (!landing.has(nameOf2(thing)) || !(landed instanceof HTMLElement)) return;
-      play(landed, "land");
-      const shown3 = landed.querySelector(".picture");
-      if (shown3) play(shown3, "lit");
-    });
+    if (isInSight(place)) made.slice(0, AT_MOST).forEach((thing, at2) => land(thing, place.children[at2]));
+  }
+  function land(thing, on) {
+    if (thing.at <= performance.timeOrigin || landed.has(nameOf2(thing)) || !(on instanceof HTMLElement)) return;
+    landed.add(nameOf2(thing));
+    play(on, "land");
+    const shown3 = on.querySelector(".picture");
+    if (shown3) play(shown3, "lit");
   }
 
   // src/sheet.ts
@@ -2815,7 +2816,7 @@ ${at2}`;
     document.body.dataset.mode = reviewing ? "review" : "quiet";
     const { workers } = state;
     part("workers").textContent = count(workers.length, "worker");
-    sendOffTheNew(workers);
+    sendOffTheNew(state);
     drawDeck(state, shell2);
     if (open4.what === "thing" && !isFinished(state, open4.request)) open4 = { what: "nothing" };
     drawEarlier(state, open4.what === "earlier", shell2);
@@ -2831,10 +2832,13 @@ ${at2}`;
     tellWhatYouSee(state);
   }
   var atWork = null;
-  function sendOffTheNew(workers) {
-    const started = atWork && workers.find(({ name: name3 }) => !atWork?.has(name3));
-    if (started) flyName(started.name, box);
-    atWork = new Set(workers.map(({ name: name3 }) => name3));
+  var hasOrdered = false;
+  function sendOffTheNew(now2) {
+    if (!isKnown(now2)) return;
+    const started = atWork && now2.workers.find(({ name: name3 }) => !atWork?.has(name3));
+    if (started && hasOrdered && isInSight(part("workers"))) flyName(started.name, box);
+    atWork = new Set(now2.workers.map(({ name: name3 }) => name3));
+    hasOrdered ||= !!now2.asking;
   }
   function isFinished({ finished }, request) {
     return finished.some((one) => one.request === request);
