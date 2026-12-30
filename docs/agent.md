@@ -129,7 +129,10 @@ What VEGA's agent reads and does stays out of the window:
 
 - A request is finished when each worker with its label has a result for the last
   thing it was asked. Then it is `done`, `nothing to do`, `stuck` or `failed`.
-- A worker that failed no longer counts once another one for the same request started after it.
+- A worker that ended as stuck or failed no longer counts once another one for the same
+  request started after it: it was replaced. A step of a Workflow does not replace
+  another step of the same run. Fleet does not record what a later worker is for, so any
+  other later worker of the request counts as a replacement.
 - The shelf shows one picture for one request: its release (the version in a
   `/releases/tag/` address), else its page, else its change (the number: Fleet does
   not record its size). A page is the page itself, small, and it
@@ -146,7 +149,7 @@ What VEGA's agent reads and does stays out of the window:
 - `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to
-  merge, or a worker that ended as stuck or failed. The permissions and questions of
+  merge, or a worker that ended as stuck or failed and was not replaced. The permissions and questions of
   VEGA's own agent are cards too. VEGA reads all of it from Fleet and from its agent,
   and keeps no list of its own. A finished result asks nothing, so it is no card.
 - The card names the request a worker serves, from its label
@@ -218,6 +221,7 @@ W, or the dot ──▶ the workers, under the request they serve ──▶ one 
 | hollow diamond | `waits for …` | its agent rests, and it waits for checks on its change, for its own workers, for the plan of its request, for the worker that started it, for input or for its start |
 | red diamond | `stuck` | its result is `stuck` or `failed`, or Fleet reports a problem with its session. The deck has the card, except for a worker that another worker started |
 | tick | `done` | it has a result for the last thing it was asked |
+| ring | `replaced` | its result is `stuck` or `failed`, and a later worker replaced it, as for a finished request. It has no card. A worker that another worker started stays `stuck` |
 | ring | `asleep` | its session is paused |
 
 - The dot is red while a worker that VEGA started is stuck, until you start it again or

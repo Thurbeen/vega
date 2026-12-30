@@ -214,7 +214,7 @@ function sendOffTheNew(now: State): void {
   const isSeen = !atWork || (open.what === "nothing" && isInSight(dot));
   if (atWork && isSeen && isStuck && !wasStuck) play(dot, "alarm");
   if (isSeen || !isStuck) wasStuck = isStuck;
-  const unfinished = now.workers.filter(({ mark, lead }) => mark !== "done" && !lead);
+  const unfinished = now.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
   const started = atWork && unfinished.find(({ name, mark }) => mark !== "stuck" && !atWork?.has(name));
   if (started && hasOrdered && isInSight(part("workers")) && part("workers").className !== "absent") flyName(started.name, box);
   atWork = new Set(unfinished.map(({ name }) => name));

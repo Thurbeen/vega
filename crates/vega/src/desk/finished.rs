@@ -13,14 +13,14 @@ const LONGEST_LINE: usize = 300;
 const LIMITS_IN_A_LABEL: usize = 7;
 const NOT_CHECKED: [&str; 2] = ["Not checked:", "Not verified:"];
 
-fn was_replaced(task: &Task, tasks: &[&Task]) -> bool {
+pub(super) fn was_replaced(task: &Task, tasks: &[&Task]) -> bool {
     let ended = task.status.concluded_at();
     let went_wrong = matches!(task.outcome(), Some("stuck" | "failed"));
     went_wrong
         && ended > 0
-        && tasks
-            .iter()
-            .any(|other| other.metadata.creation_timestamp > ended)
+        && tasks.iter().any(|other| {
+            other.metadata.creation_timestamp > ended && !task.is_of_the_same_run(other)
+        })
 }
 
 fn ended_as(tasks: &[&Task]) -> &'static str {

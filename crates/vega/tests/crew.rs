@@ -139,6 +139,35 @@ fn a_worker_that_is_stuck_stays_in_sight_and_is_started_again() {
 }
 
 #[test]
+fn a_failed_worker_that_a_later_one_replaced_needs_no_attention() {
+    let scene = scene();
+    hire(&scene, "docs", "vega", "Install guide", BRIEF);
+    let vega = Vega::start(&scene);
+    scene
+        .client
+        .result("docs", "failed", "The build broke.")
+        .expect("a result");
+    vega.worker("docs", "the failed worker", |one| one["mark"] == "stuck");
+    scene.client.reconcile().expect("Fleet records its end");
+
+    hire(&scene, "docs-2", "vega", "Install guide", BRIEF);
+    vega.worker("docs", "the replaced worker", |one| {
+        one["mark"] == "replaced"
+    });
+    let state = page(&vega.url(), "GET", "state", "").expect("an answer");
+    let state: Value = serde_json::from_str(&state.body).expect("JSON");
+    assert_eq!(state["ended"], json!([]), "its call left the deck");
+    scene
+        .client
+        .result("docs-2", "failed", "The build broke again.")
+        .expect("a result");
+    vega.worker("docs-2", "the later one that failed too", |one| {
+        one["mark"] == "stuck"
+    });
+    vega.worker("docs", "still replaced", |one| one["mark"] == "replaced");
+}
+
+#[test]
 fn a_worker_is_told_something_paused_and_woken_through_fleet() {
     let scene = scene();
     hire(&scene, "export", "vega", "Faster exports", BRIEF);
@@ -306,6 +335,34 @@ fn vega_is_told_once_about_a_broken_session() {
     assert!(twice.contains("VEGA was told"), "{twice}");
     let seen = sees(&mut desk, &[breaks_at(2)], &[]);
     assert_eq!(seen["workers"][0]["handed"], false, "a new break");
+}
+
+#[test]
+fn a_step_of_a_workflow_does_not_replace_another_step_of_the_same_run() {
+    let ended = |name: &str, outcome: &str, created: u64, run: &str| {
+        let status = json!({"brief": {"generation": 1},
+            "result": {"generation": 1, "outcome": outcome, "summary": "It ended."},
+            "conditions": [{"type": "Concluded", "status": "True", "lastTransitionTime": created + 5}]});
+        let mut task = task(name, "vega", &status);
+        task["metadata"]["creationTimestamp"] = json!(created);
+        task["metadata"]["labels"]["vega.fleet.dev/request"] = json!("Release");
+        task["metadata"]["labels"]["workflow.fleet.dev/uid"] = json!(run);
+        task
+    };
+    let build = ended("build", "failed", 10, "run-1");
+    for (run, mark, calls, result) in [
+        ("run-1", "stuck", 1, "failed"),
+        ("run-2", "replaced", 0, "done"),
+    ] {
+        let scene = support::bare_scene();
+        let later = ended("clean", "shipped", 20, run);
+        let seen = sees(&mut a_desk(&scene), &[build.clone(), later], &[]);
+        let workers = seen["workers"].as_array().expect("workers");
+        let failed = workers.iter().find(|one| one["name"] == "build");
+        assert_eq!(failed.expect("the step")["mark"], mark, "{run}");
+        assert_eq!(seen["ended"].as_array().expect("calls").len(), calls);
+        assert_eq!(seen["finished"][0]["ended"], result, "{run}");
+    }
 }
 
 fn task(name: &str, parent: &str, status: &Value) -> Value {

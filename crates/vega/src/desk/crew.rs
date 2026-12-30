@@ -3,6 +3,7 @@ use std::cmp::Reverse;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::finished::was_replaced;
 use super::plans::{ended_badly, ended_key};
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::fleet::{Client, Decl, Task};
@@ -25,6 +26,7 @@ enum Mark {
     Work,
     Waits,
     Done,
+    Replaced,
     Asleep,
 }
 
@@ -234,8 +236,18 @@ impl Desk {
         has_a_plan.then_some(Wait::APlan)
     }
 
+    pub(super) fn is_replaced(&self, task: &Task) -> bool {
+        let workers = self.board.workers.iter();
+        let same: Vec<&Task> = workers
+            .filter(|one| one.request() == task.request())
+            .collect();
+        self.lead_of(task).is_none() && was_replaced(task, &same)
+    }
+
     fn mark_of(&self, task: &Task, wait: Option<&Wait>) -> Mark {
-        if ended_badly(task) {
+        if self.is_replaced(task) {
+            Mark::Replaced
+        } else if ended_badly(task) {
             Mark::Stuck
         } else if task.outcome().is_some() {
             Mark::Done

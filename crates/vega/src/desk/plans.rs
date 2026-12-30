@@ -215,7 +215,7 @@ impl Desk {
                 (_, None) => ("broken", clean(&task.status.broken()?.message)),
                 _ => return None,
             };
-            (!self.is_aside(task)).then(|| {
+            (!self.is_aside(task) && !self.is_replaced(task)).then(|| {
                 json!({"key": ended_key(task), "task": task.name(), "repository": task.repository(),
                     "request": task.request(), "change": task.change(),
                     "outcome": outcome, "summary": summary,
