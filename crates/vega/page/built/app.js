@@ -2323,7 +2323,11 @@ A quick reader answered from the ${kind}: `;
     const focused = document.activeElement === document.body ? lastReached : document.activeElement;
     const isOnStar = focused === vega || focused === part("workers");
     change();
-    if (isOnStar && document.activeElement !== starOfVega()) focusOn2(starOfVega());
+    if (!isOnStar) return;
+    const star2 = starOfVega();
+    const isCardShown = !!document.querySelector("#calls .call");
+    if (isCardShown || !(star2 instanceof HTMLElement)) lastReached = null;
+    else if (document.activeElement !== star2) focusOn2(star2);
   }
   function drawSessions(workers, open5) {
     const requests = byRequest(workers.filter((worker) => isInFront(worker) || worker.mark === "asleep"));

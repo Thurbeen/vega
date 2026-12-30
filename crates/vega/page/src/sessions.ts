@@ -177,7 +177,11 @@ export function keepingTheStar(change: () => void): void {
   const focused = document.activeElement === document.body ? lastReached : document.activeElement;
   const isOnStar = focused === vega || focused === part("workers");
   change();
-  if (isOnStar && document.activeElement !== starOfVega()) focusOn(starOfVega());
+  if (!isOnStar) return;
+  const star = starOfVega();
+  const isCardShown = !!document.querySelector("#calls .call");
+  if (isCardShown || !(star instanceof HTMLElement)) lastReached = null;
+  else if (document.activeElement !== star) focusOn(star);
 }
 
 export function drawSessions(workers: Worker[], open: Open): void {

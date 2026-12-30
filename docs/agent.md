@@ -235,9 +235,9 @@ or the corner           a mark, a state in words, one plain line      its reques
 | ring | `asleep` | its session is paused |
 
 - When a worker that VEGA started gets stuck, its red diamond beats three times, or once
-  you see it again if something covered it. Each stuck worker does so once. It does not beat when the window opens on
-  it. A worker you set aside leaves the sky. The star of VEGA has the numbers in its
-  tooltip.
+  you see it again if something covered it. A worker that gets stuck again beats again.
+  Nothing beats when the window opens on it. A worker you set aside leaves the sky. The
+  star of VEGA has the numbers in its tooltip.
 - The corner is one button for all workers. What waits for you or is stuck is larger
   there and opens by itself, unless two of them stand too close together: then they open
   the list. The corner stands still. By key, `W` reaches every worker.

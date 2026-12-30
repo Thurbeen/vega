@@ -5342,7 +5342,8 @@ test("the keyboard stays on the star of VEGA when it moves, and comes back to it
   await page.keyboard.press("Escape");
   await onStar("#heavens .vega");
   show({ plans: three });
-  await onStar("#workers");
+  await card(page).waitFor();
+  await page.locator("#workers").focus();
   await page.keyboard.press("Enter");
   await crew(page).waitFor();
   await page.keyboard.press("Escape");
@@ -5353,6 +5354,32 @@ test("the keyboard stays on the star of VEGA when it moves, and comes back to it
   await onStar("#workers");
   await page.setViewportSize({ width: 1180, height: 760 });
   await onStar("#heavens .vega");
+});
+
+for (const between of [[], [{ workers: [] }]]) {
+  test(`Enter belongs to a card that arrives while the keyboard is on the star of VEGA, with ${between.length} news before it`, async (t) => {
+    const { page, show, settled } = await vega(t, { workers: running }, { documents: new Proxy({}, { get: () => plannedBlocks }) });
+    await dot(page).focus();
+    for (const news of between) {
+      show(news);
+      await settled();
+    }
+    show(planned);
+    await page.getByRole("button", { name: "Open the plan" }).waitFor();
+    await canAnswer(page);
+    await page.keyboard.press("Enter");
+    await page.locator("#review .dec").first().waitFor();
+    assert.equal(await crew(page).isVisible(), false);
+  });
+}
+
+test("a click elsewhere takes the keyboard off the star of VEGA for good", async (t) => {
+  const { page, until } = await vega(t, { workers: running });
+  await dot(page).focus();
+  await page.mouse.click(20, 400);
+  await page.setViewportSize({ width: 1180, height: 340 });
+  await until("the corner", async () => (await starsInSight(page)).join() === "#workers");
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), "BODY");
 });
 
 test("each worker that gets stuck beats on its own, also beside one that was stuck before", async (t) => {
