@@ -89,12 +89,23 @@ fn facts<'de, D: Deserializer<'de>>(given: D) -> std::result::Result<Vec<Decl>, 
     Ok(given.into_iter().map(Decl::read).collect())
 }
 
+fn drop_nulls(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|_, field| !field.is_null());
+            fields.values_mut().for_each(drop_nulls);
+        }
+        Value::Array(all) => all.iter_mut().for_each(drop_nulls),
+        _ => {}
+    }
+}
+
 impl Decl {
-    fn read(fact: Value) -> Self {
+    fn read(mut fact: Value) -> Self {
+        drop_nulls(&mut fact);
         let Value::Object(mut fields) = fact else {
             return Self::default();
         };
-        fields.retain(|_, value| !value.is_null());
         let given = fields.len();
         let word = |field: &str| match fields.get(field) {
             Some(Value::String(word)) => word.clone(),

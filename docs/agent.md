@@ -368,8 +368,8 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   Claude Code's plan mode has no such limit.
 - Fleet takes facts whose fields are not what VEGA expects, such as a `source`
   that is a text. VEGA leaves out that field alone and names the fact in
-  one line. A plan declared so is the current revision, with its question, but it
-  cannot be approved.
+  one line. A plan or a question declared so stays on its card, which says so and
+  offers no `Approve`.
 
 ### Claude Code's plan mode
 

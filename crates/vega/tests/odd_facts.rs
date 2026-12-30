@@ -319,3 +319,45 @@ fn what_was_picked_stays_when_the_file_of_the_plan_turns_up() {
     let picks = &plan_of(&state, "gate").expect("the plan")["picks"];
     assert_eq!(picks, &json!({"queue": "B"}));
 }
+
+#[test]
+fn a_question_vega_cannot_read_whole_says_so_and_offers_no_approve() {
+    let scene = scene_with(&["exporter"]);
+    write_settled(&plan_folder(&scene, "exporter").join("plan.md"), PLAN);
+    shows_a_plan(
+        &scene,
+        1,
+        json!({"path": "plan.md", "media": null}),
+        json!(["gate", "count", "sound"]),
+    );
+    let options = json!([{"key": "A", "label": "Yes"}, {"key": "B", "label": "No"}]);
+    let decision =
+        |id: Value| json!([{"id": id, "question": "Drop the old table?", "options": options}]);
+    declares(
+        &scene,
+        "exporter",
+        json!({"kind": "Question", "id": "gate", "text": "The plan is ready.", "items": decision(json!(1))}),
+    );
+    declares(
+        &scene,
+        "exporter",
+        json!({"kind": "Question", "id": "count", "text": 5, "items": decision(json!("table"))}),
+    );
+    let vega = serves(&scene);
+    let state = vega.until("both questions", |state| {
+        plan_of(state, "gate").is_some() && plan_of(state, "count").is_some()
+    });
+    let said =
+        "VEGA could not read all of this question: its worker may ask more than you see here.";
+    for question in ["gate", "count"] {
+        let plan = plan_of(&state, question).expect("the question");
+        assert_eq!(
+            (&plan["approves"], &plan["intro"], &plan["artifact"]),
+            (&json!(false), &json!(said), &json!("")),
+            "{question}"
+        );
+    }
+    let count = plan_of(&state, "count").expect("the question");
+    assert_eq!(count["items"][0]["question"], "Drop the old table?");
+    assert_eq!(state["artifacts"][0]["missing"], Value::Null, "{state}");
+}

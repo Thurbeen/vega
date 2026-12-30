@@ -15,6 +15,8 @@ use crate::pages::{self, Copy, Server, Store};
 use crate::plan::{self, APPROVE, Choice, QItem, Source, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
+const PARTLY_READ: &str =
+    "VEGA could not read all of this question: its worker may ask more than you see here.";
 const AGAIN: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -161,7 +163,8 @@ impl Reader {
         if task.altered || question.altered || !sendable(&question.id) {
             return None;
         }
-        if question.unread.is_some() && question.text.trim().is_empty() {
+        if question.unread.is_some() && question.text.trim().is_empty() && question.items.is_empty()
+        {
             return None;
         }
         let key = key(task, &question.id);
@@ -206,6 +209,13 @@ impl Reader {
                 };
                 state.blocks = plan.blocks;
                 own = plan.decisions;
+            }
+        }
+        if question.unread.is_some() {
+            is_a_plan_read = false;
+            state.artifact.clear();
+            if state.not_shown.is_empty() {
+                state.not_shown = PARTLY_READ.to_owned();
             }
         }
         let asked = clean_typed(&question.text);

@@ -134,7 +134,7 @@ impl Store {
         let real = fleet::in_workspace(&roots, &source.path).map_err(|why| {
             if task.runs_elsewhere() {
                 Error::Elsewhere
-            } else if !roots.iter().any(|root| root.is_dir()) {
+            } else if !task.has_workspace() && !roots.iter().any(|root| root.is_dir()) {
                 Error::NoWorkspace
             } else {
                 Error::Source(why)
