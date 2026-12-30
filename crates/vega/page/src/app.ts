@@ -1,5 +1,5 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, answerInWords, answers, count, type Desk, markMoved, ownWordsBox, withUnsentWords } from "./cards.ts";
+import { answer, answerInWords, answers, count, type Desk, markMoved, nextOpen, ownWordsBox, withUnsentWords } from "./cards.ts";
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
@@ -68,6 +68,7 @@ const shell: Shell & Desk = {
     told = why;
     if (!isPressing()) minding(showTold);
   },
+  stay: (item) => stayAt(item.id),
   next: moveOn,
   redraw: render,
   pop(...children) {
@@ -82,11 +83,9 @@ function planOpen(): Plan | undefined {
   return what === "plan" ? state?.plans.find((plan) => open.what === "plan" && plan.key === open.key) : undefined;
 }
 
-function moveOn(shown: Plan, item: Decision): void {
-  const plan = state?.plans.find((one) => one.key === shown.key) ?? shown;
-  const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-  if (!left) stayAt(item.id);
-  else if (!isPressing()) goTo(plan, left.id);
+function moveOn(plan: Plan, item: Decision): void {
+  const left = nextOpen(plan, item);
+  if (left) goTo(plan, left.id);
   render();
 }
 
@@ -144,9 +143,7 @@ function mayBeTyping(): boolean {
 }
 
 function showTold(): void {
-  const notice = part("notice");
-  notice.textContent = told;
-  notice.hidden = !told;
+  part("notice").textContent = told;
 }
 
 function placesOfAnswers(): string[] {

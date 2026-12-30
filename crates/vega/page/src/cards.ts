@@ -12,6 +12,7 @@ export const WHAT_TO_CHANGE = "What should change? Then Enter";
 
 export interface Desk {
   tell(why: string): void;
+  stay(item: Decision): void;
   next(plan: Plan, item: Decision): void;
   redraw(): void;
 }
@@ -140,10 +141,21 @@ function option(key: string, on: boolean, recommended: boolean, label: string, t
 
 async function settle(plan: Plan, item: Decision, how: { key: string } | { text: string }, desk: Desk): Promise<boolean> {
   const about = { plan: plan.key, version: plan.version, item: item.id };
+  desk.stay(item);
   const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
   desk.tell(why);
-  if (!why) desk.next(plan, item);
   return !why;
+}
+
+export function nextOpen(plan: Plan, item: Decision): Decision | undefined {
+  return plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
+}
+
+function stateLine(plan: Plan, item: Decision, said: string, desk: Desk): HTMLElement {
+  const given = plan.sending ? `Sending: ${said}` : `Your answer: ${said}`;
+  const press = button("link next-open", () => desk.next(plan, item), "Next decision");
+  press.disabled = !said || !nextOpen(plan, item);
+  return h("div", { class: "state" }, h("span", { class: "given" }, said && given), plan.items.length > 1 && press);
 }
 
 export function decisionCard(plan: Plan, item: Decision, place: string, desk: Desk, ask?: () => void): HTMLElement {
@@ -162,7 +174,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
     plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
     ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
-    said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
+    stateLine(plan, item, said, desk),
     ask && button("link ask-decision", ask, "Ask about this decision"),
   );
   if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));

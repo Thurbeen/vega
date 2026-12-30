@@ -945,10 +945,19 @@ A quick reader answered from the ${kind}: `;
   }
   async function settle(plan, item, how, desk) {
     const about = { plan: plan.key, version: plan.version, item: item.id };
+    desk.stay(item);
     const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
     desk.tell(why);
-    if (!why) desk.next(plan, item);
     return !why;
+  }
+  function nextOpen(plan, item) {
+    return plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
+  }
+  function stateLine(plan, item, said2, desk) {
+    const given4 = plan.sending ? `Sending: ${said2}` : `Your answer: ${said2}`;
+    const press2 = button("link next-open", () => desk.next(plan, item), "Next decision");
+    press2.disabled = !said2 || !nextOpen(plan, item);
+    return h("div", { class: "state" }, h("span", { class: "given" }, said2 && given4), plan.items.length > 1 && press2);
   }
   function decisionCard(plan, item, place, desk, ask3) {
     const picked = pickOf(plan, item);
@@ -971,7 +980,7 @@ A quick reader answered from the ${kind}: `;
       item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
       plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
       ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
-      said2 && h("div", { class: "state" }, plan.sending ? `Sending: ${said2}` : `Your answer: ${said2}. You can change it until you send.`),
+      stateLine(plan, item, said2, desk),
       ask3 && button("link ask-decision", ask3, "Ask about this decision")
     );
     if (plan.changing) card.append(h("div", { class: "reason" }, `${plan.task} is changing this question. The new text comes in a moment.`));
@@ -2436,9 +2445,12 @@ A quick reader answered from the ${kind}: `;
     const place = part("document");
     const slot = place.querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) {
-      const top2 = Math.max(0, Math.min(slot.offsetTop - ABOVE, place.scrollHeight - place.clientHeight));
-      if (Math.abs(top2 - place.scrollTop) > 1) markMoved();
-      place.scrollTop = top2;
+      const isInView = slot.offsetTop >= place.scrollTop && slot.offsetTop + slot.offsetHeight <= place.scrollTop + place.clientHeight;
+      const above = Math.max(EDGE, Math.min(ABOVE, place.clientHeight - slot.offsetHeight - EDGE));
+      if (!isInView) {
+        markMoved();
+        place.scrollTop = slot.offsetTop - above;
+      }
     }
     const frame = part("page").querySelector("iframe");
     if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
@@ -2742,7 +2754,7 @@ A quick reader answered from the ${kind}: `;
       shownIn = where;
       for (const one of plan?.items ?? []) {
         const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
-        if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf2(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), !!asked3], () => [decisionCard(plan, one, placeOf2(plan, one), shell3, asksAbout(one, !!asked3))]);
+        if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf2(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), nextOpen(plan, one)?.id, !!asked3], () => [decisionCard(plan, one, placeOf2(plan, one), shell3, asksAbout(one, !!asked3))]);
       }
     };
     keepTyping(place, () => {
@@ -3118,6 +3130,7 @@ ${at2}`;
       told2 = why;
       if (!isPressing()) minding(showTold);
     },
+    stay: (item) => stayAt(item.id),
     next: moveOn,
     redraw: render,
     pop(...children) {
@@ -3130,11 +3143,9 @@ ${at2}`;
     const { what } = open4;
     return what === "plan" ? state?.plans.find((plan) => open4.what === "plan" && plan.key === open4.key) : void 0;
   }
-  function moveOn(shown3, item) {
-    const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
-    const left2 = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-    if (!left2) stayAt(item.id);
-    else if (!isPressing()) goTo2(plan, left2.id);
+  function moveOn(plan, item) {
+    const left2 = nextOpen(plan, item);
+    if (left2) goTo2(plan, left2.id);
     render();
   }
   function closePop() {
@@ -3183,9 +3194,7 @@ ${at2}`;
     return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
   }
   function showTold() {
-    const notice = part("notice");
-    notice.textContent = told2;
-    notice.hidden = !told2;
+    part("notice").textContent = told2;
   }
   function placesOfAnswers() {
     return ["#calls .choice", "#review .opt"].map((answers2) => {

@@ -1,7 +1,7 @@
 import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, isInSight, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -55,9 +55,12 @@ export function goTo(plan: Plan, id: string): void {
   const place = part("document");
   const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
   if (slot) {
-    const top = Math.max(0, Math.min(slot.offsetTop - ABOVE, place.scrollHeight - place.clientHeight));
-    if (Math.abs(top - place.scrollTop) > 1) markMoved();
-    place.scrollTop = top;
+    const isInView = slot.offsetTop >= place.scrollTop && slot.offsetTop + slot.offsetHeight <= place.scrollTop + place.clientHeight;
+    const above = Math.max(EDGE, Math.min(ABOVE, place.clientHeight - slot.offsetHeight - EDGE));
+    if (!isInView) {
+      markMoved();
+      place.scrollTop = slot.offsetTop - above;
+    }
   }
   const frame = part("page").querySelector("iframe");
   if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
@@ -390,7 +393,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
     shownIn = where;
     for (const one of plan?.items ?? []) {
       const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(one.id)}"]`);
-      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), !!asked], () => [decisionCard(plan, one, placeOf(plan, one), shell, asksAbout(one, !!asked))]);
+      if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), nextOpen(plan, one)?.id, !!asked], () => [decisionCard(plan, one, placeOf(plan, one), shell, asksAbout(one, !!asked))]);
     }
   };
   keepTyping(place, () => {
