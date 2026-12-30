@@ -424,6 +424,7 @@ impl Watch {
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 pub const OPENED_LABEL: &str = "vega.fleet.dev/opened";
 const REQUEST_LABEL: &str = "vega.fleet.dev/request";
+const WORKFLOW_LABEL: &str = "workflow.fleet.dev/uid";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const WAKE_WAIT: Duration = Duration::from_secs(60);
 const RESTART_WAIT: Duration = Duration::from_secs(90);
@@ -540,6 +541,11 @@ impl Task {
         let path = first.unwrap_or_default().trim_end_matches('/');
         let name = path.rsplit(['/', ':']).next().unwrap_or_default();
         clean(name.strip_suffix(".git").unwrap_or(name))
+    }
+
+    pub fn is_of_the_same_run(&self, other: &Self) -> bool {
+        let run = self.metadata.labels.get(WORKFLOW_LABEL);
+        run.is_some() && run == other.metadata.labels.get(WORKFLOW_LABEL)
     }
 
     pub fn request(&self) -> String {

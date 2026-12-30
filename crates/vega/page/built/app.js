@@ -1290,9 +1290,9 @@ A quick reader answered from the ${kind}: `;
   var DIAMOND = "M8 2L14 8L8 14L2 8Z";
   var TICK2 = "M3 8.5L6.5 12L13 4.5";
   var RING = "M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5Z";
-  var SHAPES = { you: DIAMOND, stuck: DIAMOND, work: STAR, waits: DIAMOND, done: TICK2, asleep: RING };
-  var WORDS = { you: "waits for you", stuck: "stuck", work: "at work", waits: "waits", done: "done", asleep: "asleep" };
-  var MOST_PRESSING_FIRST = ["you", "stuck", "work", "waits", "done", "asleep"];
+  var SHAPES = { you: DIAMOND, stuck: DIAMOND, work: STAR, waits: DIAMOND, done: TICK2, replaced: RING, asleep: RING };
+  var WORDS = { you: "waits for you", stuck: "stuck", work: "at work", waits: "waits", done: "done", replaced: "replaced", asleep: "asleep" };
+  var MOST_PRESSING_FIRST = ["you", "stuck", "work", "waits", "done", "replaced", "asleep"];
   var ON_THE_DOT = [
     ["work", "at work", "at work"],
     ["stuck", "stuck", "stuck"],
@@ -1390,7 +1390,7 @@ A quick reader answered from the ${kind}: `;
     again.focus({ preventScroll: true });
   }
   function deedsFor({ mark, paused, hasSession, handed }) {
-    const rests = paused ? ["wake"] : hasSession && !["done", "stuck"].includes(mark) ? ["pause"] : [];
+    const rests = paused ? ["wake"] : hasSession && !["done", "stuck", "replaced"].includes(mark) ? ["pause"] : [];
     return [...mark !== "stuck" ? rests : handed ? [] : ["again"], ...hasSession ? ["session"] : []];
   }
   async function ask2(shell3, worker, action, doing, done, taken = () => {
@@ -1433,7 +1433,7 @@ A quick reader answered from the ${kind}: `;
   function linksOf(worker, { plans, artifacts, finished }, shell3) {
     const plan = plans.find(({ task, artifact }) => task === worker.name && artifact);
     const pages = artifacts.filter(({ task, id }) => task === worker.name && id !== plan?.artifact);
-    const result = worker.mark === "done" && finished.find(({ tasks }) => tasks.includes(worker.name));
+    const result = finished.find(({ tasks }) => tasks.includes(worker.name));
     return [
       plan && button("link", () => shell3.show({ what: "plan", key: plan.key }), "The plan"),
       ...pages.map((page) => pageButton("link", page, page.title, shell3)),
@@ -3247,7 +3247,7 @@ ${at2}`;
     const isSeen2 = !atWork || open4.what === "nothing" && isInSight(dot);
     if (atWork && isSeen2 && isStuck2 && !wasStuck) play(dot, "alarm");
     if (isSeen2 || !isStuck2) wasStuck = isStuck2;
-    const unfinished = now2.workers.filter(({ mark, lead }) => mark !== "done" && !lead);
+    const unfinished = now2.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
     const started = atWork && unfinished.find(({ name: name3, mark }) => mark !== "stuck" && !atWork?.has(name3));
     if (started && hasOrdered && isInSight(part("workers")) && part("workers").className !== "absent") flyName(started.name, box);
     atWork = new Set(unfinished.map(({ name: name3 }) => name3));

@@ -8,9 +8,9 @@ const STAR = "M8 1L9.5 6.5L15 8L9.5 9.5L8 15L6.5 9.5L1 8L6.5 6.5Z";
 const DIAMOND = "M8 2L14 8L8 14L2 8Z";
 const TICK = "M3 8.5L6.5 12L13 4.5";
 const RING = "M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5Z";
-const SHAPES: Record<Mark, string> = { you: DIAMOND, stuck: DIAMOND, work: STAR, waits: DIAMOND, done: TICK, asleep: RING };
-const WORDS: Record<Mark, string> = { you: "waits for you", stuck: "stuck", work: "at work", waits: "waits", done: "done", asleep: "asleep" };
-const MOST_PRESSING_FIRST: Mark[] = ["you", "stuck", "work", "waits", "done", "asleep"];
+const SHAPES: Record<Mark, string> = { you: DIAMOND, stuck: DIAMOND, work: STAR, waits: DIAMOND, done: TICK, replaced: RING, asleep: RING };
+const WORDS: Record<Mark, string> = { you: "waits for you", stuck: "stuck", work: "at work", waits: "waits", done: "done", replaced: "replaced", asleep: "asleep" };
+const MOST_PRESSING_FIRST: Mark[] = ["you", "stuck", "work", "waits", "done", "replaced", "asleep"];
 const ON_THE_DOT: [Mark, string, string][] = [
   ["work", "at work", "at work"],
   ["stuck", "stuck", "stuck"],
@@ -135,7 +135,7 @@ function focusOn(key: string): void {
 }
 
 function deedsFor({ mark, paused, hasSession, handed }: Worker): Deed[] {
-  const rests: Deed[] = paused ? ["wake"] : hasSession && !["done", "stuck"].includes(mark) ? ["pause"] : [];
+  const rests: Deed[] = paused ? ["wake"] : hasSession && !["done", "stuck", "replaced"].includes(mark) ? ["pause"] : [];
   return [...(mark !== "stuck" ? rests : handed ? [] : (["again"] as const)), ...(hasSession ? (["session"] as const) : [])];
 }
 
@@ -180,7 +180,7 @@ function field({ name }: Worker, shell: Table): HTMLInputElement {
 function linksOf(worker: Worker, { plans, artifacts, finished }: State, shell: Shell): Child[] {
   const plan = plans.find(({ task, artifact }) => task === worker.name && artifact);
   const pages = artifacts.filter(({ task, id }) => task === worker.name && id !== plan?.artifact);
-  const result = worker.mark === "done" && finished.find(({ tasks }) => tasks.includes(worker.name));
+  const result = finished.find(({ tasks }) => tasks.includes(worker.name));
   return [
     plan && button("link", () => shell.show({ what: "plan", key: plan.key }), "The plan"),
     ...pages.map((page) => pageButton("link", page, page.title, shell)),

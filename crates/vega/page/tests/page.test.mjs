@@ -4239,6 +4239,28 @@ test("the dot is a star while all goes well and a diamond when one is stuck, wit
   await until("no glow", async () => (await look())[1] === "none");
 });
 
+test("a failed worker leads to the result of its request, and one that was replaced asks for nothing", async (t) => {
+  const failed = member("docs", "stuck", { request: "Install guide", title: "Install guide" });
+  const { page, show, settled } = await vega(t, { workers: [failed], finished: [ended("Install guide", { ended: "failed", tasks: ["docs"] })] });
+  assert.equal(await page.locator("#workers").getAttribute("class"), "stuck");
+  await page.keyboard.press("w");
+  await rows(page).first().click();
+  await crew(page).getByText("The result").click();
+  await page.getByText("Install guide printed hello, exit code 0.").first().waitFor();
+  await page.keyboard.press("Escape");
+  const replaced = { ...failed, mark: "replaced" };
+  const later = member("docs-2", "done", { request: "Install guide", title: "Install guide" });
+  show({ workers: [later, replaced], finished: [ended("Install guide", { tasks: ["docs", "docs-2"] })] });
+  await settled();
+  assert.equal(await page.locator("#workers").getAttribute("class"), "absent");
+  await page.keyboard.press("w");
+  await page.getByText("1 request finished or asleep").click();
+  assert.match(await rows(page).last().innerText(), /^replaced/);
+  await rows(page).last().click();
+  assert.equal(await crew(page).getByText("The result").count(), 1);
+  assert.equal(await crew(page).getByText("Start it again").count(), 0);
+});
+
 test("no name flies when the dot is absent", async (t) => {
   const { page, show } = await vega(t, { asking: "Go", busy: true }, moving);
   show({ workers: [member("one", "you")] });

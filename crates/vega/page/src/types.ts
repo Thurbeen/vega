@@ -172,7 +172,7 @@ export interface AgentQuestion {
   asks: Ask[];
 }
 
-export type Mark = "you" | "stuck" | "work" | "waits" | "done" | "asleep";
+export type Mark = "you" | "stuck" | "work" | "waits" | "done" | "replaced" | "asleep";
 
 export interface Worker {
   name: string;
