@@ -96,6 +96,26 @@ class OneLine(unittest.TestCase):
                                        '.local/share/vega/vega.toml',
                                        '.local/share/vega/workspace/AGENTS.md', 'vega-ran'])
 
+    def test_the_window_on_windows_installs_with_the_same_script(self):
+        script = (ROOT / 'get.sh').read_text()
+        opened = subprocess.run(['sh', '-c', script, 'sh', '--task', 'vega'], text=True, capture_output=True,
+                                timeout=60, cwd=self.home, stdin=subprocess.DEVNULL,
+                                env={'HOME': str(self.home), 'PATH': os.environ['PATH'],
+                                     'VEGA_FOR_WINDOW': '1', 'VEGA_RELEASES': f'{self.url}/releases'})
+        self.assertEqual(opened.returncode, 0, opened.stderr)
+        self.assertEqual(self.ran(), ['start --for-window --task vega'])
+
+    def test_a_window_closed_during_the_download_leaves_nothing_half_done(self):
+        ear, mouth = os.pipe()
+        os.close(ear)
+        with os.fdopen(mouth, 'wb') as nobody_listens:
+            subprocess.run(['sh', '-c', (ROOT / 'get.sh').read_text(), 'sh'], stdout=nobody_listens,
+                           stderr=nobody_listens, stdin=subprocess.DEVNULL, timeout=60, cwd=self.home,
+                           env={'HOME': str(self.home), 'PATH': os.environ['PATH'],
+                                'VEGA_RELEASES': f'{self.url}/releases'})
+        self.assertEqual(self.ran(), [])
+        self.assertEqual(list((self.home / '.local/share').iterdir()), [])
+
     def test_pasted_again_it_only_opens(self):
         self.paste()
         pasted = self.paste()

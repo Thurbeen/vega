@@ -39,7 +39,8 @@ message and tool call.
 
 ## The window
 
-`vega-window` is the desktop window, for Linux so far. Build it from a checkout:
+`vega-window` is the desktop window. For Windows a release holds it as
+[`VEGA.exe`](#on-windows-with-wsl). On Linux, build it from a checkout:
 
 ```sh
 sudo apt-get install build-essential pkg-config libwebkit2gtk-4.1-dev   # Debian 13, Ubuntu 24.04
@@ -331,7 +332,31 @@ effort, and Haiku still thinks at times. A first question costs about $0.0016 an
 next one about $0.0003 at list price. The plan goes to the reader with the first
 question, so a pane that is opened and not used costs nothing.
 
-### In WSL
+### On Windows, with WSL
+
+`VEGA.exe` is one file without an installer. VEGA itself runs in WSL, in the Linux that
+`wsl` opens on its own:
+
+```text
+VEGA.exe ──▶ no WSL or no Linux in it ──▶ it says to run `wsl --install`
+         ──▶ no VEGA there ──▶ it runs the get.sh it carries, as the pasted line does ──▶ the first screen
+         ──▶ VEGA is there ──▶ `vega start` ──▶ the conversation
+```
+
+- Windows stops WSL soon after the last program that uses it ends, and
+  [a service does not count](https://learn.microsoft.com/windows/wsl/systemd). The window
+  keeps WSL running. Close it, and VEGA and its workers can stop until you open it again.
+- It needs WebView2, which is part of Windows 11, and the `localhost` that WSL shares
+  with Windows, which is on unless `.wslconfig` turns it off.
+- It is not signed, so Windows warns you the first time. The release's checksum file
+  names it.
+- WebRTC stays on in this window: see [what the rules of a page cannot stop](#plans-and-pages-of-workers).
+- It carries `get.sh`, which installs the newest release. An old `VEGA.exe` needs the names
+  of the release's files, the `workspace` folder and `vega start --for-window` to stay.
+- If WSL stops while VEGA is shown, the window does not say so. Open it again.
+- `VEGA_BIN` makes it start that program on Windows instead. A `vega.exe` beside it is not used.
+
+### The Linux window in WSL
 
 The build steps are tested on a clean Debian 13 and a clean Ubuntu 24.04, in
 containers. The window itself is not tested in WSL yet. What it needs there:

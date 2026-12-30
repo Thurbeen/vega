@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod wsl;
+
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -63,20 +65,26 @@ fn address(file: &Path) -> Option<Url> {
     Url::parse(&url).ok().filter(is_vega)
 }
 
-fn program() -> OsString {
+fn chosen_program() -> Option<OsString> {
     let beside = || {
+        if cfg!(windows) {
+            return None;
+        }
         let vega = std::env::current_exe()
             .ok()?
             .with_file_name(format!("vega{}", std::env::consts::EXE_SUFFIX));
         vega.is_file().then(|| vega.into_os_string())
     };
-    std::env::var_os("VEGA_BIN")
-        .or_else(beside)
-        .unwrap_or_else(|| "vega".into())
+    std::env::var_os("VEGA_BIN").or_else(beside)
+}
+
+fn wsl() -> Option<OsString> {
+    let usual = || (cfg!(windows) && chosen_program().is_none()).then(|| "wsl.exe".into());
+    std::env::var_os("VEGA_WSL").or_else(usual)
 }
 
 fn start(task: &str) -> Result<(), String> {
-    let program = program();
+    let program = chosen_program().unwrap_or_else(|| "vega".into());
     let mut vega = Command::new(&program)
         .args(["start", "--for-window", "--task", task])
         .stdin(Stdio::piped())
@@ -98,10 +106,18 @@ fn start(task: &str) -> Result<(), String> {
     }
 }
 
+fn as_fragment(why: &str) -> String {
+    why.replace('%', "%25").replace('\n', "%0A")
+}
+
 fn explain(window: &WebviewWindow, why: &str) {
-    if let Ok(mut page) = window.url() {
-        page.set_fragment(Some(&why.replace('%', "%25")));
-        let _ = window.navigate(page);
+    while let Ok(mut page) = window.url() {
+        if page.scheme() != "about" {
+            page.set_fragment(Some(&as_fragment(why)));
+            let _ = window.navigate(page);
+            return;
+        }
+        thread::sleep(LOOK_AGAIN);
     }
 }
 
@@ -137,7 +153,27 @@ fn without_webrtc(_window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
-fn run(task: String, file: PathBuf) -> tauri::Result<()> {
+fn open_vega(window: &WebviewWindow, task: &str, here: Option<PathBuf>) -> Result<(), String> {
+    let (tell, trouble) = mpsc::channel();
+    let show = |file: PathBuf| {
+        let window = window.clone();
+        thread::spawn(move || follow(&window, &file, &trouble));
+    };
+    let ended = if let Some(wsl) = wsl() {
+        let vega = wsl::Vega::start(&wsl, task)?;
+        show(vega.address.clone());
+        vega.wait()
+    } else {
+        show(here.ok_or("VEGA's home is unknown: set VEGA_HOME")?);
+        start(task)
+    };
+    if let Err(why) = ended {
+        let _ = tell.send(why);
+    }
+    Ok(())
+}
+
+fn run(task: String, here: Option<PathBuf>) -> tauri::Result<()> {
     tauri::Builder::default()
         .setup(move |app| {
             let title = if task == paths::DEFAULT_TASK {
@@ -156,13 +192,11 @@ fn run(task: String, file: PathBuf) -> tauri::Result<()> {
                 })
                 .build()?;
             without_webrtc(&window)?;
-            let (tell, trouble) = mpsc::channel();
             thread::spawn(move || {
-                if let Err(why) = start(&task) {
-                    let _ = tell.send(why);
+                if let Err(why) = open_vega(&window, &task, here) {
+                    explain(&window, &why);
                 }
             });
-            thread::spawn(move || follow(&window, &file, &trouble));
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -173,9 +207,8 @@ fn main() -> ExitCode {
     let started = task_asked(&args)
         .and_then(|asked| paths::task_name(None, asked.or_else(|| env("VEGA_TASK"))))
         .and_then(|task| {
-            let home = paths::vega_home(&env, cfg!(windows), &task)
-                .ok_or("VEGA's home is unknown: set VEGA_HOME")?;
-            run(task, home.join(ADDRESS_FILE)).map_err(|why| why.to_string())
+            let home = paths::vega_home(&env, cfg!(windows), &task);
+            run(task, home.map(|home| home.join(ADDRESS_FILE))).map_err(|why| why.to_string())
         });
     match started {
         Ok(()) => ExitCode::SUCCESS,
@@ -183,5 +216,17 @@ fn main() -> ExitCode {
             eprintln!("vega-window: {why}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_keeps_its_lines_in_the_address() {
+        let mut page = Url::parse("tauri://localhost/index.html").expect("an address");
+        page.set_fragment(Some(&as_fragment("run:\nwsl --install 100%")));
+        assert_eq!(page.fragment(), Some("run:%0Awsl%20--install%20100%25"));
     }
 }

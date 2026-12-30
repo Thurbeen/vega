@@ -7,6 +7,8 @@
 	releases=${VEGA_RELEASES:-https://github.com/Thurbeen/vega/releases}
 	bin=$HOME/.local/bin
 	PATH=$bin:$PATH
+	try_again=${VEGA_FOR_WINDOW:+open VEGA again}
+	try_again=${try_again:-paste the line again}
 
 	stop() {
 		echo "vega: $1" >&2
@@ -15,7 +17,7 @@
 
 	download() {
 		curl -fsSL --proto-redir '=https' --retry 2 -o "$2" "$releases$1" ||
-			stop "$releases$1 could not be downloaded. Check your connection, then paste the line again. Nothing was changed."
+			stop "$releases$1 could not be downloaded. Check your connection, then $try_again. Nothing was changed."
 	}
 
 	newest_version() {
@@ -41,7 +43,7 @@
 	refuse_linked_folders() {
 		(cd "$new/vega" && find . -type d) | sed 's#^\./##' | while read -r place; do
 			[ ! -L "$folder/$place" ] ||
-				stop "$folder/$place is a link, and an update writes only in VEGA's own folder. Put a real folder in its place, then paste the line again. Nothing was changed."
+				stop "$folder/$place is a link, and an update writes only in VEGA's own folder. Put a real folder in its place, then $try_again. Nothing was changed."
 		done
 	}
 
@@ -142,7 +144,7 @@
 		fi
 		for tool in curl tar gzip sha256sum; do
 			command -v "$tool" >/dev/null 2>&1 ||
-				stop "$tool is missing. Install it with your package manager, then paste the line again."
+				stop "$tool is missing. Install it with your package manager, then $try_again."
 		done
 
 		mkdir -p "$bin"
@@ -157,7 +159,7 @@
 		elif [ -d "$folder/workspace" ] && [ -f "$folder/vega" ]; then
 			ln -sfn "$folder/vega" "$bin/vega"
 		elif [ -e "$folder" ]; then
-			stop "$folder is there already, without a VEGA. Move it away, then paste the line again."
+			stop "$folder is there already, without a VEGA. Move it away, then $try_again."
 		fi
 		if [ -e "$bin/vega" ]; then
 			installed=$("$bin/vega" version 2>/dev/null | cut -d' ' -f2)
@@ -168,7 +170,7 @@
 		mkdir -p "$(dirname "$folder")"
 		new=$(mktemp -d "$folder.new.XXXXXX")
 		trap 'rm -rf "$new"' EXIT
-		trap 'exit 1' HUP INT TERM
+		trap 'exit 1' HUP INT TERM PIPE
 		version=$(newest_version)
 		[ -n "$version" ] || stop "no release was found at $releases"
 		if [ -z "$installed" ]; then
@@ -184,13 +186,13 @@
 		fi
 		if [ -e "$restart_due" ]; then restart_all; fi
 		rm -rf "$new"
-		trap - EXIT HUP INT TERM
+		trap - EXIT HUP INT TERM PIPE
 
 		if [ -z "$task" ]; then
 			here=$(tasks_here) || here=
 			[ "$(printf '%s\n' "$here" | grep -c .)" -ne 1 ] || task=$here
 		fi
-		exec "$bin/vega" start ${task:+--task "$task"}
+		exec "$bin/vega" start ${VEGA_FOR_WINDOW:+--for-window} ${task:+--task "$task"}
 	}
 
 	main "$@"

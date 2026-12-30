@@ -22,8 +22,11 @@ that touches nothing of yours.
 
 ## Install
 
-On Linux, and on Windows in a WSL terminal, paste this and open the address it
-prints:
+On Windows, download `VEGA.exe` from the
+[newest release](https://github.com/Thurbeen/vega/releases) and open it. VEGA runs in WSL, and the window says so when WSL is missing. The file is
+not signed, so Windows warns you the first time: "More info", then "Run anyway".
+
+On Linux, or in a WSL terminal, paste this and open the address it prints:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh
