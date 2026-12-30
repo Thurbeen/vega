@@ -11,6 +11,7 @@ import { flyName } from "./motion.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
+import { lookDeeds, scatterStars, wear } from "./sky.ts";
 import { drawShelf } from "./shelf.ts";
 import { type Deed, isPaletteKey, isSheetOpen, showKeys, showPalette, whenSheetCloses } from "./sheet.ts";
 import { open as openTheDay } from "./sign.ts";
@@ -127,6 +128,7 @@ function deeds(): Deed[] {
     ...(isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }]),
     { name: "Earlier: what was made and said", key: "N", run: () => shell.show({ what: "earlier" }) },
     { name: "Keys", key: "?", run: showKeys },
+    ...(state ? lookDeeds(() => state!.look, shell.tell) : []),
     { name: "Open this conversation in Claude's own screen", run: () => askWhy("") },
   ];
 }
@@ -149,6 +151,7 @@ function render(): void {
 
 function draw(): void {
   if (!state) return;
+  wear(state.look);
   const others = calls(state, shell).filter((one) => open.what !== "plan" || one.key !== open.key);
   if (isReviewing() && !drawReview(state, open, others, shell)) open = { what: "nothing" };
   const reviewing = isReviewing();
@@ -402,6 +405,7 @@ part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
 whenSheetCloses(render);
+scatterStars();
 
 follow(
   (now) => {

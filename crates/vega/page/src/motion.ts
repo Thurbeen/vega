@@ -21,8 +21,8 @@ const FLIGHT: KeyframeAnimationOptions = { id: "flight", duration: 460, easing: 
 
 const inTheAir = new Map<string, () => void>();
 
-function isStill(): boolean {
-  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+export function isStill(): boolean {
+  return document.body.dataset.look === "calm" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function centreOf(element: Element): { x: number; y: number } {
@@ -43,6 +43,8 @@ function ghostOf(card: HTMLElement): HTMLElement {
   ghost.inert = true;
   ghost.setAttribute("aria-hidden", "true");
   Object.assign(ghost.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  const [question, flying] = [card, ghost].map((one) => one.querySelector("h2"));
+  if (question && flying) flying.style.fontSize = getComputedStyle(question).fontSize;
   document.body.append(ghost);
   ghost.scrollTop = card.scrollTop;
   return ghost;

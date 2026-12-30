@@ -21,6 +21,7 @@ const today = () => new Date().toLocaleDateString("sv");
 const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
+  look: { calm: false, theme: "system" },
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
 const plan = (key, items, more = {}) => ({
@@ -71,6 +72,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     if (act.op === "decide" || act.op === "answer") show({ requests: state.requests.filter((one) => one.id !== act.id) });
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
     if (act.op === "pane") show({ paneWidth: act.width });
+    if (act.op === "look") show({ look: { calm: act.calm, theme: act.theme } });
   };
   const server = createServer(async (request, response) => {
     const asset = ASSETS[request.url];
@@ -171,7 +173,7 @@ test("the mark of the page is the one of the brand", async () => {
 
 for (const colorScheme of ["dark", "light"]) {
   test(`words on the ground are readable over its darkest and its brightest part, ${colorScheme}`, async (t) => {
-    const { page } = await vega(t, { busy: true, asking: "make the exports faster", workers: [member("a", "work")] }, { how: { colorScheme } });
+    const { page } = await vega(t, { look: calm, busy: true, asking: "make the exports faster", workers: [member("a", "work")] }, { how: { colorScheme } });
     const grounds = await page.evaluate(() => getComputedStyle(document.body).backgroundImage.match(/rgba?\([^)]+\)/g));
     assert.ok(grounds.length >= 3, "the ground is a light, not one colour");
     for (const ground of grounds) {
@@ -184,6 +186,71 @@ for (const colorScheme of ["dark", "light"]) {
   });
 }
 
+const worstOnPixels = async (page, texts) => {
+  const places = await page.evaluate((texts) => texts.map((text) => {
+    const element = document.querySelector(text);
+    const whole = element.getBoundingClientRect();
+    const card = element.closest(".call, #sent")?.getBoundingClientRect();
+    const [x, y] = [whole.x, Math.max(whole.y, card ? card.y + 3 : 0)];
+    const [width, height] = [whole.width, Math.min(whole.bottom, card ? card.bottom - 3 : innerHeight) - y];
+    const isHint = element.matches("textarea");
+    const { paddingLeft, paddingTop, color } = getComputedStyle(element);
+    const [left, top] = isHint ? [parseFloat(paddingLeft), parseFloat(paddingTop)] : [0, 0];
+    return { text, color: isHint ? getComputedStyle(element, "::placeholder").color : color, box: [x + left, y + top, width - 2 * left, height - 2 * top] };
+  }), texts);
+  await page.evaluate(() => {
+    const bare = new CSSStyleSheet();
+    bare.replaceSync("*, *::placeholder { color: transparent !important; text-decoration-color: transparent !important; transition: none !important; } #line::before, .marked::after, .spark, #to-earlier::before { visibility: hidden; }");
+    document.adoptedStyleSheets = [bare];
+  });
+  const shot = (await page.screenshot()).toString("base64");
+  await page.evaluate(() => (document.adoptedStyleSheets = []));
+  const eye = await browser.newPage();
+  const found = await eye.evaluate(async ([shot, places]) => {
+    const picture = new Image();
+    picture.src = `data:image/png;base64,${shot}`;
+    await picture.decode();
+    const canvas = new OffscreenCanvas(picture.width, picture.height).getContext("2d", { willReadFrequently: true });
+    canvas.drawImage(picture, 0, 0);
+    const line = (part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4);
+    const light = ([red, green, blue]) => 0.2126 * line(red) + 0.7152 * line(green) + 0.0722 * line(blue);
+    return places.filter(({ box }) => box[3] >= 1).map(({ text, color, box }) => {
+      const own = light(color.match(/[\d.]+/g).map((part) => Number(part) * (color.startsWith("color(srgb") ? 255 : 1)));
+      const { data } = canvas.getImageData(...box.map(Math.round));
+      let worst = 21;
+      for (let at = 0; at < data.length; at += 4) {
+        const [dim, bright] = [own, light(data.slice(at, at + 3))].sort((a, b) => a - b);
+        worst = Math.min(worst, (bright + 0.05) / (dim + 0.05));
+      }
+      return [text, Number(worst.toFixed(2))];
+    });
+  }, [shot, places]);
+  await eye.close();
+  return found;
+};
+
+for (const colorScheme of ["dark", "light"]) {
+  for (const [size, viewport] of [["large", { width: 1180, height: 760 }], ["small", { width: 360, height: 640 }], ["wide and low", { width: 1600, height: 420 }], ["a whole screen", { width: 2560, height: 1340 }]]) {
+    test(`every word on the sky and on the glass is readable over each pixel behind it, ${colorScheme}, ${size}`, async (t) => {
+      const size = { ...decision("size", [{ ...option("A"), then: "it follows" }, option("B")]), recommend: "A" };
+      const busy = {
+        busy: true, asking: "make the exports faster", workers: [atWork("a")], news: true, finished: fullShelf,
+        unsent: [{ card: "gone", said: "“A” · Request one", actions: [], why: "Fleet is away." }],
+        answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two started.")] }],
+      };
+      const { page, show, until } = await vega(t, { ...busy, plans: [plan("one", [size], { intro: "About it" }), three[1]] }, { how: { colorScheme, viewport } });
+      const ground = ["#sent .unsent", "#shelf .link", "#workers", "#to-earlier", "#box", "#strip q", "#strip span", "#answer", ".tile b", "#notice", "#under", ...(viewport.width > 520 ? [".tile > span:last-child"] : [])];
+      await page.evaluate(() => ["notice", "under"].forEach((id) => Object.assign(document.getElementById(id), { hidden: false, textContent: "Fleet is away." })));
+      const measured = await worstOnPixels(page, [...ground, "#place span", ".call .who", ".call h2", ".call p"]);
+      show({ plans: [], busy: false, asking: "", answers: [] });
+      await until("nothing", () => page.locator(".nothing").count());
+      measured.push(...(await worstOnPixels(page, ["#workers", "#to-earlier", "#box", ...((await page.locator(".nothing span").isVisible()) ? [".nothing span"] : [])])));
+      assert.deepEqual(measured.filter(([, worst]) => worst < 4.5), []);
+    });
+  }
+}
+
+const calm = { calm: true, theme: "system" };
 const moving = { how: { reducedMotion: "no-preference" } };
 const isOpening = (page) => page.evaluate(() => document.body.classList.contains("opening"));
 
@@ -1044,6 +1111,112 @@ test("holding Ctrl K opens the palette once, and a selection pulled out of it le
   await page.mouse.move(4, y + 8, { steps: 3 });
   await page.mouse.up();
   assert.equal(await sheet(page).count(), 1);
+});
+
+const pick = async (page, name) => {
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type(name);
+  await page.keyboard.press("Enter");
+};
+const isSky = (page) => page.locator("#sky").isVisible();
+
+test("Calm turns the sky, the glass and every motion off, and is kept by VEGA", async (t) => {
+  const { page, show, told, until, settled } = await vega(t, { workers: [atWork("one")], asking: "Go", busy: true }, moving);
+  assert.equal(await isSky(page), true);
+  await pick(page, "calm");
+  assert.deepEqual(await told("look"), { op: "look", calm: true, theme: "system" });
+  await until("no sky", async () => !(await isSky(page)));
+  await motions(page);
+  show({ workers: [atWork("one"), atWork("two")], finished: [pictured("Changelog")], plans: three });
+  await until("a card", () => card(page).count());
+  await settled();
+  assert.equal(await flying(page).count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.moved), []);
+  assert.equal(await card(page).evaluate((one) => getComputedStyle(one).backdropFilter), "none");
+  for (const [hovered, raised] of [[".choice", ".choice"], [".tile", ".tile .picture"]]) {
+    await page.locator(hovered).first().hover();
+    assert.deepEqual(await page.locator(raised).first().evaluate((one) => [getComputedStyle(one).transform, getComputedStyle(one).transitionDuration]), ["none", "0s"], hovered);
+  }
+  assert.equal(await page.locator("#document").evaluate((one) => getComputedStyle(one).scrollBehavior), "auto");
+  await pick(page, "sky and motion");
+  await until("the sky", () => isSky(page));
+});
+
+test("dark or light is chosen by hand, kept by VEGA, and given back to the system", async (t) => {
+  const { page, told, until } = await vega(t, {}, { how: { colorScheme: "light" } });
+  const ground = () => page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme].join(" "));
+  const light = await ground();
+  await pick(page, "dark colours");
+  assert.deepEqual(await told("look"), { op: "look", calm: false, theme: "dark" });
+  await until("the dark", async () => (await ground()) === "rgb(18, 8, 10) dark");
+  await pick(page, "light colours");
+  await until("the light", async () => (await ground()).endsWith(" light") && (await ground()).split(" l")[0] === light.split(" l")[0]);
+  await page.emulateMedia({ colorScheme: "dark" });
+  assert.ok((await ground()).endsWith(" light"), "the choice holds when the system changes");
+  await pick(page, "system");
+  await until("the dark of the system", async () => (await ground()).startsWith("rgb(18, 8, 10)"));
+});
+
+test("a choice of colours keeps the calm that another window chose while the palette was open", async (t) => {
+  const { page, show, told } = await vega(t);
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventSource {
+      constructor(...from) {
+        super(...from);
+        window.feed = this;
+      }
+    };
+  });
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.mode);
+  await page.keyboard.press("Control+k");
+  await page.evaluate(() => {
+    window.isCalmKnown = new Promise((done) => window.feed.addEventListener("message", ({ data }) => JSON.parse(data).look.calm && setTimeout(done)));
+  });
+  show({ look: { calm: true, theme: "system" } });
+  await page.evaluate(() => window.isCalmKnown);
+  await page.keyboard.type("colours");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("look")).calm, true);
+});
+
+test("a card flies in the size it had in the deck", async (t) => {
+  const { page } = await vega(t, { plans: three }, moving);
+  await holdFlights(page);
+  const size = (part) => part.locator("h2").evaluate((question) => getComputedStyle(question).fontSize);
+  assert.equal(await size(card(page)), "24px");
+  await page.keyboard.press("a");
+  await flying(page).waitFor();
+  assert.equal(await size(flying(page)), "24px");
+});
+
+test("a kept look is worn from the first moment", async (t) => {
+  const { page } = await vega(t, { look: { calm: true, theme: "dark" }, opened: "2026-01-01" }, { how: { colorScheme: "light", reducedMotion: "no-preference" } });
+  assert.equal(await isSky(page), false);
+  assert.equal(await isOpening(page), false);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(18, 8, 10)");
+});
+
+test("the deck lies still under a moving mouse, so moving it redraws nothing", async (t) => {
+  const { page } = await vega(t, { plans: three }, moving);
+  const still = () => page.locator("#calls").evaluate((calls) => [getComputedStyle(calls).transform, calls.getAnimations().length]);
+  const { x, y, width } = await card(page).boundingBox();
+  for (const across of [width - 10, width / 2, 10]) {
+    await page.mouse.move(x + across, y + 20);
+    assert.deepEqual(await still(), ["none", 0]);
+  }
+});
+
+test("nothing moves forever: the star rests after some breaths", async (t) => {
+  const { page } = await vega(t, {}, moving);
+  const endless = await page.evaluate(() => document.getAnimations().filter((one) => one.effect.getComputedTiming().endTime === Infinity).length);
+  assert.equal(endless, 0);
+});
+
+test("the sky is not laid over a plan that is read", async (t) => {
+  const { page } = await vega(t, planned, { documents: new Proxy({}, { get: () => plannedBlocks }) });
+  await page.getByRole("button", { name: "Open the plan" }).click();
+  assert.equal(await isSky(page), false);
 });
 
 test("the palette opens on a keyboard without a Latin K", async (t) => {

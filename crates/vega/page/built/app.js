@@ -1766,7 +1766,7 @@ A quick reader answered from the ${kind}: `;
   var FLIGHT = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
   var inTheAir = /* @__PURE__ */ new Map();
   function isStill() {
-    return matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return document.body.dataset.look === "calm" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   function centreOf(element) {
     const { left: left2, top: top2, width, height } = element.getBoundingClientRect();
@@ -1784,6 +1784,8 @@ A quick reader answered from the ${kind}: `;
     ghost.inert = true;
     ghost.setAttribute("aria-hidden", "true");
     Object.assign(ghost.style, { left: `${left2}px`, top: `${top2}px`, width: `${width}px`, height: `${height}px` });
+    const [question3, flying] = [card, ghost].map((one) => one.querySelector("h2"));
+    if (question3 && flying) flying.style.fontSize = getComputedStyle(question3).fontSize;
     document.body.append(ghost);
     ghost.scrollTop = card.scrollTop;
     return ghost;
@@ -1883,7 +1885,7 @@ A quick reader answered from the ${kind}: `;
     const day = (/* @__PURE__ */ new Date()).toLocaleDateString("sv");
     if (state2.opened === day) return;
     void act({ op: "opened", day });
-    if (isInUse || !isEmpty || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (isInUse || !isEmpty || isStill()) return;
     document.body.classList.add("opening");
     window.setTimeout(endOpening, WHOLE_OPENING);
   }
@@ -2739,6 +2741,38 @@ A quick reader answered from the ${kind}: `;
     redraw(part("setup"), setup, () => [h("div", {}, ...shown2(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
   }
 
+  // src/sky.ts
+  var DARK = "(prefers-color-scheme: dark)";
+  var STARS = 80;
+  var sheets = [...document.styleSheets].flatMap((sheet4) => [...sheet4.cssRules]);
+  var darkRules = sheets.filter((rule) => rule instanceof CSSMediaRule && rule.media.mediaText === DARK);
+  function isDark({ theme }) {
+    return theme === "system" ? matchMedia(DARK).matches : theme === "dark";
+  }
+  function wear(look2) {
+    document.body.dataset.look = look2.calm ? "calm" : "sky";
+    document.documentElement.style.colorScheme = look2.theme === "system" ? "" : look2.theme;
+    const shownWhen = { system: DARK, dark: "all", light: "not all" }[look2.theme];
+    for (const { media } of darkRules) if (media.mediaText !== shownWhen) media.mediaText = shownWhen;
+  }
+  function lookDeeds(current2, tell2) {
+    const look2 = current2();
+    const choose = (name3, change) => ({ name: name3, run: () => void act({ op: "look", ...current2(), ...change }).then(tell2) });
+    return [
+      isDark(look2) ? choose("Light colours", { theme: "light" }) : choose("Dark colours", { theme: "dark" }),
+      ...look2.theme === "system" ? [] : [choose("Dark or light as the system says", { theme: "system" })],
+      look2.calm ? choose("Sky and motion again", { calm: false }) : choose("Calm: no sky, no motion", { calm: true })
+    ];
+  }
+  function scatterStars() {
+    let seed = 7;
+    const next2 = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const star = () => `${(next2() * 100).toFixed(1)}vw ${(next2() * 62).toFixed(1)}vh 0 ${next2() > 0.85 ? 0.6 : 0}px rgba(245, 230, 224, ${(0.12 + next2() * 0.5).toFixed(2)})`;
+    const first = h("i");
+    first.style.boxShadow = Array.from({ length: STARS }, star).join(",");
+    part("stars").replaceChildren(first);
+  }
+
   // src/shelf.ts
   var AT_MOST = 4;
   var TIME_TO_SEE2 = 7e3;
@@ -3008,6 +3042,7 @@ ${at2}`;
       ...isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }],
       { name: "Earlier: what was made and said", key: "N", run: () => shell2.show({ what: "earlier" }) },
       { name: "Keys", key: "?", run: showKeys },
+      ...state ? lookDeeds(() => state.look, shell2.tell) : [],
       { name: "Open this conversation in Claude's own screen", run: () => askWhy("") }
     ];
   }
@@ -3026,6 +3061,7 @@ ${at2}`;
   }
   function draw2() {
     if (!state) return;
+    wear(state.look);
     const others2 = calls(state, shell2).filter((one) => open4.what !== "plan" || one.key !== open4.key);
     if (isReviewing() && !drawReview(state, open4, others2, shell2)) open4 = { what: "nothing" };
     const reviewing = isReviewing();
@@ -3253,6 +3289,7 @@ ${at2}`;
   document.addEventListener("pointerdown", hearKeys, true);
   followPulls(shell2);
   whenSheetCloses(render);
+  scatterStars();
   follow(
     (now2) => {
       if (now2.setup) return drawSetup(now2.setup);
