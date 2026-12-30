@@ -2763,6 +2763,9 @@ fn a_message_that_carries_nothing_is_no_news_and_stays_out_of_earlier() {
         "It is ready now.",
         "❌",
         "Standing by ❌",
+        "No changes.",
+        "No change.",
+        "Ready.",
     ] {
         unasked(&mut desk, news);
         assert_eq!(desk.view().rest["news"], true, "{news}");

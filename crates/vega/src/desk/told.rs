@@ -15,7 +15,7 @@ const LONGEST_ORDER: usize = 300;
 const DONE: &str = "Done:";
 const ENDS_OF_A_SENTENCE: [char; 9] = ['.', ',', ';', ':', '!', '…', '—', '–', '\n'];
 const QUOTES: [char; 4] = ['`', '*', '_', '"'];
-const EMPTY_PHRASES: [&str; 38] = [
+const EMPTY_PHRASES: [&str; 35] = [
     "acknowledged",
     "all quiet",
     "got it",
@@ -27,8 +27,6 @@ const EMPTY_PHRASES: [&str; 38] = [
     "i'm waiting",
     "no action needed",
     "no action required",
-    "no change",
-    "no changes",
     "no news",
     "no reply needed",
     "no response needed",
@@ -44,7 +42,6 @@ const EMPTY_PHRASES: [&str; 38] = [
     "nothing to report",
     "ok",
     "okay",
-    "ready",
     "ready and waiting",
     "standing by",
     "standing by for the next event",
