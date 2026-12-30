@@ -317,7 +317,7 @@ function sendBar(plan: Plan, after: Call | undefined, shell: Shell): Node[] {
   press.disabled = !isDone || plan.sending || plan.changing;
   const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";
   const coming = after ? ` Next for you: ${after.from}.` : " Nothing else waits.";
-  const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`);
+  const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), h("span", { class: "why" }, ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`));
   const now = !isDone && h("span", {}, h("b", {}, `${answered} of ${total} answered.`));
   return [h("div", { class: "said" }, whenDone, now), press];
 }

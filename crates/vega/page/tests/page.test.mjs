@@ -1777,7 +1777,7 @@ const underThem = (page, places) => page.evaluate((places) => places.map(({ x, y
   return found?.className.includes("own") ? "the box" : (found?.querySelector("b")?.textContent ?? found?.textContent ?? "");
 }), places);
 
-for (const [width, height] of [[1180, 760], [900, 640], [900, 480], [420, 700], [360, 640]]) {
+for (const [width, height] of [[1180, 760], [900, 480], [680, 640], [420, 700], [360, 640]]) {
   for (const count of [1, 6, 18, 30]) {
     for (const [kind, artifacts] of [["on a page", [htmlPlan]], ["in text", []]]) {
       test(`an approval puts nothing else under the hand, a plan ${kind}, ${width}x${height}, ${count} lines`, async (t) => {
@@ -1790,10 +1790,14 @@ for (const [width, height] of [[1180, 760], [900, 640], [900, 480], [420, 700], 
         const places = await placesToPress(page);
         const before = await underThem(page, places);
         assert.ok(before.includes("the box"));
+        assert.equal(await page.locator(".go-send").isDisabled(), true);
+        const heightOfBar = () => page.locator("#done").evaluate((bar) => bar.getBoundingClientRect().height);
+        const whenOpen = await heightOfBar();
         await inPlan(page, "Approve").evaluate((approve) => approve.click());
         await page.locator(".go-send:enabled").waitFor();
         await settled();
         assert.deepEqual(await underThem(page, places), before);
+        assert.equal(await heightOfBar(), whenOpen);
       });
     }
   }
@@ -1820,10 +1824,13 @@ const canBeHit = (page) => page.evaluate(() => {
 });
 const reply = (paragraphs) => ({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: Array.from({ length: paragraphs }, () => said("Two workers started, and both of them write to the same table for now.")) }] });
 
-for (const [width, height] of [[1180, 760], [900, 640], [360, 640]]) {
+const inWideLetters = (page) => page.addStyleTag({ content: "* { font-family: monospace !important; }" });
+
+for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [360, 640, "wide"]]) {
   for (const isApproved of [false, true]) {
-    test(`a long reply does not cut off the choices of a plan on a page, ${width} wide${isApproved ? ", approved" : ""}`, async (t) => {
+    test(`a long reply does not cut off the choices of a plan on a page, ${width} wide${letters ? ", wide letters" : ""}${isApproved ? ", approved" : ""}`, async (t) => {
       const { page, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { how: { viewport: { width, height } } });
+      if (letters) await inWideLetters(page);
       await page.keyboard.press("Enter");
       await planSeen(page);
       if (isApproved) {
@@ -1833,8 +1840,9 @@ for (const [width, height] of [[1180, 760], [900, 640], [360, 640]]) {
       for (const paragraphs of [1, 4]) {
         show(reply(paragraphs));
         await settled();
-        const hasRoom = !(width === 360 && paragraphs === 4);
-        assert.deepEqual(await canBeHit(page), [true, true, hasRoom], `${paragraphs} paragraphs`);
+        const isTight = width === 360 && paragraphs === 4;
+        const wanted = isTight ? ["Approve", "Revise"] : ["Approve", "Revise", "the box"];
+        assert.deepEqual((await canBeHit(page)).slice(0, wanted.length), wanted.map(() => true), `${paragraphs} paragraphs`);
         const footer = await page.locator("#page .about").last().boundingBox();
         const below = await page.locator("#done, #conversation").evaluateAll((all) => Math.min(...all.filter((one) => one.offsetHeight).map((one) => one.getBoundingClientRect().top)));
         assert.ok(footer.y + footer.height <= below + 1, "the line under the page covers nothing");

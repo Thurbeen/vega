@@ -299,6 +299,11 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #done .said { display: grid; flex: 1; min-width: 200px; }
 #done .said > span { grid-area: 1 / 1; }
 #done .later { visibility: hidden; }
+@media (max-width: 620px) {
+  #done { flex-wrap: nowrap; }
+  #done .said { min-width: 0; white-space: nowrap; }
+  #done .why { display: none; }
+}
 #done:has(.later) { background: var(--card); border-top-color: var(--line); }
 .go-send { background: var(--accent); border: 1px solid var(--accent); color: var(--bg); font-weight: 650; font-size: 13px; border-radius: 999px; padding: 4px 14px; cursor: pointer; }
 .go-send:disabled { opacity: .6; cursor: default; }
