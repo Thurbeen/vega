@@ -75,7 +75,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
       return streams.add(response);
     }
     if (!opens && request.url.startsWith("/page/")) return response.writeHead(404).end();
-    if (/^\/page(-once|-for-task|-never)?\//.test(request.url)) {
+    if (/^\/page(-once|-for-task|-never|-small)?\//.test(request.url)) {
       const may = /^\/page-(once|for-task)/.test(request.url);
       const opened = { url: `http://${request.headers.host}/worker${request.url}/`, reaches: may ? asks : [], asks: may ? [] : asks, mistake };
       held.push(request.url);
