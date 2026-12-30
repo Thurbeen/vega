@@ -8,13 +8,13 @@ use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::paths;
 use crate::plan::clean_items;
 pub use crate::plan::{Choice, QItem};
-use crate::text::{clean, clean_lines, quote};
+use crate::text::{clean, clean_lines, cut, quote};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -80,9 +80,39 @@ pub struct Decl {
     pub addresses: Vec<String>,
     #[serde(skip)]
     pub altered: bool,
+    #[serde(skip)]
+    pub unread: Option<String>,
+}
+
+fn facts<'de, D: Deserializer<'de>>(given: D) -> std::result::Result<Vec<Decl>, D::Error> {
+    let given = Vec::<Value>::deserialize(given)?;
+    Ok(given.into_iter().map(Decl::read).collect())
 }
 
 impl Decl {
+    fn read(fact: Value) -> Self {
+        let Value::Object(mut fields) = fact else {
+            return Self::default();
+        };
+        fields.retain(|_, value| !value.is_null());
+        let given = fields.len();
+        let word = |field: &str| match fields.get(field) {
+            Some(Value::String(word)) => word.clone(),
+            other => other.map(Value::to_string).unwrap_or_default(),
+        };
+        let name = clean(&format!("{} {}", word("kind"), word("id")));
+        fields.retain(|field, value| {
+            let alone = Value::from_iter([(field.clone(), value.clone())]);
+            serde_json::from_value::<Self>(alone).is_ok()
+        });
+        let unread = (fields.len() < given).then(|| cut(&name, LONGEST_NAME));
+        let read = serde_json::from_value(Value::Object(fields));
+        Self {
+            unread,
+            ..read.unwrap_or_default()
+        }
+    }
+
     pub fn question(&self) -> String {
         format!("{}-r{}", self.id, self.revision)
     }
@@ -179,6 +209,7 @@ pub struct Status {
     pub session_state: String,
     pub agent_state: String,
     pub conversation: Option<String>,
+    #[serde(deserialize_with = "facts")]
     pub declared: Vec<Decl>,
     pub answered: BTreeMap<String, Value>,
     pub inbox: Vec<Letter>,
@@ -360,6 +391,7 @@ const RESTART_WAIT: Duration = Duration::from_secs(90);
 const PATH_DROP_IN: &str = "zz-vega-path.conf";
 const SIGNAL_WAIT: Duration = Duration::from_secs(10);
 const PIPE_GRACE: Duration = Duration::from_secs(2);
+const LONGEST_NAME: usize = 80;
 
 impl Task {
     pub fn name(&self) -> &str {
@@ -397,11 +429,16 @@ impl Task {
     }
 
     pub fn artifact(&self, question: &str) -> Option<&Decl> {
-        self.status
-            .declared
-            .iter()
-            .filter(|d| d.kind == "Artifact" && d.questions.iter().any(|q| q == question))
-            .max_by_key(|d| d.revision)
+        let asks = |d: &&Decl| {
+            let is_named_after_it = d.unread.is_some() && d.question() == question;
+            is_named_after_it || d.questions.iter().any(|q| q == question)
+        };
+        let declared = self.status.declared.iter();
+        let artifacts = declared.filter(|d| d.kind == "Artifact").filter(asks);
+        let asking = artifacts.max_by_key(|d| d.revision)?;
+        let mut latest = self.artifacts().into_iter();
+        let unread = latest.find(|d| d.id == asking.id && d.unread.is_some());
+        Some(unread.unwrap_or(asking))
     }
 
     pub fn artifacts(&self) -> Vec<&Decl> {
@@ -478,6 +515,16 @@ impl Task {
             Some("draft") => "leaves a draft",
             _ => "",
         }
+    }
+
+    pub fn unread(&self) -> Vec<&str> {
+        let declared = self.status.declared.iter();
+        declared.filter_map(|fact| fact.unread.as_deref()).collect()
+    }
+
+    pub fn has_workspace(&self) -> bool {
+        let workspace = self.status.workspace.as_ref();
+        workspace.is_some_and(|workspace| !workspace.dirs.is_empty())
     }
 
     pub fn runs_elsewhere(&self) -> bool {

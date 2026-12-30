@@ -300,6 +300,14 @@ class MissionControl(unittest.TestCase):
         self.assertEqual(re.findall(r'ask:(\S+)', login), ['plan-r2'])
         self.assertTrue(logout.startswith('fix-logout'), logout)
 
+    def test_an_odd_fact_hides_no_later_declaration(self):
+        (read,) = [b for b in sh_blocks(text('.agents/skills/task-status/SKILL.md')) if 'IN("Draft"' in b]
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+        for fact in [{'kind': 'Ruling', 'id': 'odd', 'text': ['a']}, {'kind': 'Finding', 'id': 'slow', 'text': 'Slow login'}]:
+            self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
+        self.assertEqual(self.sh(read, NAME='fix-login').splitlines(), ['Ruling odd: ["a"]', 'Finding slow: Slow login'])
+
     def test_a_worker_without_thurstack_has_a_whole_brief(self):
         intake = ' '.join(text('.agents/skills/task-intake/SKILL.md').split())
         self.assertIn('references/without-thurstack.md', intake)

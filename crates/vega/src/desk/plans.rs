@@ -11,7 +11,7 @@ use crate::fleet::Task;
 use crate::follow::{Loaded, Page, Shown};
 use crate::pages::Copy;
 use crate::plan::{Refused, Review, State};
-use crate::text::clean;
+use crate::text::{clean, cut};
 use crate::web::Refusal;
 
 impl From<Refused> for Refusal {
@@ -19,6 +19,8 @@ impl From<Refused> for Refusal {
         conflict(why)
     }
 }
+
+const LONGEST_LIST: usize = 300;
 
 type Asked<'a> = (&'a str, &'a str);
 
@@ -33,6 +35,7 @@ impl Desk {
         };
         self.fleet_error.clear();
         self.board = loaded.board;
+        self.tell_what_is_unread();
         self.artifacts = loaded.artifacts;
         let mut before = std::mem::take(&mut self.reviews);
         let order: Vec<String> = loaded.plans.iter().map(|o| o.key.clone()).collect();
@@ -61,6 +64,30 @@ impl Desk {
             if !self.arrived.contains(&key) {
                 self.arrived.push(key);
             }
+        }
+    }
+
+    fn tell_what_is_unread(&mut self) {
+        let mut notices = Vec::new();
+        for task in &self.board.workers {
+            let unread = task.unread();
+            let told = self.unread_told.entry(task.metadata.uid.clone());
+            let told = told.or_default();
+            let new = unread.get(*told..).unwrap_or_default();
+            *told = unread.len();
+            let facts = match new {
+                [] => continue,
+                [_] => "a fact",
+                _ => "these facts",
+            };
+            notices.push(format!(
+                "VEGA could not read all of {facts} of {}: {}. Everything else of it is shown.",
+                task.name(),
+                cut(&new.join(", "), LONGEST_LIST)
+            ));
+        }
+        for notice in notices {
+            self.say(Who::Error, &notice);
         }
     }
 
@@ -146,7 +173,7 @@ impl Desk {
             let review = self.reviews.get(key)?;
             let state = review.state();
             Some(
-                json!({"key": key, "version": state.version, "intro": state.intro, "holds": self.held_up_by(&state.task),
+                json!({"key": key, "version": state.version, "intro": state.introduction(), "holds": self.held_up_by(&state.task),
                 "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
                 "request": self.request_of(&state.task), "change": self.change_of(&state.task),
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,

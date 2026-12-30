@@ -137,9 +137,12 @@ impl Reader {
             copies,
             may_come: match kept {
                 Err(pages::Error::Unsettled) => true,
-                Err(pages::Error::Source(_) | pages::Error::NoIndex | pages::Error::Io(_)) => {
-                    task.status.result.is_none()
-                }
+                Err(
+                    pages::Error::NoWorkspace
+                    | pages::Error::Source(_)
+                    | pages::Error::NoIndex
+                    | pages::Error::Io(_),
+                ) => task.status.result.is_none(),
                 _ => false,
             },
             document: kept
@@ -148,7 +151,7 @@ impl Reader {
                 .filter(|copy| copy.markdown())
                 .map(|copy| copy.main.clone()),
             missing: match kept {
-                Err(why) if latest.source.is_some() => why.to_string(),
+                Err(why) if latest.source.is_some() || latest.unread.is_some() => why.to_string(),
                 _ => String::new(),
             },
         }
@@ -156,6 +159,9 @@ impl Reader {
 
     fn opened(&self, task: &Task, question: &Decl, before: &[Opened]) -> Option<Opened> {
         if task.altered || question.altered || !sendable(&question.id) {
+            return None;
+        }
+        if question.unread.is_some() && question.text.trim().is_empty() {
             return None;
         }
         let key = key(task, &question.id);
@@ -178,6 +184,12 @@ impl Reader {
                 return Some(shown);
             }
             let has_all = matches!(copy, Ok(_) | Err(pages::Error::NoSource));
+            if let Err(why) = &copy
+                && !has_all
+            {
+                state.not_shown = format!("VEGA cannot show “{}”: {why}.", state.title);
+                state.artifact.clear();
+            }
             let markdown = copy.ok().filter(crate::pages::Copy::markdown);
             let raw = markdown
                 .as_ref()

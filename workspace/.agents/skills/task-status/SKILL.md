@@ -71,7 +71,7 @@ each when the user asks what a worker planned, decided or found, or before
 reporting a result:
 
 ```sh
-fleet get task NAME | jq -r '.status.declared // [] | .[] | select(.kind | IN("Draft", "Artifact", "Decision", "Ruling", "Finding", "Page")) | "\(.kind) \(.id): \((.title // .text // "") | split("\n")[0])"'
+fleet get task NAME | jq -r '.status.declared // [] | .[] | select(.kind | IN("Draft", "Artifact", "Decision", "Ruling", "Finding", "Page")) | "\(.kind) \(.id): \((.title // .text // "") | tostring | split("\n")[0])"'
 ```
 
 Name a Finding or a Page in a `Limit:` line; quote no more than its first line.
