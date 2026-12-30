@@ -2,12 +2,14 @@ import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPane
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
-import { button, h, keepTyping, part, redraw } from "./dom.ts";
+import { button, h, isInSight, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
 const CHIPS = 3;
 const ABOVE = 140;
+const EDGE = 16;
+const ROOM_BELOW = 100;
 const BROWSER_STARTS_WITHIN = 30_000;
 
 const read = new Map<string, Block[] | null>();
@@ -271,11 +273,16 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
+function isCutOff(over: HTMLElement): boolean {
+  const last = over.querySelector("input.own");
+  return !!last && last.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom;
+}
+
 export function pinCard(): void {
-  const over = part("page").querySelector<HTMLElement>(".over");
-  if (!over || over.dataset.pinned === question) return;
-  over.style.removeProperty("--top");
-  over.style.setProperty("--top", `${over.offsetTop}px`);
+  const page = part("page");
+  const over = page.querySelector<HTMLElement>(".over");
+  if (!over || !isInSight(over) || (over.dataset.pinned === question && !isCutOff(over))) return;
+  over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
   over.dataset.pinned = question;
 }
 

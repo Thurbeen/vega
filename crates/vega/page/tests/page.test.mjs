@@ -1767,7 +1767,7 @@ const topOf = async (page, name) => (await inPlan(page, name).boundingBox()).y;
 
 for (const [width, height] of [[1180, 760], [900, 640], [420, 700], [360, 640]]) {
   for (const count of [1, 18, 30]) {
-    test(`the options of a plan on a page stay where they are whatever comes, ${width} wide, ${count} lines`, async (t) => {
+    test(`the options of a plan on a page stay where they are after an approval, ${width} wide, ${count} lines`, async (t) => {
       const { page, show, settled } = await vega(t, { plans: [asking(inLines(count))], artifacts: [htmlPlan] }, { how: { viewport: { width, height } } });
       await page.keyboard.press("Enter");
       await planSeen(page);
@@ -1778,12 +1778,55 @@ for (const [width, height] of [[1180, 760], [900, 640], [420, 700], [360, 640]])
       await page.locator(".go-send").waitFor();
       await settled();
       assert.equal(await topOf(page, "Revise"), y);
-      show({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two started.")] }] });
-      await page.locator("#strip").waitFor();
-      assert.equal(await topOf(page, "Revise"), y);
     });
   }
 }
+
+const canBeHit = (page) => page.evaluate(() => {
+  const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
+  return answers.map((one) => {
+    const { x, y, width, height } = one.getBoundingClientRect();
+    return one.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+});
+const reply = (paragraphs) => ({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: Array.from({ length: paragraphs }, () => said("Two workers started, and both of them write to the same table for now.")) }] });
+
+for (const [width, height] of [[1180, 760], [900, 640], [360, 640]]) {
+  for (const isApproved of [false, true]) {
+    test(`a long reply does not cut off the choices of a plan on a page, ${width} wide${isApproved ? ", approved" : ""}`, async (t) => {
+      const { page, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { how: { viewport: { width, height } } });
+      await page.keyboard.press("Enter");
+      await planSeen(page);
+      if (isApproved) {
+        await inPlan(page, "Approve").click();
+        await page.locator(".go-send").waitFor();
+      }
+      for (const paragraphs of [1, 4]) {
+        show(reply(paragraphs));
+        await settled();
+        const hasRoom = !(isApproved && width === 360 && paragraphs === 4);
+        assert.deepEqual(await canBeHit(page), [true, true, hasRoom], `${paragraphs} paragraphs`);
+        const footer = await page.locator("#page .about").last().boundingBox();
+        const below = await page.locator("#done, #conversation").evaluateAll((all) => Math.min(...all.filter((one) => one.offsetHeight).map((one) => one.getBoundingClientRect().top)));
+        assert.ok(footer.y + footer.height <= below + 1, "the line under the page covers nothing");
+      }
+    });
+  }
+}
+
+test("the card of a plan is at its place when the pane before it closes", async (t) => {
+  const { page, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { how: { viewport: { width: 420, height: 700 } } });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  const y = await topOf(page, "Revise");
+  await page.locator("#steps").getByRole("button", { name: /^Ask/ }).click();
+  await inPlan(page, "Revise").waitFor({ state: "hidden" });
+  show({ plans: [{ ...plainPlan, version: "v2" }] });
+  await settled();
+  await page.keyboard.press("Escape");
+  await inPlan(page, "Revise").waitFor();
+  assert.equal(await topOf(page, "Revise"), y);
+});
 
 test("a press let go over a worker's page does not stop the window", async (t) => {
   const { page, acts, show } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });

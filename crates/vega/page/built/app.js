@@ -2400,6 +2400,8 @@ A quick reader answered from the ${kind}: `;
   // src/review.ts
   var CHIPS = 3;
   var ABOVE = 140;
+  var EDGE = 16;
+  var ROOM_BELOW = 100;
   var BROWSER_STARTS_WITHIN = 3e4;
   var read2 = /* @__PURE__ */ new Map();
   var current = null;
@@ -2634,11 +2636,15 @@ A quick reader answered from the ${kind}: `;
     }
     return read2.get(key);
   }
+  function isCutOff(over) {
+    const last2 = over.querySelector("input.own");
+    return !!last2 && last2.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom;
+  }
   function pinCard() {
-    const over = part("page").querySelector(".over");
-    if (!over || over.dataset.pinned === question3) return;
-    over.style.removeProperty("--top");
-    over.style.setProperty("--top", `${over.offsetTop}px`);
+    const page = part("page");
+    const over = page.querySelector(".over");
+    if (!over || !isInSight(over) || over.dataset.pinned === question3 && !isCutOff(over)) return;
+    over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
     over.dataset.pinned = question3;
   }
   function pinCardAnew() {

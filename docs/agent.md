@@ -159,7 +159,9 @@ What VEGA's agent reads and does stays out of the window:
 - One press gives one answer, to what was on the screen when it began. While you hold
   a button, nothing on the page is drawn again. A question that just changed and
   choices that just moved take no answer for 0.4 seconds, and `Send` none when it just
-  came; words you typed stay in their box. `Revise` opens its box at any time.
+  came; words you typed stay in their box. `Revise` opens its box at any time. After a
+  click refused that way on a card, letters are no keys until you click again, or
+  press Esc or an arrow.
 
 | | Keyboard | Mouse | Touch |
 | --- | --- | --- | --- |
