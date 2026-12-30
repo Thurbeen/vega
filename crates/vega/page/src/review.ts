@@ -2,7 +2,7 @@ import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPane
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
-import { button, h, isInSight, keepTyping, part, redraw } from "./dom.ts";
+import { button, h, isField, isInSight, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
@@ -23,6 +23,8 @@ let question = "";
 let onCard: string | null = null;
 let sendable = "";
 let sendableAt = 0;
+let answeredFrom: Element | null = null;
+let answered: { id: string; given: string } | null = null;
 
 export interface Shell extends Desk {
   show(open: Open): void;
@@ -35,6 +37,7 @@ export function forget(): void {
   current = null;
   onCard = null;
   revision = null;
+  answered = null;
 }
 
 function artifactOf(state: State, open: Open, plan: Plan | undefined): Artifact | undefined {
@@ -48,10 +51,50 @@ function next(plan: Plan): Decision | undefined {
 
 export function stayAt(id: string): void {
   current = id;
+  answered = null;
+  answeredFrom = document.activeElement;
+}
+
+export function leadOn(item: Decision, given: string): void {
+  answered = { id: item.id, given };
+}
+
+export function focusWayOn(plan: Plan): void {
+  const item = plan.items.find(({ id }) => id === answered?.id);
+  if (!item || answer(plan, item) !== answered?.given) return;
+  answered = null;
+  if (!isStillWhereAnswered()) return;
+  const wayOn = nextOpen(plan, item) ? `${inDecision(item.id)} .next-open` : "#done .said";
+  document.querySelector<HTMLElement>(wayOn)?.focus({ preventScroll: true });
+}
+
+function isStillWhereAnswered(): boolean {
+  const active = document.activeElement;
+  if (isField(active)) return isField(answeredFrom) && active.name === answeredFrom.name && !active.value;
+  return active === document.body || active === answeredFrom;
+}
+
+const inDecision = (id: string) => `#review [data-decision="${CSS.escape(id)}"]`;
+
+export function focusDecision(id: string): void {
+  document.querySelector<HTMLElement>(inDecision(id))?.focus({ preventScroll: true });
+}
+
+export function followKeysInPlan(): void {
+  document.addEventListener("keydown", (event) => {
+    const pressed = event.target instanceof Element ? event.target.closest<HTMLElement>("#review button, #review input") : null;
+    const hasModifier = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+    const leadsOn = event.key === "ArrowRight" && !hasModifier && !!pressed?.matches(".next-open");
+    if (!pressed || !(leadsOn || (event.key === "Enter" && event.repeat))) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (leadsOn && !event.repeat) pressed.click();
+  }, true);
 }
 
 export function goTo(plan: Plan, id: string): void {
   current = id;
+  answered = null;
   const place = part("document");
   const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
   if (slot) {
@@ -290,8 +333,8 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
 }
 
 function isCutOff(over: HTMLElement): boolean {
-  const last = over.querySelector("input.own");
-  return !!last && last.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom;
+  const [words, state] = ["input.own", ".state"].map((one) => over.querySelector(one)?.getBoundingClientRect());
+  return !!words && !!state && words.bottom > Math.min(state.top, over.getBoundingClientRect().bottom);
 }
 
 export function pinCard(): void {
@@ -335,7 +378,7 @@ function sendBar(plan: Plan, after: Call | undefined, shell: Shell): Node[] {
   const coming = after ? ` Next for you: ${after.from}.` : " Nothing else waits.";
   const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), h("span", { class: "why" }, ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`));
   const now = !isDone && h("span", {}, h("b", {}, `${answered} of ${total} answered.`));
-  return [h("div", { class: "said" }, whenDone, now), press];
+  return [h("div", { class: "said", tabindex: "-1" }, whenDone, now), press];
 }
 
 export function drawReview(state: State, open: Open, others: Call[], shell: Shell): boolean {

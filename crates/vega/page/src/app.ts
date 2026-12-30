@@ -8,7 +8,7 @@ import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, f
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
-import { drawReview, followSizeOfPage, forget, goTo, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
+import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
@@ -69,11 +69,13 @@ const shell: Shell & Desk = {
     if (!isPressing()) minding(showTold);
   },
   stay: (item) => stayAt(item.id),
+  leadOn,
   next: moveOn,
   redraw: render,
   pop(...children) {
     const pop = part("pop");
     pop.replaceChildren(...children);
+    pop.style.maxHeight = "";
     pop.hidden = false;
   },
 };
@@ -87,6 +89,7 @@ function moveOn(plan: Plan, item: Decision): void {
   const left = nextOpen(plan, item);
   if (left) goTo(plan, left.id);
   render();
+  if (left) focusDecision(left.id);
 }
 
 function closePop(): void {
@@ -143,7 +146,31 @@ function mayBeTyping(): boolean {
 }
 
 function showTold(): void {
-  part("notice").textContent = told;
+  const notice = part("notice");
+  if (notice.dataset.told !== told) {
+    notice.dataset.told = told;
+    notice.replaceChildren(...(told ? [h("span", {}, told), button("link", readAll, "Read all")] : []));
+  }
+  fitNotice();
+}
+
+function fitNotice(): void {
+  const [text, press] = part("notice").children;
+  if (!text || !(press instanceof HTMLElement)) return;
+  press.hidden = true;
+  press.hidden = text.scrollHeight <= text.clientHeight + 1;
+}
+
+function isReadingAll(): boolean {
+  const pop = part("pop");
+  return !pop.hidden && !!pop.querySelector(".told");
+}
+
+function readAll(): void {
+  shell.pop(h("p", { class: "told" }, told));
+  const below = [part("sent"), part("done")].filter(isInSight).map((one) => one.getBoundingClientRect().top);
+  const pop = part("pop");
+  pop.style.maxHeight = `${Math.min(...below) - pop.getBoundingClientRect().top - 8}px`;
 }
 
 function placesOfAnswers(): string[] {
@@ -166,8 +193,11 @@ function render(): void {
   minding(() => {
     draw();
     pinCard();
+    fitNotice();
   });
   if (wasTyping && !mayBeTyping()) hearNoKeys();
+  const plan = planOpen();
+  if (plan) focusWayOn(plan);
 }
 
 function draw(): void {
@@ -387,7 +417,12 @@ followPresses(() => {
   minding(showTold);
   render();
 });
-window.addEventListener("resize", () => minding(pinCardAnew));
+window.addEventListener("resize", () => {
+  minding(pinCardAnew);
+  fitNotice();
+  if (told && isReadingAll()) readAll();
+});
+followKeysInPlan();
 followSizeOfPage(minding);
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);

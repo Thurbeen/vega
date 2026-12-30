@@ -13,6 +13,7 @@ export const WHAT_TO_CHANGE = "What should change? Then Enter";
 export interface Desk {
   tell(why: string): void;
   stay(item: Decision): void;
+  leadOn(item: Decision, given: string): void;
   next(plan: Plan, item: Decision): void;
   redraw(): void;
 }
@@ -144,6 +145,8 @@ async function settle(plan: Plan, item: Decision, how: { key: string } | { text:
   desk.stay(item);
   const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
   desk.tell(why);
+  const isBoxUntouched = "key" in how || drafts.get(`${plan.key}/${item.id}`) === how.text;
+  if (!why && isBoxUntouched) desk.leadOn(item, "key" in how ? how.key : how.text.trim());
   return !why;
 }
 
@@ -163,7 +166,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
   const said = answerInWords(plan, item);
   const card = h(
     "div",
-    { class: `dec${said ? " answered" : ""}`, "data-decision": item.id },
+    { class: `dec${said ? " answered" : ""}`, "data-decision": item.id, tabindex: "-1", role: "group", "aria-label": item.question },
     !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
     h("div", { class: "q" }, item.question),
     ...item.options.map((o) =>
