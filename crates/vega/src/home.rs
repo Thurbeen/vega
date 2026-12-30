@@ -5,6 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use crate::clean::Pace;
+
+const PACE: &str = "cleaning";
+
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -215,6 +219,13 @@ impl Home {
         write_private(&self.look_file(), &serde_json::to_vec(&look)?)
     }
 
+    pub fn keep_pace(&self, pace: Pace) -> io::Result<()> {
+        write_private(
+            &self.dir.join(PACE),
+            format!("{}\n", pace.name()).as_bytes(),
+        )
+    }
+
     pub fn pages(&self) -> PathBuf {
         self.dir.join("pages")
     }
@@ -250,6 +261,11 @@ impl Home {
     pub fn save_waiting_after_reading(&self, texts: &[Waiting], read: u64) -> io::Result<()> {
         self.queue.keep(texts, Some(read))
     }
+}
+
+pub fn pace(home: &Path) -> Pace {
+    let kept = fs::read_to_string(home.join(PACE)).unwrap_or_default();
+    Pace::named(kept.trim()).unwrap_or_default()
 }
 
 pub(crate) fn make_private(dir: &Path) -> io::Result<()> {

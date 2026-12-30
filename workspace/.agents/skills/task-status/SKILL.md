@@ -170,7 +170,9 @@ text, or with `Done: NAME, outcome, URL` where VEGA has no window. Else reply
 with `Limit: REQUEST, one sentence`: the Finding, the Page, or the check that
 failed and what the evidence shows.
 
-A Concluded Task keeps its session and workspace until deletion. Delete only
+The program `vega` cleans up after a finished worker; a message still wakes its
+session. `vega clean` says what was cleaned and why something stays. A Concluded
+Task keeps its workspace until deletion. Delete only
 when the user authorizes cleanup and the conversation no longer needs it:
 `fleet delete task NAME`. The runtime then removes the worktree and keeps the
 branch; uncommitted work goes to `refs/fleet/preserved/...` in the repository.

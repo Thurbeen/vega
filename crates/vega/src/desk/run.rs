@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use super::terminal::{Terminal, note};
 use super::{Config, Desk, Effect, Msg, Signal, raw, reader};
+use crate::clean;
 use crate::fleet::{Client, OPENED_LABEL, Role};
 use crate::follow::{self, Reader};
 use crate::home::{Home, Queue};
@@ -345,6 +346,11 @@ pub fn serve(config: Config) -> Result<String, String> {
         boards.send(Msg::Board(loaded)).is_ok()
     })
     .map_err(|why| plain(&why))?;
+    clean::keep_cleaning(
+        Arc::new(config.fleet.beside_the_others()),
+        config.parent.clone(),
+        config.home.dir.clone(),
+    );
     let stops = msgs.clone();
     ctrlc::set_handler(move || drop(stops.send(Msg::Stop))).map_err(|why| plain(&why))?;
     let address = config.home.dir.join(ADDRESS_FILE);

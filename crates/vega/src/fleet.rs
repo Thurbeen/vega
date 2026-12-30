@@ -38,6 +38,12 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl Error {
+    fn is_not_found(&self) -> bool {
+        matches!(self, Self::Refused { why, .. } if why.ends_with(" not found"))
+    }
+}
+
 #[derive(Debug)]
 pub struct Client {
     bin: OsString,
@@ -186,6 +192,8 @@ pub struct Spec {
     pub harness: String,
     pub workspace: Vec<Value>,
     pub dispatch: bool,
+    #[serde(rename = "keepAlive")]
+    pub keep_alive: bool,
     pub amendments: Vec<Generation>,
 }
 
@@ -215,6 +223,18 @@ pub struct Generation {
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
+pub struct Activity {
+    pub at: u64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Intent {
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
 pub struct Letter {
     pub key: String,
     pub text: String,
@@ -226,6 +246,11 @@ pub struct Status {
     pub phase: String,
     pub session_state: String,
     pub agent_state: String,
+    pub activity: Activity,
+    pub pause_requested_at: u64,
+    pub pause_request_answered: u64,
+    pub wake_requested_at: u64,
+    pub intents: BTreeMap<String, Intent>,
     pub conversation: Option<String>,
     #[serde(deserialize_with = "facts")]
     pub declared: Vec<Decl>,
@@ -245,14 +270,39 @@ impl Status {
         self.phase == "Spawned" && self.conversation.as_ref().is_none_or(String::is_empty)
     }
 
+    fn since(&self, kind: &str) -> u64 {
+        let holds = |one: &&Condition| one.kind == kind && one.status == "True";
+        let found = self.conditions.iter().find(holds);
+        found.map_or(0, |condition| condition.last_transition_time)
+    }
+
     pub fn concluded_at(&self) -> u64 {
-        let concluded = |one: &&Condition| one.kind == "Concluded" && one.status == "True";
-        let found = self.conditions.iter().find(concluded);
+        self.since("Concluded")
+    }
+
+    pub fn paused_at(&self) -> u64 {
+        self.since("Paused")
+    }
+
+    pub fn resumed_at(&self) -> u64 {
+        let resumed = |one: &&Condition| one.kind == "Paused" && one.status == "False";
+        let found = self.conditions.iter().find(resumed);
         found.map_or(0, |condition| condition.last_transition_time)
     }
 
     pub fn is_paused(&self) -> bool {
         self.session_state == "Paused"
+    }
+
+    pub fn is_pausing(&self) -> bool {
+        let overtaken_by = [
+            self.pause_request_answered,
+            self.wake_requested_at,
+            self.paused_at(),
+            self.resumed_at(),
+        ];
+        let is_asked = overtaken_by.iter().all(|at| self.pause_requested_at > *at);
+        is_asked || self.intents.values().any(|one| one.action == "pause")
     }
 
     pub fn has_session(&self) -> bool {
@@ -293,6 +343,14 @@ pub struct Manager {
     pub held: bool,
     pub holder: Option<String>,
     pub supervisor: Option<Supervisor>,
+    pub version: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Versions {
+    version: Option<String>,
+    manager: Option<Manager>,
 }
 
 fn path_drop_in(path: &OsStr) -> String {
@@ -305,7 +363,7 @@ fn path_drop_in(path: &OsStr) -> String {
 }
 
 impl Manager {
-    fn pid(&self) -> Option<u32> {
+    pub(crate) fn pid(&self) -> Option<u32> {
         let name = self.holder.as_ref()?.strip_prefix("fleet-up-")?;
         name.split_once('@')?.0.parse().ok()
     }
@@ -425,6 +483,8 @@ pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 pub const OPENED_LABEL: &str = "vega.fleet.dev/opened";
 const REQUEST_LABEL: &str = "vega.fleet.dev/request";
 const WORKFLOW_LABEL: &str = "workflow.fleet.dev/uid";
+const ONLY_IF_IDLE: &str = "--if-idle";
+const CLEANED: &str = "vega.cleaned";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const WAKE_WAIT: Duration = Duration::from_secs(60);
 const RESTART_WAIT: Duration = Duration::from_secs(90);
@@ -1036,6 +1096,22 @@ impl Client {
         self.run(&["pause", task]).map(drop)
     }
 
+    pub fn can_pause_only_if_idle(&self) -> bool {
+        let is_one_release = |all: Versions| {
+            let manager = all.manager.filter(|manager| manager.held);
+            manager.is_some_and(|manager| manager.version == all.version)
+        };
+        if !self.versions().is_ok_and(is_one_release) {
+            return false;
+        }
+        let help = self.run(&["pause", "--help"]).unwrap_or_default();
+        String::from_utf8_lossy(&help).contains(ONLY_IF_IDLE)
+    }
+
+    pub fn pause_only_if_idle(&self, task: &str) -> Result<()> {
+        self.run(&["pause", ONLY_IF_IDLE, task]).map(drop)
+    }
+
     pub fn amend(&self, task: &str, text: &str) -> Result<()> {
         self.run(&["amend", task, "--text", text]).map(drop)
     }
@@ -1055,16 +1131,15 @@ impl Client {
     }
 
     pub fn manager(&self) -> Manager {
-        #[derive(Default, Deserialize)]
-        #[serde(default)]
-        struct Version {
-            manager: Option<Manager>,
-        }
-        self.run(&["version", "--json"])
-            .ok()
-            .and_then(|raw| serde_json::from_slice::<Version>(&raw).ok())
-            .and_then(|version| version.manager)
-            .unwrap_or_default()
+        self.known_manager().unwrap_or_default()
+    }
+
+    pub fn known_manager(&self) -> Result<Manager> {
+        Ok(self.versions()?.manager.unwrap_or_default())
+    }
+
+    fn versions(&self) -> Result<Versions> {
+        Self::parse("version", &self.run(&["version", "--json"])?)
     }
 
     pub fn widen_service(&self) -> Result<()> {
@@ -1142,6 +1217,34 @@ impl Client {
     pub fn label(&self, task: &str, key: &str, value: &str) -> Result<()> {
         self.run(&["label", "task", task, &format!("{key}={value}")])
             .map(drop)
+    }
+
+    pub fn oldest_event(&self, board: &str) -> Result<Option<u64>> {
+        match self.run(&["get", "board", board]) {
+            Err(why) if why.is_not_found() => Ok(None),
+            found => {
+                let found: Value = Self::parse("get board", &found?)?;
+                Ok(Some(found["status"]["oldest"].as_u64().unwrap_or(1)))
+            }
+        }
+    }
+
+    pub fn publish(&self, board: &str, key: &str, subject: &str, data: &Value) -> Result<()> {
+        let data = data.to_string();
+        let what = ["--key", key, "--subject", subject, "--data", &data];
+        let mut args = vec!["event", "publish", "--board", board, "--type", CLEANED];
+        args.extend(what);
+        self.run(&args).map(drop)
+    }
+
+    pub fn events(&self, board: &str) -> Result<Vec<Value>> {
+        let Some(oldest) = self.oldest_event(board)? else {
+            return Ok(Vec::new());
+        };
+        let after = oldest.saturating_sub(1).to_string();
+        let mut args = vec!["event", "list", "--board", board, "--after", &after];
+        args.extend(["--limit", "10000", "--json"]);
+        Self::parse("event list", &self.run(&args)?)
     }
 
     pub fn delete_now(&self, task: &str) -> Result<()> {
