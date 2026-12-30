@@ -1,5 +1,7 @@
 import type { Block, Change, Finished, State } from "./types.ts";
 
+export type Deed = "pause" | "wake" | "again" | "session";
+
 export type Action =
   | { op: "say"; text: string }
   | { op: "dismiss"; answer: number }
@@ -21,6 +23,8 @@ export type Action =
   | { op: "drop"; exchange: string }
   | { op: "comment"; task: string; artifact: string; revision: number; exchange: string | null; quote: string; text: string }
   | { op: "reply"; task: string; thread: string; text: string }
+  | { op: "tell"; task: string; text: string }
+  | { op: "worker"; task: string; deed: Deed }
   | { op: "leave"; task: string; artifact: string };
 
 export async function act(action: Action): Promise<string> {

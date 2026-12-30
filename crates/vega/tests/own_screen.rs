@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustix::fs::{Mode, OFlags};
 use rustix::process::Pid;
@@ -264,4 +264,109 @@ fn an_action_sent_while_claudes_screen_is_open_is_refused_at_once() {
     terminal.press("back\r");
     let after = terminal.state("the conversation", |state| said(state, "back"));
     assert!(!said(&after, "too early") && after["queued"] == serde_json::json!([]));
+}
+
+const STREAM: &str = "#!/bin/sh\ncat \"$SHOWN\"\ncat > \"$HEARD\"\n";
+
+fn frame(kind: u8, payload: &str) -> Vec<u8> {
+    let length = u32::try_from(payload.len()).expect("a short frame");
+    let head = [&[kind][..], &length.to_be_bytes()].concat();
+    [&head, payload.as_bytes()].concat()
+}
+
+fn looks_at(scene: &Scene, script: &str) -> (Terminal, PathBuf) {
+    let dir = scene.dir.path();
+    let heard = dir.join("frames");
+    let stream = dir.join("stream");
+    let shown = dir.join("shown");
+    let hello = r#"{"version":1,"capabilities":["snapshot"]}"#;
+    let snapshot =
+        r#"{"cols":80,"rows":2,"cursor":[3,1],"normal":["row one","row two"],"alternate":null}"#;
+    let frames = [frame(1, hello), frame(2, snapshot), frame(3, "then this!")];
+    fs::write(&shown, frames.concat()).expect("the frames");
+    let fleet = dir.join("fleet-that-attaches");
+    let attached = serde_json::json!({"stream": {"argv": [stream]}}).to_string();
+    for (file, script) in [
+        (&stream, script.to_owned()),
+        (&fleet, format!("#!/bin/sh\necho '{attached}'\n")),
+    ] {
+        fs::write(file, script).expect("a script");
+        rustix::fs::chmod(file, Mode::RWXU).expect("it may run");
+    }
+    let mut command = Command::new("setsid");
+    command
+        .args(["--ctty", "--wait", env!("CARGO_BIN_EXE_vega")])
+        .args(["look", "export"])
+        .env("FLEET_BIN", fleet)
+        .env("FLEET_CONFIG", scene.client.config())
+        .env("SHOWN", &shown)
+        .env("HEARD", &heard)
+        .env_remove("FLEET_TASK");
+    (Terminal::open(&mut command, scene.home("home")), heard)
+}
+
+#[test]
+fn look_shows_a_worker_in_this_terminal_and_leaves_it_running() {
+    for leave in ["\u{1d}", "\u{1b}[93;5u", "\u{1b}[93;133u"] {
+        let scene = scene();
+        let (mut terminal, heard) = looks_at(&scene, STREAM);
+        let screen = terminal.until("then this!");
+        assert!(screen.contains("row one"), "{screen}");
+        assert!(
+            screen.contains("row two\u{1b}[0m\u{1b}[2;4H"),
+            "the cursor stands where the worker has it: {screen:?}"
+        );
+        terminal.press("hello\r");
+        let frames = soon("the keys", || {
+            fs::read(&heard)
+                .ok()
+                .filter(|frames| frames.ends_with(b"\x81\0\0\0\x06hello\r"))
+        });
+        let sized = b"\x83\0\0\0\x15{\"cols\":80,\"rows\":24}";
+        assert!(frames.starts_with(sized), "{frames:?}");
+        terminal.press(leave);
+        terminal.until("You left the session of export. The worker goes on.");
+        terminal.ended();
+        let frames = fs::read(&heard).expect("the frames");
+        assert!(frames.ends_with(b"\x84\0\0\0\0"), "{frames:?}");
+        assert!(terminal.cooked(), "the terminal is left without echo");
+    }
+}
+
+#[test]
+fn look_says_why_a_session_cannot_be_seen_and_when_it_ends() {
+    let gone = "#!/bin/sh\necho 'no such pane' >&2\nexit 1\n";
+    let exits = "#!/bin/sh\nprintf '\\010\\000\\000\\000\\024%s' '{\"known\":{\"code\":0}}'\ncat\n";
+    let held = "#!/bin/sh\nhead -c 26 > /dev/null\nsleep 8 &\necho 'no such place' >&2\nexit 1\n";
+    for (script, told) in [
+        (
+            held,
+            "the session of export could not be shown: no such place",
+        ),
+        (
+            gone,
+            "the session of export could not be shown: no such pane",
+        ),
+        (exits, "The session of export ended."),
+    ] {
+        let scene = scene();
+        let (mut terminal, _) = looks_at(&scene, script);
+        let asked = Instant::now();
+        let screen = terminal.until(told);
+        assert!(asked.elapsed() < Duration::from_secs(5), "it does not hang");
+        assert!(!screen.contains("goes on"), "{screen}");
+        terminal.ended();
+    }
+}
+
+#[test]
+fn look_shows_a_session_whose_stream_complains_a_lot() {
+    let scene = scene();
+    let noisy =
+        "#!/bin/sh\nhead -c 200000 /dev/zero | tr '\\0' x >&2\ncat \"$SHOWN\"\ncat > \"$HEARD\"\n";
+    let (mut terminal, _) = looks_at(&scene, noisy);
+    terminal.until("then this!");
+    terminal.press("\u{1d}");
+    terminal.until("The worker goes on.");
+    terminal.ended();
 }

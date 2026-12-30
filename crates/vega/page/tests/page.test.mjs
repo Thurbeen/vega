@@ -36,6 +36,11 @@ const stuck = (task, more = {}) => ({
   key: `${task}.1`, task, request: `Request ${task}`, change: "", repository: "", outcome: "stuck", summary: `${task} needs a token.`, holds: 1, ...more,
 });
 
+const member = (name, mark, more = {}) => ({
+  name, mark, request: `Request ${name}`, title: `Request ${name}`, lead: "", repository: "", merges: "", waits: mark === "waits" ? "checks" : "", line: `${name} says so`,
+  order: `Do ${name}.`, additions: 0, last: "", next: "", change: "", broken: false, handed: false, paused: mark === "asleep", hasSession: !["done", "stuck"].includes(mark), aside: false, ...more,
+});
+
 let browser;
 before(async () => {
   browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -166,7 +171,7 @@ test("the mark of the page is the one of the brand", async () => {
 
 for (const colorScheme of ["dark", "light"]) {
   test(`words on the ground are readable over its darkest and its brightest part, ${colorScheme}`, async (t) => {
-    const { page } = await vega(t, { busy: true, asking: "make the exports faster", workers: [{ name: "a", repository: "", state: "works", merges: "" }] }, { how: { colorScheme } });
+    const { page } = await vega(t, { busy: true, asking: "make the exports faster", workers: [member("a", "work")] }, { how: { colorScheme } });
     const grounds = await page.evaluate(() => getComputedStyle(document.body).backgroundImage.match(/rgba?\([^)]+\)/g));
     assert.ok(grounds.length >= 3, "the ground is a light, not one colour");
     for (const ground of grounds) {
@@ -1054,11 +1059,11 @@ test("the setup screen shows no list of keys", async (t) => {
 });
 
 test("W shows the workers and hides them again", async (t) => {
-  const { page } = await vega(t, { workers: [{ name: "a", repository: "", state: "works", merges: "" }] });
+  const { page } = await vega(t, { workers: [member("a", "work")] });
   await page.keyboard.press("w");
-  assert.equal(await page.locator("#pop").isVisible(), true);
+  assert.equal(await page.locator("#crew").isVisible(), true);
   await page.keyboard.press("w");
-  assert.equal(await page.locator("#pop").isVisible(), false);
+  assert.equal(await page.locator("#crew").isVisible(), false);
 });
 
 for (const colorScheme of ["dark", "light"]) {
@@ -1752,7 +1757,7 @@ test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {
 });
 
 const pictured = (request) => ended(request, { opened: false, at: Date.now(), changes: [`https://example.test/pull/${request.length}`] });
-const atWork = (name) => ({ name, repository: "", state: "works", merges: "" });
+const atWork = (name) => member(name, "work");
 
 test("a new picture lands on the shelf and lights up once, and the ones that lay there stay still", async (t) => {
   const old = pictured("Login");
@@ -1764,6 +1769,23 @@ test("a new picture lands on the shelf and lights up once, and the ones that lay
   await until("the landing", async () => (await landed()).length);
   await settled();
   assert.deepEqual((await landed()).sort(), ["land", "lit"]);
+});
+
+test("no name flies for a finished worker or for a worker of a worker, and one does for a worker that goes on", async (t) => {
+  const one = member("one", "work");
+  const { page, show, until, settled } = await vega(t, { workers: [one, member("back", "done")], asking: "Go", busy: true }, moving);
+  const names = page.locator(".name.flies");
+  show({ workers: [one, member("back", "done"), member("older", "done"), member("helper", "work", { lead: "one" })] });
+  await page.waitForTimeout(EVENT_LAG + 100);
+  assert.equal(await names.count(), 0);
+  await settled();
+  show({ workers: [one, member("back", "done"), member("mended", "stuck")] });
+  await settled();
+  show({ workers: [one, member("back", "done"), member("mended", "work")] });
+  await page.waitForTimeout(EVENT_LAG + 100);
+  assert.equal(await names.count(), 0, "a session that is back did not start");
+  show({ workers: [one, member("back", "work"), member("older", "done")] });
+  await until("the name of the worker that goes on", async () => (await names.count()) && (await names.first().innerText()) === "back");
 });
 
 test("a name flies from the input to the workers when a worker starts, and only then", async (t) => {
@@ -3216,4 +3238,206 @@ test("the page goes to VEGA once it runs, and nowhere else", async (t) => {
   assert.equal(new URL(page.url()).hostname, "127.0.0.1");
   show(setup("open", { next: there.page.url() }));
   await page.waitForURL(there.page.url());
+});
+
+const dot = (page) => page.locator("#workers");
+const crew = (page) => page.locator("#crew");
+const rows = (page) => page.locator("#crew .worker:visible");
+const colour = (page, name) => page.evaluate((name) => {
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = `var(--${name})`;
+  const found = getComputedStyle(probe).color;
+  probe.remove();
+  return found;
+}, name);
+
+test("the dot is absent, green or red, and says in words what runs", async (t) => {
+  const { page, show, settled } = await vega(t, {});
+  const cases = [
+    [[], null, ""],
+    [[member("a", "done"), member("b", "asleep"), member("c", "you")], null, ""],
+    [[member("a", "work"), member("b", "work"), member("c", "you")], "green", "2 at work, 1 waits for you"],
+    [[member("a", "waits")], "green", "1 waits"],
+    [[member("a", "work"), member("b", "stuck")], "accent", "1 at work, 1 stuck"],
+    [[member("a", "work"), member("b", "stuck", { aside: true })], "green", "1 at work"],
+    [[member("a", "work"), member("b", "stuck", { lead: "a" })], "green", "1 at work, 1 stuck"],
+  ];
+  for (const [workers, name, words] of cases) {
+    show({ workers });
+    await settled();
+    assert.equal(await dot(page).isVisible(), !!name, JSON.stringify(words));
+    if (!name) continue;
+    assert.equal(await dot(page).evaluate((one) => getComputedStyle(one).color), await colour(page, name));
+    assert.equal(await dot(page).getAttribute("title"), words);
+    assert.match(await dot(page).getAttribute("aria-label"), new RegExp(words));
+    assert.equal(await dot(page).innerText(), "", "a dot has no count");
+  }
+});
+
+test("W opens the workers under their requests, and Escape leaves no trace of them", async (t) => {
+  const exports = { request: "Faster exports", title: "Faster exports" };
+  const { page } = await vega(t, {
+    workers: [
+      member("old", "done"),
+      member("tests", "asleep", exports),
+      member("pipeline", "work", { ...exports, line: "Builds the queue" }),
+      member("measure", "waits", { ...exports, lead: "pipeline" }),
+      member("theme", "you", { line: "Which blue?" }),
+    ],
+  });
+  const before = await page.locator("body").innerText();
+  await page.keyboard.press("w");
+  assert.deepEqual(await page.locator("#crew h3:visible").allInnerTexts(), ["Request theme", "Faster exports"], "what needs you comes first");
+  const seen = (await rows(page).allInnerTexts()).map((row) => row.split(/\s*\n\s*/));
+  assert.deepEqual(seen, [["waits for you", "Which blue?"], ["at work", "Builds the queue"], ["waits for checks", "measure says so"]]);
+  assert.equal(await page.locator("#crew h3 + .marks").nth(1).locator("svg").count(), 2, "one mark for each worker in front");
+  const drawn = await page.locator("#crew svg").first().evaluate((mark) => {
+    const { width, height, borderStyle, backgroundColor } = getComputedStyle(mark);
+    return { width, height, borderStyle, backgroundColor };
+  });
+  assert.deepEqual(drawn, { width: "13px", height: "13px", borderStyle: "none", backgroundColor: "rgba(0, 0, 0, 0)" }, "a mark is its shape alone");
+  await page.getByText("1 finished or asleep", { exact: true }).click();
+  assert.equal(await rows(page).count(), 4);
+  await page.getByText("1 request finished or asleep").click();
+  assert.equal(await rows(page).count(), 5);
+  await page.keyboard.press("Escape");
+  assert.equal(await crew(page).isVisible(), false);
+  assert.equal(await page.locator("body").innerText(), before);
+  await dot(page).click();
+  assert.equal(await crew(page).isVisible(), true);
+  await page.keyboard.press("w");
+  assert.equal(await crew(page).isVisible(), false);
+});
+
+test("with no worker the sheet says that nothing runs", async (t) => {
+  const { page } = await vega(t, {});
+  await page.keyboard.press("w");
+  assert.match(await crew(page).innerText(), /Nothing runs\./);
+});
+
+test("a worker shows its request, what it did and what comes next, and takes your words", async (t) => {
+  let isRefused = true;
+  const one = member("pipeline", "work", { line: "Builds the queue", order: "Exports take nine minutes.", additions: 2, last: "Opened a change", next: "", change: "https://forge.test/1" });
+  const { page, told, show, settled } = await vega(t, { workers: [one] }, { refuses: (act) => (act.op === "tell" && isRefused ? "Fleet did not do it: full" : "") });
+  await page.keyboard.press("w");
+  await rows(page).first().click();
+  const text = await crew(page).innerText();
+  for (const words of ["Builds the queue", "pipeline · at work", "Exports take nine minutes.", "and 2 additions", "Opened a change", "Its change"]) assert.ok(text.includes(words), `${words} in ${text}`);
+  assert.doesNotMatch(text, /comes next/i, "an unknown is left out");
+  const field = page.getByPlaceholder("Ask or tell this worker something");
+  await field.fill("keep the old path");
+  show({ workers: [{ ...one, line: "Writes the tests" }] });
+  await settled();
+  assert.equal(await field.inputValue(), "keep the old path", "news keeps a draft");
+  assert.equal(await field.evaluate((box) => box === document.activeElement), true, "and the focus");
+  await page.keyboard.press("Enter");
+  await page.getByText("Fleet did not do it: full").waitFor();
+  assert.equal(await field.inputValue(), "keep the old path");
+  isRefused = false;
+  await field.press("Enter");
+  assert.deepEqual(await told("tell", 2), { op: "tell", task: "pipeline", text: "keep the old path" });
+  await page.getByText("Sent to this worker: keep the old path").waitFor();
+  assert.equal(await field.inputValue(), "");
+  await page.getByText("‹ Workers").click();
+  assert.equal(await rows(page).first().evaluate((row) => row === document.activeElement), true, "back is where you were");
+});
+
+test("a worker offers only what can be done with it", async (t) => {
+  const buttons = async (mark, more) => {
+    const { page, told } = await vega(t, { workers: [member("a", mark, more)] });
+    await page.keyboard.press("w");
+    if (!(await rows(page).count())) await page.locator("#crew summary").first().click();
+    await rows(page).first().click();
+    const names = await page.locator("#crew .acts button").allInnerTexts();
+    const deeds = [];
+    for (const name of names) {
+      await page.locator("#crew .acts").getByText(name, { exact: true }).click();
+      deeds.push((await told("worker", deeds.length + 1)).deed);
+      await page.locator('#crew .acts button[aria-disabled="false"]').first().waitFor();
+    }
+    return names.map((name, at) => `${name}: ${deeds[at]}`);
+  };
+  assert.deepEqual(await buttons("work"), ["Pause: pause", "Open its session: session"]);
+  assert.deepEqual(await buttons("asleep"), ["Wake: wake", "Open its session: session"]);
+  assert.deepEqual(await buttons("stuck", { hasSession: true }), ["Start it again: again", "Open its session: session"]);
+  assert.deepEqual(await buttons("done"), []);
+});
+
+for (const width of [1180, 390]) {
+  test(`thirty workers fit the sheet at ${width} pixels`, async (t) => {
+    const marks = ["you", "stuck", "work", "waits", "done", "asleep"];
+    const workers = Array.from({ length: 30 }, (_, at) =>
+      member(`worker-${at}`, marks[at % 6], { request: `r${at % 9}`, title: `A request with a long name, number ${at % 9}`, line: "Moves the export off the request path and onto a queue of its own ".repeat(2) }));
+    const { page } = await vega(t, { workers }, { how: { viewport: { width, height: 700 } } });
+    await dot(page).click();
+    assert.equal(await rows(page).count(), 20, "ten rest");
+    const { wide, inner, tall, shown } = await crew(page).evaluate((one) => ({ wide: one.scrollWidth, inner: one.clientWidth, tall: one.scrollHeight, shown: one.clientHeight }));
+    assert.ok(wide <= inner, `${wide} in ${inner}`);
+    assert.ok(tall > shown, "it scrolls by itself");
+    await rows(page).last().click();
+    assert.equal(await page.locator("#crew .acts").isVisible(), true);
+  });
+}
+
+test("a worker whose session broke is handed to VEGA once, from the sheet or its card", async (t) => {
+  const broken = member("docs", "stuck", { broken: true });
+  const { page, show, settled, told } = await vega(t, { workers: [broken], ended: [stuck("docs", { outcome: "broken", summary: "The session is gone." })] });
+  await page.keyboard.press("w");
+  await rows(page).first().click();
+  await page.getByText("Start it again").focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("VEGA looks at why, and starts a new worker if this one cannot go on.").waitFor();
+  assert.deepEqual(await told("worker"), { op: "worker", task: "docs", deed: "again" });
+  show({ workers: [{ ...broken, handed: true, aside: true, next: "VEGA was told, and looks at why" }] });
+  await settled();
+  assert.equal(await page.getByText("Start it again").count(), 0);
+  assert.match(await crew(page).innerText(), /VEGA was told/);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "crew", "the focus stays in the sheet");
+  await page.keyboard.press("Escape");
+  await canAnswer(page);
+  await page.keyboard.press("a");
+  const { actions } = await told("hold");
+  assert.match(actions.at(-1).text, /^Fleet has a problem with the session of docs\./);
+});
+
+test("the keyboard keeps its place on a worker while Fleet is asked and when news comes", async (t) => {
+  const one = member("a", "work", { change: "https://forge.test/1" });
+  const { page, show, settled } = await vega(t, { workers: [one] });
+  await page.keyboard.press("w");
+  await rows(page).first().click();
+  const focused = () => page.evaluate(() => document.activeElement.innerText);
+  await page.getByText("Pause", { exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("Fleet pauses it once it can").waitFor();
+  assert.equal(await focused(), "Pause");
+  for (const [at, words] of ["Its change", "‹ Workers", "Close · Esc"].entries()) {
+    await crew(page).getByText(words).focus();
+    show({ workers: [{ ...one, line: `News ${at}` }] });
+    await settled();
+    assert.equal(await focused(), words);
+  }
+});
+
+test("news of the workers keeps the place of the keyboard and an open fold", async (t) => {
+  const workers = [member("a", "work"), member("b", "work"), member("c", "done", { request: "Request a" })];
+  const { page, show, settled } = await vega(t, { workers });
+  await page.keyboard.press("w");
+  await page.getByText("1 finished or asleep").click();
+  await rows(page).filter({ hasText: "b says so" }).focus();
+  show({ workers: [{ ...workers[0], line: "Something new" }, ...workers.slice(1)] });
+  await settled();
+  assert.equal(await page.evaluate(() => document.activeElement.innerText.includes("b says so")), true);
+  assert.equal(await rows(page).count(), 3);
+  await page.getByText("1 finished or asleep").click();
+  await rows(page).filter({ hasText: "Something new" }).focus();
+  show({ workers: [member("d", "work", { request: "Request a" }), { ...workers[0], mark: "done" }, ...workers.slice(1)] });
+  await settled();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "crew", "a row that is folded away leaves the focus in the sheet");
+});
+
+test("no name flies when the dot is absent", async (t) => {
+  const { page, show } = await vega(t, { asking: "Go", busy: true }, moving);
+  show({ workers: [member("one", "you")] });
+  await page.waitForTimeout(EVENT_LAG + 100);
+  assert.equal(await page.locator(".name.flies").count(), 0);
 });

@@ -206,33 +206,27 @@ impl Desk {
         self.worker(task).map(Task::change).unwrap_or_default()
     }
 
-    pub(super) fn workers_view(&self) -> Vec<Value> {
-        let at_work = |task: &&Task| task.status.result.is_none();
-        let view = |task: &Task| {
-            json!({"name": task.name(), "repository": task.repository(),
-                "state": task.state(), "merges": task.merges()})
-        };
-        self.board
-            .workers
-            .iter()
-            .filter(at_work)
-            .map(view)
-            .collect()
-    }
-
     pub(super) fn ended_view(&self) -> Vec<Value> {
         let view = |task: &Task| {
-            let result = task.status.result.as_ref()?;
-            let badly = ["stuck", "failed"].contains(&result.outcome.as_str());
-            let key = ended_key(task);
-            (badly && !self.aside.contains(&key)).then(|| {
-                json!({"key": key, "task": task.name(), "repository": task.repository(),
+            let (outcome, summary) = match (&task.status.result, task.outcome()) {
+                (Some(result), Some(outcome)) if ended_badly(task) => {
+                    (outcome, result.summary.clone())
+                }
+                (_, None) => ("broken", clean(&task.status.broken()?.message)),
+                _ => return None,
+            };
+            (!self.is_aside(task)).then(|| {
+                json!({"key": ended_key(task), "task": task.name(), "repository": task.repository(),
                     "request": task.request(), "change": task.change(),
-                    "outcome": result.outcome, "summary": result.summary,
+                    "outcome": outcome, "summary": summary,
                     "holds": self.held_up_by(task.name())})
             })
         };
         self.board.workers.iter().filter_map(view).collect()
+    }
+
+    pub(super) fn is_aside(&self, task: &Task) -> bool {
+        self.aside.contains(&ended_key(task))
     }
 
     pub(super) fn has_ended(&self, ended: &str) -> Result<(), Refusal> {
@@ -278,9 +272,21 @@ impl Desk {
     }
 }
 
-fn ended_key(task: &Task) -> String {
+pub(super) fn ended_badly(task: &Task) -> bool {
+    matches!(task.outcome(), Some("stuck" | "failed"))
+}
+
+pub(super) fn ended_key(task: &Task) -> String {
+    let broken = task.status.broken().filter(|_| task.outcome().is_none());
     let generation = task.status.result.as_ref().map(|result| result.generation);
-    format!("{}.{}", task.metadata.uid, generation.unwrap_or_default())
+    let (uid, generation) = (&task.metadata.uid, generation.unwrap_or_default());
+    match broken {
+        Some(why) => format!(
+            "{uid}.{generation}.{}.{}",
+            why.reason, why.last_transition_time
+        ),
+        None => format!("{uid}.{generation}"),
+    }
 }
 
 fn record(review: &Review) -> String {

@@ -1,5 +1,6 @@
 mod agent;
 mod asks;
+mod crew;
 mod finished;
 mod held;
 mod past;
@@ -31,6 +32,7 @@ use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
+pub use crew::{Deed, Errand};
 pub use reader::{ASK_MODEL, Read};
 pub use run::{ADDRESS_FILE, Runner, serve};
 pub use threads::{Comment, Place};
@@ -212,6 +214,14 @@ pub enum Action {
         thread: String,
         text: String,
     },
+    Tell {
+        task: String,
+        text: String,
+    },
+    Worker {
+        task: String,
+        deed: Deed,
+    },
 }
 
 #[derive(Debug)]
@@ -243,6 +253,12 @@ pub enum Msg {
     Commented {
         key: String,
         sent: Result<String, String>,
+        done: Done,
+    },
+    Ran {
+        task: String,
+        errand: Errand,
+        ended: Result<(), String>,
         done: Done,
     },
 }
@@ -312,6 +328,11 @@ pub enum Effect {
         key: String,
         done: Done,
     },
+    Run {
+        task: String,
+        errand: Errand,
+        done: Done,
+    },
     Reply(Done, Result<(), Refusal>),
     Quit,
 }
@@ -337,6 +358,7 @@ pub struct Desk {
     opened_on: Option<String>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
+    handed: BTreeSet<String>,
     opened_requests: BTreeMap<String, finished::Opened>,
     deck: held::Deck,
     commands: Vec<core::Command>,
@@ -389,6 +411,7 @@ impl Desk {
             comments_on_their_way: BTreeSet::new(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
+            handed: BTreeSet::new(),
             opened_requests: BTreeMap::new(),
             deck: held::Deck::default(),
             commands: Vec::new(),
@@ -463,6 +486,12 @@ impl Desk {
             Msg::ReaderFailed(id, why) => self.on_reader_failed(id, &why),
             Msg::Reader(id, event) => self.on_reader(id, event, now),
             Msg::Commented { key, sent, done } => self.on_commented(&key, sent, done),
+            Msg::Ran {
+                task,
+                errand,
+                ended,
+                done,
+            } => self.on_ran(&task, &errand, ended, done),
         }
         std::mem::take(&mut self.out)
     }
@@ -553,6 +582,8 @@ impl Desk {
                 return self.comment(about, exchange.as_deref(), (&quote, &text), done);
             }
             Action::Reply { task, thread, text } => return self.reply(task, thread, &text, done),
+            Action::Tell { task, text } => return self.tell_worker(task, &text, done),
+            Action::Worker { task, deed } => return self.do_with_worker(task, deed, done),
             Action::Send {
                 plan,
                 version,

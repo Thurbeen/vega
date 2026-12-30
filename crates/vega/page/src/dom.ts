@@ -16,6 +16,17 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
+export function drawing(kind: string, path: string): SVGSVGElement {
+  const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  picture.setAttribute("class", kind);
+  picture.setAttribute("viewBox", "0 0 16 16");
+  picture.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  line.setAttribute("d", path);
+  picture.append(line);
+  return picture;
+}
+
 export function button(kind: string, act: (event: UIEvent) => void, ...children: Child[]): HTMLButtonElement {
   return h("button", { type: "button", class: kind, click: (event) => act(event as UIEvent) }, ...children);
 }
