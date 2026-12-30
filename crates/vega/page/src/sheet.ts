@@ -24,14 +24,14 @@ const sheet = part<HTMLDialogElement>("sheet");
 let hearKey: (event: KeyboardEvent) => void = () => {};
 
 let isPressedBeside = false;
-let left: { field: HTMLInputElement | HTMLTextAreaElement; at: number | null } | null = null;
+let left: { field: HTMLInputElement | HTMLTextAreaElement; from: number | null; to: number | null } | null = null;
 let onClosed: () => void = () => {};
 
 function giveBack(): void {
-  const { field, at } = left ?? {};
+  const { field, from, to } = left ?? {};
   left = null;
   field?.focus({ preventScroll: true });
-  if (typeof at === "number") field?.setSelectionRange(at, at);
+  if (typeof from === "number") field?.setSelectionRange(from, to ?? from);
 }
 
 function shut(then?: () => void): void {
@@ -74,7 +74,7 @@ function open(label: string, inside: HTMLElement, hear: typeof hearKey): void {
   sheet.replaceChildren(inside);
   const { activeElement: field } = document;
   if (isField(field)) {
-    left = { field, at: field.selectionStart };
+    left = { field, from: field.selectionStart, to: field.selectionEnd };
     field.blur();
   }
   sheet.showModal();

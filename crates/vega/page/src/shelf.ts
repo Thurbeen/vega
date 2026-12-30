@@ -1,4 +1,5 @@
-import { button, h, type Kept, keepEach, part } from "./dom.ts";
+import { button, h, isInSight, type Kept, keepEach, part } from "./dom.ts";
+import { play } from "./motion.ts";
 import { inWords, type Shell, type Thing, thingOf, tile, wentWell } from "./things.ts";
 import type { State } from "./types.ts";
 
@@ -6,6 +7,7 @@ const AT_MOST = 4;
 const TIME_TO_SEE = 7000;
 
 const known = new Set<string>();
+const landed = new Set<string>();
 let ticking = "";
 
 function nameOf({ request, at }: Thing): string {
@@ -44,4 +46,13 @@ export function drawShelf(state: State, shell: Shell & { redraw(): void }, showE
   if (trifle) items.push([nameOf(trifle), () => tick(trifle)]);
   keepEach(place, items);
   place.hidden = !items.length;
+  if (isInSight(place)) made.slice(0, AT_MOST).forEach((thing, at) => land(thing, place.children[at]));
+}
+
+function land(thing: Thing, on: Element | undefined): void {
+  if (thing.at <= performance.timeOrigin || landed.has(nameOf(thing)) || !(on instanceof HTMLElement)) return;
+  landed.add(nameOf(thing));
+  play(on, "land");
+  const shown = on.querySelector<HTMLElement>(".picture");
+  if (shown) play(shown, "lit");
 }

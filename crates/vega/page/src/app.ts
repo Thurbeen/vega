@@ -4,8 +4,9 @@ import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
-import { button, h, isField, part, redraw } from "./dom.ts";
+import { button, h, isField, isInSight, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
+import { flyName } from "./motion.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
@@ -184,6 +185,7 @@ function draw(): void {
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
+  sendOffTheNew(state);
   drawDeck(state, shell);
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawEarlier(state, open.what === "earlier", shell);
@@ -197,6 +199,17 @@ function draw(): void {
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
   tellWhatYouSee(state);
+}
+
+let atWork: Set<string> | null = null;
+let hasOrdered = false;
+
+function sendOffTheNew(now: State): void {
+  if (!isKnown(now)) return;
+  const started = atWork && now.workers.find(({ name }) => !atWork?.has(name));
+  if (started && hasOrdered && isInSight(part("workers"))) flyName(started.name, box);
+  atWork = new Set(now.workers.map(({ name }) => name));
+  hasOrdered ||= !!now.asking;
 }
 
 function isFinished({ finished }: State, request: string): boolean {
@@ -390,7 +403,7 @@ document.addEventListener("keydown", (event) => {
   if (isDeck && deckByKey(event, shell)) return;
   if (event.key.toLowerCase() === "w" && isPlain) return part("pop").hidden ? showWorkers() : closePop();
   if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || event.repeat) return;
   if (!part("pop").hidden) closePop();
   else if (stopWriting(shell)) return;
   else if (closePane()) return;

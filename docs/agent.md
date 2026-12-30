@@ -101,10 +101,12 @@ With several cards, pull the top one with the mouse or a finger: sideways for th
 or the previous one, up to put it aside. A pull never answers. `?` lists the keys, and
 `Ctrl K` (`⌘ K` on a Mac) finds what else the window can do by its name.
 
-An answered card flies to the workers, and `Undo` brings it back. At the first
-opening of a day, if nothing waits, the sign of VEGA is drawn once; any key or click
-ends that. VEGA keeps the day in `opened-on` in its home. None of this moves
-when the system asks for reduced motion.
+An answered card flies to the workers, and `Undo` brings it back. When a worker
+starts after your order, its name flies there from the input; when several start at
+once, one name flies. New work lands on the shelf. At the first opening of a day, if
+nothing waits, the sign of VEGA is drawn once; any key or click ends that. VEGA
+keeps the day in `opened-on` in its home. None of this moves when the system asks
+for reduced motion.
 
 What VEGA's agent reads and does stays out of the window:
 
