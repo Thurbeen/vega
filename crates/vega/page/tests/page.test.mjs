@@ -265,6 +265,149 @@ test("a letter answers, the next card rises, and Undo brings the first one back"
   assert.equal(await page.locator("#sent").innerText(), "");
 });
 
+const flying = (page) => page.locator("body > .flies");
+const middle = async (part) => {
+  const { x, y, width, height } = await part.boundingBox();
+  return [x + width / 2, y + height / 2];
+};
+const holdFlights = (page) =>
+  page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      const motion = animate.apply(this, how);
+      if (motion.id === "flight") motion.pause();
+      return motion;
+    };
+  });
+
+test("the answered card flies to the workers, hidden from a screen reader, and the next card can be answered meanwhile", async (t) => {
+  const { page, told, settled, until } = await vega(t, { plans: three }, { how: { reducedMotion: "no-preference" } });
+  await holdFlights(page);
+  await page.keyboard.press("b");
+  await told("hold");
+  assert.equal(await flying(page).getAttribute("aria-hidden"), "true");
+  assert.equal(await flying(page).evaluate((card) => card.inert), true);
+  assert.equal(await card(page).count(), 1);
+  assert.equal(await asks(page), "What about name?");
+  await canAnswer(page);
+  await page.keyboard.press("a");
+  assert.equal((await told("hold", 2)).card, "two");
+  await settled();
+  assert.equal(await flying(page).count(), 2, "a flight does not wait for the one before");
+  await page.evaluate(() => document.getAnimations().filter((flight) => flight.playState === "paused").forEach((flight) => (flight.currentTime = 459)));
+  const [landed, workers] = [await middle(flying(page).first()), await middle(page.locator("#workers"))];
+  landed.forEach((at, axis) => assert.ok(Math.abs(at - workers[axis]) < 12, `lands at ${landed}, the workers are at ${workers}`));
+  await page.evaluate(() => document.getAnimations().filter(({ id }) => id === "flight").forEach((flight) => flight.finish()));
+  await until("the flights end", async () => (await flying(page).count()) === 0);
+  await motions(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await until("the card comes back", async () => (await asks(page)) === "What about name?");
+  assert.ok((await page.evaluate(() => window.moved)).includes("return"));
+});
+
+const motions = (page) =>
+  page.evaluate(() => {
+    window.moved = [];
+    document.addEventListener("animationstart", (event) => window.moved.push(event.animationName));
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      const motion = animate.apply(this, how);
+      if (motion.id !== "flight") window.moved.push(motion.id);
+      return motion;
+    };
+  });
+
+test("an answer that is refused or taken back in the air never lands", async (t) => {
+  let isRefused = true;
+  const refuses = ({ op }) => (op === "hold" && isRefused ? "No." : "");
+  const { page, told, until } = await vega(t, { plans: three }, { refuses, how: { reducedMotion: "no-preference" } });
+  await holdFlights(page);
+  await motions(page);
+  const comesBack = async (times) => {
+    await until("the flight is called off", async () => (await flying(page).count()) === 0);
+    await until(`the way back ×${times}`, () => page.evaluate((times) => window.moved.filter((name) => name === "return").length === times, times));
+    assert.equal(await asks(page), "What about size?");
+  };
+  await page.keyboard.press("b");
+  await comesBack(1);
+  isRefused = false;
+  await canAnswer(page);
+  await page.keyboard.press("b");
+  await told("hold", 2);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await comesBack(2);
+  assert.ok(!(await page.evaluate(() => window.moved)).includes("flare"));
+});
+
+test("a card in sight does not move when its unsent answer is dismissed", async (t) => {
+  const unsent = [{ card: "one", said: "“A”", actions: [], why: "Fleet is away." }];
+  const { page, told, settled } = await vega(t, { plans: [three[0]], unsent }, { how: { reducedMotion: "no-preference" } });
+  await motions(page);
+  await page.locator("#sent").getByRole("button", { name: "Dismiss" }).click();
+  await told("undo");
+  await settled();
+  assert.deepEqual(await page.evaluate(() => window.moved), []);
+});
+
+test("a motion cut short by a plan that opens does not play again when the plan is closed", async (t) => {
+  const { page, until } = await vega(t, { plans: [three[0], { ...planned.plans[0], key: "two" }], artifacts: planned.artifacts }, { documents: new Proxy({}, { get: () => plannedBlocks }), how: { reducedMotion: "no-preference" } });
+  await motions(page);
+  await page.keyboard.press("b");
+  await until("the flare", () => page.evaluate(() => window.moved.includes("flare")));
+  await page.getByRole("button", { name: OPEN }).click();
+  await until("the plan", () => page.evaluate(() => document.body.dataset.mode === "review"));
+  await page.keyboard.press("Escape");
+  await until("the deck", () => page.evaluate(() => document.body.dataset.mode === "quiet"));
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => window.moved), ["rise", "flare"]);
+});
+
+test("a refused answer to a card that is gone does not land, nor pull the deck to it later", async (t) => {
+  const refuses = ({ op }, acts, show) => (op === "hold" ? new Promise((done) => (show({ plans: three.slice(1) }), setTimeout(done, 200, "No."))) : "");
+  const { page, show, settled, until } = await vega(t, { plans: three }, { refuses, how: { reducedMotion: "no-preference" } });
+  await motions(page);
+  await page.keyboard.press("b");
+  await until("the refusal", () => page.locator("#notice").innerText());
+  await page.waitForTimeout(500);
+  assert.deepEqual(await page.evaluate(() => window.moved.filter((name) => name === "flare")), []);
+  show({ plans: [...three.slice(1), three[0]] });
+  await settled();
+  assert.equal(await asks(page), "What about name?");
+});
+
+test("a late refusal leaves the card a person writes on where it is", async (t) => {
+  const refuses = ({ op }) => (op === "hold" ? new Promise((done) => setTimeout(done, 900, "No.")) : "");
+  const { page, until } = await vega(t, { plans: three }, { refuses });
+  await page.keyboard.press("b");
+  await until("the next card", async () => (await asks(page)) === "What about name?");
+  await canAnswer(page);
+  await page.keyboard.press("o");
+  await page.keyboard.type("my own");
+  await until("the refusal", () => page.locator("#notice").innerText());
+  await page.keyboard.type(" words");
+  assert.equal(await asks(page), "What about name?");
+  assert.equal(await page.locator("input.own").inputValue(), "my own words");
+});
+
+test("with reduced motion an answer and its Undo move nothing", async (t) => {
+  const { page, told, until } = await vega(t, { plans: three });
+  await page.evaluate(() => {
+    window.moved = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      window.moved.push(this.className);
+      return animate.apply(this, how);
+    };
+    document.addEventListener("animationstart", (event) => window.moved.push(event.animationName));
+  });
+  await page.keyboard.press("b");
+  await told("hold");
+  await until("the next card", async () => (await asks(page)) === "What about name?");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await until("the card comes back", async () => (await asks(page)) === "What about size?");
+  assert.deepEqual(await page.evaluate(() => window.moved), []);
+});
+
 test("the arrows, J and K go through the deck, and Later puts a card at its back", async (t) => {
   const { page, acts } = await vega(t, { plans: three });
   const after = async (key) => {

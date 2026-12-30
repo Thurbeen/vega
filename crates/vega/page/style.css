@@ -66,6 +66,7 @@ body:not([data-mode="quiet"]) #deck { display: none; }
 .call { --tab: var(--amber); background: linear-gradient(var(--tab), var(--tab)) 22px 0 / 44px 5px no-repeat border-box var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; box-shadow: var(--card-shadow); touch-action: none; }
 .call > * { flex: none; }
 .call.tall { touch-action: pan-y; }
+.call.flies { position: fixed; z-index: 6; margin: 0; overflow: hidden; pointer-events: none; }
 .call[data-kind="stuck"] { --tab: var(--accent); }
 .call .who { display: flex; justify-content: space-between; gap: 10px; font-family: var(--display); font-size: 11.5px; letter-spacing: .01em; color: var(--muted); overflow-wrap: anywhere; }
 .call .who b { color: var(--text); font-weight: 600; }
@@ -272,12 +273,8 @@ button.entry { cursor: pointer; }
   .choice { transition: transform .12s var(--ease), box-shadow .12s, border-color .12s; }
   .choice:enabled:hover { transform: translateY(-1px); }
   .choice:enabled:active { transform: translateY(1px); }
-  .call.rises { animation: rise .22s ease-out 1; }
-  .call.slides { position: absolute; inset: 0; animation: slide .2s ease-in 1 forwards; }
 }
 @keyframes pulse { from { opacity: .25; } to { opacity: 1; } }
-@keyframes rise { from { transform: translateY(9px) scale(.965); opacity: .6; } }
-@keyframes slide { to { transform: translateX(60px) rotate(3deg); opacity: 0; } }
 :root[data-calm] * { cursor: wait; }
 .ask-here { position: absolute; z-index: 3; display: flex; border-radius: 7px; overflow: hidden; background: var(--text); }
 .ask-here button { font-size: 12.5px; font-weight: 650; color: var(--bg); background: none; border: 0; padding: 3px 12px; cursor: pointer; }
