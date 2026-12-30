@@ -386,3 +386,45 @@ fn a_question_without_readable_words_takes_the_place_of_the_approve_it_follows()
     );
     assert!(plan_of(&state, "").is_none(), "no answer can name it");
 }
+
+#[test]
+fn an_unread_revision_between_two_others_brings_no_older_approve_back() {
+    let scene = scene_with(&["exporter"]);
+    write_settled(&plan_folder(&scene, "exporter").join("plan.md"), PLAN);
+    let source = json!({"path": "plan.md"});
+    shows_a_plan(&scene, 1, source.clone(), json!(["gate"]));
+    asks(&scene, "gate");
+    shows_a_plan(&scene, 2, source.clone(), json!("gate"));
+    shows_a_plan(&scene, 3, source, json!(["gate-3"]));
+    asks(&scene, "gate-3");
+    let vega = serves(&scene);
+    let state = vega.until("the last plan, read", |state| {
+        plan_of(state, "gate-3").is_some_and(|plan| plan["approves"] == true)
+    });
+    let older = plan_of(&state, "gate").expect("the older question");
+    assert_eq!(
+        (&older["approves"], &older["intro"]),
+        (&json!(false), &json!(UNREAD))
+    );
+}
+
+#[test]
+fn a_question_without_an_id_is_named_since_no_answer_can_reach_it() {
+    let scene = scene_with(&["exporter"]);
+    declares(
+        &scene,
+        "exporter",
+        json!({"kind": "Question", "text": "Which format?"}),
+    );
+    asks(&scene, "gate");
+    let vega = serves(&scene);
+    let state = vega.until("the other question", |state| {
+        plan_of(state, "gate").is_some()
+    });
+    assert_eq!(
+        notices(&state),
+        [
+            "VEGA could not read all of a fact of exporter: Question without an id. Everything else of it is shown."
+        ]
+    );
+}

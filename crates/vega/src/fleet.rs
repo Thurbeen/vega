@@ -111,12 +111,17 @@ impl Decl {
             Some(Value::String(word)) => word.clone(),
             other => other.map(Value::to_string).unwrap_or_default(),
         };
-        let name = clean(&format!("{} {}", word("kind"), word("id")));
+        let (kind, mut id) = (word("kind"), word("id"));
+        let cannot_be_answered = kind == "Question" && id.is_empty();
+        if cannot_be_answered {
+            id = "without an id".to_owned();
+        }
+        let name = clean(&format!("{kind} {id}"));
         fields.retain(|field, value| {
             let alone = Value::from_iter([(field.clone(), value.clone())]);
             serde_json::from_value::<Self>(alone).is_ok()
         });
-        let unread = (fields.len() < given).then(|| cut(&name, LONGEST_NAME));
+        let unread = (cannot_be_answered || fields.len() < given).then(|| cut(&name, LONGEST_NAME));
         let read = serde_json::from_value(Value::Object(fields));
         Self {
             unread,
@@ -447,9 +452,12 @@ impl Task {
         let declared = self.status.declared.iter();
         let artifacts = declared.filter(|d| d.kind == "Artifact").filter(asks);
         let asking = artifacts.max_by_key(|d| d.revision)?;
-        let mut latest = self.artifacts().into_iter();
-        let unread = latest.find(|d| d.id == asking.id && d.unread.is_some());
-        Some(unread.unwrap_or(asking))
+        let is_unread_since = |d: &&Decl| {
+            let is_later = d.id == asking.id && d.revision > asking.revision;
+            d.kind == "Artifact" && is_later && d.unread.is_some()
+        };
+        let unread = self.status.declared.iter().filter(is_unread_since);
+        Some(unread.max_by_key(|d| d.revision).unwrap_or(asking))
     }
 
     pub fn artifacts(&self) -> Vec<&Decl> {
