@@ -39,7 +39,7 @@ export function drawShelf(state: State, shell: Shell & { redraw(): void }, showE
   const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
   const more = made.length - AT_MOST;
   const trifle = things.find((thing) => nameOf(thing) === ticking);
-  const items: Kept[] = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked], () => tile(thing, true, shell)]);
+  const items: Kept[] = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked, thing.at], () => tile(thing, true, shell)]);
   if (more > 0) items.push([more, () => button("link", showEarlier, `and ${more} more`)]);
   if (trifle) items.push([nameOf(trifle), () => tick(trifle)]);
   keepEach(place, items);

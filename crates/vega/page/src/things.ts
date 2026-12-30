@@ -5,7 +5,7 @@ import type { Artifact, Finished, Open, State } from "./types.ts";
 const SETTLES_WITHIN = 1200;
 const LOADS_WITHIN = 8000;
 const LOOKS_EVERY = 250;
-const RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/;
+const RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/g;
 
 export interface Shell {
   show(open: Open): void;
@@ -30,11 +30,9 @@ function numberOf(change: string): string {
 }
 
 function releaseOf({ results, changes }: Finished): Look | null {
-  const [href, name] = results.join("\n").match(RELEASE) ?? [];
-  if (!href || !name) return null;
-  const repository = href.slice(0, href.indexOf("/releases/tag/") + 1);
-  const isItsOwn = !changes.length || changes.some((change) => change.startsWith(repository));
-  return isItsOwn ? { kind: "release", name: name.replace(/^v(?=\d)/, ""), href } : null;
+  const isItsOwn = (href: string) => !changes.length || changes.some((change) => change.startsWith(href.slice(0, href.indexOf("/releases/tag/") + 1)));
+  const [href, name] = [...results.join("\n").matchAll(RELEASE)].find(([href]) => isItsOwn(href)) ?? [];
+  return href && name ? { kind: "release", name: name.replace(/^v(?=\d)/, ""), href } : null;
 }
 
 function lookOf(one: Finished, pages: Artifact[]): Look | null {

@@ -1029,6 +1029,9 @@ test("news leaves the other pictures and your place alone", async (t) => {
   await settled();
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#shelf iframe")].map((frame) => !!frame.mine)), [false, true, true]);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Two");
+  show({ finished: [{ ...two[1], at: 9 }, two[0]] });
+  await settled();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#shelf iframe")].map((frame) => !!frame.mine)), [false, true], "a moved page is loaded again");
 });
 
 test("a result that is worked on again closes, and its keys go to the card", async (t) => {
@@ -1042,10 +1045,21 @@ test("a result that is worked on again closes, and its keys go to the card", asy
   assert.equal(await page.locator("#thing").isVisible(), false);
 });
 
+test("Earlier shows which requests have a limit, also with nothing to look at", async (t) => {
+  const names = ["one", "two", "three", "four", "five", "six"];
+  const { page } = await vega(t, { finished: names.map((name) => ended(name, { opened: false, limits: ["Down."] })) });
+  await page.locator("#shelf").getByRole("button", { name: "and 2 more" }).click();
+  assert.equal(await page.locator("#earlier .marked:visible").count(), 6);
+});
+
 test("the release of another project is not the picture", async (t) => {
   const other = "Uses https://example.test/other/lib/releases/tag/v3.0.0 now.";
-  const { page } = await vega(t, { finished: [ended("Bump lib", { opened: false, results: [other], changes: ["https://example.test/shop/pull/9"] })] });
+  const { page, show, settled } = await vega(t, { finished: [ended("Bump lib", { opened: false, results: [other], changes: ["https://example.test/shop/pull/9"] })] });
   assert.equal(inWords(await page.locator("#shelf").innerText()), "#9 Bump lib");
+  const both = `${other} Out at https://example.test/shop/releases/tag/v1.2.0.`;
+  show({ finished: [ended("Bump lib", { opened: false, results: [both], changes: ["https://example.test/shop/pull/9"] })] });
+  await settled();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "1.2.0 Bump lib");
 });
 
 test("a page that takes the focus gives it back to what you type", async (t) => {

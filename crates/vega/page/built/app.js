@@ -1733,17 +1733,15 @@ A quick reader answered from the ${kind}: `;
   var SETTLES_WITHIN = 1200;
   var LOADS_WITHIN = 8e3;
   var LOOKS_EVERY = 250;
-  var RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/;
+  var RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/g;
   function numberOf2(change) {
     const [number] = change.match(/\d+(?=\D*$)/) ?? [];
     return number ? `#${number}` : "change";
   }
   function releaseOf({ results, changes }) {
-    const [href, name3] = results.join("\n").match(RELEASE) ?? [];
-    if (!href || !name3) return null;
-    const repository = href.slice(0, href.indexOf("/releases/tag/") + 1);
-    const isItsOwn = !changes.length || changes.some((change) => change.startsWith(repository));
-    return isItsOwn ? { kind: "release", name: name3.replace(/^v(?=\d)/, ""), href } : null;
+    const isItsOwn = (href2) => !changes.length || changes.some((change) => change.startsWith(href2.slice(0, href2.indexOf("/releases/tag/") + 1)));
+    const [href, name3] = [...results.join("\n").matchAll(RELEASE)].find(([href2]) => isItsOwn(href2)) ?? [];
+    return href && name3 ? { kind: "release", name: name3.replace(/^v(?=\d)/, ""), href } : null;
   }
   function lookOf(one, pages) {
     const release = releaseOf(one);
@@ -1899,7 +1897,7 @@ A quick reader answered from the ${kind}: `;
   }
   function work(things, shell3) {
     if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
-    const made = things.filter((thing) => wentWell(thing) && thing.look);
+    const made = things.filter((thing) => wentWell(thing) && (thing.look || thing.marked));
     const lines = things.filter((thing) => !made.includes(thing)).map((thing) => line(thing, shell3));
     return [
       made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell3))),
@@ -2391,7 +2389,7 @@ ${at2}`;
     const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
     const more = made.length - AT_MOST;
     const trifle = things.find((thing) => nameOf2(thing) === ticking);
-    const items2 = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked], () => tile(thing, true, shell3)]);
+    const items2 = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked, thing.at], () => tile(thing, true, shell3)]);
     if (more > 0) items2.push([more, () => button("link", showEarlier2, `and ${more} more`)]);
     if (trifle) items2.push([nameOf2(trifle), () => tick(trifle)]);
     keepEach(place, items2);

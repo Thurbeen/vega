@@ -2157,6 +2157,66 @@ fn a_limit_you_saw_does_not_mark_the_next_generation() {
 }
 
 #[test]
+fn a_limit_said_again_for_the_next_generation_marks_it() {
+    let scene = bare_scene();
+    let limit = "Limit: Login loop, no check ran.";
+    let (mut desk, mut login) = login_with_a_limit(&scene, limit);
+    let _ = looked_at(&mut desk, "Login loop");
+    unasked(&mut desk, limit);
+    login.status.result = None;
+    show_board(&mut desk, &[login]);
+    assert_eq!(answers(&desk), Vec::<String>::new(), "you saw it");
+    let mut again = shipped("Changed.", 60);
+    again["result"]["generation"] = json!(2);
+    show_board(&mut desk, &[worker_on("login", "Login loop", again)]);
+    unasked(&mut desk, limit);
+    assert_eq!(finished(&desk)["marked"], true);
+    let _ = looked_at(&mut desk, "Login loop");
+    assert_eq!(finished(&desk)["opened"], true);
+}
+
+#[test]
+fn a_dismissed_limit_marks_nothing_later() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    show_board(&mut desk, &[worker_on("login", "Login loop", json!({}))]);
+    unasked(&mut desk, "Limit: Login loop, no check ran.");
+    dismiss(&mut desk);
+    let login = worker_on("login", "Login loop", shipped("Merged.", 30));
+    show_board(&mut desk, &[login]);
+    assert_eq!(finished(&desk)["marked"], false);
+    assert_eq!(finished(&desk)["opened"], false);
+}
+
+#[test]
+fn many_findings_stay_opened_after_a_restart_and_a_repeated_title_counts() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let review = |count: usize| {
+        let findings = (0..count).map(|at| {
+            json!({"kind": "Finding", "id": format!("f{at}"), "title": format!("Fault {}", at % 9)})
+        });
+        let mut status = shipped("Reviewed.", 30);
+        status["declared"] = findings.collect();
+        worker_on("review", "Review", status)
+    };
+    let mut nine = review(9);
+    show_board(&mut desk, std::slice::from_ref(&nine));
+    let effects = format!("{:?}", looked_at(&mut desk, "Review"));
+    let label = effects.split('"').find(|part| part.starts_with("1."));
+    let label = label.expect("a label").to_owned();
+    assert!(label.len() <= 63, "{label}");
+    let opened = "vega.fleet.dev/opened".to_owned();
+    nine.metadata.labels.insert(opened, label);
+    let other = bare_scene();
+    let (mut again, _, _) = attached(task_desk(&other));
+    show_board(&mut again, &[nine]);
+    assert_eq!(finished(&again)["opened"], true);
+    show_board(&mut desk, &[review(10)]);
+    assert_eq!(finished(&desk)["marked"], true);
+}
+
+#[test]
 fn a_limit_belongs_to_the_longest_request_it_names() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
@@ -2205,6 +2265,8 @@ fn only_what_the_page_showed_counts_as_seen() {
     let old = json!([{"request": "Login loop", "at": 1, "limits": ["No check ran."]}]);
     let _ = look(&mut desk, old, false);
     assert_eq!(finished(&desk)["opened"], false, "an older result");
+    show_board(&mut desk, &[worker_on("login", "Login loop", json!({}))]);
+    assert_eq!(answers(&desk).len(), 1, "its limit is still unread");
 }
 
 #[test]

@@ -11,6 +11,7 @@ use crate::text::{clean, cut};
 
 const LONGEST_LINE: usize = 300;
 const LIMITS_IN_A_LABEL: usize = 7;
+const AGAIN: &str = " (again, ";
 const NOT_CHECKED: [&str; 2] = ["Not checked:", "Not verified:"];
 
 fn was_replaced(task: &Task, tasks: &[&Task]) -> bool {
@@ -63,18 +64,27 @@ fn evidence(result: &Outcome) -> Vec<String> {
 }
 
 fn found(task: &Task) -> Vec<String> {
+    let mut found: BTreeMap<&str, String> = BTreeMap::new();
+    for one in &task.status.declared {
+        if !["Finding", "Page"].contains(&one.kind.as_str()) || found.contains_key(one.id.as_str())
+        {
+            continue;
+        }
+        let first = one.text.lines().next().unwrap_or_default();
+        let line = if one.title.is_empty() {
+            first
+        } else {
+            &one.title
+        };
+        let line = cut(line, LONGEST_LINE);
+        let is_same = |other: &&String| other.split(AGAIN).next() == Some(line.as_str());
+        let before = found.values().filter(is_same).count();
+        let again = (before > 0).then(|| format!("{AGAIN}{})", before + 1));
+        found.insert(&one.id, line + &again.unwrap_or_default());
+    }
     let declared = task.status.declared.iter();
     declared
-        .filter(|one| ["Finding", "Page"].contains(&one.kind.as_str()))
-        .map(|one| {
-            let first = one.text.lines().next().unwrap_or_default();
-            let line = if one.title.is_empty() {
-                first
-            } else {
-                &one.title
-            };
-            cut(line, LONGEST_LINE)
-        })
+        .filter_map(|one| found.remove(one.id.as_str()))
         .collect()
 }
 
@@ -235,33 +245,78 @@ impl Desk {
         label.map(|label| Opened::read(label)).unwrap_or_default()
     }
 
+    fn has_seen(&self, task: &Task, limits: &[String]) -> bool {
+        let opened = self.opened(task).limits;
+        let mut marks = limits.iter().map(|limit| mark_of(limit));
+        opened.contains(&mark_of(&limits.join("\n"))) || marks.all(|mark| opened.contains(&mark))
+    }
+
+    fn is_opened_at_its_generation(&self, one: &Finished) -> bool {
+        let mut tasks = one.tasks.iter();
+        tasks.all(|task| self.opened(task).generation == generation(task))
+    }
+
     fn is_marked(&self, one: &Finished) -> bool {
-        let marks: Vec<String> = one.limits.iter().map(|limit| mark_of(limit)).collect();
-        one.tasks.iter().any(|task| {
-            let opened = self.opened(task);
-            marks.iter().any(|mark| !opened.limits.contains(mark))
-        })
+        let is_about_it = |line: String| {
+            let about = self.limit_of(&line);
+            about.is_some_and(|(request, _)| request == one.request)
+        };
+        !one.tasks
+            .iter()
+            .all(|task| self.has_seen(task, &one.limits))
+            || self.told.lines().any(is_about_it)
     }
 
     fn was_opened(&self, one: &Finished) -> bool {
-        let mut tasks = one.tasks.iter();
-        !self.is_marked(one) && tasks.all(|task| self.opened(task).generation == generation(task))
+        !self.is_marked(one) && self.is_opened_at_its_generation(one)
+    }
+
+    pub(super) fn was_seen(&self, line: &str) -> bool {
+        self.limit_of(line).is_some_and(|(request, limit)| {
+            let finished = self.finished();
+            let about = finished.iter().find(|one| one.request == request);
+            about.is_some_and(|one| {
+                let limit = [limit];
+                self.is_opened_at_its_generation(one)
+                    && one.tasks.iter().all(|task| self.has_seen(task, &limit))
+            })
+        })
+    }
+
+    pub(super) fn see(&mut self, line: &str) {
+        let Some((request, limit)) = self.limit_of(line) else {
+            return;
+        };
+        let about = self.board.workers.iter();
+        let about = about.filter(|task| task.request() == request);
+        let looks = about.map(|task| {
+            let mut opened = self.opened(task);
+            opened.add([mark_of(&limit)]);
+            (task.name().to_owned(), task.metadata.uid.clone(), opened)
+        });
+        self.keep_opened(looks.collect());
     }
 
     pub(super) fn look_at(&mut self, seen: &[Seen]) {
         let mut looks = Vec::new();
+        let mut current = Vec::new();
         for one in self.finished() {
             let is_it =
                 |seen: &&Seen| seen.request == one.request && seen.at == ended_at(&one.tasks);
             let Some(seen) = seen.iter().find(is_it) else {
                 continue;
             };
+            current.push(seen);
             for task in &one.tasks {
                 let before = self.opened(task);
                 let mut opened = Opened {
                     generation: generation(task),
-                    limits: seen.limits.iter().map(|limit| mark_of(limit)).collect(),
+                    limits: Vec::new(),
                 };
+                if seen.limits.len() > LIMITS_IN_A_LABEL {
+                    opened.add([mark_of(&seen.limits.join("\n"))]);
+                }
+                opened.add(seen.limits.iter().map(|limit| mark_of(limit)));
                 opened.add(before.limits.clone());
                 if opened != before {
                     looks.push((task.name().to_owned(), task.metadata.uid.clone(), opened));
@@ -270,12 +325,17 @@ impl Desk {
         }
         let is_seen = |line: &str| {
             self.limit_of(line).is_some_and(|(request, limit)| {
-                seen.iter()
+                current
+                    .iter()
                     .any(|seen| seen.request == request && seen.limits.contains(&limit))
             })
         };
         let read: Vec<String> = self.told.lines().filter(|line| is_seen(line)).collect();
         self.told.drop_limits(&read);
+        self.keep_opened(looks);
+    }
+
+    fn keep_opened(&mut self, looks: Vec<(String, String, Opened)>) {
         if looks.is_empty() {
             return;
         }

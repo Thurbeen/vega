@@ -139,7 +139,9 @@ impl Desk {
         let may_be_news = !self.told.is_reading_the_board && !self.board.workers.is_empty();
         self.told.has_news |= may_be_news && is_news(&entry.text);
         for limit in limits_in(&entry.text) {
-            self.show(Arc::new(Entry::new(Who::Report, limit.to_owned())), now);
+            if !self.was_seen(limit) {
+                self.show(Arc::new(Entry::new(Who::Report, limit.to_owned())), now);
+            }
         }
     }
 
@@ -181,10 +183,12 @@ impl Desk {
     }
 
     pub(super) fn dismiss(&mut self, id: u64) -> Result<(), Refusal> {
-        let before = self.told.shown.len();
-        self.told.shown.retain(|one| one.id != id);
-        if self.told.shown.len() == before {
+        let Some(at) = self.told.shown.iter().position(|one| one.id == id) else {
             return Err(conflict("that answer is not shown"));
+        };
+        let read = self.told.shown.remove(at);
+        if read.entry.who == Who::Report {
+            self.see(&read.entry.text);
         }
         Ok(())
     }
