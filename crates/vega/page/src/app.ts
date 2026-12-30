@@ -3,13 +3,14 @@ import { answer, answerInWords, answers, count, type Desk, ownWordsBox, withUnse
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
+import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { drawShelf } from "./shelf.ts";
+import { type Deed, isPaletteKey, isSheetOpen, showKeys, showPalette, whenSheetCloses } from "./sheet.ts";
 import { open as openTheDay } from "./sign.ts";
 import { keepFocusFromPictures } from "./things.ts";
 import type { Decision, Finished, Open, Plan, State } from "./types.ts";
@@ -141,6 +142,20 @@ function showWorkers(): void {
   shell.pop(...rows);
 }
 
+function isDeckShown(): boolean {
+  return open.what === "nothing" && document.body.dataset.mode === "quiet";
+}
+
+function deeds(): Deed[] {
+  return [
+    ...(isDeckShown() ? deckDeeds(shell) : []),
+    ...(isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }]),
+    { name: "Earlier: what was made and said", key: "N", run: () => shell.show({ what: "earlier" }) },
+    { name: "Keys", key: "?", run: showKeys },
+    { name: "Open this conversation in Claude's own screen", run: () => askWhy("") },
+  ];
+}
+
 function isReviewing(): boolean {
   return open.what === "plan" || open.what === "artifact";
 }
@@ -151,6 +166,7 @@ function mayBeTyping(): boolean {
 }
 
 function render(): void {
+  if (isSheetOpen()) return;
   const wasTyping = mayBeTyping();
   draw();
   if (wasTyping && !mayBeTyping()) hearNoKeys();
@@ -349,19 +365,30 @@ box.addEventListener("keydown", (event) => {
   }
 });
 ignoreInputMeantForAPage();
-document.addEventListener("visibilitychange", draw);
+document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
+  if (isSheetOpen()) return;
+  const isReady = !!state && document.body.dataset.mode !== "setup";
+  if (isPaletteKey(event) && isReady) {
+    event.preventDefault();
+    return event.repeat ? undefined : showPalette(deeds());
+  }
   const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
   const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();
   if (askByKey(event)) return;
-  const isDeck = open.what === "nothing" && part("pop").hidden && document.body.dataset.mode === "quiet";
-  const isPlain = !event.ctrlKey && !event.metaKey && !event.altKey && !isField(event.target) && !isReviewing();
-  if (event.key === "/" && isPlain) {
+  const isDeck = isDeckShown() && part("pop").hidden;
+  const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
+  const isOutside = !isField(event.target) && !isReviewing();
+  const isPlain = isOutside && !hasModifier;
+  const isSign = isOutside && (!hasModifier || event.getModifierState("AltGraph"));
+  if (event.key === "/" && isSign) {
     event.preventDefault();
     return box.focus();
   }
+  if (event.key === "?" && isSign && isReady) return event.repeat ? undefined : showKeys();
   if (isDeck && deckByKey(event, shell)) return;
+  if (event.key.toLowerCase() === "w" && isPlain) return part("pop").hidden ? showWorkers() : closePop();
   if (event.key.toLowerCase() === "n" && isPlain && part("pop").hidden) return showEarlier();
   if (event.key !== "Escape") return;
   if (!part("pop").hidden) closePop();
@@ -384,7 +411,8 @@ part("workers").addEventListener("click", showWorkers);
 part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", hearKeys, true);
-followSwipes(shell);
+followPulls(shell);
+whenSheetCloses(render);
 
 follow(
   (now) => {

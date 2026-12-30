@@ -97,6 +97,10 @@ the shelf         above the input: what was made since you looked, four at most
 Earlier           a word beside the input, or N: everything that is finished
 ```
 
+With several cards, pull the top one with the mouse or a finger: sideways for the next
+or the previous one, up to put it aside. A pull never answers. `?` lists the keys, and
+`Ctrl K` (`⌘ K` on a Mac) finds what else the window can do by its name.
+
 An answered card flies to the workers, and `Undo` brings it back. At the first
 opening of a day, if nothing waits, the sign of VEGA is drawn once; any key or click
 ends that. VEGA keeps the day in `opened-on` in its home. None of this moves

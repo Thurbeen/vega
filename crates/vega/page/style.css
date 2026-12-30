@@ -63,12 +63,14 @@ figcaption { font-size: 12px; color: var(--muted); }
 #deck { container: deck / size; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 18px; zoom: var(--text-scale); }
 body:not([data-mode="quiet"]) #deck { display: none; }
 #calls { position: relative; isolation: isolate; width: 100%; max-width: 560px; min-height: 0; display: flex; flex-direction: column; }
-#calls::before, #calls::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; height: 60px; background: var(--card); border: 1px solid var(--line); border-radius: 18px; opacity: .8; }
-#calls::before { transform: translateY(18px) scale(.93); }
-#calls::after { transform: translateY(9px) scale(.965); }
+#calls::before, #calls::after { content: ""; position: absolute; z-index: -1; left: 0; right: 0; bottom: 0; height: 100%; transform-origin: bottom; background: var(--card); border: 1px solid var(--line); border-radius: 18px; opacity: .8; }
+#calls::before { transform: translateY(16px) scale(.93); }
+#calls::after { transform: translateY(8px) scale(.965); }
 #calls[data-behind="0"]::before, #calls[data-behind="0"]::after, #calls[data-behind="1"]::before { display: none; }
 .call { --tab: var(--amber); background: linear-gradient(var(--tab), var(--tab)) 22px 0 / 44px 5px no-repeat border-box var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px 14px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; box-shadow: var(--card-shadow); touch-action: none; }
 .call > * { flex: none; }
+#calls:not([data-behind="0"]) .call { cursor: grab; user-select: none; -webkit-user-select: none; }
+#calls:not([data-behind="0"]) .call .code { cursor: auto; user-select: text; -webkit-user-select: text; }
 .call.tall { touch-action: pan-y; }
 .call.flies { position: fixed; z-index: 6; margin: 0; overflow: hidden; pointer-events: none; }
 .call[data-kind="stuck"] { --tab: var(--accent); }
@@ -258,6 +260,20 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page > .about b { overflow-wrap: anywhere; }
 #page > .over { position: absolute; right: 16px; bottom: 44px; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 70px); overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); border-radius: 10px; }
 
+#sheet { width: min(600px, calc(100% - 24px)); max-width: none; max-height: calc(100% - min(90px, 12vh) - 12px); margin: min(90px, 12vh) auto auto; padding: 0; overflow-y: auto; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow); }
+#sheet::backdrop { background: rgba(20, 8, 8, .45); }
+#sheet kbd { flex: none; font-family: var(--display); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; color: var(--muted); }
+.keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 9px 18px; padding: 18px 20px; font-size: 13.5px; outline: 0; }
+.keys span { display: flex; gap: 12px; align-items: center; }
+#sheet .keys kbd { min-width: 58px; text-align: center; }
+.palette { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.palette input { width: 100%; font: inherit; font-size: 15px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--line); outline: 0; padding: 4px 8px 12px; }
+.palette input::placeholder { color: var(--muted); opacity: 1; }
+#deeds { display: flex; flex-direction: column; max-height: min(320px, 50vh); overflow-y: auto; }
+.palette p { margin: 0; padding: 0 8px; color: var(--muted); font-size: 13.5px; }
+#deeds [role="option"] { flex: none; display: flex; gap: 12px; align-items: center; min-height: 40px; padding: 6px 10px; border-radius: 9px; font-size: 14px; cursor: pointer; }
+#deeds [role="option"] span { flex: 1; min-width: 0; }
+#deeds [role="option"]:hover, #deeds [aria-selected="true"] { background: var(--key); }
 #pop { position: absolute; top: 40px; right: 12px; left: 12px; max-width: 520px; margin-left: auto; max-height: 70vh; overflow-y: auto; z-index: 5; background: var(--card); border: 1px solid var(--text); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
 .entry { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; border: 0; border-bottom: 1px solid var(--line); font-size: 13px; background: none; color: inherit; text-align: left; width: 100%; }
 button.entry { cursor: pointer; }
