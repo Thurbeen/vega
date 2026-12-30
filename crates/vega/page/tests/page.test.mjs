@@ -145,6 +145,15 @@ const typeOwn = async (page, text) => {
   await page.keyboard.press("Enter");
 };
 const canAnswer = (page) => page.waitForTimeout(TIME_TO_SEE);
+const planSeen = async (page) => {
+  await page.locator("#review .dec").first().waitFor();
+  await canAnswer(page);
+};
+const pressSend = async (page) => {
+  await page.locator(".go-send:enabled").waitFor();
+  await canAnswer(page);
+  await page.locator(".go-send").click();
+};
 const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
 
 const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
@@ -1399,6 +1408,7 @@ test("words of two cards each come back to their own", async (t) => {
   await typeOwn(page, "for the first");
   await told("hold");
   await settled();
+  await canAnswer(page);
   await typeOwn(page, "for the second");
   await told("hold", 2);
   await settled();
@@ -1544,6 +1554,10 @@ test("a long question without options shows its first sentence large and takes o
   assert.equal((await told("hold")).actions[0].text, "the site's");
 });
 
+const htmlPlan = {
+  task: "one", id: "plan", title: "Export", path: "plan.html", revision: 1, summary: "", links: [],
+  copies: [{ revision: 1, summary: "", url: "about:blank", markdown: false }],
+};
 const plainPlan = plan("one", [{ id: "answer", question: "The plan is ready.", options: [option("A", "Approve")] }], {
   title: "CSV export", artifact: "plan", revision: 1, approves: true,
 });
@@ -1563,18 +1577,487 @@ test("words typed after an approval are not overtaken by it", async (t) => {
   const documents = { "plan/one": [{ kind: "decision", id: "answer" }] };
   const { page, acts, told, settled } = await vega(t, { plans: [plainPlan] }, { documents });
   await page.keyboard.press("Enter");
+  await planSeen(page);
   await page.locator("[data-decision=answer]").getByRole("button", { name: "Approve" }).click();
   await told("pick");
   await page.locator("[data-decision=answer]").getByRole("button", { name: "Revise" }).click();
   await page.keyboard.type("Keep the old table");
-  await page.locator(".go-send").click();
+  await pressSend(page);
   await settled();
   assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
   assert.match(await page.locator("#notice").innerText(), /Enter/);
   await page.keyboard.press("Enter");
   await told("own");
   await settled();
-  await page.locator(".go-send").click();
+  await pressSend(page);
+  assert.deepEqual((await told("hold")).actions[0].answers.answer, "Keep the old table");
+});
+
+const withApproval = { ...plainPlan, picks: { answer: "A" } };
+const another = plan("two", [decision("x")]);
+const reviseOnDeck = (page) => page.locator("#calls .choice", { hasText: "Revise" });
+const typed = (page) => page.evaluate(() => document.activeElement?.value ?? null);
+
+for (const [by, press, release] of [
+  ["the mouse", async (page) => { await reviseOnDeck(page).hover(); await page.mouse.down(); }, (page) => page.mouse.up()],
+  ["the space bar", async (page) => { await reviseOnDeck(page).focus(); await page.keyboard.down("Space"); }, (page) => page.keyboard.up("Space")],
+]) {
+  test(`Revise pressed with ${by} counts though news comes under it, and the words are no keys`, async (t) => {
+    const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] });
+    await press(page);
+    show({ plans: [{ ...plainPlan, holds: 3 }, another] });
+    await settled();
+    await release(page);
+    await page.keyboard.type("Add a column");
+    await settled();
+    assert.deepEqual(acts, []);
+    assert.equal(await typed(page), "Add a column");
+    assert.match(await card(page).innerText(), /holds 3 workers/);
+  });
+}
+
+test("Revise counts though the approval before it comes back under the press", async (t) => {
+  const documents = { "plan/one": [{ kind: "decision", id: "answer" }] };
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] }, { documents });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await page.locator("[data-decision=answer]").getByRole("button", { name: "Revise" }).hover();
+  await page.mouse.down();
+  show({ plans: [withApproval] });
+  await settled();
+  await page.mouse.up();
+  await page.keyboard.type("Keep the old table");
+  await pressSend(page);
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  assert.match(await page.locator("#notice").innerText(), /Enter/);
+});
+
+test("a late yes to an answer moves nothing under a press", async (t) => {
+  const long = Array.from({ length: 40 }, (_, at) => ({ kind: "para", spans: [{ kind: "text", text: `line ${at}` }] }));
+  const documents = { "plan/one": [...long, { kind: "decision", id: "answer" }, ...long] };
+  let comes = () => {};
+  const refuses = (act) => (act.op === "pick" ? new Promise((yes) => (comes = () => yes(""))) : "");
+  const { page, acts, told, settled } = await vega(t, { plans: [plainPlan] }, { documents, refuses });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  const button = (name) => page.locator("[data-decision=answer]").getByRole("button", { name });
+  await button("Approve").click();
+  await told("pick");
+  await page.locator("#document").evaluate((place) => (place.scrollTop += 100));
+  await button("Revise").hover();
+  await page.mouse.down();
+  comes();
+  await settled();
+  await page.mouse.up();
+  await page.keyboard.type("Keep the old table");
+  await pressSend(page);
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+});
+
+for (const [length, count] of [["short", 0], ["long", 40]]) {
+  test(`Revise stays where it is after an approval, in a ${length} plan`, async (t) => {
+    const text = Array.from({ length: count }, (_, at) => ({ kind: "para", spans: [{ kind: "text", text: `line ${at}` }] }));
+    const { page, settled } = await vega(t, { plans: [plainPlan] }, { documents: { "plan/one": [...text, { kind: "decision", id: "answer" }, ...text] } });
+    await page.keyboard.press("Enter");
+    await planSeen(page);
+    const button = (name) => page.locator("[data-decision=answer]").getByRole("button", { name });
+    await button("Revise").scrollIntoViewIfNeeded();
+    const { y } = await button("Revise").boundingBox();
+    await button("Approve").click();
+    await page.locator(".go-send:enabled").waitFor();
+    await settled();
+    assert.equal((await button("Revise").boundingBox()).y, y);
+  });
+}
+
+test("a press meant for one decision does not answer the next one that takes its place", async (t) => {
+  const two = [decision("size"), decision("name")];
+  const { page, acts, told } = await vega(t, { plans: [plan("one", two, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await page.locator("[data-decision=size] .opt").first().click();
+  await told("pick");
+  await page.locator("[data-decision=name]").waitFor();
+  await page.locator("[data-decision=name] .opt").first().dispatchEvent("click", { detail: 1 });
+  assert.deepEqual(acts.filter((act) => act.op === "pick").map((act) => act.item), ["size"]);
+  await page.waitForTimeout(TIME_TO_SEE);
+  await page.locator("[data-decision=name] .opt").first().click();
+  await told("pick", 2);
+});
+
+const lines = Array.from({ length: 40 }, (_, at) => ({ kind: "para", spans: [{ kind: "text", text: `line ${at}` }] }));
+const inPlan = (page, name) => page.locator("[data-decision=answer]").getByRole("button", { name });
+
+for (const [width, height] of [[800, 600], [360, 640]]) {
+  test(`the second click on Approve does not send it, ${width} wide`, async (t) => {
+    const documents = { "plan/one": [...lines, { kind: "decision", id: "answer" }, ...lines] };
+    const { page, acts, told, settled } = await vega(t, { plans: [plainPlan] }, { documents, how: { viewport: { width, height } } });
+    await page.keyboard.press("Enter");
+    await planSeen(page);
+    await inPlan(page, "Approve").waitFor();
+    await page.locator("#document").evaluate((place) => {
+      place.style.scrollBehavior = "auto";
+      place.scrollTop += place.querySelector(".opt").getBoundingClientRect().bottom - place.getBoundingClientRect().bottom + 8;
+    });
+    const approve = await inPlan(page, "Approve").boundingBox();
+    const place = [width === 800 ? 700 : 100, approve.y + approve.height / 2];
+    await page.mouse.click(...place);
+    await told("pick");
+    await page.locator(".go-send:enabled").waitFor();
+    await page.locator(".go-send").dispatchEvent("click", { detail: 1 });
+    await page.locator(".go-send").dispatchEvent("click", { detail: 2 });
+    await page.mouse.click(...place);
+    await settled();
+    assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  });
+}
+
+for (const [kind, artifacts] of [["a text plan", []], ["a plan on a page", [htmlPlan]]]) {
+  for (const by of ["a click", "Enter"]) {
+    test(`${by} meant for one text of ${kind} does not answer the next one`, async (t) => {
+      const documents = { "plan/one": [{ kind: "decision", id: "answer" }] };
+      const { page, acts, show, settled } = await vega(t, { plans: [plainPlan], artifacts }, { documents });
+      await page.keyboard.press("Enter");
+      await inPlan(page, "Approve").waitFor();
+      if (by === "Enter") await page.locator("#review input.own").fill("fine, go");
+      await canAnswer(page);
+      await page.evaluate((by) => {
+        const seen = new MutationObserver(() => {
+          if (!document.querySelector("#review .dec .q")?.textContent.includes("Drop")) return;
+          seen.disconnect();
+          if (by === "Enter") document.querySelector("#review input.own").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+          else document.querySelector("#review .opt").dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+        });
+        seen.observe(document.querySelector("#review"), { childList: true, subtree: true });
+      }, by);
+      show({ plans: [{ ...plainPlan, version: "v2", items: [{ ...plainPlan.items[0], question: "Drop the table" }] }] });
+      await page.locator("#review .q", { hasText: "Drop" }).waitFor();
+      await settled();
+      assert.deepEqual(acts, []);
+    });
+  }
+}
+
+test("a finger answers the text it was put on", async (t) => {
+  const documents = { "plan/one": [{ kind: "decision", id: "answer" }] };
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] }, { documents });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  const finger = (...types) => inPlan(page, "Approve").evaluate(async (option, types) => {
+    const { x, y } = option.getBoundingClientRect();
+    for (const type of types) {
+      const Kind = type === "click" ? MouseEvent : PointerEvent;
+      document.elementFromPoint(x + 40, y + 10).dispatchEvent(new Kind(type, { bubbles: true, detail: type === "click" ? 1 : 0, pointerType: "touch" }));
+      await new Promise((next) => setTimeout(next, 10));
+    }
+  }, types);
+  await finger("pointerdown");
+  show({ plans: [{ ...plainPlan, version: "v2" }] });
+  await settled();
+  await finger("pointerup", "click");
+  await settled();
+  assert.deepEqual(acts.map(({ op, version }) => [op, version]), [["pick", "v1"]]);
+});
+
+const inLines = (count) => Array.from({ length: count }, (_, at) => `Line ${at} of the question.`).join("\n");
+const asking = (question, more = {}) => ({ ...plainPlan, items: [{ ...plainPlan.items[0], question, ...more }] });
+const topOf = async (page, name) => (await inPlan(page, name).boundingBox()).y;
+
+const inWideLetters = (page) => page.addStyleTag({ content: "* { font-family: monospace !important; }" });
+const placesToPress = (page) => page.evaluate(() => {
+  const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
+  return answers.flatMap((one) => {
+    const { left, right, y, height } = one.getBoundingClientRect();
+    return [left + 20, (left + right) / 2, right - 20].map((x) => ({ x, y: y + height / 2 }));
+  });
+});
+const underThem = (page, places) => page.evaluate((places) => places.map(({ x, y }) => {
+  const found = document.elementFromPoint(x, y)?.closest("button, input");
+  return found?.className.includes("own") ? "the box" : (found?.querySelector("b")?.textContent ?? found?.textContent ?? "");
+}), places);
+
+for (const [width, height] of [[1180, 760], [900, 480], [680, 640], [420, 700], [360, 640]]) {
+  for (const count of [1, 6, 18, 30]) {
+    for (const [kind, artifacts] of [["on a page", [htmlPlan]], ["in text", []]]) {
+      test(`an approval puts nothing else under the hand, a plan ${kind}, ${width}x${height}, ${count} lines`, async (t) => {
+        const documents = { "plan/one": [...lines, { kind: "decision", id: "answer" }] };
+        const { page, settled } = await vega(t, { plans: [{ ...asking(inLines(count)), holds: 4 }, another], artifacts }, { documents, how: { viewport: { width, height } } });
+        await page.keyboard.press("Enter");
+        await planSeen(page);
+        await page.locator("#review input.own").evaluate((box) => box.scrollIntoView({ block: "end", behavior: "instant" }));
+        await canAnswer(page);
+        const places = await placesToPress(page);
+        const before = await underThem(page, places);
+        assert.ok(before.includes("the box"));
+        assert.equal(await page.locator(".go-send").isDisabled(), true);
+        const heightOfBar = () => page.locator("#done").evaluate((bar) => bar.getBoundingClientRect().height);
+        const whenOpen = await heightOfBar();
+        await inPlan(page, "Approve").evaluate((approve) => approve.click());
+        await page.locator(".go-send:enabled").waitFor();
+        await settled();
+        assert.deepEqual(await underThem(page, places), before);
+        assert.equal(await heightOfBar(), whenOpen);
+      });
+    }
+  }
+}
+
+for (const letters of ["", "wide"]) {
+  for (const [count, more] of [[1, plainPlan], [3, {}], [5, {}]]) {
+    test(`the row of steps keeps its height at every width when ${count} answers come, ${letters || "own"} letters`, async (t) => {
+      const items = count === 1 ? plainPlan.items : ["size", "table-name", "c1", "d1", "e1"].slice(0, count).map((id) => decision(id));
+      const open = { ...plan("one", items, { title: "CSV export", artifact: "plan", revision: 1 }), ...more };
+      const { page, show, settled } = await vega(t, { plans: [open, another], artifacts: [htmlPlan] });
+      if (letters) await inWideLetters(page);
+      await page.keyboard.press("Enter");
+      await planSeen(page);
+      const heights = async () => {
+        const found = [];
+        for (let width = 320; width <= 1000; width += 4) {
+          await page.setViewportSize({ width, height: 700 });
+          found.push(`${width}: ${await page.locator("#steps").evaluate((row) => Math.round(row.getBoundingClientRect().height))}`);
+        }
+        return found;
+      };
+      const before = await heights();
+      for (const own of [false, true]) {
+        const all = Object.fromEntries(items.map(({ id }) => [id, own ? "Another way" : "A"]));
+        show({ plans: [{ ...open, [own ? "own" : "picks"]: all }, another] });
+        await page.locator(".go-send:enabled").waitFor();
+        await settled();
+        assert.deepEqual(await heights(), before);
+      }
+    });
+  }
+}
+
+test("a long message to VEGA does not cut off the choices of a plan on a page", async (t) => {
+  const { page, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await inPlan(page, "Approve").click();
+  await page.locator(".go-send:enabled").waitFor();
+  await settled();
+  await page.locator("#box").fill(inLines(8));
+  await settled();
+  assert.deepEqual(await canBeHit(page), [true, true, true]);
+});
+
+const canBeHit = (page) => page.evaluate(() => {
+  const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
+  return answers.map((one) => {
+    const { x, y, width, height } = one.getBoundingClientRect();
+    return one.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+});
+const reply = (paragraphs) => ({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: Array.from({ length: paragraphs }, () => said("Two workers started, and both of them write to the same table for now.")) }] });
+
+
+for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [360, 640, "wide"]]) {
+  for (const isApproved of [false, true]) {
+    test(`a long reply does not cut off the choices of a plan on a page, ${width} wide${letters ? ", wide letters" : ""}${isApproved ? ", approved" : ""}`, async (t) => {
+      const { page, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { how: { viewport: { width, height } } });
+      if (letters) await inWideLetters(page);
+      await page.keyboard.press("Enter");
+      await planSeen(page);
+      if (isApproved) {
+        await inPlan(page, "Approve").click();
+        await page.locator(".go-send:enabled").waitFor();
+      }
+      for (const paragraphs of [1, 4]) {
+        show(reply(paragraphs));
+        await settled();
+        const isTight = width === 360 && paragraphs === 4;
+        const wanted = isTight ? ["Approve", "Revise"] : ["Approve", "Revise", "the box"];
+        assert.deepEqual((await canBeHit(page)).slice(0, wanted.length), wanted.map(() => true), `${paragraphs} paragraphs`);
+        const footer = await page.locator("#page .about").last().boundingBox();
+        const below = await page.locator("#done, #conversation").evaluateAll((all) => Math.min(...all.filter((one) => one.offsetHeight).map((one) => one.getBoundingClientRect().top)));
+        assert.ok(footer.y + footer.height <= below + 1, "the line under the page covers nothing");
+      }
+    });
+  }
+}
+
+test("the card of a plan is at its place when the pane before it closes", async (t) => {
+  const { page, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { how: { viewport: { width: 420, height: 700 } } });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  const y = await topOf(page, "Revise");
+  await page.locator("#steps").getByRole("button", { name: /^Ask/ }).click();
+  await inPlan(page, "Revise").waitFor({ state: "hidden" });
+  show({ plans: [{ ...plainPlan, version: "v2" }] });
+  await settled();
+  await page.keyboard.press("Escape");
+  await inPlan(page, "Revise").waitFor();
+  assert.equal(await topOf(page, "Revise"), y);
+});
+
+test("a press let go over a worker's page does not stop the window", async (t) => {
+  const { page, acts, show } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await inPlan(page, "Approve").hover();
+  await page.mouse.down();
+  const { x, y } = await page.locator("#page iframe").boundingBox();
+  await page.mouse.move(x + 60, y + 60, { steps: 4 });
+  await page.mouse.up();
+  show({ plans: [asking("Is it ready now?")] });
+  await page.locator("#review .q", { hasText: "ready now" }).waitFor();
+  assert.deepEqual(acts, []);
+});
+
+test("a plan that changed while the window was hidden is seen before it is answered", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  const hide = (hidden) => page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (!hidden) document.querySelector("#review .opt").dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+  }, hidden);
+  await hide(true);
+  show({ plans: [{ ...asking("Drop the table?"), version: "v2" }] });
+  await settled();
+  await canAnswer(page);
+  await hide(false);
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("a choice that slid under the pointer is not taken, and the words after it are no keys", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] });
+  await page.evaluate(() => {
+    const top = () => document.querySelector("#calls .choice").getBoundingClientRect().top;
+    const before = top();
+    const look = () => {
+      if (top() === before) return requestAnimationFrame(look);
+      const approve = document.querySelector("#calls .choice");
+      approve.focus();
+      approve.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+    };
+    look();
+  });
+  show({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two started.")] }] });
+  await settled();
+  await canAnswer(page);
+  await page.keyboard.type("Add a column");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("the card of a plan on a page stays while its answer is on the way", async (t) => {
+  let comes = () => {};
+  const refuses = (act) => (act.op === "pick" ? new Promise((yes) => (comes = () => yes(""))) : "");
+  const { page, show, told, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { refuses });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await inPlan(page, "Approve").click();
+  await told("pick");
+  show({ plans: [withApproval] });
+  await settled();
+  assert.equal(await inPlan(page, "Revise").count(), 1);
+  comes();
+});
+
+test("quick answers all count while nothing moves", async (t) => {
+  const ids = ["a1", "b1", "c1", "d1"];
+  const documents = { "plan/one": ids.map((id) => ({ kind: "decision", id })) };
+  const { page, acts, told } = await vega(t, { plans: [plan("one", ids.map((id) => decision(id)))] }, { documents, how: { viewport: { width: 1180, height: 1500 } } });
+  await page.getByRole("button", { name: OPEN }).click();
+  await planSeen(page);
+  await page.evaluate((ids) => ids.forEach((id) => document.querySelector(`[data-decision=${id}] .opt`).dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }))), ids);
+  await told("pick", 4);
+  assert.deepEqual(acts.map((act) => act.item).sort(), ids);
+});
+
+test("Revise opens its box on a question that just changed, so the words are no keys", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] });
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      seen.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true }));
+    });
+    seen.observe(document.querySelector("#calls"), { childList: true });
+  });
+  show({ plans: [{ ...plainPlan, version: "v2", title: "Another export" }] });
+  await settled();
+  await canAnswer(page);
+  await page.keyboard.type("Add a column");
+  await settled();
+  assert.deepEqual(acts, []);
+  assert.equal(await typed(page), "Add a column");
+});
+
+test("Undo takes back the answer it was pressed for", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { held: { card: "one", said: "“A”" } }, { refuses: () => "this answer is sent already" });
+  await page.locator("#sent button").hover();
+  await page.mouse.down();
+  show({ held: { card: "two", said: "“B”" } });
+  await settled();
+  await page.mouse.up();
+  await settled();
+  assert.deepEqual(acts, [{ op: "undo", card: "one" }]);
+  assert.match(await page.locator("#sent").innerText(), /B/);
+});
+
+test("words for one text of a question are not sent to the next one before it is seen", async (t) => {
+  const { page, acts, show, settled, told } = await vega(t, { plans: [plainPlan] });
+  await page.keyboard.press("b");
+  await page.keyboard.type("Keep the old table");
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      seen.disconnect();
+      const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      document.querySelector("#calls input.own").dispatchEvent(enter);
+    });
+    seen.observe(document.querySelector("#calls"), { childList: true });
+  });
+  show({ plans: [{ ...plainPlan, version: "v2", title: "Another export" }] });
+  await settled();
+  assert.deepEqual(acts, []);
+  await page.waitForTimeout(TIME_TO_SEE);
+  await page.keyboard.press("Enter");
+  assert.equal((await told("hold")).actions[0].version, "v2");
+  await settled();
+});
+
+test("a card that came while an artifact was open is seen before a key answers it", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: [plan("one", [decision("x")])], artifacts: [htmlPlan], workers: [] });
+  await page.locator("#calls .link", { hasText: "Its page" }).click();
+  await page.locator("#review").waitFor();
+  show({ plans: [plan("two", [decision("y")])] });
+  await page.waitForTimeout(TIME_TO_SEE + EVENT_LAG);
+  await page.evaluate(() => {
+    const press = (key) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    press("Escape");
+    press("a");
+  });
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  await page.waitForTimeout(TIME_TO_SEE);
+  await page.keyboard.press("a");
+  await settled();
+  assert.equal(acts.filter((act) => act.op === "hold").length, 1);
+});
+
+test("Send waits for words that are still on their way", async (t) => {
+  const documents = { "plan/one": [{ kind: "decision", id: "answer" }] };
+  let comes = () => {};
+  const refuses = (act) => (act.op === "own" ? new Promise((yes) => (comes = () => yes(""))) : "");
+  const { page, acts, told, settled } = await vega(t, { plans: [withApproval] }, { documents, refuses });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await page.locator('#review input[name="one/answer"]').fill("Keep the old table");
+  await page.keyboard.press("Enter");
+  await told("own");
+  await pressSend(page);
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
+  comes();
+  await settled();
+  await pressSend(page);
   assert.deepEqual((await told("hold")).actions[0].answers.answer, "Keep the old table");
 });
 
@@ -1591,14 +2074,14 @@ test("Send brings back the box on a page whose words wait", async (t) => {
   await box("size").fill("maybe half");
   await page.locator("#steps .step").nth(1).click();
   await box("name").waitFor();
-  await page.locator(".go-send").click();
+  await pressSend(page);
   await settled();
   assert.deepEqual(acts.filter((act) => act.op === "hold"), []);
   await box("size").waitFor();
   assert.equal(await box("size").evaluate((input) => input === document.activeElement), true);
   await show({ plans: [plan("one", two, { ...answered, own: { size: "maybe half" } })], artifacts: [htmlPlan] });
   await page.locator("#steps", { hasText: "yours" }).waitFor();
-  await page.locator(".go-send").click();
+  await pressSend(page);
   await told("hold");
 });
 
@@ -1631,12 +2114,13 @@ test("a plan without decisions is read, then approved or revised where it ends",
   const documents = { "plan/one": [{ kind: "para", spans: [{ kind: "text", text: "Jobs wait in a table." }] }, { kind: "decision", id: "answer" }] };
   const { page, told } = await vega(t, { plans: [plainPlan] }, { documents });
   await page.keyboard.press("Enter");
+  await planSeen(page);
   const end = page.locator("[data-decision=answer]");
   await end.getByRole("button", { name: "Revise" }).click();
   assert.equal(await page.evaluate(() => document.activeElement.name), "one/answer");
   await end.getByRole("button", { name: "Approve" }).click();
   assert.equal((await told("pick")).key, "A");
-  await page.locator(".go-send").click();
+  await pressSend(page);
   assert.deepEqual((await told("hold")).actions[0].answers, { answer: "A" });
 });
 
@@ -1696,6 +2180,7 @@ test("words VEGA refused, or that were taken back, are in the box again", async 
   await page.keyboard.press("ArrowLeft");
   while ((await asks(page)) !== "What about size?") await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator("input.own").inputValue(), "a long answer");
+  await canAnswer(page);
   await page.locator("input.own").press("Enter");
   await told("hold", 2);
   await page.getByRole("button", { name: "Undo" }).click();
@@ -1743,7 +2228,7 @@ test("Enter opens the plan of a card, and its answers can be taken back in the d
   assert.match(await card(page).innerText(), /has a plan to approve[^]*4 decisions inside[^]*4 answered, not sent/);
   await canAnswer(page);
   await page.keyboard.press("Enter");
-  await page.locator(".go-send").click();
+  await pressSend(page);
   const { card: key, actions } = await told("hold");
   assert.deepEqual([key, actions[0].op, actions[0].answers], ["one", "send", picks]);
   await settled();
@@ -2268,6 +2753,7 @@ test("words that were taken leave the box in a review", async (t) => {
   const documents = { "plan/one": ids.map((id) => ({ kind: "decision", id })) };
   const { page, told, settled } = await vega(t, { plans: [plan("one", ids.map((id) => decision(id)))] }, { documents });
   await page.getByRole("button", { name: OPEN }).click();
+  await planSeen(page);
   await page.locator("[data-decision=a1] input").fill("mine");
   await page.keyboard.press("Enter");
   await told("own");
@@ -2277,10 +2763,6 @@ test("words that were taken leave the box in a review", async (t) => {
 
 const four = ["a1", "b1", "c1", "d1"].map((id) => decision(id));
 const slotsOfFour = { "plan/one": four.map(({ id }) => ({ kind: "decision", id })) };
-const htmlPlan = {
-  task: "one", id: "plan", title: "Export", path: "plan.html", revision: 1, summary: "", links: [],
-  copies: [{ revision: 1, summary: "", url: "about:blank", markdown: false }],
-};
 const reviews = {
   "a Markdown plan": [{ plans: [plan("one", four)] }, "[data-decision=a1] input"],
   "an HTML plan": [{ plans: [plan("one", four, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] }, "#page input.own"],
@@ -2294,6 +2776,7 @@ for (const [kind, [state, box]] of Object.entries(reviews)) {
     };
     const { page, told, settled } = await vega(t, state, { refuses, documents: slotsOfFour });
     await page.getByRole("button", { name: OPEN }).click();
+    await planSeen(page);
     await page.locator(box).fill("a long answer");
     await page.keyboard.press("Enter");
     await told("own");
@@ -2306,6 +2789,7 @@ for (const [kind, [state, box]] of Object.entries(reviews)) {
 test("the same words sent again leave the box", async (t) => {
   const { page, told, settled } = await vega(t, { plans: [plan("one", four, { own: { a1: "mine" } })] }, { documents: slotsOfFour });
   await page.getByRole("button", { name: OPEN }).click();
+  await planSeen(page);
   await page.locator("[data-decision=a1] input").fill("mine");
   await page.keyboard.press("Enter");
   await told("own");
@@ -2908,6 +3392,7 @@ test("a question VEGA refused is still in its box", async (t) => {
 test("an answer becomes own words that wait for Enter", async (t) => {
   const { page, told, acts, settled } = await withPane(t, { asked: [exchange()] });
   await page.getByRole("button", { name: /Use as my own words/ }).click();
+  await planSeen(page);
   await settled();
   assert.deepEqual(besides(acts, "read"), []);
   assert.equal(await page.evaluate(() => document.activeElement.value), "At most an hour.");

@@ -1,13 +1,15 @@
 import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, isReview, name, ownWordsBox, ownWordsOf, pickOf, propose, timesSettled } from "./cards.ts";
-import { button, h, keepTyping, part, redraw } from "./dom.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
+import { button, h, isInSight, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
 const CHIPS = 3;
 const ABOVE = 140;
+const EDGE = 16;
+const ROOM_BELOW = 75;
 const BROWSER_STARTS_WITHIN = 30_000;
 
 const read = new Map<string, Block[] | null>();
@@ -17,6 +19,10 @@ let asked: string | null = null;
 let closePage = () => {};
 let latest = Symbol("none");
 let shownIn = "";
+let question = "";
+let onCard: string | null = null;
+let sendable = "";
+let sendableAt = 0;
 
 export interface Shell extends Desk {
   show(open: Open): void;
@@ -27,6 +33,7 @@ export interface Shell extends Desk {
 
 export function forget(): void {
   current = null;
+  onCard = null;
   revision = null;
 }
 
@@ -39,12 +46,33 @@ function next(plan: Plan): Decision | undefined {
   return plan.items.find((item) => answer(plan, item) === null);
 }
 
+export function stayAt(id: string): void {
+  current = id;
+}
+
 export function goTo(plan: Plan, id: string): void {
   current = id;
-  const slot = part("document").querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
-  if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
+  const place = part("document");
+  const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
+  if (slot) {
+    const top = Math.max(0, Math.min(slot.offsetTop - ABOVE, place.scrollHeight - place.clientHeight));
+    if (Math.abs(top - place.scrollTop) > 1) markMoved();
+    place.scrollTop = top;
+  }
   const frame = part("page").querySelector("iframe");
   if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+}
+
+function nowStep(plan: Plan, now: Decision | undefined, jump: (id: string) => void): Node {
+  const labels = plan.items.map((item, at) => `now ${at + 1} · ${name(item)}`);
+  const shown = now ? plan.items.indexOf(now) : 0;
+  const press = button(`step now${now ? "" : " gone"}`, () => now && jump(now.id), withRoomFor(labels[shown] ?? "", labels));
+  press.disabled = !now;
+  return press;
+}
+
+function withRoomFor(shown: string, others: string[]): HTMLElement {
+  return h("span", { class: "roomy" }, h("span", {}, shown), ...others.map((other) => h("span", { class: "room", "data-room": other })));
 }
 
 function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
@@ -55,7 +83,8 @@ function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
       const own = ownWordsOf(plan, item) !== undefined;
       const done = answer(plan, item) !== null;
       const before = done ? `✓ ${own ? "yours" : pickOf(plan, item)}` : String(at + 1);
-      return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
+      const marks = [String(at + 1), "✓ yours", ...item.options.map(({ key }) => `✓ ${key}`)];
+      return button(`step ${mark(item)}`, () => jump(item.id), withRoomFor(`${before} · ${name(item)}`, marks.map((one) => `${one} · ${name(item)}`)));
     });
   }
   const done = plan.items.filter((item) => answer(plan, item) !== null).length;
@@ -81,8 +110,8 @@ function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
   });
   return [
     h("span", { class: "marks" }, ...strip),
-    h("span", {}, `${done} of ${plan.items.length} answered`),
-    ...(now ? [button("step now", () => jump(now.id), `now ${plan.items.indexOf(now) + 1} · ${name(now)}`)] : []),
+    withRoomFor(`${done} of ${plan.items.length} answered`, plan.items.map((_, at) => `${at + 1} of ${plan.items.length} answered`)),
+    nowStep(plan, now, jump),
     button("link", list, `all ${plan.items.length}`),
   ];
 }
@@ -257,13 +286,64 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
+function isCutOff(over: HTMLElement): boolean {
+  const last = over.querySelector("input.own");
+  return !!last && last.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom;
+}
+
+export function pinCard(): void {
+  const page = part("page");
+  const over = page.querySelector<HTMLElement>(".over");
+  if (!over || !isInSight(over) || (over.dataset.pinned === question && !isCutOff(over))) return;
+  over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
+  over.dataset.pinned = question;
+}
+
+export function followSizeOfPage(minding: (change: () => void) => void): void {
+  new ResizeObserver(() => minding(pinCard)).observe(part("page"));
+}
+
+export function pinCardAnew(): void {
+  part("page").querySelector(".over")?.removeAttribute("data-pinned");
+  pinCard();
+}
+
+function markWhatIsNew(plan: Plan, item: Decision | undefined): void {
+  if (document.hidden) return;
+  const asks = JSON.stringify([plan.key, plan.version, item?.id]);
+  if (asks !== question) {
+    question = asks;
+    markChanged();
+  }
+  const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
+  if (sends !== sendable) sendableAt = performance.now();
+  sendable = sends;
+}
+
+function sendBar(plan: Plan, after: Call | undefined, shell: Shell): Node[] {
+  const isDone = !next(plan);
+  const total = plan.items.length;
+  const answered = plan.items.filter((item) => answer(plan, item) !== null).length;
+  const press = button("go-send", (event) => {
+    if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell.send(plan);
+  }, plan.sending ? "Sending" : `Send ${count(total, "answer")}`);
+  press.disabled = !isDone || plan.sending || plan.changing;
+  const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";
+  const coming = after ? ` Next for you: ${after.from}.` : " Nothing else waits.";
+  const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), h("span", { class: "why" }, ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`));
+  const now = !isDone && h("span", {}, h("b", {}, `${answered} of ${total} answered.`));
+  return [h("div", { class: "said" }, whenDone, now), press];
+}
+
 export function drawReview(state: State, open: Open, others: Call[], shell: Shell): boolean {
   const plan = open.what === "plan" ? state.plans.find((one) => one.key === open.key) : undefined;
   const artifact = artifactOf(state, open, plan);
   if (!plan && !(open.what === "artifact" && artifact)) return false;
   const task = plan?.task ?? artifact?.task ?? "";
   const copy = pageCopy(artifact, plan);
-  const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
+  const item = plan?.items.find((one) => one.id === current) ?? (plan && (next(plan) ?? plan.items.find((one) => one.id === onCard)));
+  onCard = item?.id ?? null;
+  if (plan) markWhatIsNew(plan, copy ? item : undefined);
   const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
   const jump = (id: string) => {
     if (!plan) return;
@@ -283,16 +363,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
     h("span", { class: "ends" }, askButton(), button("link close", () => shell.close(), "Close")),
   ]);
 
-  const done = plan && !next(plan) ? plan : undefined;
-  redraw(part("done"), [done, others[0]?.from], () => {
-    if (!done) return [];
-    const total = count(done.items.length, "answer");
-    const press = button("go-send", () => shell.send(done), done.sending ? "Sending" : `Send ${total}`);
-    press.disabled = done.sending || done.changing;
-    const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
-    const coming = others[0] ? ` Next for you: ${others[0].from}.` : " Nothing else waits.";
-    return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press];
-  });
+  redraw(part("done"), [plan, others[0]?.from], () => (plan ? sendBar(plan, others[0], shell) : []));
 
   const place = part("document");
   place.hidden = !!copy;
@@ -314,6 +385,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
       const slots: Around = { ...around(state, task, markdown, shell), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
       return [...(markdown ? [] : nothingToDraw(artifact)), ...draw(content ?? [], slots)];
     });
+    if (fresh) markChanged();
     if (fresh && where !== shownIn) place.scrollTop = 0;
     shownIn = where;
     for (const one of plan?.items ?? []) {

@@ -24,6 +24,9 @@
   function button(kind, act2, ...children) {
     return h("button", { type: "button", class: kind, click: (event) => act2(event) }, ...children);
   }
+  function letGoOf({ currentTarget }) {
+    if (currentTarget instanceof HTMLElement) currentTarget.blur();
+  }
   function part(id) {
     const found = document.getElementById(id);
     if (!found) throw new Error(`the page has no #${id}`);
@@ -34,6 +37,44 @@
   }
   function isField(element) {
     return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
+  }
+  var CLICK_COMES_WITHIN = 100;
+  var pressed = null;
+  function isPressing() {
+    return pressed !== null;
+  }
+  function followPresses(released) {
+    const isOnButton = ({ target }) => target instanceof Element && !!target.closest("button, a, summary");
+    let timer = 0;
+    const hold = (by) => {
+      window.clearTimeout(timer);
+      pressed = by;
+      document.documentElement.toggleAttribute("data-pressed", by === "pointer");
+    };
+    const letGo = (by) => {
+      if (!pressed || by !== pressed) return;
+      hold(null);
+      window.setTimeout(released);
+    };
+    const awaitClick = (by) => {
+      if (!pressed || by !== pressed) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(letGo, CLICK_COMES_WITHIN, by);
+    };
+    const listen = (name3, heard) => window.addEventListener(name3, heard, true);
+    listen("pointerdown", (event) => {
+      if (event.button === 0 && isOnButton(event)) hold("pointer");
+    });
+    listen("pointermove", ({ buttons, pointerType }) => !buttons && pointerType === "mouse" && awaitClick("pointer"));
+    listen("pointerup", () => awaitClick("pointer"));
+    listen("click", () => letGo(pressed));
+    listen("pointercancel", () => letGo("pointer"));
+    listen("contextmenu", () => letGo("pointer"));
+    listen("keydown", (event) => {
+      if (event.key === " " && !event.repeat && isOnButton(event)) hold("space");
+    });
+    listen("keyup", ({ key }) => key === " " && awaitClick("space"));
+    listen("blur", ({ target }) => target === window && letGo(pressed));
   }
   var drawn = /* @__PURE__ */ new WeakMap();
   function redraw(place, key, draw3) {
@@ -487,10 +528,10 @@ A quick reader answered from the ${kind}: `;
     redraw(item.querySelector(".arriving"), [said2, arrives], () => [said2, arrives && h("i", { class: "cursor" })]);
   }
   function keepingTheKeyboard(item, draw3) {
-    const pressed = item.contains(document.activeElement) ? document.activeElement : null;
+    const pressed2 = item.contains(document.activeElement) ? document.activeElement : null;
     draw3();
-    if (!(pressed instanceof HTMLButtonElement) || pressed.isConnected) return;
-    const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed.textContent);
+    if (!(pressed2 instanceof HTMLButtonElement) || pressed2.isConnected) return;
+    const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed2.textContent);
     again?.focus({ preventScroll: true });
   }
   function items() {
@@ -795,6 +836,9 @@ A quick reader answered from the ${kind}: `;
   var drafts = /* @__PURE__ */ new Map();
   var settled = /* @__PURE__ */ new Map();
   var SHORT = 3;
+  var TIME_TO_SEE = 400;
+  var movedAt = -TIME_TO_SEE;
+  var changedAt = -TIME_TO_SEE;
   var WHAT_TO_CHANGE = "What should change? Then Enter";
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
@@ -833,6 +877,18 @@ A quick reader answered from the ${kind}: `;
   function timesSettled(plan, item) {
     return settled.get(`${plan.key}/${item.id}`) ?? 0;
   }
+  function markChanged() {
+    changedAt = performance.now();
+  }
+  function markMoved() {
+    movedAt = performance.now();
+  }
+  function isStill() {
+    return performance.now() - movedAt >= TIME_TO_SEE;
+  }
+  function isRead() {
+    return performance.now() - changedAt >= TIME_TO_SEE;
+  }
   function ownWords(key, hint, desk, send2) {
     const input = h("input", {
       class: "own",
@@ -843,13 +899,14 @@ A quick reader answered from the ${kind}: `;
       "aria-label": "Your own answer",
       input: () => void drafts.set(key, input.value),
       keydown: (event) => {
-        const { key: pressed, isComposing } = event;
-        if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
+        const { key: pressed2, isComposing } = event;
+        if (pressed2 !== "Enter" || isComposing || !input.value.trim()) return;
         event.preventDefault();
+        if (!isRead()) return;
         const text = input.value;
-        drafts.delete(key);
+        drafts.set(key, text);
         void send2(text).then((sent) => {
-          if (!sent && !drafts.has(key)) drafts.set(key, text);
+          if (sent && drafts.get(key) === text) drafts.delete(key);
           settled.set(key, (settled.get(key) ?? 0) + 1);
           desk.redraw();
         });
@@ -873,11 +930,13 @@ A quick reader answered from the ${kind}: `;
   function ownWordsBox(plan, item) {
     return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
   }
-  function option(key, on, recommended, label, then, pick) {
+  function option(key, on, recommended, label, then, pick, writes = false) {
     return button(
       `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
       (event) => {
-        if (event.detail <= 1) pick();
+        if (event.detail > 1) return;
+        if (writes || isRead() && isStill()) pick();
+        else if (event.detail) letGoOf(event);
       },
       h("b", {}, key),
       h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
@@ -910,7 +969,7 @@ A quick reader answered from the ${kind}: `;
         )
       ),
       item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-      plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus()),
+      plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
       ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
       said2 && h("div", { class: "state" }, plan.sending ? `Sending: ${said2}` : `Your answer: ${said2}. You can change it until you send.`),
       ask3 && button("link ask-decision", ask3, "Ask about this decision")
@@ -1443,8 +1502,8 @@ A quick reader answered from the ${kind}: `;
   function headline(text, long = LONG_LINE) {
     const [first = "", ...more] = text.trim().split("\n");
     const end = first.length > long ? first.search(/[.?!]\s/) + 1 : 0;
-    const question3 = end > 0 ? first.slice(0, end) : first;
-    return [question3, [first.slice(question3.length), ...more].join("\n").trim()];
+    const question4 = end > 0 ? first.slice(0, end) : first;
+    return [question4, [first.slice(question4.length), ...more].join("\n").trim()];
   }
   function quoted2(text) {
     const signs = [...text];
@@ -1536,7 +1595,7 @@ A quick reader answered from the ${kind}: `;
       });
     };
     const [kind, asks] = kindOf(plan, item);
-    const [question3, rest] = headline(item.question);
+    const [question4, rest] = headline(item.question);
     const total = plan.items.length;
     const letters = lettersOf2(item.options.map((option2) => option2.key));
     const picked = item.options.findIndex((option2) => option2.key === pickOf(plan, item) && ownWordsOf(plan, item) === void 0);
@@ -1549,7 +1608,7 @@ A quick reader answered from the ${kind}: `;
       version: plan.version,
       kind,
       asks: total > 1 ? `${asks}, ${at2 + 1} of ${total}` : asks,
-      question: question3,
+      question: question4,
       context: [rest, plan.intro].filter(Boolean).join("\n\n"),
       choices: item.options.map((option2, n) => ({
         key: letters[n] ?? "",
@@ -1623,7 +1682,7 @@ A quick reader answered from the ${kind}: `;
       table.redraw();
     };
     const names = () => ask3.options.filter((option2) => mine.picked.includes(option2.label)).map((option2) => option2.name);
-    const [question3, context] = headline(ask3.question);
+    const [question4, context] = headline(ask3.question);
     return {
       ...plain,
       key: request2.id,
@@ -1633,7 +1692,7 @@ A quick reader answered from the ${kind}: `;
       from: "VEGA",
       worker: "",
       asks: total > 1 ? `asks, ${at2 + 1} of ${total}` : "asks",
-      question: question3,
+      question: question4,
       context,
       choices: ask3.options.map((option2, n) => ({
         key: LETTERS[n] ?? "",
@@ -1663,13 +1722,13 @@ A quick reader answered from the ${kind}: `;
     const about = ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
     const aside = { op: "aside", ended: ended.key };
     const tellVega = (said2, text) => table.take(ended.key, ended.request, said2, [aside, { op: "say", text: `${about} ${text}` }]);
-    const [question3, context] = headline(ended.summary || "It gave no reason.", 0);
+    const [question4, context] = headline(ended.summary || "It gave no reason.", 0);
     return {
       ...plain,
       ...ofWorker(ended),
       kind: "stuck",
       asks: ended.outcome === "failed" ? "has failed" : "is stuck",
-      question: question3,
+      question: question4,
       context,
       choices: [
         {
@@ -1765,7 +1824,7 @@ A quick reader answered from the ${kind}: `;
   };
   var FLIGHT = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
   var inTheAir = /* @__PURE__ */ new Map();
-  function isStill() {
+  function isStill2() {
     return document.body.dataset.look === "calm" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   function centreOf(element) {
@@ -1773,7 +1832,7 @@ A quick reader answered from the ${kind}: `;
     return { x: left2 + width / 2, y: top2 + height / 2 };
   }
   function play(element, name3) {
-    if (isStill()) return;
+    if (isStill2()) return;
     const [frames, duration, easing] = MOTIONS[name3];
     element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name3, duration });
   }
@@ -1784,8 +1843,8 @@ A quick reader answered from the ${kind}: `;
     ghost.inert = true;
     ghost.setAttribute("aria-hidden", "true");
     Object.assign(ghost.style, { left: `${left2}px`, top: `${top2}px`, width: `${width}px`, height: `${height}px` });
-    const [question3, flying] = [card, ghost].map((one) => one.querySelector("h2"));
-    if (question3 && flying) flying.style.fontSize = getComputedStyle(question3).fontSize;
+    const [question4, flying] = [card, ghost].map((one) => one.querySelector("h2"));
+    if (question4 && flying) flying.style.fontSize = getComputedStyle(question4).fontSize;
     document.body.append(ghost);
     ghost.scrollTop = card.scrollTop;
     return ghost;
@@ -1794,25 +1853,25 @@ A quick reader answered from the ${kind}: `;
     return `translate(${x}px, ${Math.min(0, y)}px) rotate(${x / 45}deg)`;
   }
   function pull(card, x, y) {
-    if (!isStill()) card.style.transform = pulled(x, y);
+    if (!isStill2()) card.style.transform = pulled(x, y);
   }
   function fallBack(card) {
     const { transform } = card.style;
     card.style.transform = "";
-    if (transform && !isStill()) card.animate([{ offset: 0, transform }], { id: "fall", duration: 200, easing: EASE });
+    if (transform && !isStill2()) card.animate([{ offset: 0, transform }], { id: "fall", duration: 200, easing: EASE });
   }
   function toss(card, x, y) {
     card.style.transform = "";
-    if (isStill()) return;
+    if (isStill2()) return;
     const ghost = ghostOf(card);
     const frames = [{ transform: pulled(x, y) }, { transform: pulled(x * 3, y * 3), opacity: 0 }];
     ghost.animate(frames, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
   }
   function flyToWorkers(card, key) {
-    if (!isStill()) fly(ghostOf(card), key);
+    if (!isStill2()) fly(ghostOf(card), key);
   }
   function flyName(name3, from) {
-    if (isStill()) return;
+    if (isStill2()) return;
     const { left: left2, top: top2 } = from.getBoundingClientRect();
     const ghost = h("div", { class: "name flies", "aria-hidden": "true" }, name3);
     Object.assign(ghost.style, { left: `${left2 + 10}px`, top: `${top2 + 6}px` });
@@ -1885,7 +1944,7 @@ A quick reader answered from the ${kind}: `;
     const day = (/* @__PURE__ */ new Date()).toLocaleDateString("sv");
     if (state2.opened === day) return;
     void act({ op: "opened", day });
-    if (isInUse || !isEmpty || isStill()) return;
+    if (isInUse || !isEmpty || isStill2()) return;
     document.body.classList.add("opening");
     window.setTimeout(endOpening, WHOLE_OPENING);
   }
@@ -1893,13 +1952,12 @@ A quick reader answered from the ${kind}: `;
   // src/deck.ts
   var SWIPE = 50;
   var SLACK = 4;
-  var TIME_TO_SEE = 400;
   var order = [];
   var top = null;
   var wanted = [];
   var returning = null;
   var at = 0;
-  var changedAt = 0;
+  var changedAt2 = 0;
   var shown = [];
   var writing = null;
   var known = null;
@@ -1936,11 +1994,15 @@ A quick reader answered from the ${kind}: `;
     return wasDeaf;
   }
   function isSeen() {
-    return performance.now() - changedAt >= TIME_TO_SEE;
+    return performance.now() - changedAt2 >= TIME_TO_SEE;
   }
-  function deliberately(answer2) {
+  function deliberately(answer2, writes = false) {
     return (event) => {
-      if (event.detail <= 1 && isSeen()) answer2();
+      if (event.detail > 1) return;
+      if (writes || isSeen() && isStill()) return answer2();
+      if (!event.detail) return;
+      letGoOf(event);
+      hearNoKeys();
     };
   }
   async function take(shell3, card, said2, actions) {
@@ -2011,7 +2073,7 @@ A quick reader answered from the ${kind}: `;
   function drawChoice(choice2, isClosed) {
     const press2 = button(
       `choice${choice2.recommended ? " advised" : ""}${choice2.on ? " on" : ""}`,
-      deliberately(choice2.take),
+      deliberately(choice2.take, choice2.writes),
       h("kbd", {}, choice2.key),
       h("span", {}, h("b", {}, choice2.label), choice2.recommended && h("em", {}, "recommended"), choice2.then && h("small", {}, choice2.then))
     );
@@ -2040,6 +2102,7 @@ A quick reader answered from the ${kind}: `;
         const text = input.value.trim();
         if (key !== "Enter" || isComposing || !text) return;
         event.preventDefault();
+        if (!isSeen()) return;
         drafts.delete(own.draft);
         writing = null;
         input.blur();
@@ -2126,9 +2189,9 @@ A quick reader answered from the ${kind}: `;
     else place.querySelector(".nothing span")?.toggleAttribute("hidden", !isKnown(state2));
     place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
     const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
-    if (asked3 !== question2) {
+    if (asked3 !== question2 && isInSight(place)) {
       question2 = asked3;
-      changedAt = performance.now();
+      changedAt2 = performance.now();
     }
     const card = place.querySelector(".call");
     if (card && back && top === back && !wasHere) growFromWorkers(card);
@@ -2178,11 +2241,12 @@ A quick reader answered from the ${kind}: `;
     };
     const move = moves[key];
     const isPressed = target instanceof Element && !!target.closest("button, a, summary");
-    const answer2 = key === "Enter" ? isPressed ? void 0 : call.go?.act : call.choices.find((choice2) => choice2.key.toLowerCase() === key)?.take;
+    const choice2 = call.choices.find((one) => one.key.toLowerCase() === key);
+    const answer2 = key === "Enter" ? isPressed ? void 0 : call.go?.act : choice2?.take;
     if (!move && !answer2) return false;
     event.preventDefault();
     if (move) move();
-    else if (!event.repeat && !call.isClosed && isSeen()) answer2?.();
+    else if (!event.repeat && !call.isClosed && (choice2?.writes || isSeen())) answer2?.();
     return true;
   }
   function isOnScrollbar(card, { target, offsetX }) {
@@ -2336,6 +2400,8 @@ A quick reader answered from the ${kind}: `;
   // src/review.ts
   var CHIPS = 3;
   var ABOVE = 140;
+  var EDGE = 16;
+  var ROOM_BELOW = 75;
   var BROWSER_STARTS_WITHIN = 3e4;
   var read2 = /* @__PURE__ */ new Map();
   var current = null;
@@ -2345,8 +2411,13 @@ A quick reader answered from the ${kind}: `;
   };
   var latest = /* @__PURE__ */ Symbol("none");
   var shownIn = "";
+  var question3 = "";
+  var onCard = null;
+  var sendable = "";
+  var sendableAt = 0;
   function forget() {
     current = null;
+    onCard = null;
     revision = null;
   }
   function artifactOf(state2, open5, plan) {
@@ -2356,12 +2427,30 @@ A quick reader answered from the ${kind}: `;
   function next(plan) {
     return plan.items.find((item) => answer(plan, item) === null);
   }
+  function stayAt(id) {
+    current = id;
+  }
   function goTo2(plan, id) {
     current = id;
-    const slot = part("document").querySelector(`[data-slot="${CSS.escape(id)}"]`);
-    if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
+    const place = part("document");
+    const slot = place.querySelector(`[data-slot="${CSS.escape(id)}"]`);
+    if (slot) {
+      const top2 = Math.max(0, Math.min(slot.offsetTop - ABOVE, place.scrollHeight - place.clientHeight));
+      if (Math.abs(top2 - place.scrollTop) > 1) markMoved();
+      place.scrollTop = top2;
+    }
     const frame = part("page").querySelector("iframe");
     if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+  }
+  function nowStep(plan, now2, jump) {
+    const labels = plan.items.map((item, at2) => `now ${at2 + 1} · ${name(item)}`);
+    const shown3 = now2 ? plan.items.indexOf(now2) : 0;
+    const press2 = button(`step now${now2 ? "" : " gone"}`, () => now2 && jump(now2.id), withRoomFor(labels[shown3] ?? "", labels));
+    press2.disabled = !now2;
+    return press2;
+  }
+  function withRoomFor(shown3, others2) {
+    return h("span", { class: "roomy" }, h("span", {}, shown3), ...others2.map((other) => h("span", { class: "room", "data-room": other })));
   }
   function steps2(plan, shell3, jump) {
     const now2 = next(plan);
@@ -2371,7 +2460,8 @@ A quick reader answered from the ${kind}: `;
         const own = ownWordsOf(plan, item) !== void 0;
         const done2 = answer(plan, item) !== null;
         const before = done2 ? `✓ ${own ? "yours" : pickOf(plan, item)}` : String(at2 + 1);
-        return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
+        const marks = [String(at2 + 1), "✓ yours", ...item.options.map(({ key }) => `✓ ${key}`)];
+        return button(`step ${mark(item)}`, () => jump(item.id), withRoomFor(`${before} · ${name(item)}`, marks.map((one) => `${one} · ${name(item)}`)));
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
@@ -2396,8 +2486,8 @@ A quick reader answered from the ${kind}: `;
     });
     return [
       h("span", { class: "marks" }, ...strip),
-      h("span", {}, `${done} of ${plan.items.length} answered`),
-      ...now2 ? [button("step now", () => jump(now2.id), `now ${plan.items.indexOf(now2) + 1} · ${name(now2)}`)] : [],
+      withRoomFor(`${done} of ${plan.items.length} answered`, plan.items.map((_, at2) => `${at2 + 1} of ${plan.items.length} answered`)),
+      nowStep(plan, now2, jump),
       button("link", list4, `all ${plan.items.length}`)
     ];
   }
@@ -2557,13 +2647,58 @@ A quick reader answered from the ${kind}: `;
     }
     return read2.get(key);
   }
+  function isCutOff(over) {
+    const last2 = over.querySelector("input.own");
+    return !!last2 && last2.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom;
+  }
+  function pinCard() {
+    const page = part("page");
+    const over = page.querySelector(".over");
+    if (!over || !isInSight(over) || over.dataset.pinned === question3 && !isCutOff(over)) return;
+    over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
+    over.dataset.pinned = question3;
+  }
+  function followSizeOfPage(minding2) {
+    new ResizeObserver(() => minding2(pinCard)).observe(part("page"));
+  }
+  function pinCardAnew() {
+    part("page").querySelector(".over")?.removeAttribute("data-pinned");
+    pinCard();
+  }
+  function markWhatIsNew(plan, item) {
+    if (document.hidden) return;
+    const asks = JSON.stringify([plan.key, plan.version, item?.id]);
+    if (asks !== question3) {
+      question3 = asks;
+      markChanged();
+    }
+    const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
+    if (sends !== sendable) sendableAt = performance.now();
+    sendable = sends;
+  }
+  function sendBar(plan, after2, shell3) {
+    const isDone = !next(plan);
+    const total = plan.items.length;
+    const answered = plan.items.filter((item) => answer(plan, item) !== null).length;
+    const press2 = button("go-send", (event) => {
+      if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell3.send(plan);
+    }, plan.sending ? "Sending" : `Send ${count(total, "answer")}`);
+    press2.disabled = !isDone || plan.sending || plan.changing;
+    const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";
+    const coming = after2 ? ` Next for you: ${after2.from}.` : " Nothing else waits.";
+    const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), h("span", { class: "why" }, ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`));
+    const now2 = !isDone && h("span", {}, h("b", {}, `${answered} of ${total} answered.`));
+    return [h("div", { class: "said" }, whenDone, now2), press2];
+  }
   function drawReview(state2, open5, others2, shell3) {
     const plan = open5.what === "plan" ? state2.plans.find((one) => one.key === open5.key) : void 0;
     const artifact = artifactOf(state2, open5, plan);
     if (!plan && !(open5.what === "artifact" && artifact)) return false;
     const task = plan?.task ?? artifact?.task ?? "";
     const copy2 = pageCopy(artifact, plan);
-    const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
+    const item = plan?.items.find((one) => one.id === current) ?? (plan && (next(plan) ?? plan.items.find((one) => one.id === onCard)));
+    onCard = item?.id ?? null;
+    if (plan) markWhatIsNew(plan, copy2 ? item : void 0);
     const from = plan ? void 0 : state2.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
     const jump = (id) => {
       if (!plan) return;
@@ -2572,7 +2707,7 @@ A quick reader answered from the ${kind}: `;
     };
     const asked3 = reading(state2, plan, artifact, copy2, shell3);
     drawAsked(artifact, asked3, state2, state2.paneWidth, shell3);
-    redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question3 }) => [key2, question3]), copy2?.revision, from?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
+    redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question4 }) => [key2, question4]), copy2?.revision, from?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
       ...artifact ? revisions(artifact, copy2, shell3) : [],
       plan && h("span", { class: "group" }, ...steps2(plan, shell3, jump)),
@@ -2581,16 +2716,7 @@ A quick reader answered from the ${kind}: `;
       from && button("link", () => shell3.show({ what: "plan", key: from.key }), "Back to the plan"),
       h("span", { class: "ends" }, askButton(), button("link close", () => shell3.close(), "Close"))
     ]);
-    const done = plan && !next(plan) ? plan : void 0;
-    redraw(part("done"), [done, others2[0]?.from], () => {
-      if (!done) return [];
-      const total = count(done.items.length, "answer");
-      const press2 = button("go-send", () => shell3.send(done), done.sending ? "Sending" : `Send ${total}`);
-      press2.disabled = done.sending || done.changing;
-      const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
-      const coming = others2[0] ? ` Next for you: ${others2[0].from}.` : " Nothing else waits.";
-      return [h("span", {}, h("b", {}, `All ${done.items.length} answered.`), ` Sending lets ${done.task} go on${released}.${coming} You can still change an answer.`), press2];
-    });
+    redraw(part("done"), [plan, others2[0]?.from], () => plan ? sendBar(plan, others2[0], shell3) : []);
     const place = part("document");
     place.hidden = !!copy2;
     keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked3, shell3));
@@ -2610,6 +2736,7 @@ A quick reader answered from the ${kind}: `;
         const slots = { ...around(state2, task, markdown, shell3), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
         return [...markdown ? [] : nothingToDraw(artifact), ...draw(content ?? [], slots)];
       });
+      if (fresh) markChanged();
       if (fresh && where !== shownIn) place.scrollTop = 0;
       shownIn = where;
       for (const one of plan?.items ?? []) {
@@ -2946,6 +3073,7 @@ ${at2}`;
   var LONG_PASTE = 600;
   var EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
   var box = part("box");
+  var told2 = "";
   var state = null;
   var open4 = { what: "nothing" };
   var pasted = [];
@@ -2986,9 +3114,8 @@ ${at2}`;
       void take(shell2, plan.key, `${said2} · ${plan.request}`, [send2]);
     },
     tell(why) {
-      const notice = part("notice");
-      notice.textContent = why;
-      notice.hidden = !why;
+      told2 = why;
+      if (!isPressing()) minding(showTold);
     },
     next: moveOn,
     redraw: render,
@@ -3005,7 +3132,8 @@ ${at2}`;
   function moveOn(shown3, item) {
     const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
     const left2 = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-    goTo2(plan, left2?.id ?? item.id);
+    if (!left2) stayAt(item.id);
+    else if (!isPressing()) goTo2(plan, left2.id);
     render();
   }
   function closePop() {
@@ -3053,10 +3181,30 @@ ${at2}`;
     const active = document.activeElement;
     return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
   }
+  function showTold() {
+    const notice = part("notice");
+    notice.textContent = told2;
+    notice.hidden = !told2;
+  }
+  function placesOfAnswers() {
+    return ["#calls .choice", "#review .opt"].map((answers2) => {
+      const inSight = [...document.querySelectorAll(answers2)].filter(isInSight);
+      return inSight.map((one) => Math.round(one.getBoundingClientRect().top)).join();
+    });
+  }
+  function minding(change) {
+    const before = placesOfAnswers();
+    change();
+    const after2 = placesOfAnswers();
+    if (before.some((place, at2) => place && after2[at2] && place !== after2[at2])) markMoved();
+  }
   function render() {
-    if (isSheetOpen()) return;
+    if (isSheetOpen() || isPressing()) return;
     const wasTyping = mayBeTyping();
-    draw2();
+    minding(() => {
+      draw2();
+      pinCard();
+    });
     if (wasTyping && !mayBeTyping()) hearNoKeys();
   }
   function draw2() {
@@ -3240,6 +3388,12 @@ ${at2}`;
       } else void say(box.value);
     }
   });
+  followPresses(() => {
+    minding(showTold);
+    render();
+  });
+  window.addEventListener("resize", () => minding(pinCardAnew));
+  followSizeOfPage(minding);
   ignoreInputMeantForAPage();
   document.addEventListener("visibilitychange", render);
   keepFocusFromPictures();

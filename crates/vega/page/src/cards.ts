@@ -1,10 +1,13 @@
-import { button, h } from "./dom.ts";
+import { button, h, letGoOf } from "./dom.ts";
 import { act } from "./server.ts";
 import type { Decision, Plan } from "./types.ts";
 
 export const drafts = new Map<string, string>();
 const settled = new Map<string, number>();
 const SHORT = 3;
+export const TIME_TO_SEE = 400;
+let movedAt = -TIME_TO_SEE;
+let changedAt = -TIME_TO_SEE;
 export const WHAT_TO_CHANGE = "What should change? Then Enter";
 
 export interface Desk {
@@ -60,6 +63,22 @@ export function timesSettled(plan: Plan, item: Decision): number {
   return settled.get(`${plan.key}/${item.id}`) ?? 0;
 }
 
+export function markChanged(): void {
+  changedAt = performance.now();
+}
+
+export function markMoved(): void {
+  movedAt = performance.now();
+}
+
+export function isStill(): boolean {
+  return performance.now() - movedAt >= TIME_TO_SEE;
+}
+
+function isRead(): boolean {
+  return performance.now() - changedAt >= TIME_TO_SEE;
+}
+
 function ownWords(key: string, hint: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
@@ -73,10 +92,11 @@ function ownWords(key: string, hint: string, desk: Desk, send: (text: string) =>
       const { key: pressed, isComposing } = event as KeyboardEvent;
       if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
       event.preventDefault();
+      if (!isRead()) return;
       const text = input.value;
-      drafts.delete(key);
+      drafts.set(key, text);
       void send(text).then((sent) => {
-        if (!sent && !drafts.has(key)) drafts.set(key, text);
+        if (sent && drafts.get(key) === text) drafts.delete(key);
         settled.set(key, (settled.get(key) ?? 0) + 1);
         desk.redraw();
       });
@@ -104,11 +124,13 @@ export function ownWordsBox(plan: Plan, item: Decision): HTMLInputElement | null
   return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
 }
 
-function option(key: string, on: boolean, recommended: boolean, label: string, then: string, pick: () => void) {
+function option(key: string, on: boolean, recommended: boolean, label: string, then: string, pick: () => void, writes = false) {
   return button(
     `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
     (event) => {
-      if (event.detail <= 1) pick();
+      if (event.detail > 1) return;
+      if (writes || (isRead() && isStill())) pick();
+      else if (event.detail) letGoOf(event);
     },
     h("b", {}, key),
     h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
@@ -138,7 +160,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
       ),
     ),
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-    plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus()),
+    plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
     ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
     said && h("div", { class: "state" }, plan.sending ? `Sending: ${said}` : `Your answer: ${said}. You can change it until you send.`),
     ask && button("link ask-decision", ask, "Ask about this decision"),

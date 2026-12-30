@@ -1,6 +1,6 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
-import { count, drafts } from "./cards.ts";
-import { button, h, isField, part, redraw } from "./dom.ts";
+import { count, drafts, isStill, TIME_TO_SEE } from "./cards.ts";
+import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
 import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
@@ -9,7 +9,6 @@ import type { State } from "./types.ts";
 
 const SWIPE = 50;
 const SLACK = 4;
-const TIME_TO_SEE = 400;
 
 interface Pull {
   card: HTMLElement;
@@ -75,9 +74,13 @@ function isSeen(): boolean {
   return performance.now() - changedAt >= TIME_TO_SEE;
 }
 
-function deliberately(answer: () => void): (event: UIEvent) => void {
+function deliberately(answer: () => void, writes = false): (event: UIEvent) => void {
   return (event) => {
-    if (event.detail <= 1 && isSeen()) answer();
+    if (event.detail > 1) return;
+    if (writes || (isSeen() && isStill())) return answer();
+    if (!event.detail) return;
+    letGoOf(event);
+    hearNoKeys();
   };
 }
 
@@ -157,7 +160,7 @@ function write(card: string, shell: Shell): void {
 function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
   const press = button(
     `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
-    deliberately(choice.take),
+    deliberately(choice.take, choice.writes),
     h("kbd", {}, choice.key),
     h("span", {}, h("b", {}, choice.label), choice.recommended && h("em", {}, "recommended"), choice.then && h("small", {}, choice.then)),
   );
@@ -189,6 +192,7 @@ function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
       const text = input.value.trim();
       if (key !== "Enter" || isComposing || !text) return;
       event.preventDefault();
+      if (!isSeen()) return;
       drafts.delete(own.draft);
       writing = null;
       input.blur();
@@ -281,7 +285,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   else place.querySelector(".nothing span")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
-  if (asked !== question) {
+  if (asked !== question && isInSight(place)) {
     question = asked;
     changedAt = performance.now();
   }
@@ -337,11 +341,12 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   };
   const move = moves[key];
   const isPressed = target instanceof Element && !!target.closest("button, a, summary");
-  const answer = key === "Enter" ? (isPressed ? undefined : call.go?.act) : call.choices.find((choice) => choice.key.toLowerCase() === key)?.take;
+  const choice = call.choices.find((one) => one.key.toLowerCase() === key);
+  const answer = key === "Enter" ? (isPressed ? undefined : call.go?.act) : choice?.take;
   if (!move && !answer) return false;
   event.preventDefault();
   if (move) move();
-  else if (!event.repeat && !call.isClosed && isSeen()) answer?.();
+  else if (!event.repeat && !call.isClosed && (choice?.writes || isSeen())) answer?.();
   return true;
 }
 
