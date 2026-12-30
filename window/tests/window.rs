@@ -1,14 +1,16 @@
+#![cfg(target_os = "linux")]
+
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(30);
 const TIME_TO_ESCAPE: Duration = Duration::from_secs(2);
 const PAGE: &str = r#"<!DOCTYPE html><title>stand-in</title><script>
 new Image().src = "webrtc-" + typeof window.RTCPeerConnection;
@@ -144,6 +146,113 @@ fn another_program_on_the_old_address_is_not_vega_and_vega_is_started() {
     while !ended.exists() {
         assert!(start.elapsed() < PATIENCE, "it outlived its window");
         thread::sleep(Duration::from_millis(50));
+    }
+}
+
+const WSL: &str = r#"#!/bin/sh
+[ "$1" = -e ] || exit 9
+shift
+exec env BASHOPTS=xpg_echo "$@"
+"#;
+const AS_WINDOWS_NAMES_IT: &str = r"wsl.localhost\Ubuntu";
+const WSLPATH: &str = r#"#!/bin/sh
+[ "$1" = -w ] && printf '%s\n' "$HOME/wsl.localhost\\Ubuntu${2#"$HOME"}"
+"#;
+const VEGA: &str = r#"#!/bin/sh
+[ "$1" = start ] || exit 1
+echo "$@" >>"$HOME/ran"
+home=${VEGA_HOME:-$HOME/.config/vega/tasks/vega-next}
+mkdir -p "$home"
+cp "$HOME/address" "$home/window-url"
+"#;
+const RELEASE: &str = r#"set -e
+name=vega-v9.9.9-$(uname -m)-unknown-linux-musl
+files=releases/download/v9.9.9
+mkdir -p "$files" "$name/workspace"
+cp vega "$name/vega"
+tar -czf "$files/$name.tar.gz" "$name"
+(cd "$files" && sha256sum "$name.tar.gz" >vega-v9.9.9-sha256sums.txt)
+echo '<link href="https://example.test/releases/tag/v9.9.9"/>' >releases.atom
+"#;
+
+fn program(file: &Path, script: &str) {
+    fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+    fs::write(file, script).expect("a program");
+    fs::set_permissions(file, fs::Permissions::from_mode(0o700)).expect("it may run");
+}
+
+fn through_wsl(home: &Path) -> Window {
+    let child = Command::new(env!("CARGO_BIN_EXE_vega-window"))
+        .args(["--task", "vega-next"])
+        .env("VEGA_WSL", home.join("wsl"))
+        .env("HOME", home)
+        .env("GDK_BACKEND", "x11")
+        .env_remove("VEGA_HOME")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("WAYLAND_DISPLAY")
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("the window starts");
+    Window(child)
+}
+
+fn linux_with(home: &Path, profile: &[u8]) {
+    program(&home.join("wsl"), WSL);
+    program(&home.join("tools/wslpath"), WSLPATH);
+    symlink(home, home.join(AS_WINDOWS_NAMES_IT)).expect("the home as Windows sees it");
+    let mut lines = b"PATH=$HOME/tools:$PATH\n".to_vec();
+    lines.extend(profile);
+    fs::write(home.join(".profile"), lines).expect("a profile");
+}
+
+#[test]
+fn a_window_outside_wsl_installs_vega_there_once_and_shows_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let home = folder.path().join("ada");
+    let at = |name: &str| home.join(name);
+    program(&folder.path().join("vega"), VEGA);
+    let released = Command::new("sh")
+        .args(["-c", RELEASE])
+        .current_dir(folder.path())
+        .status()
+        .expect("a release");
+    assert!(released.success());
+    let releases = folder.path().join("releases");
+    let profile = format!("export VEGA_RELEASES='file://{}'\n", releases.display());
+    linux_with(&home, profile.as_bytes());
+    let served = serve("200 OK");
+    fs::write(at("address"), &served.url).expect("the address");
+    let window = through_wsl(&home);
+    served.until("/s/token/webrtc-undefined");
+    assert!(at(".local/share/vega-next/workspace").is_dir());
+    drop(window);
+
+    fs::remove_dir_all(&releases).expect("no second download");
+    let again = serve("200 OK");
+    fs::write(at("address"), &again.url).expect("VEGA started again");
+    let _window = through_wsl(&home);
+    again.until("/s/token/webrtc-undefined");
+    let ran = fs::read_to_string(at("ran")).expect("how vega was started");
+    let line = "start --for-window --task vega-next\n";
+    assert_eq!(ran, line.repeat(2));
+}
+
+#[test]
+fn whatever_the_login_profile_does_the_window_finds_vega() {
+    let profiles: [&[u8]; 4] = [
+        b"printf 'no line end'\n",
+        b"printf '\\033]0;a title\\007'\n",
+        b"printf 'caf\\351\\n'\n",
+        b"export VEGA_HOME=$HOME/elsewhere\n",
+    ];
+    for profile in profiles {
+        let home = tempfile::tempdir().expect("a home");
+        linux_with(home.path(), profile);
+        program(&home.path().join(".local/bin/vega"), VEGA);
+        let served = serve("200 OK");
+        fs::write(home.path().join("address"), &served.url).expect("the address");
+        let _window = through_wsl(home.path());
+        served.until("/s/token/webrtc-undefined");
     }
 }
 

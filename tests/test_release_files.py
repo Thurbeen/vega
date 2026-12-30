@@ -37,6 +37,13 @@ class ReleaseFiles(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout, f'vega-v0.1.0-{TARGET}.tar.gz: OK\n')
 
+    def test_the_window_for_windows_is_in_the_checksum_file(self):
+        (self.dist / 'vega-v0.1.0-sha256sums.txt').unlink()
+        (self.dist / 'VEGA.exe').write_text('window')
+        summed = self.run_script('checksums.sh', 'v0.1.0', str(self.dist))
+        self.assertEqual([line.split()[1] for line in summed.splitlines()],
+                         [f'vega-v0.1.0-{TARGET}.tar.gz', 'VEGA.exe'])
+
     def test_the_archive_installs_vega_without_a_checkout(self):
         folder = self.tmp / 'unpacked'
         folder.mkdir()

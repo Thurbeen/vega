@@ -6,5 +6,7 @@ version="${1:?$usage}"
 dir="${2:?$usage}"
 cd "$dir"
 sums="vega-v${version#v}-sha256sums.txt"
-sha256sum vega-* >"$sums"
+files=(vega-*)
+[ ! -e VEGA.exe ] || files+=(VEGA.exe)
+sha256sum "${files[@]}" >"$sums"
 cat "$sums"

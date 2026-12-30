@@ -73,9 +73,32 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-window:
+    name: Build the window for Windows
+    needs: check-release
+    if: needs.check-release.outputs.should_release == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+      - name: Build
+        shell: bash
+        working-directory: window
+        run: |
+          cargo build --release --locked
+          mkdir ../dist
+          cp target/release/vega-window.exe ../dist/VEGA.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vega-window
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish the release
-    needs: [check-release, build]
+    needs: [check-release, build, build-window]
     runs-on: ubuntu-latest
     permissions:
       contents: write
