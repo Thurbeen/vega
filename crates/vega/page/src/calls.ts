@@ -316,7 +316,7 @@ function agentQuestion(request: AgentQuestion, table: Table): Call | null {
 }
 
 function stuck(state: State, ended: Ended, table: Table): Call {
-  const about = `${ended.task} ended as ${ended.outcome}.`;
+  const about = ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
   const aside: Action = { op: "aside", ended: ended.key };
   const tellVega = (said: string, text: string) => table.take(ended.key, ended.request, said, [aside, { op: "say", text: `${about} ${text}` }]);
   const [question, context] = headline(ended.summary || "It gave no reason.", 0);

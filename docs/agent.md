@@ -95,6 +95,8 @@ a plan            it fills the window, each decision at its place in the text;
 your order        a strip above the input while VEGA works on it, then one answer
 the shelf         above the input: what was made since you looked, four at most
 Earlier           a word beside the input, or N: everything that is finished
+the dot           top right, or W: the workers. Absent when nothing runs, green at
+                  work, red when one is stuck
 ```
 
 With several cards, pull the top one with the mouse or a finger: sideways for the next
@@ -158,6 +160,7 @@ What VEGA's agent reads and does stays out of the window:
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
 | Put it at the back | `S` | Later | swipe up |
 | Write to VEGA | `/` | the message box | the message box |
+| See the workers | `W` | the dot | the dot |
 
 ```text
 answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agent
@@ -187,6 +190,39 @@ answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agen
 - Text you have not sent is lost when VEGA restarts. Answers you gave to a plan
   and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
   until the question changes.
+
+### The dot and the workers
+
+```text
+W, or the dot ──▶ the workers, under the request they serve ──▶ one worker
+                  a mark, a state in words, one plain line      its request, what it did
+                  finished and sleeping ones are folded         last, what comes next, links
+```
+
+| Mark | State | From Fleet |
+| --- | --- | --- |
+| green star | `at work` | its agent works, or nothing below holds |
+| amber diamond | `waits for you` | a Question of it is open, whatever else it waits for; the deck has the card |
+| hollow diamond | `waits for …` | its agent rests, and it waits for checks on its change, for its own workers, for the plan of its request, for the worker that started it, for input or for its start |
+| red diamond | `stuck` | its result is `stuck` or `failed`, or Fleet reports a problem with its session. The deck has the card, except for a worker that another worker started |
+| tick | `done` | it has a result for the last thing it was asked |
+| ring | `asleep` | its session is paused |
+
+- The dot is red while a worker that VEGA started is stuck, until you start it again or
+  set its card aside. A worker that waits for you does not colour the dot. Its tooltip
+  has the numbers.
+- Workers that a worker started stand under the same request. Their plans and pages are
+  not in the window: VEGA copies those of its own workers.
+- The line is the result, else why its session has a problem, else the open Question, else what Fleet says the worker does
+  now (`status.doing.text`, in a Fleet that has it), else its last Comment or Decision,
+  else the first line of its request.
+
+| Action | What VEGA does |
+| --- | --- |
+| `Ask or tell this worker something` | `fleet send` |
+| `Pause`, `Wake` | `fleet pause`, `fleet attach --wake`. Fleet pauses a worker once it can; a message wakes it too |
+| `Start it again`, on a stuck worker | after a result `stuck` or `failed` it adds to the brief (`fleet amend`), since a restart alone leaves that result standing. When Fleet reports a problem with the session, a restart does not help, so VEGA's agent is told, once, to look at why, and to start a new worker only if Fleet cannot go on with this one |
+| `Open its session` | runs `vega look NAME` in a terminal of this machine, or gives you the command when none opens. `Ctrl+]` leaves the session, and the worker goes on. Arrow and function keys are not tried on Windows |
 
 ### Questions and comments on a plan or document
 
@@ -319,7 +355,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `tell`, `worker`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
@@ -682,6 +718,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
 | `vega setup --yes --only PART,PART` | the yes covers only these parts, named as in the JSON list |
 | `vega where` | what `vega serve` would be here |
+| `vega look NAME` | shows the session of a worker in this terminal, and takes your keys; `Ctrl+]` leaves it |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |
 | `vega post ADDRESS TEXT` | hands one message to a running VEGA; Fleet calls it, you do not |

@@ -167,11 +167,28 @@ export interface AgentQuestion {
   asks: Ask[];
 }
 
+export type Mark = "you" | "stuck" | "work" | "waits" | "done" | "asleep";
+
 export interface Worker {
   name: string;
+  request: string;
+  title: string;
+  lead: string;
   repository: string;
-  state: string;
   merges: string;
+  mark: Mark;
+  waits: string;
+  line: string;
+  order: string;
+  additions: number;
+  last: string;
+  next: string;
+  change: string;
+  broken: boolean;
+  handed: boolean;
+  paused: boolean;
+  hasSession: boolean;
+  aside: boolean;
 }
 
 export interface Part {
@@ -234,5 +251,6 @@ export type Open =
   | { what: "nothing" }
   | { what: "earlier" }
   | { what: "thing"; request: string }
+  | { what: "crew"; worker: string | null }
   | { what: "plan"; key: string }
   | { what: "artifact"; task: string; id: string };

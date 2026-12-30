@@ -3,6 +3,7 @@ import { answer, answerInWords, answers, count, type Desk, ownWordsBox, withUnse
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
+import { drawCrew, drawDot } from "./crew.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
 import { button, h, isField, isInSight, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
@@ -32,7 +33,7 @@ const shell: Shell & Desk = {
     forget();
     closePop();
     render();
-    if (next.what === "earlier" || next.what === "thing") {
+    if (next.what === "earlier" || next.what === "thing" || next.what === "crew") {
       return part(next.what).focus({ preventScroll: true });
     }
     const plan = planOpen();
@@ -112,35 +113,8 @@ function showEarlier(): void {
 }
 
 function showWorkers(): void {
-  const now = state;
-  if (!now) return;
-  const names = [...new Set([...now.workers.map((worker) => worker.name), ...now.artifacts.map((artifact) => artifact.task)])];
-  const rows = names.flatMap((name) => {
-    const worker = now.workers.find((one) => one.name === name);
-    const about = worker ? [worker.repository, worker.state].filter(Boolean).join(" · ") : "ended";
-    const bad = now.ended.some((one) => one.task === name);
-    return [
-      h(
-        "div",
-        { class: "entry" },
-        h("i", { class: `dot${bad ? " bad" : worker?.state === "asks" ? " waits" : ""}` }),
-        h("span", {}, h("b", {}, name), " ", h("small", {}, about)),
-        h("span", { class: "end" }, worker?.merges ?? ""),
-      ),
-      ...now.artifacts
-        .filter((artifact) => artifact.task === name)
-        .map((artifact) =>
-          button(
-            "entry",
-            () => shell.show({ what: "artifact", task: artifact.task, id: artifact.id }),
-            h("i"),
-            h("span", {}, artifact.title),
-            h("span", { class: "end" }, `r${artifact.revision} · open`),
-          ),
-        ),
-    ];
-  });
-  shell.pop(...rows);
+  if (open.what === "crew") shell.close();
+  else shell.show({ what: "crew", worker: null });
 }
 
 function isDeckShown(): boolean {
@@ -184,7 +158,8 @@ function draw(): void {
   }
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
-  part("workers").textContent = count(workers.length, "worker");
+  drawDot(workers);
+  drawCrew(state, open.what === "crew" ? open : null, shell);
   sendOffTheNew(state);
   drawDeck(state, shell);
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
@@ -206,9 +181,10 @@ let hasOrdered = false;
 
 function sendOffTheNew(now: State): void {
   if (!isKnown(now)) return;
-  const started = atWork && now.workers.find(({ name }) => !atWork?.has(name));
-  if (started && hasOrdered && isInSight(part("workers"))) flyName(started.name, box);
-  atWork = new Set(now.workers.map(({ name }) => name));
+  const unfinished = now.workers.filter(({ mark, lead }) => mark !== "done" && !lead);
+  const started = atWork && unfinished.find(({ name, mark }) => mark !== "stuck" && !atWork?.has(name));
+  if (started && hasOrdered && isInSight(part("workers")) && part("workers").className !== "absent") flyName(started.name, box);
+  atWork = new Set(unfinished.map(({ name }) => name));
   hasOrdered ||= !!now.asking;
 }
 

@@ -8,6 +8,7 @@ pub mod fleet;
 pub mod follow;
 pub mod home;
 pub mod inbox;
+mod look;
 pub mod markdown;
 pub mod pack;
 pub mod pages;

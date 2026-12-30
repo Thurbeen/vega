@@ -11,11 +11,11 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, first, inbox, pack, paths, plan_mode, plans_with, version, web};
+use crate::{demo, first, inbox, look, pack, paths, plan_mode, plans_with, version, web};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str = "Commands: start, serve, setup, set, plan-mode, where, page pack, pages prune, post, seed, version";
+const USAGE: &str = "Commands: start, serve, setup, set, plan-mode, where, look, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -129,6 +129,10 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
                 pack::pack(Path::new(folder)).map_err(|why| why.to_string())
             }
             _ => Err("page takes `pack FOLDER`".to_owned()),
+        },
+        Some("look") => match &asked.words[1..] {
+            [worker] => look::look(&client()?, worker),
+            _ => Err("look takes the name of a Task".to_owned()),
         },
         Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
         Some("pages") => Err("pages takes `prune`".to_owned()),
