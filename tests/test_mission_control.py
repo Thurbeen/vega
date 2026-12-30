@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT / 'workspace'
 SKILLS = sorted(str(p.relative_to(WORKSPACE)) for p in (WORKSPACE / '.agents/skills').rglob('*.md'))
 PLANS = '.agents/skills/task-intake/references/plans.md'
+INTERFACES = '.agents/skills/task-intake/references/interfaces.md'
 WITHOUT_THURSTACK = '.agents/skills/task-intake/references/without-thurstack.md'
 GUIDANCE = ['AGENTS.md', 'prompts/mission-control.md', *SKILLS]
 
@@ -244,6 +245,16 @@ class MissionControl(unittest.TestCase):
         self.fleet('reconcile')
         for fact in [manifest, question]:
             self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
+
+    def test_the_brief_of_an_interface_declares_it_as_fleet_takes_it(self):
+        interfaces = text(INTERFACES)
+        manifest = next(json.loads(line) for line in interfaces.splitlines() if line.startswith('{"kind":"Artifact"'))
+        self.assertEqual([view['renderer'] for view in manifest['renders']], ['live'])
+        self.assertIn('never an approval', ' '.join(interfaces.split()))
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+        self.fleet('declare', 'fix-login', '--json', json.dumps(manifest))
+        self.assertIn(manifest, self.get('fix-login')['status']['declared'])
 
     def test_every_brief_whose_work_needs_a_plan_reads_what_makes_it(self):
         brief = text('.agents/skills/task-intake/SKILL.md').split('\n## Brief\n', 1)[1].split('\n## ', 1)[0]

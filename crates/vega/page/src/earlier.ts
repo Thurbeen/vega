@@ -71,8 +71,8 @@ function mainButton({ look }: Thing, shell: Shell): Child {
   if (look.kind === "release") return outside("main", look.href, "Open the release");
   if (look.kind === "change") return outside("main", look.href, "Open the change");
   const [link] = look.artifact.links;
-  if (look.artifact.copies.at(-1)?.picture) return pageButton("main", look.artifact, "Open the picture", shell);
-  return look.artifact.copies.length || !link ? pageButton("main", look.artifact, "Open the page", shell) : outside("main", link, "Open the page");
+  if (!look.artifact.live && look.artifact.copies.at(-1)?.picture) return pageButton("main", look.artifact, "Open the picture", shell);
+  return look.artifact.copies.length || look.artifact.live || !link ? pageButton("main", look.artifact, "Open the page", shell) : outside("main", link, "Open the page");
 }
 
 function list(title: string, lines: string[]): Child {

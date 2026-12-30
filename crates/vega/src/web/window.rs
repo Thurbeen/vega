@@ -249,6 +249,7 @@ impl Site for Desk {
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
+                Some(("live", key)) => self.interface(exchange, key),
                 Some(("page", key)) => self.page(exchange, asked, key, Reach::AsAllowed),
                 Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once),
                 Some(("page-for-task", key)) => self.page(exchange, asked, key, Reach::ForTask),
@@ -298,6 +299,17 @@ impl Desk {
         match view.plans.get(key) {
             Some(plan) => json_reply(exchange, json!(**plan).to_string().as_bytes()),
             None => not_found(exchange),
+        }
+    }
+
+    fn interface(&self, exchange: Exchange, key: &str) {
+        let (view, _) = self.hub.now();
+        let Some(interface) = view.interfaces.get(key) else {
+            return not_found(exchange);
+        };
+        match interface.framed() {
+            Ok(framed) => json_reply(exchange, json!(framed).to_string().as_bytes()),
+            Err(why) => refuse(exchange, 403, &why.to_string()),
         }
     }
 

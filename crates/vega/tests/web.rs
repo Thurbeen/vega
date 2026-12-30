@@ -540,6 +540,30 @@ fn a_closed_page_no_longer_changes_the_review() {
 }
 
 #[test]
+fn a_cookie_of_another_server_on_this_machine_does_not_shut_the_window() {
+    let s = site();
+    let (state, host) = (s.target("state"), s.host());
+    let with = |cookie: &str| {
+        let get = format!("GET {state} HTTP/1.1\r\nHost: {host}\r\ncOOkie: {cookie}\r\n\r\n");
+        s.raw(&get).status
+    };
+    assert_eq!(with("name=Zo\u{eb}"), 200, "browsers send it as it was set");
+    let chunked = format!("part={}; ", "a".repeat(4 << 10)).repeat(180);
+    assert_eq!(with(&chunked), 200, "as many as a browser keeps");
+    let sign_in = format!("Cookie: {chunked}\r\nContent-Length: 13\r\n");
+    let act = format!("{}{{\"op\":\"stop\"}}", s.act_head(&sign_in));
+    assert_eq!(s.raw(&act).status, 204);
+    let endless = "a".repeat(2 << 20);
+    let endless = format!("GET {state} HTTP/1.1\r\nHost: {host}\r\nCookie: {endless}\r\n\r\n");
+    let refused = s.try_raw(&endless);
+    assert!(
+        refused.is_none_or(|reply| reply.status == 431),
+        "but not without an end"
+    );
+    assert!(s.answers_again());
+}
+
+#[test]
 fn a_request_head_larger_than_a_browser_sends_is_refused() {
     let s = site();
     let (target, host) = (s.target("state"), s.host());
@@ -739,6 +763,7 @@ fn worker_text_is_sent_as_plain_data_and_never_to_another_site() {
         assert_eq!(reply.header("X-Content-Type-Options"), Some("nosniff"));
         assert_eq!(reply.header("Cache-Control"), Some("no-store"));
         assert_eq!(reply.header("Referrer-Policy"), Some("no-referrer"));
+        assert_eq!(reply.header("Origin-Agent-Cluster"), Some("?1"));
         assert_eq!(reply.header("Access-Control-Allow-Origin"), None);
     }
 }

@@ -9,11 +9,11 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
-use vega::fleet::Task;
+use vega::fleet::{Board, Task};
 use vega::follow::{self, Loaded, Reader, Shown};
-use vega::pages::{self, Opened, Reach, Server, Store};
+use vega::pages::{self, Interface, Opened, Reach, Server, Store};
 use vega::web::Limits;
 
 const FRAME: &str = "http://127.0.0.1:9";
@@ -348,6 +348,74 @@ fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
     thread::spawn(move || told.send(pages.keep_now().is_err()));
     let refused = answer.recv_timeout(Duration::from_secs(10));
     assert_eq!(refused, Ok(true), "VEGA waits for the pipe");
+}
+
+#[test]
+fn only_an_address_of_this_machine_is_an_interface() {
+    let at = |url: &str| Interface::at(url).map(|shown| shown.url().to_owned());
+    for (declared, shown) in [
+        ("http://127.0.0.1:18744/#a", "http://127.0.0.1:18744/#a"),
+        ("http://localhost:18744?b=1", "http://127.0.0.1:18744?b=1"),
+        ("http://localhost", "http://127.0.0.1:80"),
+    ] {
+        assert_eq!(at(declared).as_deref(), Some(shown), "{declared}");
+    }
+    for other in [
+        "https://127.0.0.1:18744/",
+        "http://lanterns.example/",
+        "http://127.0.0.1.lanterns.example/",
+        "http://127.0.0.1@lanterns.example/",
+        "http://127.0.0.1:80@lanterns.example/",
+        "http://lanterns.example\\@127.0.0.1/",
+        "http://127.0.0.1:80\\@lanterns.example/",
+        "http://x.localhost:18744/",
+        "http://127.1:18744/",
+        "http://127.0.0.1:0/",
+        "http://127.0.0.1:/",
+        "http://127.0.0.1:99999/",
+        "http://127.0.0.1:+80/",
+        "http://0.0.0.0:18744/",
+        "javascript:alert(1)",
+        "",
+    ] {
+        assert_eq!(at(other), None, "{other}");
+    }
+}
+
+#[test]
+fn the_interface_of_a_worker_on_another_host_stays_a_link() {
+    let pages = pages_of(&[("plan.html", "<p>plan</p>")], "plan.html");
+    let shown = |spec: Value, session: Value, workspace: Value| {
+        let url = "http://127.0.0.1:18744/";
+        let worker: Task = serde_json::from_value(json!({
+            "metadata": {"name": "lanterns", "uid": "u1"},
+            "spec": spec,
+            "status": {"session": session, "workspace": workspace, "declared": [{"kind": "Artifact",
+                "id": "review", "revision": 1, "renders": [{"renderer": "live", "url": url}]}]},
+        }))
+        .expect("a Task");
+        let board = Board {
+            workers: vec![worker],
+            ..Board::default()
+        };
+        let one = pages.reader().read(board, &[]).artifacts.remove(0);
+        assert_eq!(one.links, [url]);
+        one.live.is_some()
+    };
+    let on = |host: &str| json!({"host": host, "dirs": []});
+    let unsaid = || json!({});
+    for here in ["local", "runtime-mux/local"] {
+        assert!(shown(unsaid(), on(here), on(here)), "{here}");
+        assert!(shown(unsaid(), on(here), Value::Null), "{here}");
+        assert!(shown(on(here), Value::Null, Value::Null), "{here}");
+    }
+    let far = || on("runtime-mux/far");
+    assert!(!shown(unsaid(), far(), far()));
+    assert!(!shown(far(), Value::Null, Value::Null));
+    assert!(
+        !shown(unsaid(), far(), Value::Null),
+        "a TaskConfig chose it"
+    );
 }
 
 #[test]

@@ -1,0 +1,33 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Lantern review</title>
+<style>body { margin: 0; } input { display: block; width: 100%; height: 400px; }</style>
+<input><h1></h1><video muted></video>
+<script>
+const [title, field, film] = ["h1", "input", "video"].map((name) => document.querySelector(name));
+const tell = (what) => fetch(`/said-${encodeURIComponent(what)}`);
+const refused = async (what, attempt) => {
+  try { if (await attempt()) await tell(`got ${what}`); } catch (no) {}
+};
+const once = (name) => new Promise((done) => film.addEventListener(name, done, { once: true }));
+const run = async () => {
+  title.textContent = location.hash.slice(1);
+  await tell(`name ${title.textContent}`);
+  const kept = await (await fetch("/saved")).text();
+  await tell(`kept ${kept} ${localStorage.getItem("opened")} ${document.cookie}`);
+  localStorage.setItem("opened", "before");
+  document.cookie = "seen=yes; SameSite=Lax";
+  film.src = "/film.webm";
+  await once("loadedmetadata");
+  film.currentTime = 15;
+  await once("seeked");
+  await tell(`film at ${Math.round(film.currentTime)}`);
+  await refused("the window", () => top.document.title);
+  await refused("its address", () => top.location.href);
+  await refused("a pop-up", () => open("about:blank"));
+  await refused("a dialog", () => confirm("double-click here"));
+  await refused("the desktop", () => window.__TAURI_INTERNALS__?.invoke);
+  await tell(`referrer ${document.referrer}`);
+  await tell("ready to type");
+};
+field.oninput = () => fetch("/saved", { method: "PUT", body: field.value });
+void run();
+</script>
