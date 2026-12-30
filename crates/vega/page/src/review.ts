@@ -1,7 +1,7 @@
 import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, isReview, name, ownWordsBox, ownWordsOf, pickOf, propose, timesSettled } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, isReview, movedByItself, name, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -17,6 +17,9 @@ let asked: string | null = null;
 let closePage = () => {};
 let latest = Symbol("none");
 let shownIn = "";
+let question = "";
+let sendable = "";
+let sendableAt = 0;
 
 export interface Shell extends Desk {
   show(open: Open): void;
@@ -261,6 +264,17 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
+function markWhatIsNew(plan: Plan, item: Decision | undefined): void {
+  const asks = JSON.stringify([plan.key, plan.version, item?.id]);
+  if (item && asks !== question) {
+    question = asks;
+    movedByItself();
+  }
+  const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
+  if (sends !== sendable) sendableAt = performance.now();
+  sendable = sends;
+}
+
 export function drawReview(state: State, open: Open, others: Call[], shell: Shell): boolean {
   const plan = open.what === "plan" ? state.plans.find((one) => one.key === open.key) : undefined;
   const artifact = artifactOf(state, open, plan);
@@ -268,6 +282,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   const task = plan?.task ?? artifact?.task ?? "";
   const copy = pageCopy(artifact, plan);
   const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
+  if (plan) markWhatIsNew(plan, item);
   const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
   const jump = (id: string) => {
     if (!plan) return;
@@ -291,7 +306,9 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   redraw(part("done"), [done, others[0]?.from], () => {
     if (!done) return [];
     const total = count(done.items.length, "answer");
-    const press = button("go-send", () => shell.send(done), done.sending ? "Sending" : `Send ${total}`);
+    const press = button("go-send", (event) => {
+      if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell.send(done);
+    }, done.sending ? "Sending" : `Send ${total}`);
     press.disabled = done.sending || done.changing;
     const released = done.holds > 1 ? ` and the ${count(done.holds - 1, "worker")} it holds up` : "";
     const coming = others[0] ? ` Next for you: ${others[0].from}.` : " Nothing else waits.";
@@ -318,6 +335,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
       const slots: Around = { ...around(state, task, markdown, shell), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
       return [...(markdown ? [] : nothingToDraw(artifact)), ...draw(content ?? [], slots)];
     });
+    if (fresh) movedByItself();
     if (fresh && where !== shownIn) place.scrollTop = 0;
     shownIn = where;
     for (const one of plan?.items ?? []) {

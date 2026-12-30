@@ -66,6 +66,10 @@ export function movedByItself(): void {
   movedAt = performance.now();
 }
 
+function isSeen(): boolean {
+  return performance.now() - movedAt >= TIME_TO_SEE;
+}
+
 function ownWords(key: string, hint: string, desk: Desk, send: (text: string) => Promise<boolean>): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
@@ -79,6 +83,7 @@ function ownWords(key: string, hint: string, desk: Desk, send: (text: string) =>
       const { key: pressed, isComposing } = event as KeyboardEvent;
       if (pressed !== "Enter" || isComposing || !input.value.trim()) return;
       event.preventDefault();
+      if (!isSeen()) return;
       const text = input.value;
       drafts.set(key, text);
       void send(text).then((sent) => {
@@ -114,7 +119,7 @@ function option(key: string, on: boolean, recommended: boolean, label: string, t
   return button(
     `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
     (event) => {
-      if (event.detail <= 1 && performance.now() - movedAt >= TIME_TO_SEE) pick();
+      if (event.detail <= 1) pick();
     },
     h("b", {}, key),
     h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
@@ -139,9 +144,9 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
     h("div", { class: "q" }, item.question),
     ...item.options.map((o) =>
-      option(o.key, picked === o.key, item.recommend === o.key, o.label, o.then ?? "", () =>
-        void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw()),
-      ),
+      option(o.key, picked === o.key, item.recommend === o.key, o.label, o.then ?? "", () => {
+        if (isSeen()) void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw());
+      }),
     ),
     item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
     plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus()),

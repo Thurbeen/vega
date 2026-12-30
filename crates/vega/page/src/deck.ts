@@ -74,9 +74,9 @@ function isSeen(): boolean {
   return performance.now() - changedAt >= TIME_TO_SEE;
 }
 
-function deliberately(answer: () => void): (event: UIEvent) => void {
+function deliberately(answer: () => void, writes = false): (event: UIEvent) => void {
   return (event) => {
-    if (event.detail <= 1 && isSeen()) answer();
+    if (event.detail <= 1 && (writes || isSeen())) answer();
   };
 }
 
@@ -156,7 +156,7 @@ function write(card: string, shell: Shell): void {
 function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
   const press = button(
     `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
-    deliberately(choice.take),
+    deliberately(choice.take, choice.writes),
     h("kbd", {}, choice.key),
     h("span", {}, h("b", {}, choice.label), choice.recommended && h("em", {}, "recommended"), choice.then && h("small", {}, choice.then)),
   );
@@ -337,11 +337,12 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   };
   const move = moves[key];
   const isPressed = target instanceof Element && !!target.closest("button, a, summary");
-  const answer = key === "Enter" ? (isPressed ? undefined : call.go?.act) : call.choices.find((choice) => choice.key.toLowerCase() === key)?.take;
+  const choice = call.choices.find((one) => one.key.toLowerCase() === key);
+  const answer = key === "Enter" ? (isPressed ? undefined : call.go?.act) : choice?.take;
   if (!move && !answer) return false;
   event.preventDefault();
   if (move) move();
-  else if (!event.repeat && !call.isClosed && isSeen()) answer?.();
+  else if (!event.repeat && !call.isClosed && (choice?.writes || isSeen())) answer?.();
   return true;
 }
 

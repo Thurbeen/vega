@@ -360,6 +360,7 @@ box.addEventListener("keydown", (event) => {
     else void say(box.value);
   }
 });
+followPresses(render);
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();
@@ -408,7 +409,6 @@ part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
-followPresses(render);
 whenSheetCloses(render);
 scatterStars();
 

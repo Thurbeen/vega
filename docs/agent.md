@@ -158,7 +158,8 @@ What VEGA's agent reads and does stays out of the window:
   the other. The last answer sends them all.
 - One press gives one answer, to what was on the screen when it began. While you hold
   a button, nothing on the page is drawn again. A question that just changed or moved
-  into place takes no answer for 0.4 seconds; words you typed stay in their box.
+  into place takes no answer for 0.4 seconds, and `Send` none when it just came; words
+  you typed stay in their box.
 
 | | Keyboard | Mouse | Touch |
 | --- | --- | --- | --- |

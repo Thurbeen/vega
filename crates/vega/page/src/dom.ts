@@ -45,6 +45,7 @@ export function isField(element: unknown): element is HTMLInputElement | HTMLTex
   return element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement;
 }
 
+const CLICK_COMES_WITHIN = 100;
 let pressed: "pointer" | "space" | null = null;
 
 export function isPressing(): boolean {
@@ -53,24 +54,35 @@ export function isPressing(): boolean {
 
 export function followPresses(released: () => void): void {
   const isOnButton = ({ target }: Event) => target instanceof Element && !!target.closest("button, a, summary");
-  const letGo = (by?: typeof pressed) => {
-    if (!pressed || (by && by !== pressed)) return;
-    pressed = null;
+  let timer = 0;
+  const hold = (by: typeof pressed) => {
+    window.clearTimeout(timer);
+    pressed = by;
+  };
+  const letGo = (by: typeof pressed) => {
+    if (!pressed || by !== pressed) return;
+    hold(null);
     window.setTimeout(released);
+  };
+  const awaitClick = (by: typeof pressed) => {
+    if (!pressed || by !== pressed) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(letGo, CLICK_COMES_WITHIN, by);
   };
   const listen = <K extends keyof WindowEventMap>(name: K, heard: (event: WindowEventMap[K]) => void) => window.addEventListener(name, heard, true);
   listen("pointerdown", (event) => {
-    if (event.button === 0 && isOnButton(event)) pressed = "pointer";
+    if (event.button === 0 && isOnButton(event)) hold("pointer");
   });
-  listen("pointermove", ({ buttons }) => !buttons && letGo("pointer"));
-  listen("pointerup", () => letGo("pointer"));
+  listen("pointermove", ({ buttons, pointerType }) => !buttons && pointerType === "mouse" && awaitClick("pointer"));
+  listen("pointerup", () => awaitClick("pointer"));
+  listen("click", () => letGo(pressed));
   listen("pointercancel", () => letGo("pointer"));
   listen("contextmenu", () => letGo("pointer"));
   listen("keydown", (event) => {
-    if (event.key === " " && isOnButton(event)) pressed = "space";
+    if (event.key === " " && !event.repeat && isOnButton(event)) hold("space");
   });
-  listen("keyup", ({ key }) => key === " " && letGo("space"));
-  listen("blur", ({ target }) => target === window && letGo());
+  listen("keyup", ({ key }) => key === " " && awaitClick("space"));
+  listen("blur", ({ target }) => target === window && letGo(pressed));
 }
 
 const drawn = new WeakMap<Element, string>();
