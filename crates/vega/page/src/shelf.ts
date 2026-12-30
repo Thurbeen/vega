@@ -1,4 +1,5 @@
 import { button, h, type Kept, keepEach, part } from "./dom.ts";
+import { play } from "./motion.ts";
 import { inWords, type Shell, type Thing, thingOf, tile, wentWell } from "./things.ts";
 import type { State } from "./types.ts";
 
@@ -6,6 +7,7 @@ const AT_MOST = 4;
 const TIME_TO_SEE = 7000;
 
 const known = new Set<string>();
+let isFirst = true;
 let ticking = "";
 
 function nameOf({ request, at }: Thing): string {
@@ -35,7 +37,10 @@ function tick(trifle: Thing): HTMLElement {
 export function drawShelf(state: State, shell: Shell & { redraw(): void }, showEarlier: () => void): void {
   const place = part("shelf");
   const things = state.finished.filter(wentWell).map((one) => thingOf(one, state));
+  const isNew = (thing: Thing) => !isFirst && !known.has(nameOf(thing));
+  const landing = new Set(things.filter(isNew).map(nameOf));
   noticeNewTrifles(things, shell.redraw);
+  isFirst = false;
   const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
   const more = made.length - AT_MOST;
   const trifle = things.find((thing) => nameOf(thing) === ticking);
@@ -44,4 +49,11 @@ export function drawShelf(state: State, shell: Shell & { redraw(): void }, showE
   if (trifle) items.push([nameOf(trifle), () => tick(trifle)]);
   keepEach(place, items);
   place.hidden = !items.length;
+  made.slice(0, AT_MOST).forEach((thing, at) => {
+    const landed = place.children[at];
+    if (!landing.has(nameOf(thing)) || !(landed instanceof HTMLElement)) return;
+    play(landed, "land");
+    const shown = landed.querySelector<HTMLElement>(".picture");
+    if (shown) play(shown, "lit");
+  });
 }

@@ -952,6 +952,38 @@ test("the card put aside from the palette goes, also when an earlier one left me
   assert.equal(await asks(page), "What about link?");
 });
 
+for (const deed of ["next", "aside"]) {
+  test(`"${deed}" goes on to a card that is still there when the next one left meanwhile`, async (t) => {
+    const { page, show } = await vega(t, { plans: three });
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Control+k");
+    show({ plans: three.slice(0, 2) });
+    await canAnswer(page);
+    await page.keyboard.type(deed);
+    await page.keyboard.press("Enter");
+    assert.equal(await asks(page), "What about size?");
+  });
+}
+
+test("holding Escape closes the keys and does not stop VEGA", async (t) => {
+  const { page, acts, settled } = await vega(t, { busy: true, asking: "Fix it" });
+  await page.keyboard.press("?");
+  for (let times = 0; times < 4; times += 1) await page.keyboard.down("Escape");
+  await settled();
+  assert.equal(await sheet(page).count(), 0);
+  assert.deepEqual(acts, []);
+});
+
+test("a selection in the message box is still there after the palette", async (t) => {
+  const { page } = await vega(t, {});
+  await page.locator("#box").fill("hello");
+  await page.locator("#box").selectText();
+  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("Y");
+  assert.equal(await page.locator("#box").inputValue(), "Y");
+});
+
 test("a card that is being changed takes no own words, and the other keys still work", async (t) => {
   const { page } = await vega(t, { plans: [{ ...three[0], changing: true }, ...three.slice(1)] });
   assert.equal(await page.getByRole("button", { name: /In your own words/ }).count(), 0);
@@ -1695,6 +1727,64 @@ test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {
   const star = await page.locator(".sign .star").evaluate((element) => [getComputedStyle(element).clipPath, getComputedStyle(element).backgroundColor]);
   assert.deepEqual(star, ["none", "rgba(0, 0, 0, 0)"]);
 });
+
+const pictured = (request) => ended(request, { opened: false, at: Date.now(), changes: [`https://example.test/pull/${request.length}`] });
+const atWork = (name) => ({ name, repository: "", state: "works", merges: "" });
+
+test("a new picture lands on the shelf and lights up once, and the ones that lay there stay still", async (t) => {
+  const old = pictured("Login");
+  const { page, show, until, settled } = await vega(t, { finished: [old] }, moving);
+  await motions(page);
+  const landed = () => page.evaluate(() => window.moved.filter((name) => name === "land" || name === "lit"));
+  assert.deepEqual(await landed(), []);
+  show({ finished: [pictured("Changelog"), old] });
+  await until("the landing", async () => (await landed()).length);
+  await settled();
+  assert.deepEqual((await landed()).sort(), ["land", "lit"]);
+});
+
+test("a name flies from the input to the workers when a worker starts, and only then", async (t) => {
+  const { page, show, until, settled } = await vega(t, { workers: [atWork("one")] }, moving);
+  await holdFlights(page);
+  assert.equal(await flying(page).count(), 0);
+  show({ workers: [atWork("one"), atWork("csv-export"), atWork("docs")] });
+  await until("the name in the air", () => flying(page).count());
+  assert.equal(await flying(page).count(), 1, "one name flies for all of them");
+  assert.equal(await flying(page).innerText(), "csv-export");
+  assert.equal(await flying(page).getAttribute("aria-hidden"), "true");
+  await page.evaluate(() => document.getAnimations().forEach((one) => one.id === "flight" && one.finish()));
+  await until("the landing", async () => !(await flying(page).count()));
+  show({ workers: [atWork("one")] });
+  await settled();
+  assert.equal(await flying(page).count(), 0);
+});
+
+test("with reduced motion no name flies and no picture lands", async (t) => {
+  const { page, show, until } = await vega(t, { workers: [atWork("one")], finished: [] });
+  await motions(page);
+  show({ workers: [atWork("one"), atWork("two")], finished: [pictured("Changelog")] });
+  await until("the tile", () => page.locator(".tile").count());
+  assert.equal(await flying(page).count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.moved.filter((name) => ["land", "lit"].includes(name))), []);
+});
+
+for (const colorScheme of ["dark", "light"]) {
+  test(`the input shows where the words go, and a long one stays clear of its star, ${colorScheme}`, async (t) => {
+    const { page } = await vega(t, { finished: [pictured("Changelog")] }, { how: { colorScheme } });
+    const box = page.locator("#box");
+    const ring = () => box.evaluate((one) => getComputedStyle(one).borderColor);
+    const quiet = await ring();
+    const { width: star } = await page.evaluate(() => ({ width: parseFloat(getComputedStyle(document.getElementById("line"), "::before").width) }));
+    assert.ok(star >= 12, `the star is ${star} wide`);
+    await box.click();
+    await page.waitForTimeout(250);
+    assert.notEqual(await ring(), quiet, "the focus is seen");
+    await page.keyboard.type("a long order ".repeat(30));
+    assert.ok((await box.evaluate((one) => parseFloat(getComputedStyle(one).paddingLeft))) >= 14 + star);
+    assert.ok((await contrast(page, ".tile > span:last-child")) >= 4.5);
+    assert.ok((await contrast(page, "#to-earlier")) >= 4.5);
+  });
+}
 
 test("a trivial result ticks for a moment and leaves nothing", async (t) => {
   const { page, show, settled } = await vega(t, { finished: [ended("Old one", { opened: false })] });

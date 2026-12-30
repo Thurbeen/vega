@@ -23,6 +23,7 @@ type Shell = Omit<Table, "take" | "write">;
 
 let order: string[] = [];
 let top: string | null = null;
+let wanted: string[] = [];
 let returning: string | null = null;
 let at = 0;
 let changedAt = 0;
@@ -119,9 +120,14 @@ function sendOff(card: string): void {
   if (shownCard && top === card) flyToWorkers(shownCard, card);
 }
 
+function others(by: number): string[] {
+  const { length } = shown;
+  return shown.slice(1).flatMap((_, n) => shown[(at + by * (n + 1) + length * length) % length]?.key ?? []);
+}
+
 function step(by: number, shell: Shell): void {
   if (shown.length < 2) return;
-  top = shown[(at + by + shown.length) % shown.length]?.key ?? null;
+  wanted = others(by);
   leaveWords();
   shell.redraw();
 }
@@ -130,7 +136,7 @@ function later(shell: Shell): void {
   const call = shown[at];
   if (!call || shown.length < 2) return;
   order = [...order.filter((key) => key !== call.key), call.key];
-  top = shown[(at + 1) % shown.length]?.key ?? null;
+  wanted = others(1);
   leaveWords();
   shell.redraw();
 }
@@ -249,11 +255,14 @@ export function isKnown(state: State): boolean {
 export function drawDeck(state: State, shell: Shell): Call[] {
   const isFirst = !known;
   heardFrom(state);
+  const open = calls(state, shell);
+  top = wanted.find((key) => open.some((call) => call.key === key)) ?? top;
+  wanted = [];
   const before = top;
   const isHere = (card: string | null) => shown.some((call) => call.key === card);
   const wasHere = isHere(returning);
   const waited = shown.length;
-  shown = calls(state, shell);
+  shown = open;
   const back = isHere(returning) ? returning : null;
   if (back) {
     callOff(back);

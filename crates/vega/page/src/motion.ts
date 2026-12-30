@@ -1,4 +1,4 @@
-import { part } from "./dom.ts";
+import { h, part } from "./dom.ts";
 
 const EASE = "cubic-bezier(.2, .8, .2, 1)";
 const MOTIONS = {
@@ -14,6 +14,8 @@ const MOTIONS = {
   beat: [[{ offset: 0, transform: "none" }, { offset: 0.4, transform: "scale(1.35)", color: "var(--amber)" }], 500, EASE],
   return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
   flare: [[{ offset: 0, transform: "none", textShadow: "none" }, { offset: 0.3, transform: "scale(1.12)", color: "var(--green)", textShadow: "0 0 14px var(--green)" }], 600, "ease-out"],
+  land: [[{ offset: 0, transform: "translateY(-22px)", opacity: 0 }, { offset: 0.7, transform: "translateY(2px)", opacity: 1 }], 550, EASE],
+  lit: [[{ offset: 0, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }, { offset: 0.4, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }], 1400, "ease-out"],
 } satisfies Record<string, [Keyframe[], number, string]>;
 const FLIGHT: KeyframeAnimationOptions = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
 
@@ -69,10 +71,21 @@ export function toss(card: HTMLElement, x: number, y: number): void {
 }
 
 export function flyToWorkers(card: HTMLElement, key: string): void {
+  if (!isStill()) fly(ghostOf(card), key);
+}
+
+export function flyName(name: string, from: HTMLElement): void {
   if (isStill()) return;
-  const [from, to] = [centreOf(card), centreOf(part("workers"))];
+  const { left, top } = from.getBoundingClientRect();
+  const ghost = h("div", { class: "name flies", "aria-hidden": "true" }, name);
+  Object.assign(ghost.style, { left: `${left + 10}px`, top: `${top + 6}px` });
+  document.body.append(ghost);
+  fly(ghost, `name ${name}`);
+}
+
+function fly(ghost: HTMLElement, key: string): void {
+  const [from, to] = [centreOf(ghost), centreOf(part("workers"))];
   const [x, y] = [to.x - from.x, to.y - from.y];
-  const ghost = ghostOf(card);
   const flight = ghost.animate(
     [
       { transform: "none", opacity: 1 },
