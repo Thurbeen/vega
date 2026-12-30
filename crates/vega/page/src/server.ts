@@ -17,6 +17,7 @@ export type Action =
   | { op: "ask"; task: string; artifact: string; revision: number; quote: string; text: string }
   | { op: "read"; task: string; artifact: string; revision: number }
   | { op: "pane"; width: number }
+  | { op: "opened"; day: string }
   | { op: "drop"; exchange: string }
   | { op: "comment"; task: string; artifact: string; revision: number; exchange: string | null; quote: string; text: string }
   | { op: "reply"; task: string; thread: string; text: string }

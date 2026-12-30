@@ -858,6 +858,19 @@ fn the_width_of_the_pane_outlives_vega() {
 }
 
 #[test]
+fn the_day_of_the_last_opening_outlives_vega() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["opened"], Value::Null);
+    vega.does(json!({"op": "opened", "day": "2026-12-29"}));
+    vega.until("the day", |state| state["opened"] == "2026-12-29");
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
+    drop(vega);
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["opened"], "2026-12-29");
+}
+
+#[test]
 fn an_artifact_cannot_make_its_reader_act() {
     let scene = scene();
     asks_about_its_plan(&scene);

@@ -181,6 +181,9 @@ pub enum Action {
     Pane {
         width: u16,
     },
+    Opened {
+        day: String,
+    },
     Ask {
         task: String,
         artifact: String,
@@ -318,6 +321,7 @@ pub struct Desk {
     readers: reader::Readers,
     comments_on_their_way: BTreeSet<String>,
     pane_width: Option<u16>,
+    opened_on: Option<String>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
     opened_requests: BTreeMap<String, finished::Opened>,
@@ -359,6 +363,7 @@ impl Desk {
         Self {
             session: cfg.resume.clone(),
             pane_width: cfg.home.pane_width(),
+            opened_on: cfg.home.opened_on(),
             cfg,
             board: Board::default(),
             artifacts: Vec::new(),
@@ -510,6 +515,7 @@ impl Desk {
                 self.pane_width = Some(width);
                 self.cfg.home.keep_pane_width(width).map_err(conflict)
             }
+            Action::Opened { day } => self.open_on(day),
             Action::Leave { task, artifact } => {
                 self.leave(&task, &artifact);
                 Ok(())
@@ -534,6 +540,16 @@ impl Desk {
             } => return self.send(&plan, &version, &answers, done),
         };
         self.out.push(Effect::Reply(done, acted));
+    }
+
+    fn open_on(&mut self, day: String) -> Result<(), Refusal> {
+        let is_day = day.len() == 10 && day.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+        if !is_day {
+            return Err(conflict("This is not a day."));
+        }
+        self.cfg.home.keep_opened_on(&day).map_err(conflict)?;
+        self.opened_on = Some(day);
+        Ok(())
     }
 
     pub fn view(&self) -> View {
@@ -580,6 +596,7 @@ impl Desk {
                 "asked": self.asked_view(),
                 "threads": self.threads_view(),
                 "paneWidth": self.pane_width,
+                "opened": self.opened_on,
             }),
             plans: self.plans_whole(),
             documents: self.documents(),

@@ -17,6 +17,7 @@ addEventListener("pointerdown", () => document.fullscreenElement && document.exi
 addEventListener("click", () => document.documentElement.requestFullscreen(), { once: true });
 </script>`;
 
+const today = () => new Date().toLocaleDateString("sv");
 const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
@@ -42,7 +43,7 @@ before(async () => {
 after(() => browser.close());
 
 async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {} } = {}) {
-  let state = { ...quiet, ...more };
+  let state = { ...quiet, opened: today(), ...more };
   const acts = [];
   const streams = new Set();
   const held = [];
@@ -156,6 +157,153 @@ test("a deck that may be old does not say that nothing waits", async (t) => {
   show({ fleetError: "", agent: "starting" });
   await settled();
   assert.equal(await page.locator("#deck").innerText(), "");
+});
+
+test("the mark of the page is the one of the brand", async () => {
+  const drawing = async (file) => [...(await readFile(new URL(file, root), "utf8")).matchAll(/ d="([^"]+)"/g)].map(([, line]) => line);
+  assert.deepEqual(await drawing("index.html"), await drawing("../../../brand/icon.svg"));
+});
+
+for (const colorScheme of ["dark", "light"]) {
+  test(`words on the ground are readable over its darkest and its brightest part, ${colorScheme}`, async (t) => {
+    const { page } = await vega(t, { busy: true, asking: "make the exports faster", workers: [{ name: "a", repository: "", state: "works", merges: "" }] }, { how: { colorScheme } });
+    const grounds = await page.evaluate(() => getComputedStyle(document.body).backgroundImage.match(/rgba?\([^)]+\)/g));
+    assert.ok(grounds.length >= 3, "the ground is a light, not one colour");
+    for (const ground of grounds) {
+      await page.evaluate((color) => Object.assign(document.body.style, { background: color }), ground);
+      for (const text of [".nothing span", "#workers", "#to-earlier", "#strip q", "#strip span"]) {
+        const found = await contrast(page, text);
+        assert.ok(found >= 4.5, `${text} on ${ground} has ${found.toFixed(2)}`);
+      }
+    }
+  });
+}
+
+const moving = { how: { reducedMotion: "no-preference" } };
+const isOpening = (page) => page.evaluate(() => document.body.classList.contains("opening"));
+
+test("the first opening of a day is played once, and any key ends it", async (t) => {
+  const { page, told } = await vega(t, { opened: "2026-01-01" }, moving);
+  assert.equal(await isOpening(page), true);
+  assert.equal((await told("opened")).day, today());
+  await page.keyboard.press("/");
+  assert.equal(await isOpening(page), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "box", "the key still does its work");
+});
+
+test("the opening is not played twice a day, over a decision, or with reduced motion", async (t) => {
+  for (const [state, how] of [[{}, moving], [{ opened: null, plans: three }, moving], [{ opened: null }, {}]]) {
+    const { page } = await vega(t, state, how);
+    assert.equal(await isOpening(page), false, JSON.stringify(Object.keys(state)));
+  }
+});
+
+test("a call that comes into an empty deck rises, one that joins a deck only beats at the number", async (t) => {
+  const { page, show, until } = await vega(t, {}, moving);
+  await motions(page);
+  const moved = (names) => until(names.join(), async () => (await page.evaluate(() => window.moved.join())) === names.join());
+  show({ plans: three.slice(0, 1) });
+  await moved(["arrive"]);
+  const at = (name, ms, style) =>
+    page.evaluate(([name, ms, style]) => {
+      window.played[name].pause();
+      window.played[name].currentTime = ms;
+      return getComputedStyle(window.played[name].effect.target)[style];
+    }, [name, ms, style]);
+  assert.match(await at("arrive", 300, "boxShadow"), / 60px 6px/, "the glow is widest at three fifths");
+  show({ plans: three });
+  await moved(["arrive", "beat"]);
+  assert.match(await at("beat", 200, "transform"), /^matrix\(1\.35,/, "the number is largest at two fifths");
+  assert.equal(await asks(page), "What about size?");
+});
+
+test("the only card comes back once when the reply to Undo is late", async (t) => {
+  const refuses = ({ op }, acts, show) => (op === "undo" ? new Promise((done) => (show({ held: null }), setTimeout(done, 400, ""))) : "");
+  const { page, until } = await vega(t, { plans: three.slice(0, 1) }, { refuses, ...moving });
+  await page.keyboard.press("b");
+  await until("the empty deck", async () => (await card(page).count()) === 0);
+  await motions(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await card(page).waitFor();
+  await page.waitForTimeout(600);
+  assert.deepEqual(await page.evaluate(() => window.moved.filter((name) => name !== "flare" && name !== "breathe")), ["return"]);
+});
+
+test("words typed while VEGA starts stay in sight, and there is no opening", async (t) => {
+  const { page, show, told } = await vega(t, { opened: null, agent: "starting" }, moving);
+  await page.locator("#box").click();
+  await page.keyboard.type("make the exports");
+  show({ agent: "ready" });
+  await told("opened");
+  assert.equal(await isOpening(page), false);
+});
+
+test("the opening is played once for a page, also when its day cannot be kept, and a call ends it", async (t) => {
+  const { page, acts, show, told, settled } = await vega(t, { opened: null }, { refuses: ({ op }) => (op === "opened" ? "No room." : ""), ...moving });
+  await told("opened");
+  assert.equal(await isOpening(page), true);
+  show({ plans: three.slice(0, 1) });
+  await card(page).waitFor();
+  assert.equal(await isOpening(page), false);
+  show({ plans: [] });
+  await settled();
+  assert.equal(await isOpening(page), false);
+  assert.equal(acts.filter(({ op }) => op === "opened").length, 1);
+});
+
+test("three long answers that were not sent leave the words free", async (t) => {
+  const why = "Fleet is away, and it has not said when it is back. ".repeat(3);
+  const unsent = ["one", "two", "three"].map((card) => ({ card, said: `“A” · Request ${card}`, actions: [], why }));
+  const { page } = await vega(t, { unsent }, { how: { viewport: { width: 400, height: 760 } } });
+  for (let height = 760; height >= 360; height -= 40) {
+    await page.setViewportSize({ width: 400, height });
+    const [words, sent, compose] = await page.evaluate(() => [".nothing span", "#sent", "#compose"].map((place) => document.querySelector(place).getBoundingClientRect().toJSON()));
+    assert.ok(words.bottom <= sent.top + 1 && sent.bottom <= compose.top + 1, `at ${height}: ${[words.bottom, sent.top, sent.bottom, compose.top]}`);
+  }
+});
+
+test("the constellation leaves every word free in a low window", async (t) => {
+  const unsent = [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }];
+  const answers = [{ id: 1, ...word("Two workers started. One measures how long an export takes for a large shop, the other one moves the work to a queue. ".repeat(3)) }];
+  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers }, { how: { viewport: { width: 400, height: 760 } } });
+  const drawn = [];
+  for (let height = 760; height >= 360; height -= 20) {
+    await page.setViewportSize({ width: 400, height });
+    const boxes = await page.evaluate(() =>
+      ["#top", ".sign", ".nothing span", "#sent", "#compose"]
+        .map((place) => ({ place, box: document.querySelector(place).getBoundingClientRect() }))
+        .filter(({ box }) => box.height)
+        .map(({ place, box }) => [place, box.top, box.bottom]),
+    );
+    if (boxes.some(([place]) => place === ".sign")) drawn.push(height);
+    assert.ok(height < 400 || boxes.some(([place]) => place === ".nothing span"), `the words are gone at ${height}`);
+    boxes.slice(1).forEach(([place, top], at) => assert.ok(top >= boxes[at][2] - 1, `${place} starts over ${boxes[at][0]} at ${height}: ${JSON.stringify(boxes)}`));
+  }
+  assert.ok(drawn.includes(760) && !drawn.includes(360), `the sign is drawn at ${drawn}`);
+});
+
+test("the number beats once, also when a plan was opened since", async (t) => {
+  const { page, show, until } = await vega(t, planned, { documents: new Proxy({}, { get: () => plannedBlocks }), ...moving });
+  await motions(page);
+  show({ plans: [...planned.plans, three[1]] });
+  await until("the beat", () => page.evaluate(() => window.moved.includes("beat")));
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: OPEN }).click();
+  await until("the plan", () => page.evaluate(() => document.body.dataset.mode === "review"));
+  await page.keyboard.press("Escape");
+  await until("the deck", () => page.evaluate(() => document.body.dataset.mode === "quiet"));
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => window.moved), ["beat"]);
+});
+
+test("the day opens when VEGA knows whether something waits, not while it starts", async (t) => {
+  const { page, acts, show, told, settled } = await vega(t, { opened: null, agent: "starting" }, moving);
+  await settled();
+  assert.equal(await isOpening(page), false);
+  assert.deepEqual(acts, []);
+  show({ agent: "ready" });
+  await told("opened");
+  assert.equal(await isOpening(page), true);
 });
 
 test("one card says who asks, the question and what follows, the recommended choice first", async (t) => {
@@ -308,11 +456,13 @@ test("the answered card flies to the workers, hidden from a screen reader, and t
 const motions = (page) =>
   page.evaluate(() => {
     window.moved = [];
+    window.played = {};
     document.addEventListener("animationstart", (event) => window.moved.push(event.animationName));
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...how) {
       const motion = animate.apply(this, how);
       if (motion.id !== "flight") window.moved.push(motion.id);
+      window.played[motion.id] = motion;
       return motion;
     };
   });
@@ -373,6 +523,75 @@ test("a refused answer to a card that is gone does not land, nor pull the deck t
   show({ plans: [...three.slice(1), three[0]] });
   await settled();
   assert.equal(await asks(page), "What about name?");
+});
+
+test("own words come back on the card that returns, before the reply to Undo", async (t) => {
+  const refuses = ({ op }, acts, show) => (op === "undo" ? new Promise((done) => (show({ held: null }), setTimeout(done, 300, ""))) : "");
+  const { page, told, until } = await vega(t, { plans: three }, { refuses, how: { reducedMotion: "no-preference" } });
+  await typeOwn(page, "my own words");
+  await told("hold");
+  await motions(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await until("the way back", () => page.evaluate(() => window.moved.includes("return")));
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.played.return.effect.target.isConnected), true);
+  assert.equal(await page.locator("input.own").inputValue(), "my own words");
+});
+
+test("a card taken back comes to the top, also when another answer is refused meanwhile", async (t) => {
+  const late = (ms, why) => new Promise((done) => setTimeout(done, ms, why));
+  const refuses = ({ op, card }) => (op === "undo" ? late(1200, "") : op === "hold" && card === "two" ? late(900, "No.") : "");
+  const { page, told, until } = await vega(t, { plans: three }, { refuses });
+  await page.keyboard.press("b");
+  await told("hold");
+  await canAnswer(page);
+  await page.keyboard.press("b");
+  await told("hold", 2);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await canAnswer(page);
+  await page.keyboard.press("o");
+  await page.keyboard.type("my own");
+  await until("the refusal", () => page.locator("#notice").innerText());
+  await page.locator("input.own").blur();
+  await until("the first card", async () => (await asks(page)) === "What about size?");
+});
+
+test("a card that is taken back late does not pull the deck from one a person writes on", async (t) => {
+  const { page, show, told, until, settled } = await vega(t, { plans: three });
+  await page.keyboard.press("b");
+  await told("hold");
+  show({ plans: three.slice(1) });
+  await settled();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await told("undo");
+  await settled();
+  await page.keyboard.press("o");
+  await page.keyboard.type("my own");
+  show({ plans: three });
+  await until("three cards", async () => /of 3/.test(await place(page)));
+  assert.equal(await asks(page), "What about name?");
+  assert.equal(await page.evaluate(() => document.activeElement.className), "own");
+});
+
+test("a refused card comes back to the top, also after the unsent answer of a card that is gone", async (t) => {
+  const unsent = [{ card: "gone", said: "“A”", actions: [], why: "Fleet is away." }];
+  const { page, told, settled, until } = await vega(t, { plans: three, unsent }, { refuses: ({ op }) => (op === "hold" ? "No." : "") });
+  await page.locator("#sent").getByRole("button", { name: "Dismiss" }).click();
+  await told("undo");
+  await settled();
+  await page.keyboard.press("b");
+  await until("the refusal", () => page.locator("#notice").innerText());
+  assert.equal(await asks(page), "What about size?");
+});
+
+test("the focus ring of Undo is drawn whole", async (t) => {
+  const { page, told } = await vega(t, { plans: three });
+  await page.keyboard.press("b");
+  await told("hold");
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.waitFor();
+  const [button, sent] = await Promise.all([undo.boundingBox(), page.locator("#sent").boundingBox()]);
+  assert.ok(button.y - sent.y >= 4 && sent.x + sent.width - button.x - button.width >= 4, JSON.stringify({ button, sent }));
 });
 
 test("a late refusal leaves the card a person writes on where it is", async (t) => {
@@ -1070,6 +1289,12 @@ test("a page that takes the focus gives it back to what you type", async (t) => 
   await page.waitForTimeout(300);
   await page.keyboard.type("logo");
   assert.equal(await page.locator("#box").inputValue(), "fix the logo");
+});
+
+test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {
+  const { page } = await vega(t, { finished: [ended("Login loop", { opened: false, changes: ["https://example.test/pull/38"] })] });
+  const star = await page.locator(".sign .star").evaluate((element) => [getComputedStyle(element).clipPath, getComputedStyle(element).backgroundColor]);
+  assert.deepEqual(star, ["none", "rgba(0, 0, 0, 0)"]);
 });
 
 test("a trivial result ticks for a moment and leaves nothing", async (t) => {

@@ -29,7 +29,7 @@ function noticeNewTrifles(things: Thing[], again: () => void): void {
 }
 
 function tick(trifle: Thing): HTMLElement {
-  return h("span", { class: "trifle", role: "status" }, h("i", { class: "star" }), h("span", {}, `${trifle.title}: ${trifle.ended}`));
+  return h("span", { class: "trifle", role: "status" }, h("i", { class: "spark" }), h("span", {}, `${trifle.title}: ${trifle.ended}`));
 }
 
 export function drawShelf(state: State, shell: Shell & { redraw(): void }, showEarlier: () => void): void {

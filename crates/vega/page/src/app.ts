@@ -3,13 +3,14 @@ import { answer, answerInWords, answers, count, type Desk, ownWordsBox, withUnse
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { calls, deckByKey, drawDeck, hearNoKeys, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
+import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { drawShelf } from "./shelf.ts";
+import { open as openTheDay } from "./sign.ts";
 import { keepFocusFromPictures } from "./things.ts";
 import type { Decision, Finished, Open, Plan, State } from "./types.ts";
 
@@ -394,6 +395,7 @@ follow(
       shell.tell("");
     }
     render();
+    if (isKnown(now)) openTheDay(now, !calls(now, shell).length);
   },
   () => {
     if (document.body.dataset.mode === "setup") return lost();

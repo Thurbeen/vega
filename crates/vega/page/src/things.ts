@@ -135,7 +135,7 @@ function sketch(): HTMLElement {
 
 export function picture({ look, marked }: Thing, isLive = false): HTMLElement {
   const isMarked = marked ? " marked" : "";
-  if (!look) return h("span", { class: `picture none${isMarked}` }, h("i", { class: "star" }));
+  if (!look) return h("span", { class: `picture none${isMarked}` }, h("i", { class: "spark" }));
   if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
   const { task, id, copies } = look.artifact;
   const copy = copies.at(-1);

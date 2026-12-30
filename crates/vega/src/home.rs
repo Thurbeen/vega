@@ -174,6 +174,19 @@ impl Home {
         write_private(&self.pane(), format!("{width}\n").as_bytes())
     }
 
+    fn opened(&self) -> PathBuf {
+        self.dir.join("opened-on")
+    }
+
+    pub fn opened_on(&self) -> Option<String> {
+        let day = fs::read_to_string(self.opened()).ok()?;
+        Some(day.trim().to_owned())
+    }
+
+    pub fn keep_opened_on(&self, day: &str) -> io::Result<()> {
+        write_private(&self.opened(), format!("{day}\n").as_bytes())
+    }
+
     pub fn pages(&self) -> PathBuf {
         self.dir.join("pages")
     }

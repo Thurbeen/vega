@@ -3,6 +3,7 @@ import { count, drafts } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { callOff, flyToWorkers, growFromWorkers, play } from "./motion.ts";
 import { type Action, act } from "./server.ts";
+import { endOpening, sign } from "./sign.ts";
 import type { State } from "./types.ts";
 
 const SWIPE = 50;
@@ -80,17 +81,12 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
   if (why) {
     leaving.delete(card);
     callOff(card);
-    if (!isTyping()) returning = card;
+    returning ??= card;
     giveBack(card);
   } else if (leaving.has(card)) {
     leaving.set(card, "taken");
   }
   shell.redraw();
-  if (why) forget(card);
-}
-
-function forget(card: string): void {
-  if (returning === card) returning = null;
 }
 
 function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
@@ -100,7 +96,7 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
     shell.tell(why);
     if (why) {
       press.disabled = false;
-      forget(card);
+      if (returning === card) returning = null;
       return;
     }
     giveBack(card);
@@ -226,33 +222,38 @@ function drawSent(state: State, shell: Shell): Node[] {
   ];
 }
 
-function nothing(state: State): Node[] {
-  const mark = document.querySelector("#top svg")?.cloneNode(true) as SVGElement;
-  mark.setAttribute("aria-hidden", "true");
-  const isKnown = state.agent !== "starting" && !state.fleetError;
-  return [h("div", { class: "nothing" }, mark, isKnown && h("span", {}, "Nothing needs you."))];
+function nothing(): Node[] {
+  return [h("div", { class: "nothing" }, sign(), h("span", {}, "Nothing needs you."))];
+}
+
+export function isKnown(state: State): boolean {
+  return state.agent !== "starting" && !state.fleetError;
 }
 
 export function drawDeck(state: State, shell: Shell): Call[] {
+  const isFirst = !known;
   heardFrom(state);
   const before = top;
   const isHere = (card: string | null) => shown.some((call) => call.key === card);
   const wasHere = isHere(returning);
+  const waited = shown.length;
   shown = calls(state, shell);
-  const isBack = isHere(returning);
-  if (returning && isBack) {
-    callOff(returning);
-    giveBack(returning);
-    top = returning;
-    returning = null;
+  const back = isHere(returning) ? returning : null;
+  if (back) {
+    callOff(back);
+    giveBack(back);
+    if (!isTyping()) top = back;
   }
+  if (state.held?.card !== returning) returning = null;
   const found = shown.findIndex((call) => call.key === top);
   at = found >= 0 ? found : at < shown.length ? at : 0;
   const call = shown[at];
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  redraw(place, [call, isAlone, call && isWriting(call), !call && [state.agent, !!state.fleetError]], () => (call ? [drawCall(call, isAlone, shell)] : nothing(state)));
+  redraw(place, [call, isAlone, call && isWriting(call)], () => (call ? [drawCall(call, isAlone, shell)] : nothing()));
+  if (call) endOpening();
+  else place.querySelector(".nothing span")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(Math.min(2, Math.max(0, shown.length - 1)));
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question) {
@@ -260,8 +261,8 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");
-  if (card && isBack && !wasHere) growFromWorkers(card);
-  else if (card && before && top !== before) play(card, "rise");
+  if (card && back && top === back && !wasHere) growFromWorkers(card);
+  else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
   markTall();
   redraw(part("place"), [at, shown.length], () => {
     if (!call) return [];
@@ -273,6 +274,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     };
     return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next")];
   });
+  if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
   redraw(part("sent"), [state.held, state.unsent], () => drawSent(state, shell));
   return shown;
 }
