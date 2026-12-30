@@ -33,6 +33,7 @@ VEGA then shows what is missing and installs it, in your home folder, after one
 press. It stops for what only you can do: a system package and the sign-in of
 Claude Code. **The same line updates VEGA**, between two turns: the conversation
 and your own files stay, and VEGA's session starts again.
+`vega remove` takes VEGA away again: it shows the list and asks once.
 If a VEGA already runs in your coding agent's own screen, end the line with
 `sh -s -- --task vega-next` to get this one beside it.
 [docs/agent.md](docs/agent.md#install-and-update) says what the line does. It is a 0.x
@@ -63,8 +64,9 @@ adapter Claude is driven through) and install with `./install.ps1 -Harness vega`
 
 VEGA's own program is a 0.x pre-release for Linux and Windows. macOS is not
 supported in 0.1.0: the installer stops there when asked for `--harness vega`
-([#49](https://github.com/Thurbeen/vega/issues/49)). To change between the two, or to
-remove VEGA: `./install.sh --uninstall`, then install again. Update a checkout
+([#49](https://github.com/Thurbeen/vega/issues/49)). To change between the two:
+`./install.sh --uninstall`, then install again. In a checkout, `./install.sh --uninstall`
+also takes VEGA out of Fleet. Update a checkout
 with `git pull`. [docs/install.md](docs/install.md) has every step and option.
 
 ## First use

@@ -17,6 +17,8 @@ pub mod plan;
 pub mod plan_mode;
 pub mod plans_with;
 pub mod reader;
+#[cfg(target_os = "linux")]
+mod remove;
 pub mod setup;
 mod sign_in;
 pub mod supplies;

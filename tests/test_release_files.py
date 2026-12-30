@@ -46,7 +46,12 @@ class ReleaseFiles(unittest.TestCase):
         tracked = subprocess.run(['git', 'ls-files', 'workspace', 'tasks'], cwd=ROOT, text=True,
                                  capture_output=True, check=True, timeout=60).stdout.split()
         self.assertEqual(packed, {'vega', 'LICENSE', 'vega.toml', 'install.sh', 'install.ps1',
-                                  'crates/vega/harness/vega.toml', *tracked})
+                                  'crates/vega/harness/vega.toml', 'release.sums', *tracked})
+        listed = subprocess.run(['sha256sum', '--strict', '-c', 'release.sums'], cwd=folder, text=True,
+                                capture_output=True, timeout=60)
+        self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+        self.assertEqual({line.removeprefix('./').removesuffix(': OK') for line in listed.stdout.splitlines()},
+                         packed - {'release.sums'})
         self.assertTrue(os.access(folder / 'install.sh', os.X_OK))
 
     def test_a_version_without_v_gives_the_same_name(self):

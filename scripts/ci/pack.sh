@@ -22,6 +22,10 @@ cp "$root/LICENSE" "$stage/$name/"
 cp "$root/crates/vega/harness/vega.toml" "$stage/$name/"
 git -C "$root" ls-files -z install.sh install.ps1 crates/vega/harness tasks workspace |
 	tar -C "$root" --null -T - -cf - | tar -C "$stage/$name" -xf -
+sum=(sha256sum)
+command -v sha256sum >/dev/null || sum=(shasum -a 256)
+(cd "$stage/$name" && find . -type f -exec "${sum[@]}" {} + | sort -k 2 >"$stage/release.sums")
+mv "$stage/release.sums" "$stage/$name/"
 case "$target" in
 *windows*)
 	if command -v zip >/dev/null; then

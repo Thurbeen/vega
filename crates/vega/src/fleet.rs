@@ -1138,6 +1138,18 @@ impl Client {
             .map(drop)
     }
 
+    pub fn delete_now(&self, task: &str) -> Result<()> {
+        let ended = self.run(&["delete", "task", task, "--now"]);
+        let is_unknown = |why: &Error| {
+            let why = why.to_string();
+            why.contains("unexpected argument") && why.contains("--now")
+        };
+        if ended.as_ref().is_err_and(is_unknown) {
+            return self.run(&["delete", "task", task]).map(drop);
+        }
+        ended.map(drop)
+    }
+
     pub fn declare(&self, task: &str, fact: &Value) -> Result<()> {
         self.run(&["declare", task, "--json", &fact.to_string()])
             .map(drop)

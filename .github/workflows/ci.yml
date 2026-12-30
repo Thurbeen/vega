@@ -216,7 +216,7 @@ jobs:
             binary=vega
           fi
           test "$("./$name/$binary" version | tr -d '\r')" = "vega 0.0.0-ci"
-          test "$(ls "$name" | LC_ALL=C sort | tr '\n' ' ')" = "LICENSE crates install.ps1 install.sh tasks $binary vega.toml workspace "
+          test "$(ls "$name" | LC_ALL=C sort | tr '\n' ' ')" = "LICENSE crates install.ps1 install.sh release.sums tasks $binary vega.toml workspace "
 
   gate:
     name: Repository gate

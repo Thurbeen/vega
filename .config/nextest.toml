@@ -11,7 +11,12 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 
 [test-groups]
 real-browsers = { max-threads = 1 }
+whole-removals = { max-threads = 4 }
 
 [[profile.default.overrides]]
 filter = "binary(hostile_page)"
 test-group = "real-browsers"
+
+[[profile.default.overrides]]
+filter = "binary(remove)"
+test-group = "whole-removals"

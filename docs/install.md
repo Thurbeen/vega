@@ -27,7 +27,8 @@ Fleet must be running: thurbox starts `fleet up`, and so does `vega start` for
 VEGA's own program; otherwise, with the fleet-only install, run `fleet up` yourself. With a coding agent's own screen, Claude Code asks once whether to trust the `workspace/` folder: answer it in VEGA's
 session, since Fleet never does; VEGA starts once you do.
 
-Update with `git pull`: VEGA reads its instructions from this checkout.
+For a VEGA from the pasted line, see [Remove VEGA](agent.md#remove-vega).
+Update a checkout with `git pull`: VEGA reads its instructions from this checkout.
 Uninstall with `./install.sh --uninstall` (`./install.ps1 -Uninstall`), with
 the same `--name` it was installed under. It deletes the Task; its workers
 and this checkout stay. Fleet removes the Task once its session is at rest,
