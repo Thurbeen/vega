@@ -1,6 +1,7 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
 import { count, drafts } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
+import { callOff, flyToWorkers, growFromWorkers, play } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { State } from "./types.ts";
 
@@ -72,42 +73,44 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
   if (leaving.has(card)) return;
   leaving.set(card, "asked");
   given.delete(card);
-  slideAway(card);
+  sendOff(card);
   shell.redraw();
   const why = await act({ op: "hold", card, said, actions });
   shell.tell(why);
   if (why) {
     leaving.delete(card);
+    callOff(card);
+    if (!isTyping()) returning = card;
     giveBack(card);
   } else if (leaving.has(card)) {
     leaving.set(card, "taken");
   }
   shell.redraw();
+  if (why) forget(card);
+}
+
+function forget(card: string): void {
+  if (returning === card) returning = null;
 }
 
 function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
   press.disabled = true;
+  returning = card;
   void act({ op: "undo", card }).then((why) => {
     shell.tell(why);
     if (why) {
       press.disabled = false;
+      forget(card);
       return;
     }
-    returning = card;
     giveBack(card);
     shell.redraw();
   });
 }
 
-function slideAway(card: string): void {
-  const old = part("calls").querySelector<HTMLElement>(".call");
-  if (!old || top !== card || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const ghost = old.cloneNode(true) as HTMLElement;
-  ghost.classList.replace("rises", "slides");
-  ghost.classList.add("slides");
-  ghost.inert = true;
-  ghost.addEventListener("animationend", () => ghost.remove());
-  queueMicrotask(() => part("calls").append(ghost));
+function sendOff(card: string): void {
+  const shownCard = part("calls").querySelector<HTMLElement>(".call");
+  if (shownCard && top === card) flyToWorkers(shownCard, card);
 }
 
 function step(by: number, shell: Shell): void {
@@ -233,8 +236,13 @@ function nothing(state: State): Node[] {
 export function drawDeck(state: State, shell: Shell): Call[] {
   heardFrom(state);
   const before = top;
+  const isHere = (card: string | null) => shown.some((call) => call.key === card);
+  const wasHere = isHere(returning);
   shown = calls(state, shell);
-  if (shown.some((call) => call.key === returning)) {
+  const isBack = isHere(returning);
+  if (returning && isBack) {
+    callOff(returning);
+    giveBack(returning);
     top = returning;
     returning = null;
   }
@@ -251,9 +259,9 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     question = asked;
     changedAt = performance.now();
   }
-  if (top !== before) {
-    if (before) place.querySelector(".call:not(.slides)")?.classList.add("rises");
-  }
+  const card = place.querySelector<HTMLElement>(".call");
+  if (card && isBack && !wasHere) growFromWorkers(card);
+  else if (card && before && top !== before) play(card, "rise");
   markTall();
   redraw(part("place"), [at, shown.length], () => {
     if (!call) return [];
@@ -270,14 +278,19 @@ export function drawDeck(state: State, shell: Shell): Call[] {
 }
 
 function markTall(): void {
-  const card = part("calls").querySelector(".call:not(.slides)");
+  const card = part("calls").querySelector(".call");
   card?.classList.toggle("tall", card.scrollHeight > card.clientHeight + 1);
 }
 
+function isTyping(): boolean {
+  return isField(document.activeElement) && part("calls").contains(document.activeElement);
+}
+
 export function stopWriting(shell: Shell): boolean {
-  if (!isField(document.activeElement) || !part("calls").contains(document.activeElement)) return false;
+  const field = document.activeElement;
+  if (!isTyping() || !isField(field)) return false;
   writing = null;
-  document.activeElement.blur();
+  field.blur();
   shell.redraw();
   return true;
 }

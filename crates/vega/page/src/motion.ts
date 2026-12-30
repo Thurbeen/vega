@@ -1,0 +1,69 @@
+import { part } from "./dom.ts";
+
+const EASE = "cubic-bezier(.2, .8, .2, 1)";
+const MOTIONS = {
+  rise: [[{ offset: 0, transform: "translateY(14px) scale(.96)", opacity: 0.4 }], 260, EASE],
+  return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
+  flare: [[{ offset: 0.3, transform: "scale(1.12)", color: "var(--green)", textShadow: "0 0 14px var(--green)" }], 600, "ease-out"],
+} satisfies Record<string, [Keyframe[], number, string]>;
+const FLIGHT: KeyframeAnimationOptions = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
+
+const inTheAir = new Map<string, () => void>();
+
+function isStill(): boolean {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function centreOf(element: Element): { x: number; y: number } {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { x: left + width / 2, y: top + height / 2 };
+}
+
+export function play(element: HTMLElement, name: keyof typeof MOTIONS): void {
+  if (isStill()) return;
+  const [frames, duration, easing] = MOTIONS[name];
+  element.animate(frames, { id: name, duration, easing });
+}
+
+export function flyToWorkers(card: HTMLElement, key: string): void {
+  if (isStill()) return;
+  const { left, top, width, height } = card.getBoundingClientRect();
+  const [from, to] = [centreOf(card), centreOf(part("workers"))];
+  const [x, y] = [to.x - from.x, to.y - from.y];
+  const ghost = card.cloneNode(true) as HTMLElement;
+  ghost.className = "call flies";
+  ghost.inert = true;
+  ghost.setAttribute("aria-hidden", "true");
+  Object.assign(ghost.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+  document.body.append(ghost);
+  ghost.scrollTop = card.scrollTop;
+  const flight = ghost.animate(
+    [
+      { transform: "none", opacity: 1 },
+      { transform: `translate(${x * 0.25}px, ${y * 0.5 - 26}px) scale(.55) rotate(5deg)`, opacity: 0.9, offset: 0.45 },
+      { transform: `translate(${x}px, ${y}px) scale(.03)`, opacity: 0.2 },
+    ],
+    FLIGHT,
+  );
+  inTheAir.set(key, () => {
+    flight.cancel();
+    ghost.remove();
+  });
+  flight.onfinish = () => {
+    inTheAir.delete(key);
+    ghost.remove();
+    play(part("workers"), "flare");
+  };
+}
+
+export function callOff(key: string): void {
+  inTheAir.get(key)?.();
+  inTheAir.delete(key);
+}
+
+export function growFromWorkers(card: HTMLElement): void {
+  const { left, top } = card.getBoundingClientRect();
+  const { x, y } = centreOf(part("workers"));
+  card.style.transformOrigin = `${x - left}px ${y - top}px`;
+  play(card, "return");
+}
