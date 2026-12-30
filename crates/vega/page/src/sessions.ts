@@ -2,7 +2,7 @@ import { type Figure, figuresOf, LINE_GAP, type Point, type Seen, seen, SKY, typ
 import { type Body, drawCorner, loudInCorner } from "./corner.ts";
 import { byRequest, countInWords, isInFront, markOf, stateOf } from "./crew.ts";
 import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, starOfVega, svg } from "./dom.ts";
-import { comeOut, leave, type Leaver, leaverOf } from "./moments.ts";
+import { clearTheAir, comeOut, leave, type Leaver, leaverOf } from "./moments.ts";
 import { aimAnew, isStill } from "./motion.ts";
 import type { Worker } from "./types.ts";
 
@@ -90,6 +90,7 @@ function move(): void {
 
 export function placeSky(): void {
   fitSky();
+  if (!isSkyInSight() || isStill()) clearTheAir();
   aimAnew();
 }
 

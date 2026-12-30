@@ -1853,8 +1853,8 @@ A quick reader answered from the ${kind}: `;
     ],
     beat: [[{ offset: 0, transform: "none" }, { offset: 0.4, transform: "scale(1.35)", color: "var(--amber)" }], 500, EASE],
     return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
-    flare: [[{ offset: 0, scale: 1 }, { offset: 0.3, scale: 1.7, filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
-    alarm: [[0, 1, 2].flatMap((beat) => [{ offset: beat / 3, scale: 1 }, { offset: (beat + 0.5) / 3, scale: 1.9 }]), 1350, "ease-in-out"],
+    flare: [[{ offset: 0.3, scale: 1.7, filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
+    alarm: [[1, 3, 5].map((sixth) => ({ offset: sixth / 6, scale: 1.9 })).flatMap((high, beat) => beat ? [{ offset: beat / 3, scale: 1 }, high] : [high]), 1350, "ease-in-out"],
     land: [[{ offset: 0, transform: "translateY(-22px)", opacity: 0 }, { offset: 0.7, transform: "translateY(2px)", opacity: 1 }], 550, EASE],
     lit: [[{ offset: 0, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }, { offset: 0.4, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }], 1400, "ease-out"]
   };
@@ -2184,21 +2184,26 @@ A quick reader answered from the ${kind}: `;
   // src/moments.ts
   var COMES_OUT = { id: "born", duration: 700, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "backwards" };
   var DRAWS = { id: "drawn", duration: 500, easing: "ease-out", fill: "backwards" };
+  var GLOWS = { id: "glows", pseudoElement: "::before", duration: 700, easing: "ease-in", fill: "backwards" };
   var LEAVES = { id: "drift", duration: 900, easing: "cubic-bezier(.5, 0, .8, .6)" };
   var AWAY = 70;
   function leaverOf(name4, request2, star2) {
     const glyph = star2.querySelector(".glyph");
     if (!glyph) return null;
-    return { name: name4, request: request2, picture: glyph.cloneNode(true), size: parseFloat(getComputedStyle(glyph).width), at: centreOf(star2) };
+    const { width, opacity, transform } = getComputedStyle(glyph);
+    const picture3 = glyph.cloneNode(true);
+    picture3.style.transform = transform;
+    return { name: name4, request: request2, picture: picture3, size: parseFloat(width), light: Number(opacity), at: centreOf(star2) };
   }
   function comeOut(star2, lines, delay) {
     const glyph = star2.querySelector(".glyph");
     if (isStill2() || !glyph) return;
     const [from, to] = [centreOf(starOfVega()), centreOf(star2)];
     glyph.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(.2)`, opacity: 0 }, {}], { ...COMES_OUT, delay });
+    star2.animate([{ opacity: 0 }, {}], { ...GLOWS, delay });
     for (const line3 of lines) line3.animate([{ opacity: 0 }, {}], { ...DRAWS, delay: delay + Number(COMES_OUT.duration) / 2 });
   }
-  function leave({ picture: picture3, size, at: at2 }, tile2) {
+  function leave({ picture: picture3, size, light: light2, at: at2 }, tile2) {
     if (isStill2()) return;
     const vega2 = centreOf(starOfVega());
     const far = Math.hypot(at2.x - vega2.x, at2.y - vega2.y) || 1;
@@ -2207,8 +2212,11 @@ A quick reader answered from the ${kind}: `;
     Object.assign(ghost.style, { left: `${at2.x - size / 2}px`, top: `${at2.y - size / 2}px`, width: `${size}px`, height: `${size}px` });
     ghost.append(picture3);
     document.body.append(ghost);
-    const last2 = { transform: `translate(${end.x - at2.x}px, ${end.y - at2.y}px) scale(.5)`, opacity: tile2 ? 0.7 : 0 };
-    ghost.animate([{ transform: "none", opacity: 1 }, last2], LEAVES).onfinish = () => ghost.remove();
+    const last2 = { transform: `translate(${end.x - at2.x}px, ${end.y - at2.y}px) scale(.5)`, opacity: tile2 ? light2 * 0.7 : 0 };
+    ghost.animate([{ transform: "none", opacity: light2 }, last2], LEAVES).onfinish = () => ghost.remove();
+  }
+  function clearTheAir() {
+    document.querySelectorAll("body > .leaves").forEach((ghost) => ghost.remove());
   }
 
   // src/sessions.ts
@@ -2280,6 +2288,7 @@ A quick reader answered from the ${kind}: `;
   }
   function placeSky() {
     fitSky();
+    if (!isSkyInSight() || isStill2()) clearTheAir();
     aimAnew();
   }
   function fitSky() {
@@ -2522,6 +2531,7 @@ A quick reader answered from the ${kind}: `;
   var wanted = [];
   var returning = null;
   var at = 0;
+  var cardBack = null;
   var cameUpOnSkyAt = -Infinity;
   var changedAt2 = 0;
   var shown = [];
@@ -2781,7 +2791,7 @@ A quick reader answered from the ${kind}: `;
       changedAt2 = performance.now();
     }
     const card = place.querySelector(".call");
-    if (card && back && top === back && !wasHere) growFrom(bodyOf(call?.task ?? ""), card);
+    if (card && back && top === back && !wasHere) cardBack = { card, task: call?.task ?? "" };
     else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
     if (card && !before && !next3 && !back) cameUpOnSkyAt = performance.now();
     markTall();
@@ -2807,6 +2817,10 @@ A quick reader answered from the ${kind}: `;
     const over = card.scrollHeight - card.clientHeight;
     if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
     text.scrollTop = read3;
+  }
+  function growBack() {
+    if (cardBack) growFrom(bodyOf(cardBack.task), cardBack.card);
+    cardBack = null;
   }
   function markTall() {
     const card = part("calls").querySelector(".call");
@@ -3970,6 +3984,7 @@ ${at2}`;
     box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
     drawUnder();
     placeSky();
+    growBack();
     sendOffTheNew(state);
     tellWhatYouSee(state);
   }

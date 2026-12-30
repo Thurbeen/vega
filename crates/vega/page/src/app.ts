@@ -4,7 +4,7 @@ import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { drawCrew, needsStart } from "./crew.ts";
-import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
+import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
@@ -230,6 +230,7 @@ function draw(): void {
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
   placeSky();
+  growBack();
   sendOffTheNew(state);
   tellWhatYouSee(state);
 }

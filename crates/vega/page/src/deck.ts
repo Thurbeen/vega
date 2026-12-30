@@ -29,6 +29,7 @@ let top: string | null = null;
 let wanted: string[] = [];
 let returning: string | null = null;
 let at = 0;
+let cardBack: { card: HTMLElement; task: string } | null = null;
 let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
@@ -319,7 +320,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");
-  if (card && back && top === back && !wasHere) growFrom(bodyOf(call?.task ?? ""), card);
+  if (card && back && top === back && !wasHere) cardBack = { card, task: call?.task ?? "" };
   else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
   if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();
@@ -346,6 +347,11 @@ function leaveRoomForChoices(card: HTMLElement): void {
   const over = card.scrollHeight - card.clientHeight;
   if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
   text.scrollTop = read;
+}
+
+export function growBack(): void {
+  if (cardBack) growFrom(bodyOf(cardBack.task), cardBack.card);
+  cardBack = null;
 }
 
 function markTall(): void {

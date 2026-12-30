@@ -811,6 +811,18 @@ test("a card of VEGA put aside comes up again when it asks something else", asyn
   await until("the card", () => card(page).count());
 });
 
+test("a card put aside comes up again when only the words below its question change", async (t) => {
+  const stuck = { key: "docs.1", task: "docs", request: "Install guide", change: "", repository: "", outcome: "stuck", summary: "It needs a token.\nIt stopped.", holds: 1 };
+  const { page, show, until } = await vega(t, { ended: [stuck] });
+  await card(page).waitFor();
+  const question = await asks(page);
+  await page.keyboard.press("s");
+  await until("the words", async () => !(await card(page).count()));
+  show({ ended: [{ ...stuck, summary: "It needs a token.\nIt changed nothing." }] });
+  await until("the card", () => card(page).count());
+  assert.equal(await asks(page), question);
+});
+
 test("the words about cards put aside stay while Fleet is away, and those about nothing do not", async (t) => {
   const { page, show, settled, until } = await vega(t, { plans: three.slice(0, 1) });
   await page.keyboard.press("s");
@@ -5589,6 +5601,75 @@ test("no star comes out when the window opens, beside a card, in Calm, or when F
     }
     assert.equal(await born(page), 0, JSON.stringify(state).slice(0, 60));
   }
+});
+
+const holdDrifts = (page) =>
+  page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...how) {
+      const motion = animate.apply(this, how);
+      if (motion.id === "drift") motion.pause();
+      return motion;
+    };
+  });
+
+test("a star that leaves starts as large, as bright and as turned as it stood in the sky", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running }, moving);
+  const look = (name) =>
+    page.locator(name).first().evaluate((one) => {
+      const { width } = one.getBoundingClientRect();
+      let opacity = 1;
+      for (let at = one; at; at = at.parentElement) opacity *= Number(getComputedStyle(at).opacity);
+      return { width, opacity };
+    });
+  await holdDrifts(page);
+  for (const name of ["docs", "csv"]) {
+    const stood = await look(`#heavens .star[aria-label*="${name}:"] .glyph`);
+    show({ workers: running.filter((one) => one.name !== name && (name === "docs" || one.name !== "docs")) });
+    await until("one that leaves", async () => (await leaving(page).count()) === (name === "docs" ? 1 : 2));
+    const goes = await look("body > .leaves:last-of-type .glyph");
+    assert.ok(Math.abs(goes.width - stood.width) < 0.3 && Math.abs(goes.opacity - stood.opacity) < 0.02, `${name} stood ${JSON.stringify(stood)} and goes ${JSON.stringify(goes)}`);
+  }
+});
+
+test("a star that leaves is gone when a card arrives, and when Calm is switched on", async (t) => {
+  for (const news of [{ plans: three }, { look: calm }]) {
+    const { page, show, until } = await vega(t, { workers: running }, moving);
+    await holdDrifts(page);
+    show({ workers: running.slice(1) });
+    await until("one that leaves", async () => (await leaving(page).count()) === 1);
+    show(news);
+    await until("no star in the air", async () => (await leaving(page).count()) === 0);
+  }
+});
+
+test("the star of an order waits for its name, and its glow waits for the star", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running, asking: "Go", busy: true }, moving);
+  await motions(page);
+  show({ workers: [...running, member("new", "work", { request: "four" })] });
+  await until("a star that comes out", () => page.evaluate(() => !!window.played.born));
+  assert.equal(await page.evaluate(() => window.played.born.effect.getTiming().delay), 400);
+  show({ workers: [...running, member("new", "work", { request: "four" }), member("asks", "you", { request: "five" })] });
+  await until("a glow", () => page.evaluate(() => window.played.glows?.effect.target.classList.contains("you")));
+  assert.equal(await page.evaluate(() => window.played.glows.effect.pseudoElement), "::before");
+});
+
+test("the last answer taken back grows from the session that asked", async (t) => {
+  const { page, told, until } = await vega(t, { plans: three.slice(0, 1), workers: [member("one", "you"), atWork("other")] }, moving);
+  await canAnswer(page);
+  await page.keyboard.press("b");
+  await told("hold");
+  await page.locator(".nothing").waitFor();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await until("the card", () => card(page).count());
+  const { x, y } = await page.locator(".call").evaluate((one) => {
+    for (const motion of one.getAnimations()) motion.finish();
+    const [x, y] = one.style.transformOrigin.split(" ").map(parseFloat);
+    const { left, top } = one.getBoundingClientRect();
+    return { x: x + left, y: y + top };
+  });
+  const body = await middle(page.locator('#loud button[aria-label*="one:"]'));
+  assert.ok(apart([x, y], body) < 4, `it grows from ${x}, ${y}, the session is at ${body}`);
 });
 
 const leaving = (page) => page.locator("body > .leaves");

@@ -251,7 +251,7 @@ or the corner           a mark, a state in words, one plain line      its reques
   has a session. It moves a little when a session joins or leaves it, and takes another
   size or a turn when the sky gets fuller or emptier. A reload lays the sky anew.
 - In the sky a session that starts comes out of the star of VEGA and its line is drawn.
-  One that ends drifts away, or falls onto the shelf when its request has something new
+  One that ends drifts away, or falls onto the shelf when its request has something
   there. The sessions of a finished request leave together. None of it plays beside a
   card, in Calm or with reduced motion.
 - While a session works, the sky turns once in an hour, in steps of about a pixel two
