@@ -24,7 +24,7 @@ function said(entry: Entry): HTMLElement {
 
 function line(thing: Thing, shell: Shell): HTMLElement {
   const words = h("span", {}, `${thing.title}: ${thing.ended}`);
-  return button("line", () => shell.show({ what: "thing", request: thing.request }), words, thing.at > 0 && h("small", {}, time(thing.at)));
+  return button("past-line", () => shell.show({ what: "thing", request: thing.request }), words, thing.at > 0 && h("small", {}, time(thing.at)));
 }
 
 function fold(title: string, lines: Child[]): Child {

@@ -1928,7 +1928,7 @@ A quick reader answered from the ${kind}: `;
   }
   function line(thing, shell3) {
     const words2 = h("span", {}, `${thing.title}: ${thing.ended}`);
-    return button("line", () => shell3.show({ what: "thing", request: thing.request }), words2, thing.at > 0 && h("small", {}, time(thing.at)));
+    return button("past-line", () => shell3.show({ what: "thing", request: thing.request }), words2, thing.at > 0 && h("small", {}, time(thing.at)));
   }
   function fold(title, lines) {
     return lines.length > 0 && h("details", {}, h("summary", {}, title), ...lines);

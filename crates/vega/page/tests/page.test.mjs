@@ -1291,6 +1291,13 @@ test("a page that takes the focus gives it back to what you type", async (t) => 
   assert.equal(await page.locator("#box").inputValue(), "fix the logo");
 });
 
+test("the lines of Earlier leave the button after a plan as it is", async (t) => {
+  const { page } = await vega(t, { ...planned, plans: [...planned.plans, three[1]] }, { documents: new Proxy({}, { get: () => plannedBlocks }) });
+  await page.getByRole("button", { name: OPEN }).click();
+  const look = await page.locator(".after .line").evaluate((element) => [getComputedStyle(element).paddingTop, getComputedStyle(element).borderBottomWidth]);
+  assert.deepEqual(look, ["0px", "0px"]);
+});
+
 test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {
   const { page } = await vega(t, { finished: [ended("Login loop", { opened: false, changes: ["https://example.test/pull/38"] })] });
   const star = await page.locator(".sign .star").evaluate((element) => [getComputedStyle(element).clipPath, getComputedStyle(element).backgroundColor]);
