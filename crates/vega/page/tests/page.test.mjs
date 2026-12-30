@@ -251,6 +251,18 @@ test("the opening is played once for a page, also when its day cannot be kept, a
   assert.equal(acts.filter(({ op }) => op === "opened").length, 1);
 });
 
+test("an unsent line can be dismissed in a low window while a card waits", async (t) => {
+  const unsent = [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }];
+  const answers = [{ id: 1, ...word("Two workers started. One measures how long an export takes for a large shop, the other one moves the work to a queue. ".repeat(3)) }];
+  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers, finished: fullShelf, plans: [three[1]] }, { how: { viewport: { width: 400, height: 380 } } });
+  const isReached = await page.locator("#sent button").evaluate((dismiss) => {
+    dismiss.scrollIntoView();
+    const { left, top, width, height } = dismiss.getBoundingClientRect();
+    return document.elementFromPoint(left + width / 2, top + height / 2) === dismiss;
+  });
+  assert.equal(isReached, true);
+});
+
 test("three long answers that were not sent leave the words free", async (t) => {
   const why = "Fleet is away, and it has not said when it is back. ".repeat(3);
   const unsent = ["one", "two", "three"].map((card) => ({ card, said: `“A” · Request ${card}`, actions: [], why }));
@@ -262,12 +274,14 @@ test("three long answers that were not sent leave the words free", async (t) => 
   }
 });
 
-for (const finished of [[], [1, 2, 3, 4, 5].map((at) => ended(`Request ${at}`, { opened: false, changes: [`https://example.test/pull/${at}`] }))]) test(`the constellation leaves every word free in a low window with ${finished.length} on the shelf`, async (t) => {
+const fullShelf = [1, 2, 3, 4, 5].map((at) => ended(`Request ${at}`, { opened: false, changes: [`https://example.test/pull/${at}`] }));
+
+for (const { finished, tall, low } of [{ finished: [], tall: 760, low: 400 }, { finished: fullShelf, tall: 900, low: 500 }]) test(`the constellation leaves every word free in a low window with ${finished.length} on the shelf`, async (t) => {
   const unsent = [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }];
   const answers = [{ id: 1, ...word("Two workers started. One measures how long an export takes for a large shop, the other one moves the work to a queue. ".repeat(3)) }];
-  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers, finished }, { how: { viewport: { width: 400, height: 760 } } });
+  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers, finished }, { how: { viewport: { width: 400, height: tall } } });
   const drawn = [];
-  for (let height = 760; height >= 360; height -= 20) {
+  for (let height = tall; height >= 360; height -= 20) {
     await page.setViewportSize({ width: 400, height });
     const boxes = await page.evaluate(() =>
       ["#top", ".sign", ".nothing span", "#sent", "#compose"]
@@ -276,10 +290,10 @@ for (const finished of [[], [1, 2, 3, 4, 5].map((at) => ended(`Request ${at}`, {
         .map(({ place, box }) => [place, box.top, box.bottom]),
     );
     if (boxes.some(([place]) => place === ".sign")) drawn.push(height);
-    assert.ok(height < 400 || finished.length || boxes.some(([place]) => place === ".nothing span"), `the words are gone at ${height}`);
+    assert.ok(height < low || boxes.some(([place]) => place === ".nothing span"), `the words are gone at ${height}`);
     boxes.slice(1).forEach(([place, top], at) => assert.ok(top >= boxes[at][2] - 1, `${place} starts over ${boxes[at][0]} at ${height}: ${JSON.stringify(boxes)}`));
   }
-  assert.ok(drawn.includes(760) && !drawn.includes(360), `the sign is drawn at ${drawn}`);
+  assert.ok(drawn.includes(tall) && !drawn.includes(360), `the sign is drawn at ${drawn}`);
 });
 
 test("the number beats once, also when a plan was opened since", async (t) => {
