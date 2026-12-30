@@ -9,6 +9,7 @@ const LEANS = 24;
 const CLEAR = 16;
 const FEW = 6;
 const SOME = 14;
+const HOLDS_FOR = 3;
 
 export const SKY = { half: HALF, tall: HALF * TILT + 12 };
 
@@ -46,6 +47,7 @@ interface Kept {
 }
 
 const kept = new Map<string, Kept>();
+let spread = 1.5;
 
 function chanceOf(word: string): () => number {
   let seed = 7;
@@ -67,8 +69,10 @@ function turned({ x, y }: Point, by: number): Point {
 }
 
 function spreadOf(count: number): number {
-  if (count <= FEW) return 1.5;
-  return count <= SOME ? 1.2 : 1;
+  const isFewer = spread > 1.2;
+  const isSome = spread > 1;
+  if (count <= (isFewer ? FEW : FEW - HOLDS_FOR)) return 1.5;
+  return count <= (isSome ? SOME : SOME - HOLDS_FOR) ? 1.2 : 1;
 }
 
 function grow(key: string, count: number, spread: number): { nodes: Node[]; size: number } {
@@ -117,10 +121,13 @@ function spaceAround(nodes: Node[], taken: Point[]): number {
   }));
 }
 
-function freest(nodes: Node[], centre: Point, taken: Point[]): number {
+function clearLean(nodes: Node[], centre: Point, taken: Point[], from: number): number {
+  const isNew = Number.isNaN(from);
+  const enough = isNew ? Infinity : CLEAR;
   let [best, room] = [0, -Infinity];
-  for (let at = 0; at < LEANS; at += 1) {
-    const lean = (at / LEANS) * 2 * Math.PI;
+  for (let at = 0; at < LEANS && room < enough; at += 1) {
+    const aside = Math.ceil(at / 2) * (at % 2 ? 1 : -1);
+    const lean = (isNew ? 0 : from) + (aside / LEANS) * 2 * Math.PI;
     const free = spaceAround(laid(nodes, centre, lean), taken);
     if (free > room + 0.01) [best, room] = [lean, free];
   }
@@ -155,15 +162,14 @@ export function figuresOf(requests: Request[]): Figure[] {
   seat(requests);
   const last = Math.max(0, ...[...kept.values()].map(({ room }) => room));
   const rooms = ROOMS.find((many) => many > last) ?? last + 1;
-  const spread = spreadOf(requests.reduce((sum, { sessions }) => sum + sessions.length, 0));
+  spread = spreadOf(requests.reduce((sum, { sessions }) => sum + sessions.length, 0));
   const taken: Point[] = [];
   const isNew = ([, { lean }]: [string, Kept]) => Number(Number.isNaN(lean));
   const byRoom = [...kept].sort(([, one], [, other]) => one.room - other.room);
   const drawn = byRoom.toSorted((one, other) => isNew(one) - isNew(other)).map(([key, mine]): [number, Figure] => {
     const { nodes, size } = grow(key, mine.seats.length, spread);
     const centre = centreOf(mine.room, rooms);
-    const isTight = Number.isNaN(mine.lean) || spaceAround(laid(nodes, centre, mine.lean), taken) < CLEAR;
-    if (isTight) mine.lean = freest(nodes, centre, taken);
+    mine.lean = clearLean(nodes, centre, taken, mine.lean);
     const all = laid(nodes, centre, mine.lean);
     taken.push(...all);
     const stands = (at: number) => mine.seats[at] !== null;
@@ -201,5 +207,5 @@ export function seen(star: Star, turn: number, isLoud: boolean): Seen {
 }
 
 export function tilted(turn: number): string {
-  return `scaleY(${TILT}) rotate(${((turn * 180) / Math.PI).toFixed(2)}deg)`;
+  return `scaleY(${TILT}) rotate(${((turn * 180) / Math.PI).toFixed(3)}deg)`;
 }

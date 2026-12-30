@@ -48,7 +48,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "" } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {} } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
   const streams = new Set();
@@ -112,6 +112,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   const page = await on.newPage({ viewport: { width: 1180, height: 760 }, reducedMotion: "reduce", ...how });
   page.setDefaultTimeout(4000);
+  await before(page);
   t.after(async () => {
     await page.close();
     server.closeAllConnections();
@@ -4907,6 +4908,92 @@ for (const [name, viewport, figures, apart] of [
   });
 }
 
+const turnsFor = (page, ms) => page.clock.runFor(ms);
+const turning = async (t, state) => {
+  const how = { reducedMotion: "no-preference" };
+  const made = await vega(t, { opened: today(), ...state }, { how, before: (page) => page.clock.install() });
+  await made.page.locator(".nothing").waitFor();
+  await made.page.mouse.move(5, 5);
+  return made;
+};
+
+test("the sky turns once in an hour, and each line stays with its two stars", async (t) => {
+  const { page } = await turning(t, { workers: crowd(4, 3, 2) });
+  const joints = () => page.evaluate(() => {
+    const stars = [...document.querySelectorAll("#heavens button")].map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
+    return [...document.querySelectorAll("#heavens .disc line:not(.leash)")].flatMap((line) => [["x1", "y1"], ["x2", "y2"]].map(([x, y]) => {
+      const end = new DOMPoint(line[x].baseVal.value, line[y].baseVal.value).matrixTransform(line.getScreenCTM());
+      return Math.min(...stars.map(([a, b]) => Math.hypot(a - end.x, b - end.y)));
+    }));
+  });
+  const start = await centres(page);
+  for (let quarter = 1; quarter <= 4; quarter += 1) {
+    await turnsFor(page, 900_000);
+    assert.ok((await joints()).every((far) => far < 11), `a line lost its star in quarter ${quarter}`);
+    const far = apart((await centres(page))["s0-0"], start["s0-0"]);
+    assert.ok(quarter === 4 ? far < 3 : far > 40, `after quarter ${quarter} it is ${far.toFixed(1)} from its start`);
+  }
+});
+
+test("the sky rests while you point, walk it, type or read, and when nothing works", async (t) => {
+  const { page, show, until } = await turning(t, { workers: running });
+  const moved = async () => {
+    const before = await centres(page);
+    await turnsFor(page, 20_000);
+    return apart((await centres(page)).csv, before.csv) > 1;
+  };
+  assert.equal(await moved(), true, "it turns");
+  await sessions(page).nth(1).hover();
+  assert.equal(await moved(), false, "while you point");
+  await page.mouse.move(5, 5);
+  assert.equal(await moved(), true, "it goes on");
+  await sessions(page).nth(1).focus();
+  assert.equal(await moved(), false, "while you walk it by key");
+  await page.locator("#box").focus();
+  assert.equal(await moved(), true, "a box without typing does not stop it");
+  await page.keyboard.type("m");
+  const typed = await centres(page);
+  await turnsFor(page, 4500);
+  assert.deepEqual(await centres(page), typed, "while you type");
+  await page.locator("#box").fill("");
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("w");
+  assert.equal(await moved(), false, "while the workers are open");
+  await page.keyboard.press("Escape");
+  assert.equal(await moved(), true, "it goes on after them");
+  await page.evaluate(() => (document.hasFocus = () => false));
+  assert.equal(await moved(), false, "while the window is not in front");
+  await page.evaluate(() => delete document.hasFocus);
+  show({ look: calm });
+  await until("calm", () => page.evaluate(() => document.body.dataset.look === "calm"));
+  assert.equal(await moved(), false, "in Calm");
+  show({ look: { ...calm, calm: false } });
+  await until("the sky", () => page.evaluate(() => document.body.dataset.look === "sky"));
+  assert.equal(await moved(), true, "after Calm");
+  show({ workers: running.map((one) => ({ ...one, mark: "waits" })) });
+  await until("the wait", () => page.locator("#heavens .work").count().then((count) => !count));
+  assert.equal(await moved(), false, "when nothing works");
+});
+
+for (const [width, figures] of [[1180, [6, 5, 4, 3, 3, 2, 1, 1]], [1600, [8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1]]]) {
+  test(`one step of the sky moves no star so far that you see it jump, ${figures.length} requests`, async (t) => {
+    const { page } = await turning(t, { workers: crowd(...figures) });
+    await page.setViewportSize({ width, height: 900 });
+    await turnsFor(page, 100);
+    const before = await centres(page);
+    await turnsFor(page, 2000);
+    const steps = Object.entries(await centres(page)).map(([name, place]) => apart(place, before[name]));
+    assert.ok(Math.max(...steps) > 0.3 && Math.max(...steps) <= 1.25, `the longest step is ${Math.max(...steps)}`);
+  });
+}
+
+test("the sky does not turn with reduced motion", async (t) => {
+  const { page } = await vega(t, { workers: running }, { before: (page) => page.clock.install() });
+  const before = await centres(page);
+  await turnsFor(page, 60_000);
+  assert.deepEqual(await centres(page), before);
+});
+
 const centres = async (page) => Object.fromEntries(Object.entries(await places(page)).map(([name, { x, y, width, height }]) => [name, [x + width / 2, y + height / 2]]));
 const apart = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
 test("a figure keeps its place when other requests come and go, and when one of its sessions ends", async (t) => {
@@ -4946,6 +5033,53 @@ test("figures that would cross turn away from each other", async (t) => {
   const all = Object.values(await centres(page));
   const near = Math.min(...all.flatMap((one, at) => all.slice(0, at).map((other) => apart(one, other))));
   assert.ok(near >= 13, `two are ${near.toFixed(1)} apart`);
+});
+
+test("figures that grow into each other turn away", async (t) => {
+  const sizes = { "Faster exports": 6, "Search on large accounts": 3, "Rate limits": 2, "German onboarding emails": 4, "Pricing page": 2, "Billing CSV": 6 };
+  const grown = (most) => Object.entries(sizes).flatMap(([title, size], at) => Array.from({ length: Math.min(size, most) }, (_, k) => named(`s${at}-${k}`, title)));
+  const { page, show, until } = await vega(t, { workers: grown(1) }, { how: { viewport: { width: 1180, height: 820 } } });
+  show({ workers: grown(6) });
+  await until("the growth", async () => (await sessions(page).count()) === 23);
+  const all = Object.values(await centres(page));
+  const near = Math.min(...all.flatMap((one, at) => all.slice(0, at).map((other) => apart(one, other))));
+  assert.ok(near >= 13, `two are ${near.toFixed(1)} apart`);
+});
+
+test("the sky keeps its size while a seventh session comes and goes", async (t) => {
+  const seven = crowd(3, 2, 2);
+  const { page, show, until } = await vega(t, { workers: seven });
+  const count = (many) => until(`${many} sessions`, async () => (await sessions(page).count()) === many);
+  const before = await centres(page);
+  for (const many of [6, 7, 6]) {
+    show({ workers: seven.slice(0, many) });
+    await count(many);
+    const after = await centres(page);
+    for (const name of ["s0-0", "s0-1", "s0-2", "s1-0", "s1-1"]) assert.ok(apart(after[name], before[name]) < 0.2, `${name} moved with ${many}`);
+  }
+});
+
+test("a new request in a freed place takes the Tab stop from nobody", async (t) => {
+  const [one, two, three] = [named("a1", "One"), named("b1", "Two"), named("c1", "Three")];
+  const { page, show, until } = await vega(t, { workers: [one, two] });
+  await sessions(page).nth(1).focus();
+  await page.locator("#box").focus();
+  show({ workers: [two] });
+  await until("the end", async () => (await sessions(page).count()) === 1);
+  show({ workers: [three, two] });
+  await until("the new one", async () => (await sessions(page).count()) === 2);
+  assert.deepEqual(await sessions(page).evaluateAll((all) => all.map((one) => [one.getAttribute("aria-label"), one.tabIndex])), [["Three, c1: at work", -1], ["Two, b1: at work", 0]]);
+});
+
+test("closing Earlier does not put the keyboard on the star opened before it", async (t) => {
+  const { page } = await vega(t, { workers: running });
+  await sessions(page).nth(1).focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#crew .head b").waitFor();
+  await page.keyboard.press("n");
+  await page.locator("#earlier").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 });
 
 test("a request with one session after another stays where it is", async (t) => {

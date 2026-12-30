@@ -819,10 +819,10 @@ A quick reader answered from the ${kind}: `;
     if (wasDragged) keepWidth(dragged(event));
   });
   edge.addEventListener("keydown", (event) => {
-    const step2 = { ArrowLeft: KEY_STEP, ArrowRight: -KEY_STEP }[event.key];
-    if (!step2) return;
+    const step3 = { ArrowLeft: KEY_STEP, ArrowRight: -KEY_STEP }[event.key];
+    if (!step3) return;
     event.preventDefault();
-    keepWidth(within(part("pane").offsetWidth + step2));
+    keepWidth(within(part("pane").offsetWidth + step3));
   });
   edge.addEventListener("focus", tellWidth);
   edge.addEventListener("pointercancel", () => isDragging = false);
@@ -1942,8 +1942,10 @@ A quick reader answered from the ${kind}: `;
   var CLEAR = 16;
   var FEW = 6;
   var SOME = 14;
+  var HOLDS_FOR = 3;
   var SKY = { half: HALF, tall: HALF * TILT + 12 };
   var kept2 = /* @__PURE__ */ new Map();
+  var spread = 1.5;
   function chanceOf(word) {
     let seed = 7;
     for (const letter of word) seed = (seed * 31 + letter.charCodeAt(0)) % 2147483647;
@@ -1960,25 +1962,27 @@ A quick reader answered from the ${kind}: `;
     return { x: x * Math.cos(by) - y * Math.sin(by), y: x * Math.sin(by) + y * Math.cos(by) };
   }
   function spreadOf(count2) {
-    if (count2 <= FEW) return 1.5;
-    return count2 <= SOME ? 1.2 : 1;
+    const isFewer = spread > 1.2;
+    const isSome = spread > 1;
+    if (count2 <= (isFewer ? FEW : FEW - HOLDS_FOR)) return 1.5;
+    return count2 <= (isSome ? SOME : SOME - HOLDS_FOR) ? 1.2 : 1;
   }
-  function grow(key, count2, spread) {
+  function grow(key, count2, spread2) {
     const chance = chanceOf(key);
     const size = 0.85 + chance() * 0.4;
     let heading = chance() * 2 * Math.PI;
     const nodes = [{ x: 0, y: 0, from: -1 }];
     while (nodes.length < count2) {
       const last2 = nodes.length - 1;
-      const widest = (34 * Math.sqrt(nodes.length + 1) + 10) * spread;
+      const widest = (34 * Math.sqrt(nodes.length + 1) + 10) * spread2;
       let best = null;
       let room = -Infinity;
       for (let tries = 0; tries < 16 && room < APART; tries += 1) {
         const from = tries > 5 || last2 > 0 && chance() < 0.3 ? Math.floor(chance() * nodes.length) : last2;
         const way = heading + (chance() - 0.5) * (tries > 5 ? 6 : 2.4);
-        const step2 = (30 + chance() * 14) * size * spread;
+        const step3 = (30 + chance() * 14) * size * spread2;
         const start = nodes[from];
-        const node = { x: start.x + Math.cos(way) * step2, y: start.y + Math.sin(way) * step2, from };
+        const node = { x: start.x + Math.cos(way) * step3, y: start.y + Math.sin(way) * step3, from };
         const free = nearest(node, nodes) - Math.max(0, Math.hypot(node.x, node.y) - widest);
         if (free > room) [best, room] = [node, free];
       }
@@ -2005,10 +2009,13 @@ A quick reader answered from the ${kind}: `;
       return Math.min(nearest(node, taken), far - 30, 2 * (HALF - 6 - far));
     }));
   }
-  function freest(nodes, centre, taken) {
+  function clearLean(nodes, centre, taken, from) {
+    const isNew = Number.isNaN(from);
+    const enough = isNew ? Infinity : CLEAR;
     let [best, room] = [0, -Infinity];
-    for (let at2 = 0; at2 < LEANS; at2 += 1) {
-      const lean = at2 / LEANS * 2 * Math.PI;
+    for (let at2 = 0; at2 < LEANS && room < enough; at2 += 1) {
+      const aside = Math.ceil(at2 / 2) * (at2 % 2 ? 1 : -1);
+      const lean = (isNew ? 0 : from) + aside / LEANS * 2 * Math.PI;
       const free = spaceAround(laid(nodes, centre, lean), taken);
       if (free > room + 0.01) [best, room] = [lean, free];
     }
@@ -2040,15 +2047,14 @@ A quick reader answered from the ${kind}: `;
     seat(requests);
     const last2 = Math.max(0, ...[...kept2.values()].map(({ room }) => room));
     const rooms = ROOMS.find((many) => many > last2) ?? last2 + 1;
-    const spread = spreadOf(requests.reduce((sum, { sessions: sessions2 }) => sum + sessions2.length, 0));
+    spread = spreadOf(requests.reduce((sum, { sessions: sessions2 }) => sum + sessions2.length, 0));
     const taken = [];
     const isNew = ([, { lean }]) => Number(Number.isNaN(lean));
     const byRoom = [...kept2].sort(([, one], [, other]) => one.room - other.room);
     const drawn2 = byRoom.toSorted((one, other) => isNew(one) - isNew(other)).map(([key, mine]) => {
       const { nodes, size } = grow(key, mine.seats.length, spread);
       const centre = centreOf2(mine.room, rooms);
-      const isTight = Number.isNaN(mine.lean) || spaceAround(laid(nodes, centre, mine.lean), taken) < CLEAR;
-      if (isTight) mine.lean = freest(nodes, centre, taken);
+      mine.lean = clearLean(nodes, centre, taken, mine.lean);
       const all = laid(nodes, centre, mine.lean);
       taken.push(...all);
       const stands = (at2) => mine.seats[at2] !== null;
@@ -2079,7 +2085,7 @@ A quick reader answered from the ${kind}: `;
     return { x, y: y * TILT, size: star2.size * (1 + 0.32 * near), light: Math.min(1, 0.74 + 0.26 * near + (star2.size - 1) * 0.5) };
   }
   function tilted(turn) {
-    return `scaleY(${TILT}) rotate(${(turn * 180 / Math.PI).toFixed(2)}deg)`;
+    return `scaleY(${TILT}) rotate(${(turn * 180 / Math.PI).toFixed(3)}deg)`;
   }
 
   // src/sessions.ts
@@ -2089,6 +2095,10 @@ A quick reader answered from the ${kind}: `;
   var CROWD = 25;
   var SMALLEST = 0.4;
   var TARGET = 24;
+  var STEP_MS = 2e3;
+  var WHOLE_TURN_MS = 36e5;
+  var WHOLE_SPIN_MS = 4e5;
+  var TYPING_LASTS_MS = 5e3;
   var sessions = /* @__PURE__ */ new Map();
   var sky = h("div", { id: "heavens", role: "group", "aria-label": "Workers" });
   var title = h("span", { id: "session-name", "aria-hidden": "true" });
@@ -2098,6 +2108,11 @@ A quick reader answered from the ${kind}: `;
   var placed = "";
   var named = null;
   var opened = null;
+  var steps2 = 0;
+  var turning = 0;
+  var scale = 0;
+  var typedAt = -Infinity;
+  var isCovered = () => false;
   function svg(kind, traits, ...children) {
     const made = document.createElementNS(SVG, kind);
     for (const [name4, value] of Object.entries(traits)) made.setAttribute(name4, String(value));
@@ -2125,29 +2140,52 @@ A quick reader answered from the ${kind}: `;
     ]);
     disc.replaceChildren(svg("defs", {}, glow), ...art);
   }
-  function put(session, { x, y, size, light: light2 }, scale) {
+  function put(session, { x, y, size, light: light2 }) {
     const { button: button2, worker } = session;
     session.at = { x: x * scale, y: y * scale };
-    button2.style.transform = `translate(${(x * scale).toFixed(1)}px, ${(y * scale).toFixed(1)}px)`;
+    button2.style.transform = `translate(${(x * scale).toFixed(2)}px, ${(y * scale).toFixed(2)}px)`;
     button2.style.setProperty("--size", size.toFixed(3));
     button2.style.setProperty("--light", worker.mark === "asleep" ? (light2 * 0.6).toFixed(2) : light2.toFixed(2));
   }
+  function move() {
+    const turn = steps2 * STEP_MS / WHOLE_TURN_MS * 2 * Math.PI;
+    disc.style.transform = tilted(turn);
+    sky.style.setProperty("--spin", `${(steps2 * STEP_MS / WHOLE_SPIN_MS * 360).toFixed(2)}deg`);
+    for (const star2 of stars) {
+      const session = sessions.get(star2.name);
+      if (session) put(session, seen(star2, turn, ["you", "stuck"].includes(session.worker.mark)));
+    }
+  }
   function place() {
-    const scale = Math.min(sky.clientWidth / (2 * SKY.half), sky.clientHeight / (2 * SKY.tall));
+    scale = Math.min(sky.clientWidth / (2 * SKY.half), sky.clientHeight / (2 * SKY.tall));
     sky.classList.toggle("tiny", scale < SMALLEST);
     if (!scale) return;
     disc.style.width = `${(2 * SKY.half * scale).toFixed(1)}px`;
-    disc.style.transform = tilted(0);
-    for (const star2 of stars) {
-      const session = sessions.get(star2.name);
-      if (session) put(session, seen(star2, 0, ["you", "stuck"].includes(session.worker.mark)), scale);
-    }
-    keepApart([...sessions.values()]);
+    move();
+    keepApart();
   }
-  function keepApart(all) {
+  function keepApart() {
+    const all = [...sessions.values()];
     for (const { button: button2, at: at2 } of all) {
       const apart = all.map((other) => other.at && at2 && other.at !== at2 ? Math.hypot(other.at.x - at2.x, other.at.y - at2.y) : TARGET);
       button2.style.setProperty("--target", `${Math.min(TARGET, ...apart).toFixed(1)}px`);
+    }
+  }
+  function mayTurn() {
+    return sky.isConnected && !isStill2() && [...sessions.values()].some(({ worker }) => worker.mark === "work");
+  }
+  function isAtRest() {
+    const isLookedAt = sky.matches(":hover, :focus-within") || isPressing();
+    const isTyping2 = performance.now() - typedAt < TYPING_LASTS_MS;
+    return !document.hasFocus() || !isInSight(sky) || isCovered() || isLookedAt || isTyping2;
+  }
+  function step() {
+    if (!mayTurn()) {
+      window.clearInterval(turning);
+      turning = 0;
+    } else if (!isAtRest()) {
+      steps2 += 1;
+      move();
     }
   }
   function stops() {
@@ -2175,8 +2213,8 @@ A quick reader answered from the ${kind}: `;
     made.tabIndex = -1;
     return made;
   }
-  function returnToSession() {
-    if (opened) sessions.get(opened)?.button.focus({ preventScroll: true });
+  function returnToSession(isFromItsWorker) {
+    if (opened && isFromItsWorker) sessions.get(opened)?.button.focus({ preventScroll: true });
     opened = null;
   }
   function drawSessions(workers, open5) {
@@ -2210,6 +2248,7 @@ A quick reader answered from the ${kind}: `;
     stopAt(all.find((one) => one.tabIndex === 0) ?? all[0]);
     name2(named?.isConnected ? named : null);
     place();
+    turning ||= window.setInterval(step, STEP_MS);
   }
   function next(key, at2, count2) {
     if (key === "ArrowRight" || key === "ArrowDown") return (at2 + 1) % count2;
@@ -2217,9 +2256,12 @@ A quick reader answered from the ${kind}: `;
     if (key === "Home") return 0;
     return key === "End" ? count2 - 1 : null;
   }
-  function followSessions() {
+  function followSessions(isSomethingOver) {
+    isCovered = isSomethingOver;
     const sessionAt = (target) => target instanceof Element ? target.closest("#heavens button") : null;
     new ResizeObserver(place).observe(sky);
+    document.addEventListener("input", () => typedAt = performance.now());
+    for (const look2 of ["pointerenter", "focusin"]) sky.addEventListener(look2, keepApart);
     sky.addEventListener("pointerover", ({ target }) => name2(sessionAt(target) ?? sessionAt(document.activeElement)));
     sky.addEventListener("pointerleave", () => name2(sessionAt(document.activeElement)));
     sky.addEventListener("focusin", ({ target }) => {
@@ -2373,7 +2415,7 @@ A quick reader answered from the ${kind}: `;
     const { length } = shown;
     return shown.slice(1).flatMap((_, n) => shown[(at + by * (n + 1) + length * length) % length]?.key ?? []);
   }
-  function step(by, shell3) {
+  function step2(by, shell3) {
     if (shown.length < 2) return;
     wanted = others(by);
     leaveWords();
@@ -2529,7 +2571,7 @@ A quick reader answered from the ${kind}: `;
       if (!call) return [];
       if (isAlone) return [h("span", {}, "the only one")];
       const arrow = (by, sign2, name4) => {
-        const press2 = button("", () => step(by, shell3), sign2);
+        const press2 = button("", () => step2(by, shell3), sign2);
         press2.setAttribute("aria-label", name4);
         return press2;
       };
@@ -2560,20 +2602,20 @@ A quick reader answered from the ${kind}: `;
     if (!call || isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const moves = {
-      ArrowRight: () => step(1, shell3),
-      ArrowLeft: () => step(-1, shell3),
-      j: () => step(1, shell3),
-      k: () => step(-1, shell3),
+      ArrowRight: () => step2(1, shell3),
+      ArrowLeft: () => step2(-1, shell3),
+      j: () => step2(1, shell3),
+      k: () => step2(-1, shell3),
       s: () => later(shell3),
       o: () => call.own && !call.isClosed && write(call.key, shell3)
     };
-    const move = moves[key];
+    const move2 = moves[key];
     const isPressed = target instanceof Element && !!target.closest("button, a, summary");
     const choice2 = call.choices.find((one) => one.key.toLowerCase() === key);
     const answer2 = key === "Enter" ? isPressed ? void 0 : call.go?.act : choice2?.take;
-    if (!move && !answer2) return false;
+    if (!move2 && !answer2) return false;
     event.preventDefault();
-    if (move) move();
+    if (move2) move2();
     else if (!event.repeat && !call.isClosed && (choice2?.writes || isSeen())) answer2?.();
     return true;
   }
@@ -2618,7 +2660,7 @@ A quick reader answered from the ${kind}: `;
       if (!isMoving || !card.isConnected || !isSideways && y >= -SWIPE) return letGo();
       from = null;
       toss(card, x, y);
-      if (isSideways) step(x < 0 ? 1 : -1, shell3);
+      if (isSideways) step2(x < 0 ? 1 : -1, shell3);
       else later(shell3);
     });
     new ResizeObserver(markTall).observe(place2);
@@ -2626,8 +2668,8 @@ A quick reader answered from the ${kind}: `;
   function deckDeeds(shell3) {
     const call = shown[at];
     const several = [
-      { name: "Next call", key: "→", run: () => step(1, shell3) },
-      { name: "Previous call", key: "←", run: () => step(-1, shell3) },
+      { name: "Next call", key: "→", run: () => step2(1, shell3) },
+      { name: "Previous call", key: "←", run: () => step2(-1, shell3) },
       { name: "Put this call aside", key: "S", run: () => later(shell3) }
     ];
     const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell3) };
@@ -2861,7 +2903,7 @@ A quick reader answered from the ${kind}: `;
   function withRoomFor(shown3, others2) {
     return h("span", { class: "roomy" }, h("span", {}, shown3), ...others2.map((other) => h("span", { class: "room", "data-room": other })));
   }
-  function steps2(plan, shell3, jump) {
+  function steps3(plan, shell3, jump) {
     const now2 = next2(plan);
     const mark = (item) => answer(plan, item) !== null ? "answered" : item === now2 ? "now" : "";
     if (plan.items.length <= CHIPS) {
@@ -2937,14 +2979,14 @@ A quick reader answered from the ${kind}: `;
     const isOffered = (copy2) => !copy2.markdown || offersLive && copy2.revision === artifact.revision;
     const pages = artifact.copies.filter(isOffered);
     if (pages.every((copy2) => copy2 === now2) && !(offersLive && pages.length)) return [];
-    const step2 = (isNow, wanted2, words2) => button(`step ${isNow ? "now" : ""}`, () => {
+    const step3 = (isNow, wanted2, words2) => button(`step ${isNow ? "now" : ""}`, () => {
       revision = wanted2;
       shell3.redraw();
     }, words2);
     const shown3 = now2?.revision ?? artifact.revision;
     return [
-      ...pages.map((copy2) => step2(!isLive && copy2.revision === shown3, copy2.revision, `r${copy2.revision}`)),
-      offersLive && step2(isLive, null, "live")
+      ...pages.map((copy2) => step3(!isLive && copy2.revision === shown3, copy2.revision, `r${copy2.revision}`)),
+      offersLive && step3(isLive, null, "live")
     ].filter((node) => node !== false);
   }
   function plain2(path) {
@@ -3125,7 +3167,7 @@ A quick reader answered from the ${kind}: `;
     redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question4 }) => [key2, question4]), copy2?.revision, revision, !!live, from?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
       ...artifact ? revisions(artifact, copy2, !plan && isInterface(artifact), shell3) : [],
-      plan && h("span", { class: "group" }, ...steps2(plan, shell3, jump)),
+      plan && h("span", { class: "group" }, ...steps3(plan, shell3, jump)),
       h("span", { class: "space" }),
       after(others2, shell3),
       plan && isInterface(artifact) && button("link", () => shell3.show({ what: "artifact", task, id: artifact.id }), "Open the interface"),
@@ -3233,15 +3275,15 @@ A quick reader answered from the ${kind}: `;
     const missing = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
     return h("ul", {}, ...missing.map((one, at2) => row2(one, setup, missing.slice(0, at2).some((before) => before.command === one.command))));
   }
-  function row2(one, { step: step2, doing }, said2) {
+  function row2(one, { step: step3, doing }, said2) {
     const now2 = doing?.part === one.part;
     const state2 = now2 ? "installing" : one.state === "ok" ? "ready" : "";
     const dot = now2 ? "dot waits" : one.state === "ok" ? "dot" : "dot none";
-    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name3(one)), step2 === "ask" && !said2 && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state2));
+    return h("li", {}, h("i", { class: dot }), h("span", {}, h("b", {}, name3(one)), step3 === "ask" && !said2 && h("small", {}, ["vega", "service"].includes(one.part) ? one.detail : one.command)), h("small", {}, state2));
   }
   function shown2(setup) {
-    const { step: step2, part: named2, why } = setup;
-    if (step2 === "ask") {
+    const { step: step3, part: named2, why } = setup;
+    if (step3 === "ask") {
       const asRoot = setup.parts.some((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
       return [
         h("h1", {}, "VEGA needs a few things first"),
@@ -3250,10 +3292,10 @@ A quick reader answered from the ${kind}: `;
         press("Set up")
       ];
     }
-    if (step2 === "working") {
+    if (step3 === "working") {
       return [h("h1", {}, "Setting up"), list3(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
     }
-    if (step2 === "person" && named2) {
+    if (step3 === "person" && named2) {
       const command = named2.run ? code(named2.run) : h("p", {}, named2.command);
       const opens = ["system", "vega"].includes(named2.part) && !!named2.run;
       if (named2.run === "claude auth login") return signIn(setup.signing, command);
@@ -3265,7 +3307,7 @@ A quick reader answered from the ${kind}: `;
         h("p", { class: "dim" }, `${named2.run && !opens ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`)
       ];
     }
-    if (step2 === "failed") {
+    if (step3 === "failed") {
       return [
         h("h1", {}, named2 ? `${name3(named2)}: this did not work` : "VEGA could not start"),
         h("p", {}, why),
@@ -3483,10 +3525,10 @@ ${at2}`;
         ArrowUp: () => mark(marked2 - 1),
         Enter: () => run2(found[marked2])
       };
-      const move = moves[event.key];
-      if (!move || event.isComposing) return;
+      const move2 = moves[event.key];
+      if (!move2 || event.isComposing) return;
       event.preventDefault();
-      move();
+      move2();
     });
   }
 
@@ -3514,12 +3556,13 @@ ${at2}`;
       part("document").focus({ preventScroll: true });
     },
     close() {
+      const isLeavingWorker = open4.what === "crew" && part("crew").contains(document.activeElement);
       open4 = { what: "nothing" };
       closePop();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       render();
       hearKeys();
-      returnToSession();
+      returnToSession(isLeavingWorker);
     },
     send(plan) {
       const [item] = plan.items;
@@ -3902,7 +3945,7 @@ ${at2}`;
   followPulls(shell2);
   whenSheetCloses(render);
   scatterStars();
-  followSessions();
+  followSessions(() => isSheetOpen() || open4.what !== "nothing");
   follow(
     (now2) => {
       if (now2.setup) return drawSetup(now2.setup);

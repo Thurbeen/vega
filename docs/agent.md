@@ -242,8 +242,11 @@ W, or the dot ──▶ the workers, under the request they serve ──▶ one 
   finished, the replaced and those you set aside. Lines join the sessions of one
   request. A green star works, an amber diamond waits for you, a red one is stuck, a
   hollow one waits, a dim point is asleep. A figure keeps its place while its request
-  has a session. It moves a little when a session joins it, and takes another size or
-  a turn when the sky gets fuller or emptier. A reload lays the sky anew.
+  has a session. It moves a little when a session joins or leaves it, and takes another
+  size or a turn when the sky gets fuller or emptier. A reload lays the sky anew.
+- While a session works, the sky turns once in an hour, in steps of about a pixel two
+  seconds apart. It rests while you point at it, walk it by key or type, while something lies over
+  it or the window is not in front, and always in Calm and with reduced motion.
 - Point at a star, or reach it by key, to read its request and state under the sky; a
   click or Enter opens the worker, and `Esc` goes back to a star opened by Enter. The
   sky is one stop for Tab, and the arrows, Home and End walk it. A low window has no

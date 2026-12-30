@@ -136,15 +136,17 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #heavens .disc .leash { stroke: var(--muted); stroke-width: .7; stroke-dasharray: 1.5 5; opacity: .26; }
 #heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; color: var(--green); }
 #heavens > .vega path { fill: currentColor; stroke: none; }
-body[data-look="sky"] #heavens > .vega { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--green) 60%, transparent)); }
 #heavens button { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
 #heavens button .glyph { flex: none; pointer-events: none; width: 15px; height: 15px; transform: scale(var(--size)); opacity: var(--light); }
+#heavens .work .glyph { transform: rotate(var(--spin)) scale(var(--size)); }
 #heavens .waits .glyph { width: 12px; height: 12px; }
+body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you, .stuck)::before { content: ""; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 50%, transparent), color-mix(in srgb, var(--glow) 20%, transparent) 38%, color-mix(in srgb, var(--glow) 6%, transparent) 68%, transparent); }
+#heavens::before { --glow: var(--green); width: 84px; height: 84px; } #heavens .you::before { --glow: var(--amber); } #heavens .stuck::before { --glow: var(--accent); }
+#heavens :is(.you, .stuck)::before { width: 44px; height: 44px; }
+#heavens.tiny::before { visibility: hidden; }
 #heavens .asleep .glyph { width: 9px; height: 9px; } #heavens .asleep .glyph path { fill: var(--muted); }
 #heavens .you, #heavens .stuck { z-index: 1; } #heavens .you .glyph, #heavens .stuck .glyph { width: 17px; height: 17px; }
-body[data-look="sky"] #heavens .you .glyph { filter: drop-shadow(0 0 5px var(--amber)); }
-body[data-look="sky"] #heavens .stuck .glyph { filter: drop-shadow(0 0 5px var(--accent)); }
-#heavens button:is(:hover, :focus-visible) .glyph { opacity: 1; transform: scale(calc(var(--size) * 1.3)); }
+#heavens button:is(:hover, :focus-visible) .glyph { opacity: 1; scale: 1.3; }
 #session-name { min-height: 1.4em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .nothing:has(#heavens) { gap: 4px; }
 .sign { position: relative; width: 120px; height: 133px; }
