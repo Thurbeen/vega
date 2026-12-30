@@ -108,7 +108,7 @@ function load(frame: HTMLIFrameElement, key: string): Promise<void> {
     const watch = setInterval(() => frame.isConnected || end(), LOOKS_EVERY);
     const close = openPage(
       key,
-      "page",
+      "page-small",
       ({ url }) => {
         if (frame.src) return;
         const settled = () => {

@@ -81,7 +81,11 @@ impl Server {
             reach::allow(&kept, &asked)?;
         }
         let allowed = reach::allowed(&kept);
-        let may = |host: &String| reach == Reach::Once || allowed.contains(host);
+        let may = |host: &String| match reach {
+            Reach::Nothing => false,
+            Reach::Once => true,
+            _ => allowed.contains(host),
+        };
         let (reaches, asks) = asked.into_iter().partition(may);
         Ok(Granted {
             reaches,

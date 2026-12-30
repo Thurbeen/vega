@@ -1811,7 +1811,7 @@ A quick reader answered from the ${kind}: `;
       const watch = setInterval(() => frame.isConnected || end(), LOOKS_EVERY);
       const close = openPage(
         key,
-        "page",
+        "page-small",
         ({ url }) => {
           if (frame.src) return;
           const settled2 = () => {

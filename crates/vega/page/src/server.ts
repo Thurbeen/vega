@@ -48,7 +48,7 @@ export async function blocks(route: string): Promise<Block[] | null> {
   return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
 }
 
-export type Reach = "page" | "page-once" | "page-for-task" | "page-never";
+export type Reach = "page" | "page-once" | "page-for-task" | "page-never" | "page-small";
 
 export interface Opened {
   url: string;

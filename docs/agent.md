@@ -114,7 +114,8 @@ What VEGA's agent reads and does stays out of the window:
 - A worker that failed no longer counts once another one for the same request started after it.
 - The shelf shows one picture for one request: its release (the version in a
   `/releases/tag/` address), else its page, else its change (the number: Fleet does
-  not record its size). A page is the page itself, small and out of reach.
+  not record its size). A page is the page itself, small, and it
+  reaches no host, whatever you allowed the page.
 - A request with nothing to look at that ends while the window is open ticks for
   seven seconds and leaves no trace (of several at once, one ticks),
   unless it has a limit. A worker that is stuck or failed is a card, never a picture.
@@ -306,7 +307,7 @@ action must also come from the same origin.
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
-| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach |
+| `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window

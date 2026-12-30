@@ -253,6 +253,7 @@ impl Site for Desk {
                 Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once),
                 Some(("page-for-task", key)) => self.page(exchange, asked, key, Reach::ForTask),
                 Some(("page-never", key)) => self.page(exchange, asked, key, Reach::Never),
+                Some(("page-small", key)) => self.page(exchange, asked, key, Reach::Nothing),
                 _ => not_found(exchange),
             },
             _ => not_found(exchange),
@@ -306,7 +307,11 @@ impl Desk {
             return not_found(exchange);
         };
         let reconnects = asked.request.only("Last-Event-ID").is_some();
-        let reach = if reconnects { Reach::AsAllowed } else { reach };
+        let reach = match reach {
+            Reach::Nothing => Reach::Nothing,
+            _ if reconnects => Reach::AsAllowed,
+            reach => reach,
+        };
         match pages.open(copy, reach) {
             Ok(opened) => {
                 let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks(), "mistake": opened.mistake().is_some()});

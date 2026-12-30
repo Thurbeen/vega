@@ -1010,7 +1010,7 @@ test("a page on the shelf is the page itself, loaded one at a time and out of re
   const frames = page.locator("#shelf iframe");
   assert.equal(await frames.count(), 3);
   await page.frameLocator("#shelf iframe >> nth=2").getByText("The changelog").waitFor({ state: "attached" });
-  assert.deepEqual(held, ["/page/three/page/1"], "the first two are let go");
+  assert.deepEqual(held, ["/page-small/three/page/1"], "the first two are let go");
   await page.frameLocator("#shelf iframe >> nth=0").getByText("The changelog").waitFor({ state: "attached" });
   await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BODY");
