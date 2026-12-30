@@ -1765,6 +1765,7 @@ const inLines = (count) => Array.from({ length: count }, (_, at) => `Line ${at} 
 const asking = (question, more = {}) => ({ ...plainPlan, items: [{ ...plainPlan.items[0], question, ...more }] });
 const topOf = async (page, name) => (await inPlan(page, name).boundingBox()).y;
 
+const inWideLetters = (page) => page.addStyleTag({ content: "* { font-family: monospace !important; }" });
 const placesToPress = (page) => page.evaluate(() => {
   const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
   return answers.flatMap((one) => {
@@ -1803,6 +1804,35 @@ for (const [width, height] of [[1180, 760], [900, 480], [680, 640], [420, 700], 
   }
 }
 
+for (const letters of ["", "wide"]) {
+  for (const [count, more] of [[1, plainPlan], [3, {}], [5, {}]]) {
+    test(`the row of steps keeps its height at every width when ${count} answers come, ${letters || "own"} letters`, async (t) => {
+      const items = count === 1 ? plainPlan.items : ["size", "table-name", "c1", "d1", "e1"].slice(0, count).map((id) => decision(id));
+      const open = { ...plan("one", items, { title: "CSV export", artifact: "plan", revision: 1 }), ...more };
+      const { page, show, settled } = await vega(t, { plans: [open, another], artifacts: [htmlPlan] });
+      if (letters) await inWideLetters(page);
+      await page.keyboard.press("Enter");
+      await planSeen(page);
+      const heights = async () => {
+        const found = [];
+        for (let width = 320; width <= 1000; width += 4) {
+          await page.setViewportSize({ width, height: 700 });
+          found.push(`${width}: ${await page.locator("#steps").evaluate((row) => Math.round(row.getBoundingClientRect().height))}`);
+        }
+        return found;
+      };
+      const before = await heights();
+      for (const own of [false, true]) {
+        const all = Object.fromEntries(items.map(({ id }) => [id, own ? "Another way" : "A"]));
+        show({ plans: [{ ...open, [own ? "own" : "picks"]: all }, another] });
+        await page.locator(".go-send:enabled").waitFor();
+        await settled();
+        assert.deepEqual(await heights(), before);
+      }
+    });
+  }
+}
+
 test("a long message to VEGA does not cut off the choices of a plan on a page", async (t) => {
   const { page, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
   await page.keyboard.press("Enter");
@@ -1824,7 +1854,6 @@ const canBeHit = (page) => page.evaluate(() => {
 });
 const reply = (paragraphs) => ({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: Array.from({ length: paragraphs }, () => said("Two workers started, and both of them write to the same table for now.")) }] });
 
-const inWideLetters = (page) => page.addStyleTag({ content: "* { font-family: monospace !important; }" });
 
 for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [360, 640, "wide"]]) {
   for (const isApproved of [false, true]) {

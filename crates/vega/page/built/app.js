@@ -2442,6 +2442,16 @@ A quick reader answered from the ${kind}: `;
     const frame = part("page").querySelector("iframe");
     if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
   }
+  function nowStep(plan, now2, jump) {
+    const labels = plan.items.map((item, at2) => `now ${at2 + 1} · ${name(item)}`);
+    const shown3 = now2 ? plan.items.indexOf(now2) : 0;
+    const press2 = button(`step now${now2 ? "" : " gone"}`, () => now2 && jump(now2.id), withRoomFor(labels[shown3] ?? "", labels));
+    press2.disabled = !now2;
+    return press2;
+  }
+  function withRoomFor(shown3, others2) {
+    return h("span", { class: "roomy" }, h("span", {}, shown3), ...others2.map((other) => h("span", { class: "room", "data-room": other })));
+  }
   function steps2(plan, shell3, jump) {
     const now2 = next(plan);
     const mark = (item) => answer(plan, item) !== null ? "answered" : item === now2 ? "now" : "";
@@ -2450,7 +2460,8 @@ A quick reader answered from the ${kind}: `;
         const own = ownWordsOf(plan, item) !== void 0;
         const done2 = answer(plan, item) !== null;
         const before = done2 ? `✓ ${own ? "yours" : pickOf(plan, item)}` : String(at2 + 1);
-        return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
+        const marks = [String(at2 + 1), "✓ yours", ...item.options.map(({ key }) => `✓ ${key}`)];
+        return button(`step ${mark(item)}`, () => jump(item.id), withRoomFor(`${before} · ${name(item)}`, marks.map((one) => `${one} · ${name(item)}`)));
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
@@ -2475,8 +2486,8 @@ A quick reader answered from the ${kind}: `;
     });
     return [
       h("span", { class: "marks" }, ...strip),
-      h("span", {}, `${done} of ${plan.items.length} answered`),
-      ...now2 ? [button("step now", () => jump(now2.id), `now ${plan.items.indexOf(now2) + 1} · ${name(now2)}`)] : [],
+      withRoomFor(`${done} of ${plan.items.length} answered`, plan.items.map((_, at2) => `${at2 + 1} of ${plan.items.length} answered`)),
+      nowStep(plan, now2, jump),
       button("link", list4, `all ${plan.items.length}`)
     ];
   }

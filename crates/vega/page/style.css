@@ -283,6 +283,11 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 .group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .ends { display: inline-flex; align-items: center; gap: 10px; }
 .step { font-size: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
+.step.gone { visibility: hidden; }
+.roomy { display: inline-grid; }
+.roomy > * { grid-area: 1 / 1; }
+.room { visibility: hidden; font-weight: 650; }
+.room::before { content: attr(data-room); }
 .step.now { border-color: var(--amber); background: var(--mark); font-weight: 650; }
 .step.answered { border-color: var(--green); color: var(--green); }
 .marks { display: inline-flex; gap: 3px; }

@@ -63,6 +63,18 @@ export function goTo(plan: Plan, id: string): void {
   if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
 }
 
+function nowStep(plan: Plan, now: Decision | undefined, jump: (id: string) => void): Node {
+  const labels = plan.items.map((item, at) => `now ${at + 1} · ${name(item)}`);
+  const shown = now ? plan.items.indexOf(now) : 0;
+  const press = button(`step now${now ? "" : " gone"}`, () => now && jump(now.id), withRoomFor(labels[shown] ?? "", labels));
+  press.disabled = !now;
+  return press;
+}
+
+function withRoomFor(shown: string, others: string[]): HTMLElement {
+  return h("span", { class: "roomy" }, h("span", {}, shown), ...others.map((other) => h("span", { class: "room", "data-room": other })));
+}
+
 function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
   const now = next(plan);
   const mark = (item: Decision) => (answer(plan, item) !== null ? "answered" : item === now ? "now" : "");
@@ -71,7 +83,8 @@ function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
       const own = ownWordsOf(plan, item) !== undefined;
       const done = answer(plan, item) !== null;
       const before = done ? `✓ ${own ? "yours" : pickOf(plan, item)}` : String(at + 1);
-      return button(`step ${mark(item)}`, () => jump(item.id), `${before} · ${name(item)}`);
+      const marks = [String(at + 1), "✓ yours", ...item.options.map(({ key }) => `✓ ${key}`)];
+      return button(`step ${mark(item)}`, () => jump(item.id), withRoomFor(`${before} · ${name(item)}`, marks.map((one) => `${one} · ${name(item)}`)));
     });
   }
   const done = plan.items.filter((item) => answer(plan, item) !== null).length;
@@ -97,8 +110,8 @@ function steps(plan: Plan, shell: Shell, jump: (id: string) => void): Node[] {
   });
   return [
     h("span", { class: "marks" }, ...strip),
-    h("span", {}, `${done} of ${plan.items.length} answered`),
-    ...(now ? [button("step now", () => jump(now.id), `now ${plan.items.indexOf(now) + 1} · ${name(now)}`)] : []),
+    withRoomFor(`${done} of ${plan.items.length} answered`, plan.items.map((_, at) => `${at + 1} of ${plan.items.length} answered`)),
+    nowStep(plan, now, jump),
     button("link", list, `all ${plan.items.length}`),
   ];
 }
