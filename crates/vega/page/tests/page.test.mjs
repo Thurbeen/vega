@@ -254,7 +254,10 @@ test("the opening is played once for a page, also when its day cannot be kept, a
 test("an unsent line can be dismissed in a low window while a card waits", async (t) => {
   const unsent = [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }];
   const answers = [{ id: 1, ...word("Two workers started. One measures how long an export takes for a large shop, the other one moves the work to a queue. ".repeat(3)) }];
-  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers, finished: fullShelf, plans: [three[1]] }, { how: { viewport: { width: 400, height: 380 } } });
+  const { page } = await vega(t, { busy: true, asking: "make the exports faster", unsent, answers, finished: fullShelf, plans: [three[1]] }, { how: { viewport: { width: 400, height: 500 } } });
+  const lowDeck = 45;
+  const deckHeight = () => page.locator("#deck").evaluate((deck) => deck.getBoundingClientRect().height);
+  for (let height = 500; (await deckHeight()) > lowDeck; height -= 1) await page.setViewportSize({ width: 400, height });
   const isReached = await page.locator("#sent button").evaluate((dismiss) => {
     dismiss.scrollIntoView();
     const { left, top, width, height } = dismiss.getBoundingClientRect();
