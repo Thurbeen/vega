@@ -19,6 +19,9 @@ pub(super) const ASK_TOOL: &str = "AskUserQuestion";
 const TYPED: &str = "_custom";
 const NOT_FOUND: i64 = -32002;
 const SIGN_IN_NEEDED: i64 = -32000;
+const SHORTEST_SECRET: usize = 20;
+const SDK_PREFIX: &str = "Authentication required: ";
+const REASON_WITHHELD: &str = "Claude Code gave a reason that may hold a key, so VEGA does not show it. Run `claude` in a terminal to read it.";
 const NO_SUCH_METHOD: i64 = -32601;
 const CANCELLED: i64 = -32800;
 const SESSION_ENDED: &str = "session has ended";
@@ -191,6 +194,29 @@ fn used(update: &Value) -> Option<Usage> {
         written: count("outputTokens"),
         micro_dollars: (cost.unwrap_or_default() * 1e6).round() as u64,
     })
+}
+
+fn refusal(error: &Value) -> String {
+    let said = text(error, "/message");
+    if text(error, "/data/startupFailureReason").is_empty() {
+        String::new()
+    } else if may_hold_a_secret(&said) {
+        REASON_WITHHELD.to_owned()
+    } else {
+        said.strip_prefix(SDK_PREFIX).unwrap_or(&said).to_owned()
+    }
+}
+
+fn may_hold_a_secret(said: &str) -> bool {
+    let is_key =
+        |word: &str| word.len() >= SHORTEST_SECRET && word.contains(|c: char| c.is_ascii_digit());
+    let names_a_user = |word: &str| {
+        word.split_once("://")
+            .is_some_and(|(_, address)| address.contains('@'))
+    };
+    said.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .any(is_key)
+        || said.split_whitespace().any(names_a_user)
 }
 
 fn why(error: &Value) -> String {
@@ -387,7 +413,9 @@ impl Client {
         let code = error.get("code").and_then(Value::as_i64);
         if code == Some(SIGN_IN_NEEDED) {
             self.cancel_asked();
-            return vec![Event::SignedOut];
+            return vec![Event::SignedOut {
+                why: refusal(error),
+            }];
         }
         let said = why(error);
         match call {

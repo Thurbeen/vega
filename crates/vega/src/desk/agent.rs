@@ -78,6 +78,7 @@ impl Desk {
         self.opening_past = !resume.is_empty() && self.agent_name() == CLAUDE.agent;
         self.mode.clear();
         if self.signing.take().is_some() {
+            self.refusal.clear();
             self.out.push(Effect::EndSignIn);
         }
         match self.agent_options(resume) {
@@ -103,7 +104,7 @@ impl Desk {
         Ok(())
     }
 
-    fn on_signed_out(&mut self) {
+    fn on_signed_out(&mut self, why: &str) {
         if self.quitting {
             return;
         }
@@ -128,6 +129,7 @@ impl Desk {
         }
         self.down = true;
         self.signing = Some(Signing::No);
+        self.refusal = cut(&clean(why), 600);
         self.out.push(Effect::FollowSignIn {
             claude: self.claude(),
         });
@@ -236,7 +238,7 @@ impl Desk {
             self.unanswered = None;
         }
         match event {
-            Event::SignedOut => self.on_signed_out(),
+            Event::SignedOut { why } => self.on_signed_out(&why),
             Event::Ready { session, mode, .. } => {
                 self.mode = clean(&mode);
                 self.opened = session;

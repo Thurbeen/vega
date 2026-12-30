@@ -569,7 +569,7 @@ fn an_agent_that_stopped_can_be_started_again_on_the_same_conversation() {
 }
 
 fn signed_out() -> Msg {
-    Msg::Agent(Event::SignedOut)
+    Msg::Agent(Event::SignedOut { why: String::new() })
 }
 
 #[test]
@@ -771,6 +771,17 @@ fn words_behind_a_turn_you_stopped_are_sent_after_a_sign_in() {
     let (_, agent, _) = attached(desk);
     assert_eq!(agent.sent().len(), 1);
     assert!(agent.sent()[0].ends_with("then this"));
+}
+
+#[test]
+fn the_reason_of_a_refusal_goes_with_the_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(scratch_desk(&scene));
+    let why = "Your organisation allows only its own accounts.".to_owned();
+    desk.update(Msg::Agent(Event::SignedOut { why: why.clone() }));
+    assert_eq!(desk.view().rest["refusal"], why);
+    desk.update(Msg::SignedIn);
+    assert_eq!(desk.view().rest["refusal"], "");
 }
 
 #[test]

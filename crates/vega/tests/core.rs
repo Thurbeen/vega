@@ -318,6 +318,30 @@ fn an_interrupt_before_the_session_is_open_drops_the_waiting_message() {
 }
 
 #[test]
+fn a_refused_sign_in_keeps_the_words_of_claude_code_but_no_secret() {
+    let rule = "CLAUDE_CODE_OAUTH_TOKEN provides a token for a different organization than required by this machine's managed settings (0e6c2f1a-93b4-4c1d-8a57-2f60d1c9ab34). Remove the environment variable.";
+    let setting = "This machine's settings require another sign-in (forceLoginMethod or forceLoginGatewayUrl).";
+    let token = "The gateway refused sk-test-MARKED0MARKED1MARKED2MARKED3MARKED4MARKED5.";
+    let address = "https://ann:MARKED@gateway.example.com refused.";
+    let withheld = "Claude Code gave a reason that may hold a key, so VEGA does not show it. Run `claude` in a terminal to read it.";
+    for (said, shown) in [
+        (rule, rule),
+        (setting, setting),
+        (token, withheld),
+        (address, withheld),
+    ] {
+        let refused = talk(
+            &[("VEGA_TEST_SIGNED_OUT", "1"), ("VEGA_TEST_REFUSAL", said)],
+            |options| options.resume.clear(),
+        );
+        match refused.next() {
+            Event::SignedOut { why } => assert_eq!(why, shown),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
 fn an_agent_that_cannot_start_says_why_in_plain_words() {
     let broken = talk(&[("VEGA_TEST_DIES", "1")], |_| {});
     match broken.next() {
@@ -329,7 +353,7 @@ fn an_agent_that_cannot_start_says_why_in_plain_words() {
         options.resume.clear();
     });
     match signed_out.next() {
-        Event::SignedOut => {}
+        Event::SignedOut { why } => assert_eq!(why, "", "the card says it"),
         other => panic!("{other:?}"),
     }
     let heard = signed_out.end();

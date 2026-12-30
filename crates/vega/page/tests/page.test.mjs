@@ -1510,6 +1510,14 @@ test("an expired sign-in is one card with one press, and says where to finish", 
   await told("start");
   show({ signing: "failed" });
   await page.getByText("The sign-in did not finish.").waitFor();
+  show({ signing: "no", refusal: "Your organisation allows only its own accounts." });
+  await page.getByText("Your organisation allows only its own accounts.").waitFor();
+  assert.equal(await asks(page), "Claude Code refuses this sign-in.");
+  show({ signing: "failed" });
+  await page.getByText("The sign-in did not finish. Your organisation allows only its own accounts.").waitFor();
+  show({ signing: "browser" });
+  await page.getByText("Finish in your browser.").waitFor();
+  assert.equal(await page.locator(".who").innerText(), "VEGA cannot start");
   show({ agent: "ready", signing: null });
   await page.locator("#calls .call").waitFor({ state: "detached" });
 });

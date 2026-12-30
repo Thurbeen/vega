@@ -309,7 +309,12 @@ fn serve() -> io::Result<()> {
             }
             "initialize" => greet(&message)?,
             "session/new" if set("VEGA_TEST_SIGNED_OUT") => {
-                refuse(&message, -32000, "Authentication required")?;
+                match std::env::var("VEGA_TEST_REFUSAL") {
+                    Ok(why) => say(&json!({"jsonrpc": "2.0", "id": message["id"], "error": {
+                        "code": -32000, "message": format!("Authentication required: {why}"),
+                        "data": {"startupFailureReason": "org_pin_mismatch"}}}))?,
+                    Err(_) => refuse(&message, -32000, "Authentication required")?,
+                }
             }
             "session/load" if message["params"]["sessionId"] == "damaged" => {
                 refuse(&message, -32603, "Internal error")?;

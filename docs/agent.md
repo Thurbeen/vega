@@ -542,6 +542,10 @@ VEGA notices a sign-in in another terminal too. It asks `claude auth status` eve
 in and until when. A Claude Code that does not say until when needs a press on "I
 have signed in".
 
+When Claude Code refuses a sign-in for another reason, such as a rule of your
+organisation, the card shows its own words. When they hold a long run of letters with
+digits, or an address with a user name, the card says that it leaves them out.
+
 ### What the terms say
 
 Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance),

@@ -374,6 +374,7 @@ pub struct Desk {
     opening_past: bool,
     down: bool,
     signing: Option<Signing>,
+    refusal: String,
     raw: bool,
     busy: bool,
     stopping: bool,
@@ -427,6 +428,7 @@ impl Desk {
             opening_past: false,
             down: false,
             signing: None,
+            refusal: String::new(),
             raw: false,
             busy: false,
             stopping: false,
@@ -639,6 +641,7 @@ impl Desk {
             rest: json!({
                 "agent": agent,
                 "signing": self.signing,
+                "refusal": self.refusal,
                 "name": self.agent_name(),
                 "task": self.cfg.parent,
                 "mode": self.mode,

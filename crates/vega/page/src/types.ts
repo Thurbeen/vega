@@ -225,6 +225,7 @@ export interface State {
   log: Entry[];
   agent: "starting" | "ready" | "down" | "raw";
   signing: Signing | null;
+  refusal?: string;
   name: string;
   task: string;
   busy: boolean;

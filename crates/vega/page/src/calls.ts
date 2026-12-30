@@ -368,7 +368,7 @@ function down(state: State, table: Table): Call {
 
 function signedOut(state: State, signing: Signing, table: Table): Call {
   const press = (op: "signin" | "terminal" | "start") => () => void act({ op }).then(table.tell);
-  const card = { ...down(state, table), asks: "is signed out", go: null };
+  const card = { ...down(state, table), asks: state.refusal ? "cannot start" : "is signed out", go: null };
   const isDone = { label: "I have signed in", act: press("start") };
   const notices = "VEGA notices when you are done.";
   if (signing === "browser") {
@@ -381,8 +381,8 @@ function signedOut(state: State, signing: Signing, table: Table): Call {
   }
   return {
     ...card,
-    question: "Sign in to Claude Code again.",
-    context: signing === "failed" ? "The sign-in did not finish." : "VEGA does not see your login.",
+    question: state.refusal ? "Claude Code refuses this sign-in." : "Sign in to Claude Code again.",
+    context: [signing === "failed" && "The sign-in did not finish.", state.refusal].filter(Boolean).join(" ") || "VEGA does not see your login.",
     go: { label: "Open the sign-in", then: "", act: press("signin") },
     links: [{ label: "In a terminal", act: press("terminal") }, isDone],
   };
