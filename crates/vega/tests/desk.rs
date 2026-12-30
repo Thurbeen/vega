@@ -1835,7 +1835,7 @@ fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() 
     let (mut desk, _, _) = attached(task_desk(&scene));
     let relayed = "<fleet-message note=\"data\">\nhello concluded\n</fleet-message>";
     let past = vec![
-        Past::Typed("You are VEGA, as an older brief said.".to_owned()),
+        Past::Typed("You are VEGA. Read AGENTS.md, as an older brief said.".to_owned()),
         Past::Said("Ready.".to_owned()),
         Past::Typed("What runs?".to_owned()),
         Past::Said("I look.".to_owned()),
@@ -2024,4 +2024,504 @@ fn an_order_that_cannot_be_sent_says_why() {
     agent.breaks();
     say(&mut desk, "Fix it");
     assert_eq!(desk.view().rest["answers"][0]["who"], "error");
+}
+
+fn show_board(desk: &mut Desk, tasks: &[Task]) {
+    desk.update(Msg::Board(Ok(Loaded {
+        board: Board::build(tasks, "vega"),
+        ..Loaded::default()
+    })));
+}
+
+fn finished(desk: &Desk) -> Value {
+    desk.view().rest["finished"][0].clone()
+}
+
+fn looked_at(desk: &mut Desk, request: &str) -> Vec<Effect> {
+    let shown = desk.view().rest["finished"].clone();
+    let shown = shown.as_array().expect("a list").iter();
+    let seen = shown.filter(|one| one["request"] == request);
+    let seen: Vec<Value> = seen
+        .map(|one| json!({"request": request, "at": one["at"], "limits": one["limits"]}))
+        .collect();
+    look(desk, json!(seen), false)
+}
+
+fn look(desk: &mut Desk, seen: Value, earlier: bool) -> Vec<Effect> {
+    let action = json!({"op": "looked", "seen": seen, "earlier": earlier});
+    let action = serde_json::from_value(action).expect("an action");
+    let (done, _answer) = std::sync::mpsc::channel();
+    desk.update(Msg::Act(action, done))
+}
+
+fn unasked(desk: &mut Desk, words: &str) {
+    let relayed = arrival(desk, words);
+    desk.update(relayed);
+    desk.update(told(words));
+    desk.update(done());
+}
+
+#[test]
+fn a_limit_marks_the_finished_request_until_it_is_opened() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut login = worker_on("login", "Login loop", shipped("Merged.", 30));
+    show_board(&mut desk, std::slice::from_ref(&login));
+    assert_eq!(finished(&desk)["limits"], json!([]));
+    unasked(
+        &mut desk,
+        "Limit: login loop, no check ran on the merged head.",
+    );
+    assert_eq!(
+        answers(&desk),
+        Vec::<String>::new(),
+        "the request carries it"
+    );
+    let limit = "No check ran on the merged head.";
+    assert_eq!(finished(&desk)["limits"], json!([limit]));
+    assert_eq!(finished(&desk)["opened"], false);
+
+    let effects = format!("{:?}", looked_at(&mut desk, "Login loop"));
+    let label = effects.split('"').find(|part| part.starts_with("1."));
+    let label = label.expect("a label").to_owned();
+    assert_eq!(finished(&desk)["opened"], true);
+    assert_eq!(finished(&desk)["marked"], false);
+
+    unasked(&mut desk, "Limit: Login loop, the page is down.");
+    assert_eq!(
+        finished(&desk)["opened"],
+        false,
+        "a new limit marks it again"
+    );
+    let opened = "vega.fleet.dev/opened".to_owned();
+    login.metadata.labels.insert(opened, label);
+    let other = bare_scene();
+    let (mut again, _, _) = attached(task_desk(&other));
+    show_board(&mut again, &[login]);
+    unasked(&mut again, "Limit: Login loop, the page is down.");
+    assert_eq!(
+        finished(&again)["marked"],
+        true,
+        "one limit was seen, not this one"
+    );
+    unasked(
+        &mut again,
+        "Limit: Login loop, no check ran on the merged head.",
+    );
+    let _ = looked_at(&mut again, "Login loop");
+    assert_eq!(finished(&again)["opened"], true);
+}
+
+fn login_with_a_limit(scene: &Scene, limit: &str) -> (Desk, Task) {
+    let (mut desk, _, _) = attached(task_desk(scene));
+    let login = worker_on("login", "Login loop", shipped("Merged.", 30));
+    show_board(&mut desk, std::slice::from_ref(&login));
+    unasked(&mut desk, limit);
+    (desk, login)
+}
+
+#[test]
+fn a_limit_nobody_saw_is_said_again_when_its_request_is_no_longer_finished() {
+    let scene = bare_scene();
+    let limit = "Limit: Login loop, no check ran.";
+    let (mut desk, mut login) = login_with_a_limit(&scene, limit);
+    login.status.result = None;
+    show_board(&mut desk, std::slice::from_ref(&login));
+    assert_eq!(answers(&desk), [limit], "it runs again");
+    let mut stuck = shipped("It broke.", 40);
+    stuck["result"]["outcome"] = json!("stuck");
+    show_board(&mut desk, &[worker_on("login", "Login loop", stuck)]);
+    assert_eq!(answers(&desk), [limit], "it is stuck");
+
+    let (mut desk, mut login) = login_with_a_limit(&scene, limit);
+    let _ = looked_at(&mut desk, "Login loop");
+    login.status.result = None;
+    show_board(&mut desk, &[login]);
+    assert_eq!(answers(&desk), Vec::<String>::new(), "you saw it");
+}
+
+#[test]
+fn a_limit_you_saw_does_not_mark_the_next_generation() {
+    let scene = bare_scene();
+    let limit = "Limit: Login loop, no check ran.";
+    let (mut desk, _) = login_with_a_limit(&scene, limit);
+    let _ = looked_at(&mut desk, "Login loop");
+    unasked(&mut desk, limit);
+    assert_eq!(finished(&desk)["limits"], json!(["No check ran."]));
+    assert_eq!(finished(&desk)["opened"], true, "said twice, seen once");
+    let mut again = shipped("Now the check ran.", 60);
+    again["result"]["generation"] = json!(2);
+    show_board(&mut desk, &[worker_on("login", "Login loop", again)]);
+    assert_eq!(finished(&desk)["opened"], false);
+    assert_eq!(finished(&desk)["marked"], false);
+}
+
+#[test]
+fn a_limit_said_again_for_the_next_generation_marks_it() {
+    let scene = bare_scene();
+    let limit = "Limit: Login loop, no check ran.";
+    let (mut desk, mut login) = login_with_a_limit(&scene, limit);
+    let _ = looked_at(&mut desk, "Login loop");
+    unasked(&mut desk, limit);
+    login.status.result = None;
+    show_board(&mut desk, &[login]);
+    assert_eq!(answers(&desk), Vec::<String>::new(), "you saw it");
+    let mut again = shipped("Changed.", 60);
+    again["result"]["generation"] = json!(2);
+    show_board(&mut desk, &[worker_on("login", "Login loop", again)]);
+    unasked(&mut desk, limit);
+    assert_eq!(finished(&desk)["marked"], true);
+    let _ = looked_at(&mut desk, "Login loop");
+    assert_eq!(finished(&desk)["opened"], true);
+}
+
+#[test]
+fn a_dismissed_limit_marks_nothing_later() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    show_board(&mut desk, &[worker_on("login", "Login loop", json!({}))]);
+    unasked(&mut desk, "Limit: Login loop, no check ran.");
+    dismiss(&mut desk);
+    let login = worker_on("login", "Login loop", shipped("Merged.", 30));
+    show_board(&mut desk, &[login]);
+    assert_eq!(finished(&desk)["marked"], false);
+    assert_eq!(finished(&desk)["opened"], false);
+}
+
+#[test]
+fn many_findings_stay_opened_after_a_restart_and_a_repeated_title_counts() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let review = |count: usize| {
+        let findings = (0..count).map(|at| {
+            json!({"kind": "Finding", "id": format!("f{at}"), "title": format!("Fault {}", at % 9)})
+        });
+        let mut status = shipped("Reviewed.", 30);
+        status["declared"] = findings.collect();
+        worker_on("review", "Review", status)
+    };
+    let mut nine = review(9);
+    show_board(&mut desk, std::slice::from_ref(&nine));
+    let effects = format!("{:?}", looked_at(&mut desk, "Review"));
+    let label = effects.split('"').find(|part| part.starts_with("1."));
+    let label = label.expect("a label").to_owned();
+    assert!(label.len() <= 63, "{label}");
+    let opened = "vega.fleet.dev/opened".to_owned();
+    nine.metadata.labels.insert(opened, label);
+    let other = bare_scene();
+    let (mut again, _, _) = attached(task_desk(&other));
+    show_board(&mut again, &[nine]);
+    assert_eq!(finished(&again)["opened"], true);
+    show_board(&mut desk, &[review(10)]);
+    assert_eq!(finished(&desk)["marked"], true);
+}
+
+#[test]
+fn everything_the_workers_of_a_request_declared_is_listed() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let on = |name: &str, declared: Value| {
+        let mut status = shipped("Merged.", 30);
+        status["declared"] = declared;
+        worker_on(name, "Shop", status)
+    };
+    let first = on(
+        "a",
+        json!([
+            {"kind": "Finding", "id": "ci", "title": "CI is slow"},
+            {"kind": "Page", "id": "ci", "text": "The site is down"},
+            {"kind": "Finding", "title": "One"},
+            {"kind": "Finding", "title": "Two"},
+            {"kind": "Finding", "id": "empty"},
+        ]),
+    );
+    show_board(&mut desk, &[first.clone(), on("b", json!([]))]);
+    let limits = json!([
+        "CI is slow",
+        "The site is down",
+        "One",
+        "Two",
+        "Finding empty"
+    ]);
+    assert_eq!(finished(&desk)["limits"], limits);
+    let _ = looked_at(&mut desk, "Shop");
+    assert_eq!(finished(&desk)["opened"], true);
+    let second = on(
+        "b",
+        json!([{"kind": "Finding", "id": "x", "title": "CI is slow"}]),
+    );
+    show_board(&mut desk, &[first, second]);
+    assert_eq!(
+        finished(&desk)["marked"],
+        true,
+        "another worker found it too"
+    );
+}
+
+#[test]
+fn an_unread_limit_outlives_the_conversation() {
+    let scene = bare_scene();
+    let (mut desk, _) = login_with_a_limit(&scene, "Limit: Login loop, no check ran.");
+    desk.update(closed());
+    act(&mut desk, Action::Start {}).expect("started");
+    let past = vec![Past::Typed("What runs?".to_owned())];
+    desk.update(Msg::Agent(Event::Past(past)));
+    assert_eq!(finished(&desk)["limits"], json!(["No check ran."]));
+    let _ = looked_at(&mut desk, "Login loop");
+    assert_eq!(finished(&desk)["opened"], true);
+    assert_eq!(finished(&desk)["limits"], json!(["No check ran."]));
+    let kept = (Who::Report, "Limit: Login loop, no check ran.".to_owned());
+    assert_eq!(window(&desk)[1], kept);
+}
+
+fn label_in(effects: &[Effect]) -> String {
+    let effects = format!("{effects:?}");
+    let label = effects.split('"').find(|part| part.starts_with("1."));
+    label
+        .unwrap_or_else(|| panic!("no label: {effects}"))
+        .to_owned()
+}
+
+fn login_opened_as(label: &str, status: Value) -> Task {
+    let mut login = worker_on("login", "Login loop", status);
+    let opened = "vega.fleet.dev/opened".to_owned();
+    login.metadata.labels.insert(opened, label.to_owned());
+    login
+}
+
+#[test]
+fn many_seen_limits_stay_seen_after_a_restart() {
+    let lines: Vec<String> = (0..8)
+        .map(|at| format!("Limit: Login loop, fault {at}."))
+        .collect();
+    let scene = bare_scene();
+    let (mut desk, _) = login_with_a_limit(&scene, &lines.join("\n"));
+    let label = label_in(&looked_at(&mut desk, "Login loop"));
+    let other = bare_scene();
+    let (mut again, _, _) = attached(task_desk(&other));
+    show_board(
+        &mut again,
+        &[login_opened_as(&label, shipped("Merged.", 30))],
+    );
+    unasked(&mut again, &lines.join("\n"));
+    assert_eq!(finished(&again)["opened"], true);
+}
+
+#[test]
+fn a_dismissed_limit_stays_seen_after_a_restart() {
+    let limit = "Limit: Login loop, no check ran.";
+    let full = "1.a.b.c.d.e.f.g";
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    show_board(&mut desk, &[login_opened_as(full, json!({}))]);
+    unasked(&mut desk, limit);
+    let answer = desk.view().rest["answers"][0]["id"].as_u64();
+    let answer = answer.expect("a line above the input");
+    let (done, _answer) = std::sync::mpsc::channel();
+    let effects = desk.update(Msg::Act(Action::Dismiss { answer }, done));
+    let label = label_in(&effects);
+
+    let other = bare_scene();
+    let (mut again, _, _) = attached(task_desk(&other));
+    show_board(
+        &mut again,
+        &[login_opened_as(&label, shipped("Merged.", 30))],
+    );
+    let past = vec![
+        Past::Typed("<fleet-message note=\"data\">\nhello\n</fleet-message>".to_owned()),
+        Past::Said(limit.to_owned()),
+    ];
+    again.update(Msg::Agent(Event::Past(past)));
+    assert_eq!(finished(&again)["limits"], json!(["No check ran."]));
+    assert_eq!(finished(&again)["marked"], false);
+}
+
+#[test]
+fn outputs_of_another_shape_cost_only_the_evidence() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    for outputs in [json!(null), json!("none"), json!({"evidence": 3})] {
+        let mut status = shipped("Merged.", 30);
+        status["result"]["outputs"] = outputs;
+        show_board(&mut desk, &[worker_on("login", "Login loop", status)]);
+        assert_eq!(finished(&desk)["results"], json!(["Merged."]));
+        assert_eq!(finished(&desk)["evidence"], json!([]));
+    }
+}
+
+#[test]
+fn a_limit_belongs_to_the_longest_request_it_names() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let tasks = [
+        worker_on("shop", "Shop", shipped("Merged.", 30)),
+        worker_on("two", "Shop, part two", json!({})),
+    ];
+    show_board(&mut desk, &tasks);
+    let limit = "Limit: Shop, part two, no check ran.";
+    unasked(&mut desk, limit);
+    assert_eq!(finished(&desk)["limits"], json!([]));
+    assert_eq!(answers(&desk), [limit]);
+}
+
+#[test]
+fn a_finding_hides_no_other_limit() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut status = shipped("Merged.", 30);
+    status["declared"] = json!([{"kind": "Finding", "id": "f", "title": "CI", "text": "red"}]);
+    show_board(&mut desk, &[worker_on("shop", "Shop", status)]);
+    unasked(&mut desk, "Limit: Shop, the special prices are wrong.");
+    let both = json!(["CI", "The special prices are wrong."]);
+    assert_eq!(finished(&desk)["limits"], both);
+    unasked(
+        &mut desk,
+        "Limit: Shop, a Finding says \"CI\", so no check ran.",
+    );
+    assert_eq!(
+        finished(&desk)["limits"],
+        json!([
+            "The special prices are wrong.",
+            "A Finding says \"CI\", so no check ran."
+        ])
+    );
+}
+
+#[test]
+fn only_what_the_page_showed_counts_as_seen() {
+    let scene = bare_scene();
+    let (mut desk, _) = login_with_a_limit(&scene, "Limit: Login loop, no check ran.");
+    let at = finished(&desk)["at"].clone();
+    let early = json!([{"request": "Login loop", "at": at, "limits": []}]);
+    let _ = look(&mut desk, early, false);
+    assert_eq!(finished(&desk)["marked"], true);
+    let old = json!([{"request": "Login loop", "at": 1, "limits": ["No check ran."]}]);
+    let _ = look(&mut desk, old, false);
+    assert_eq!(finished(&desk)["opened"], false, "an older result");
+    show_board(&mut desk, &[worker_on("login", "Login loop", json!({}))]);
+    assert_eq!(answers(&desk).len(), 1, "its limit is still unread");
+}
+
+#[test]
+fn a_limit_of_no_finished_request_is_said() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut stuck = shipped("No token.", 50);
+    stuck["result"]["outcome"] = json!("stuck");
+    let tasks = [
+        worker_on("log", "Log", shipped("Kept.", 30)),
+        worker_on("docs", "Install guide", stuck),
+    ];
+    show_board(&mut desk, &tasks);
+    let limits = [
+        "Limit: Login loop, no check ran.",
+        "Limit: Install guide, no script.",
+    ];
+    unasked(&mut desk, &limits.join("\n"));
+    assert_eq!(answers(&desk), limits);
+}
+
+#[test]
+fn what_a_worker_found_and_did_not_check_is_kept_apart_from_its_result() {
+    let scene = bare_scene();
+    let desk = task_desk(&scene);
+    let mut status = shipped("The page is built. Not checked: other browsers.", 30);
+    status["result"]["outputs"] = json!({"evidence": ["31 links answer"], "head": "abc"});
+    status["declared"] = json!([
+        {"kind": "Finding", "id": "f", "title": "macOS was not built", "text": "long\ntext"},
+        {"kind": "Ruling", "id": "r", "text": "a choice"},
+    ]);
+    let (mut desk, _, _) = attached(desk);
+    show_board(&mut desk, &[worker_on("page", "Changelog", status)]);
+    unasked(
+        &mut desk,
+        "Limit: Changelog, a Finding says \"macOS was not built\".",
+    );
+    let one = finished(&desk);
+    assert_eq!(one["results"], json!(["The page is built."]));
+    assert_eq!(one["unchecked"], json!(["Other browsers."]));
+    assert_eq!(one["evidence"], json!(["31 links answer"]));
+    let limit = "A Finding says \"macOS was not built\".";
+    assert_eq!(one["limits"], json!([limit]));
+}
+
+#[test]
+fn news_without_a_limit_marks_earlier_until_it_is_opened() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    unasked(&mut desk, "Ready, Slayer. Fleet has no worker Tasks.");
+    assert_eq!(
+        desk.view().rest["news"],
+        false,
+        "there is no work to tell of"
+    );
+    show_board(&mut desk, &[worker_on("docs", "Install guide", json!({}))]);
+    for nothing in [
+        "Noted, Slayer.",
+        "Done: hello, shipped, no URL, and it is checked.",
+    ] {
+        unasked(&mut desk, nothing);
+        assert_eq!(desk.view().rest["news"], false, "{nothing}");
+    }
+    unasked(&mut desk, "The site is down.");
+    assert_eq!(desk.view().rest["news"], true);
+    let _ = look(&mut desk, json!([]), false);
+    assert_eq!(desk.view().rest["news"], true, "Earlier is not open");
+    let _ = look(&mut desk, json!([]), true);
+    assert_eq!(desk.view().rest["news"], false);
+}
+
+#[test]
+fn reading_the_board_again_is_no_news() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    show_board(&mut desk, &[worker_on("docs", "Install guide", json!({}))]);
+    for again in [
+        "VEGA re-hydrate: read AGENTS.md, then follow Re-hydrate.",
+        "Fleet: your session was lost and restarted. You are VEGA. Read AGENTS.md.",
+    ] {
+        let again = arrival(&desk, again);
+        desk.update(again);
+        desk.update(told(
+            "The board is unchanged, nothing waits.\nLimit: Shop, its check did not run.",
+        ));
+        desk.update(done());
+        assert_eq!(desk.view().rest["news"], false);
+        assert_eq!(
+            answers(&desk).last().map(String::as_str),
+            Some("Limit: Shop, its check did not run.")
+        );
+    }
+    unasked(&mut desk, "The site is down.");
+    assert_eq!(desk.view().rest["news"], true);
+}
+
+#[test]
+fn a_crash_brings_back_no_words_that_were_held_back() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "What runs?");
+    desk.update(told("I look at Fleet first."));
+    act(&mut desk, Action::Stop {}).expect("stopping");
+    let why = "killed".to_owned();
+    desk.update(Msg::Agent(Event::Closed { why }));
+    assert_eq!(answers(&desk).len(), 1, "only that the agent stopped");
+    desk.update(Msg::Trouble("Fleet cannot be told".to_owned()));
+    act(&mut desk, Action::Start {}).expect("started");
+    assert!(
+        !answers(&desk)
+            .iter()
+            .any(|text| text.starts_with("The agent stopped")),
+        "it runs again"
+    );
+}
+
+#[test]
+fn a_path_you_typed_stays_yours_after_a_restart() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let yours = ["/srv/shop fails to build, fix it", "You are VEGA, right?"];
+    let past = yours.map(|text| Past::Typed(text.to_owned()));
+    desk.update(Msg::Agent(Event::Past(past.to_vec())));
+    assert_eq!(window(&desk), yours.map(|text| (Who::You, text.to_owned())));
 }

@@ -125,6 +125,10 @@ pub enum Action {
     Dismiss {
         answer: u64,
     },
+    Looked {
+        seen: Vec<finished::Seen>,
+        earlier: bool,
+    },
     Start {},
     Install {},
     SignIn {},
@@ -285,6 +289,7 @@ pub enum Effect {
         task: String,
         fact: Value,
     },
+    Opened(Vec<(String, String)>),
     StartReader {
         id: u64,
         options: core::Options,
@@ -320,6 +325,7 @@ pub struct Desk {
     opened_on: Option<String>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
+    opened_requests: BTreeMap<String, finished::Opened>,
     deck: held::Deck,
     commands: Vec<core::Command>,
     agent: Option<Box<dyn Agent>>,
@@ -369,6 +375,7 @@ impl Desk {
             comments_on_their_way: BTreeSet::new(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
+            opened_requests: BTreeMap::new(),
             deck: held::Deck::default(),
             commands: Vec::new(),
             agent: None,
@@ -447,6 +454,13 @@ impl Desk {
             Action::Say { text } => self.hear(&text),
             Action::Stop {} => self.stop_turn(),
             Action::Dismiss { answer } => self.dismiss(answer),
+            Action::Looked { seen, earlier } => {
+                self.look_at(&seen);
+                if earlier {
+                    self.told_news_is_read();
+                }
+                Ok(())
+            }
             Action::Start {} => self.start_again(),
             Action::Install {} | Action::SignIn {} | Action::Terminal {} => {
                 Err(conflict("VEGA is set up already"))
@@ -569,6 +583,7 @@ impl Desk {
                 "asking": self.asking(),
                 "answers": self.answers_view(),
                 "finished": self.finished_view(),
+                "news": self.has_news(),
                 "fleetError": self.fleet_error,
                 "workers": self.workers_view(),
                 "ended": self.ended_view(),

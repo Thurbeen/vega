@@ -19,7 +19,7 @@ addEventListener("click", () => document.documentElement.requestFullscreen(), { 
 
 const today = () => new Date().toLocaleDateString("sv");
 const quiet = {
-  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], fleetError: "",
+  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
@@ -76,7 +76,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
       return streams.add(response);
     }
     if (!opens && request.url.startsWith("/page/")) return response.writeHead(404).end();
-    if (/^\/page(-once|-for-task|-never)?\//.test(request.url)) {
+    if (/^\/page(-once|-for-task|-never|-small)?\//.test(request.url)) {
       const may = /^\/page-(once|for-task)/.test(request.url);
       const opened = { url: `http://${request.headers.host}/worker${request.url}/`, reaches: may ? asks : [], asks: may ? [] : asks, mistake };
       held.push(request.url);
@@ -141,7 +141,7 @@ const canAnswer = (page) => page.waitForTimeout(TIME_TO_SEE);
 const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
 
 const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
-const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], results: [`${request} printed hello, exit code 0.`], changes: [], ...more });
+const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, marked: !!more.limits?.length && !more.opened, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], ...more });
 
 test("nothing waits: three words, the slim input and one word", async (t) => {
   const { page } = await vega(t, { log: [word("Hello")], finished: [ended("Hello world")] });
@@ -1149,42 +1149,194 @@ test("a turn nobody asked for shows nothing, and Escape does not stop it", async
   assert.deepEqual(acts, []);
 });
 
-test("Earlier has one line for each finished request, and the rest on a click", async (t) => {
-  const page_ = { task: "log", id: "page", title: "Changelog page", path: "a.html", revision: 1, summary: "", links: [], copies: [] };
+const made = (task, more = {}) => ({ task, id: "page", title: `Page of ${task}`, path: "a.html", revision: 1, summary: "", questions: [], links: [], copies: [{ revision: 1, summary: "", url: `file:///${task}`, markdown: false }], ...more });
+const inWords = (text) => text.replace(/\s+/g, " ").trim();
+
+test("Earlier has one plain line for a finished request, and the rest on a click", async (t) => {
   const long = { who: "report", text: "Done: hello, shipped.\n\nThe worktree is clean.", blocks: [said("Done: hello, shipped."), said("The worktree is clean.")] };
   const { page, settled } = await vega(t, {
-    finished: [ended("hello world"), ended("Changelog", { tasks: ["log"], changes: ["https://example.test/7"] })],
-    artifacts: [page_], log: [word("What runs?", "you"), word("Two."), long],
+    finished: [ended("hello world", { evidence: ["It ended with code 0"], unchecked: ["Other shells."] }), ended("Changelog", { tasks: ["log"], changes: ["https://example.test/pull/7"] })],
+    artifacts: [made("log")], log: [word("What runs?", "you"), word("Two."), long],
   });
   await page.keyboard.press("n");
-  const sheet = page.locator("#earlier");
-  assert.equal(await sheet.innerText().then((text) => text.replace(/\s+/g, " ").trim()), "Earlier Close · Esc Hello world: done Changelog: done What was said");
-  await sheet.getByText("Hello world: done").click();
-  assert.equal(await sheet.getByText("hello world printed hello, exit code 0.").isVisible(), true);
+  const [sheet, thing] = [page.locator("#earlier"), page.locator("#thing")];
+  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc Changelog Hello world: done What was said");
   await sheet.getByText("What was said").click();
   assert.deepEqual(await sheet.locator("#earlier-words > li").allInnerTexts(), ["Done: hello, shipped.", "Two.", "What runs?"]);
   assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), false);
   await sheet.getByText("Done: hello, shipped.").first().click();
   assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), true);
-  await page.keyboard.press("Escape");
+  await sheet.getByText("Hello world: done").click();
   assert.equal(await sheet.isVisible(), false);
+  assert.equal(inWords(await thing.innerText()), "Hello world Close · Esc hello world printed hello, exit code 0. done · 1 worker Evidence · 1 Not checked · 1");
+  await thing.getByText("Evidence · 1").click();
+  assert.equal(await thing.getByText("It ended with code 0").isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await thing.isVisible(), false);
   await page.getByRole("button", { name: "Earlier" }).click();
-  await sheet.getByText("Changelog: done").click();
-  assert.equal(await sheet.getByRole("link", { name: "Its change" }).getAttribute("href"), "https://example.test/7");
-  await sheet.getByRole("button", { name: "Changelog page" }).click();
+  await sheet.getByRole("button", { name: /^Changelog: done/ }).click();
+  assert.equal(await thing.getByRole("link", { name: "Its change" }).getAttribute("href"), "https://example.test/pull/7");
+  await thing.getByRole("button", { name: "Open the page" }).click();
   await settled();
   assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
 });
 
 test("news leaves an open line of Earlier open", async (t) => {
-  const { page, show, settled } = await vega(t, { finished: [ended("Hello world")], log: [word("Two.")] });
+  const long = { ...word("Two."), text: "Two.\n\nBoth write.", blocks: [said("Two."), said("Both write.")] };
+  const { page, show, settled } = await vega(t, { log: [long] });
   await page.keyboard.press("n");
-  await page.getByText("Hello world: done").click();
-  show({ finished: [ended("Install guide"), ended("Hello world")], log: [word("Two."), word("Three.")] });
+  await page.getByText("What was said").click();
+  await page.locator("#earlier-words summary").click();
+  show({ finished: [ended("Install guide")], log: [long, word("Three.")] });
   await settled();
-  assert.equal(await page.getByText("Install guide: done").isVisible(), true);
-  assert.equal(await page.getByText("exit code 0").first().isVisible(), false);
-  assert.equal(await page.getByText("Hello world printed").isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Install guide: done" }).isVisible(), true);
+  assert.equal(await page.getByText("Both write.").isVisible(), true);
+});
+
+test("the shelf holds what was made since you looked, four at most, limits first", async (t) => {
+  const release = "Out at https://example.test/vega/releases/tag/v0.21.0.";
+  const names = ["one", "two", "three", "four"];
+  const { page, acts, show, settled } = await vega(t, {
+    finished: [
+      ended("Hello world", { opened: false }),
+      ended("Login loop", { opened: false, tasks: ["plan", "login"], changes: ["https://example.test/pull/38"] }),
+      ended("Old page", { tasks: ["old"] }),
+      ended("Guide", { opened: false, ended: "stuck", limits: ["No token."] }),
+      ended("Release", { opened: false, results: [release], limits: ["macOS was not built."] }),
+    ],
+    artifacts: [made("old"), made("plan", { questions: ["gate"] })],
+  });
+  const shelf = page.locator("#shelf");
+  assert.deepEqual((await shelf.locator(".tile").allInnerTexts()).map(inWords), ["0.21.0 Release", "#38 Login loop"]);
+  assert.equal(await shelf.locator(".marked").count(), 1);
+  assert.equal(await shelf.locator(".tile").first().getAttribute("aria-label"), `Release: done. ${release} Limit: macOS was not built.`);
+  await shelf.locator(".tile").first().click();
+  await settled();
+  assert.match(await page.locator("#thing").innerText(), /Limit\. macOS was not built\.[\s\S]*Open the release/);
+  assert.deepEqual(acts, [{ op: "looked", seen: [{ request: "Release", at: 0, limits: ["macOS was not built."] }], earlier: false }]);
+  await page.keyboard.press("Escape");
+  show({ finished: names.concat("five", "six").map((name) => ended(name, { opened: false, tasks: [name], limits: name === "six" ? ["Down."] : [] })), artifacts: names.concat("five", "six").map((name) => made(name)) });
+  await settled();
+  assert.deepEqual(await shelf.locator(".tile").allInnerTexts(), ["Six", "One", "Two", "Three"]);
+  await shelf.getByRole("button", { name: "and 2 more" }).click();
+  await settled();
+  assert.deepEqual([acts.at(-1).earlier, acts.at(-1).seen.map(({ request }) => request)], [true, names.concat("five")]);
+});
+
+test("a page on the shelf is the page itself, loaded one at a time and out of reach", async (t) => {
+  const names = ["one", "two", "three"];
+  const { page, held } = await vega(t, { finished: names.map((name) => ended(name, { opened: false, tasks: [name] })), artifacts: names.map((name) => made(name)) }, { body: "<p>The changelog</p><input autofocus>" });
+  const frames = page.locator("#shelf iframe");
+  assert.equal(await frames.count(), 3);
+  await page.frameLocator("#shelf iframe >> nth=2").getByText("The changelog").waitFor({ state: "attached" });
+  assert.deepEqual(held, ["/page-small/three/page/1"], "the first two are let go");
+  await page.frameLocator("#shelf iframe >> nth=0").getByText("The changelog").waitFor({ state: "attached" });
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BODY");
+  await page.keyboard.press("Tab");
+  assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
+});
+
+test("news leaves the other pictures and your place alone", async (t) => {
+  const two = ["one", "two"].map((name) => ended(name, { opened: false, tasks: [name] }));
+  const pages = ["zero", "one", "two"].map((name) => made(name));
+  const { page, show, settled } = await vega(t, { finished: two, artifacts: pages }, { body: "<p>The changelog</p>" });
+  await page.locator("#shelf iframe.loaded >> nth=1").waitFor();
+  await page.locator("#shelf .tile").last().focus();
+  await page.evaluate(() => { for (const frame of document.querySelectorAll("#shelf iframe")) frame.mine = true; });
+  show({ finished: [ended("zero", { opened: false, tasks: ["zero"] }), ...two] });
+  await settled();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#shelf iframe")].map((frame) => !!frame.mine)), [false, true, true]);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Two");
+  show({ finished: [{ ...two[1], at: 9 }, two[0]] });
+  await settled();
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#shelf iframe")].map((frame) => !!frame.mine)), [false, true], "a moved page is loaded again");
+});
+
+test("a result that is worked on again closes, and its keys go to the card", async (t) => {
+  const { page, show, settled } = await vega(t, { finished: [ended("Login loop")] });
+  await page.keyboard.press("n");
+  await page.getByRole("button", { name: "Login loop: done" }).click();
+  show({ finished: [] });
+  await settled();
+  show({ finished: [ended("Login loop")] });
+  await settled();
+  assert.equal(await page.locator("#thing").isVisible(), false);
+});
+
+test("Earlier shows which requests have a limit, also with nothing to look at", async (t) => {
+  const names = ["one", "two", "three", "four", "five", "six"];
+  const { page } = await vega(t, { finished: names.map((name) => ended(name, { opened: false, limits: ["Down."] })) });
+  await page.locator("#shelf").getByRole("button", { name: "and 2 more" }).click();
+  assert.equal(await page.locator("#earlier .marked:visible").count(), 6);
+});
+
+test("the release of another project is not the picture", async (t) => {
+  const other = "Uses https://example.test/other/lib/releases/tag/v3.0.0 now.";
+  const { page, show, settled } = await vega(t, { finished: [ended("Bump lib", { opened: false, results: [other], changes: ["https://example.test/shop/pull/9"] })] });
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "#9 Bump lib");
+  const both = `${other} Out at https://example.test/shop/releases/tag/v1.2.0.`;
+  show({ finished: [ended("Bump lib", { opened: false, results: [both], changes: ["https://example.test/shop/pull/9"] })] });
+  await settled();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "1.2.0 Bump lib");
+});
+
+test("a page that takes the focus gives it back to what you type", async (t) => {
+  const { page, show } = await vega(t, {}, { body: "<p>The changelog</p><input autofocus>" });
+  await page.locator("#box").pressSequentially("fix the ");
+  show({ finished: [ended("one", { opened: false, tasks: ["one"] })], artifacts: [made("one")] });
+  await page.locator("#shelf iframe.loaded").waitFor();
+  await page.waitForTimeout(300);
+  await page.keyboard.type("logo");
+  assert.equal(await page.locator("#box").inputValue(), "fix the logo");
+});
+
+test("the lines of Earlier leave the button after a plan as it is", async (t) => {
+  const { page } = await vega(t, { ...planned, plans: [...planned.plans, three[1]] }, { documents: new Proxy({}, { get: () => plannedBlocks }) });
+  await page.getByRole("button", { name: OPEN }).click();
+  const look = await page.locator(".after .line").evaluate((element) => [getComputedStyle(element).paddingTop, getComputedStyle(element).borderBottomWidth]);
+  assert.deepEqual(look, ["0px", "0px"]);
+});
+
+test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {
+  const { page } = await vega(t, { finished: [ended("Login loop", { opened: false, changes: ["https://example.test/pull/38"] })] });
+  const star = await page.locator(".sign .star").evaluate((element) => [getComputedStyle(element).clipPath, getComputedStyle(element).backgroundColor]);
+  assert.deepEqual(star, ["none", "rgba(0, 0, 0, 0)"]);
+});
+
+test("a trivial result ticks for a moment and leaves nothing", async (t) => {
+  const { page, show, settled } = await vega(t, { finished: [ended("Old one", { opened: false })] });
+  await page.clock.install();
+  assert.equal(await page.locator("#shelf").isVisible(), false, "it was there before you came");
+  const change = { opened: false, changes: ["https://example.test/pull/38"] };
+  show({ finished: [ended("Late old one", { opened: false, at: 5 }), ended("Login loop", change)] });
+  await settled();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "#38 Login loop", "it ended before you came");
+  const hello = ended("hello world", { opened: false, at: Date.now() + 1000 });
+  show({ finished: [hello, ended("Login loop", change)] });
+  await settled();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "#38 Login loop Hello world: done");
+  show({ finished: [hello] });
+  await settled();
+  await page.locator("#shelf").waitFor();
+  assert.equal(inWords(await page.locator("#shelf").innerText()), "Hello world: done");
+  await page.clock.runFor(7100);
+  await settled();
+  assert.equal(await page.locator("#shelf").isVisible(), false);
+});
+
+test("words that VEGA wrote unasked mark Earlier until it is opened", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { news: true, log: [word("The docs worker waits for a key.", "report")] });
+  const earlier = page.locator("#to-earlier");
+  assert.equal(await earlier.evaluate((element) => element.classList.contains("news")), true);
+  await earlier.click();
+  await settled();
+  assert.deepEqual(acts, [{ op: "looked", seen: [], earlier: true }]);
+  show({ news: false });
+  await settled();
+  show({ news: true });
+  await settled();
+  assert.equal(acts.length, 2, "it is open, so you see what comes");
 });
 
 test("each unread line has its own Dismiss, and Escape takes the newest", async (t) => {

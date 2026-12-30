@@ -30,6 +30,22 @@
     keepTyping(place, () => place.replaceChildren(...draw3().filter((child) => !!child)));
     return true;
   }
+  var kept = /* @__PURE__ */ new WeakMap();
+  function keepEach(place, items2) {
+    const before = kept.get(place) ?? /* @__PURE__ */ new Map();
+    const now2 = /* @__PURE__ */ new Map();
+    for (const [key, make] of items2) {
+      const name3 = JSON.stringify(key);
+      now2.set(name3, before.get(name3) ?? make());
+    }
+    kept.set(place, now2);
+    for (const [name3, element] of before) if (!now2.has(name3)) element.remove();
+    let next2 = place.firstChild;
+    for (const element of now2.values()) {
+      if (element === next2) next2 = next2.nextSibling;
+      else place.insertBefore(element, next2);
+    }
+  }
   function keepTyping(place, draw3) {
     const active = document.activeElement;
     const typing = isField(active) && place.contains(active) ? active : null;
@@ -226,8 +242,8 @@
     return a?.task === b?.task && a?.id === b?.id;
   }
   function inOneLine(text) {
-    const line = text.replace(/\s+/g, " ").trim();
-    return [...line].slice(0, LONGEST_QUOTE).join("");
+    const line2 = text.replace(/\s+/g, " ").trim();
+    return [...line2].slice(0, LONGEST_QUOTE).join("");
   }
   function short(text) {
     const signs = [...text];
@@ -945,12 +961,12 @@ A quick reader answered from the ${kind}: `;
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
-      const kept = h("textarea", { "aria-hidden": "true" });
-      kept.value = text;
-      document.body.append(kept);
-      kept.select();
+      const kept2 = h("textarea", { "aria-hidden": "true" });
+      kept2.value = text;
+      document.body.append(kept2);
+      kept2.select();
       const copied = document.execCommand("copy");
-      kept.remove();
+      kept2.remove();
       return copied;
     }
   }
@@ -980,13 +996,13 @@ A quick reader answered from the ${kind}: `;
     table: ({ rows }, around2) => {
       const [head = [], ...body] = rows;
       const row2 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
-      const titled2 = head.some((cell) => words(cell).trim());
+      const titled = head.some((cell) => words(cell).trim());
       const pictures = body.length > 0 && body.flat().every(([only, more]) => only?.kind === "image" && !more);
       if (pictures) {
         const cells = body.flatMap((r) => r.map((cell, at2) => h("div", {}, words(head[at2] ?? []), ...inline(cell, around2))));
         return h("div", { class: "pictures" }, ...cells);
       }
-      return h("div", { class: "scroll" }, h("table", {}, titled2 && row2(head, "th"), ...body.map((r) => row2(r, "td"))));
+      return h("div", { class: "scroll" }, h("table", {}, titled && row2(head, "th"), ...body.map((r) => row2(r, "td"))));
     },
     flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at2) => [at2 > 0 && h("i", {}, "→"), h("span", {}, node)])),
     rule: () => h("hr"),
@@ -1014,16 +1030,16 @@ A quick reader answered from the ${kind}: `;
       if (document.fullscreenElement) return;
       document.documentElement.toggleAttribute("data-calm", true);
       let ticks = TICKS_OF_CALM;
-      const tick = () => {
+      const tick2 = () => {
         ticks -= 1;
         if (ticks > 0) {
-          timer = window.setTimeout(tick, TICK);
+          timer = window.setTimeout(tick2, TICK);
           return;
         }
         isPaused = false;
         document.documentElement.toggleAttribute("data-calm", false);
       };
-      timer = window.setTimeout(tick, TICK);
+      timer = window.setTimeout(tick2, TICK);
     };
     document.addEventListener("fullscreenchange", pause);
     for (const input of INPUTS) {
@@ -1762,8 +1778,141 @@ A quick reader answered from the ${kind}: `;
     new ResizeObserver(markTall).observe(place);
   }
 
+  // src/things.ts
+  var SETTLES_WITHIN = 1200;
+  var LOADS_WITHIN = 8e3;
+  var LOOKS_EVERY = 250;
+  var RELEASE = /https:\/\/[^\s)>\]"'`]+\/releases\/tag\/([\w.+-]*\w)/g;
+  function numberOf2(change) {
+    const [number] = change.match(/\d+(?=\D*$)/) ?? [];
+    return number ? `#${number}` : "change";
+  }
+  function releaseOf({ results, changes }) {
+    const isItsOwn = (href2) => !changes.length || changes.some((change) => change.startsWith(href2.slice(0, href2.indexOf("/releases/tag/") + 1)));
+    const [href, name3] = [...results.join("\n").matchAll(RELEASE)].find(([href2]) => isItsOwn(href2)) ?? [];
+    return href && name3 ? { kind: "release", name: name3.replace(/^v(?=\d)/, ""), href } : null;
+  }
+  function lookOf(one, pages) {
+    const release = releaseOf(one);
+    if (release) return release;
+    const made = pages.find(({ questions }) => !questions.length);
+    if (made) return { kind: "page", artifact: made };
+    const change = one.changes.at(-1);
+    if (change) return { kind: "change", name: numberOf2(change), href: change };
+    return pages[0] ? { kind: "page", artifact: pages[0] } : null;
+  }
+  function thingOf(one, state2) {
+    const pages = state2.artifacts.filter(({ task, copies, links }) => one.tasks.includes(task) && (copies.length > 0 || links.length > 0));
+    const look = lookOf(one, pages);
+    return {
+      ...one,
+      title: one.request.charAt(0).toUpperCase() + one.request.slice(1),
+      look,
+      others: {
+        pages: pages.filter((page) => look?.kind !== "page" || page !== look.artifact),
+        changes: one.changes.filter((change) => look?.kind !== "change" || change !== look.href)
+      }
+    };
+  }
+  function wentWell({ ended }) {
+    return ended === "done" || ended === "nothing to do";
+  }
+  function inWords(thing) {
+    const [result = ""] = thing.results;
+    return [`${thing.title}: ${thing.ended}.`, result, ...thing.limits.map((limit) => `Limit: ${limit}`)].filter(Boolean).join(" ");
+  }
+  function isPicture(element) {
+    return !!element?.closest(".picture");
+  }
+  function keepFocusFromPictures() {
+    let mine = null;
+    document.addEventListener("focusin", ({ target }) => {
+      if (target instanceof HTMLElement && !isPicture(target)) mine = target;
+    });
+    document.addEventListener(
+      "focusout",
+      () => setTimeout(() => {
+        if (document.activeElement === document.body) mine = null;
+      })
+    );
+    window.addEventListener(
+      "blur",
+      () => setTimeout(() => {
+        const taken = document.activeElement;
+        if (!(taken instanceof HTMLElement) || !isPicture(taken)) return;
+        const back = mine;
+        taken.blur();
+        if (back?.isConnected) back.focus({ preventScroll: true });
+      })
+    );
+  }
+  var last = Promise.resolve();
+  function load(frame, key) {
+    return new Promise((loaded) => {
+      if (!frame.isConnected) return loaded();
+      const end = () => {
+        clearTimeout(late);
+        clearInterval(watch);
+        close();
+        loaded();
+      };
+      const late = setTimeout(end, LOADS_WITHIN);
+      const watch = setInterval(() => frame.isConnected || end(), LOOKS_EVERY);
+      const close = openPage(
+        key,
+        "page-small",
+        ({ url }) => {
+          if (frame.src) return;
+          const settled2 = () => {
+            frame.classList.add("loaded");
+            end();
+          };
+          frame.addEventListener("load", () => setTimeout(settled2, SETTLES_WITHIN), { once: true });
+          frame.src = url;
+        },
+        end
+      );
+    });
+  }
+  function livePage(key) {
+    const frame = h("iframe", { inert: true, tabindex: "-1", "aria-hidden": "true", referrerpolicy: "no-referrer", "data-page": key });
+    last = last.then(() => load(frame, key));
+    return frame;
+  }
+  function sketch() {
+    return h("i", { class: "sketch" }, h("i"), h("i"), h("i"), h("i"));
+  }
+  function picture2({ look, marked: marked2 }, isLive = false) {
+    const isMarked = marked2 ? " marked" : "";
+    if (!look) return h("span", { class: `picture none${isMarked}` }, h("i", { class: "spark" }));
+    if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
+    const { task, id, copies } = look.artifact;
+    const copy2 = copies.at(-1);
+    const page = isLive && copy2 && !copy2.markdown && livePage(`${task}/${id}/${copy2.revision}`);
+    return h("span", { class: `picture page${isMarked}` }, sketch(), page);
+  }
+  function tile(thing, isLive, shell3) {
+    const words2 = inWords(thing);
+    const made = button("tile", () => shell3.show({ what: "thing", request: thing.request }), picture2(thing, isLive), h("span", {}, thing.title));
+    made.title = words2;
+    made.setAttribute("aria-label", words2);
+    return made;
+  }
+  function time(at2) {
+    const when = new Date(at2);
+    const isToday = when.toDateString() === (/* @__PURE__ */ new Date()).toDateString();
+    return isToday ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : when.toLocaleDateString([], { day: "numeric", month: "short" });
+  }
+  function outside(kind, href, words2) {
+    return h("a", { class: kind, href, target: "_blank", rel: "noreferrer noopener" }, words2);
+  }
+  function pageButton(kind, { task, id }, words2, shell3) {
+    return button(kind, () => shell3.show({ what: "artifact", task, id }), words2);
+  }
+
   // src/earlier.ts
   var ONE_LINE = 120;
+  var FEW = 5;
   function firstLine(entry) {
     const [first] = entry.blocks ?? [];
     const said2 = first && "spans" in first ? words(first.spans) : entry.text.trim().split("\n")[0] ?? "";
@@ -1773,56 +1922,80 @@ A quick reader answered from the ${kind}: `;
     return entry.blocks?.length ? draw(entry.blocks, {}) : [h("p", {}, entry.text)];
   }
   function said(entry) {
-    const line = firstLine(entry);
-    const isWhole = line === entry.text.trim();
-    return h("li", { "data-who": entry.who }, isWhole ? line : h("details", {}, h("summary", {}, line), ...whole2(entry)));
+    const line2 = firstLine(entry);
+    const isWhole = line2 === entry.text.trim();
+    return h("li", { "data-who": entry.who }, isWhole ? line2 : h("details", {}, h("summary", {}, line2), ...whole2(entry)));
   }
-  function titled(request) {
-    return request.charAt(0).toUpperCase() + request.slice(1);
+  function line(thing, shell3) {
+    const words2 = h("span", {}, `${thing.title}: ${thing.ended}`);
+    return button("past-line", () => shell3.show({ what: "thing", request: thing.request }), words2, thing.at > 0 && h("small", {}, time(thing.at)));
   }
-  function time(at2) {
-    const when = new Date(at2);
-    const isToday = when.toDateString() === (/* @__PURE__ */ new Date()).toDateString();
-    return isToday ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : when.toLocaleDateString([], { day: "numeric", month: "short" });
-  }
-  function links(one, state2, shell3) {
-    const pages = state2.artifacts.filter((artifact) => one.tasks.includes(artifact.task));
-    return [
-      ...pages.map(({ task, id, title }) => button("link", () => shell3.show({ what: "artifact", task, id }), title)),
-      ...one.changes.map((href) => h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, "Its change"))
-    ];
-  }
-  function finished(one, state2, shell3) {
-    return h(
-      "details",
-      { class: "finished" },
-      h("summary", {}, h("span", {}, `${titled(one.request)}: ${one.ended}`), one.at > 0 && h("small", {}, time(one.at))),
-      ...one.results.map((result) => h("p", {}, result)),
-      h("div", { class: "links" }, ...links(one, state2, shell3))
-    );
+  function fold(title, lines) {
+    return lines.length > 0 && h("details", {}, h("summary", {}, title), ...lines);
   }
   function openLines(place) {
     return [...place.querySelectorAll("details[open]")];
   }
-  function nameOf(line) {
-    return line.querySelector("summary")?.firstChild?.textContent ?? "";
+  function nameOf(line2) {
+    return line2.querySelector("summary")?.firstChild?.textContent ?? "";
   }
   function redrawLines(place, key, lines) {
     const wereOpen = new Set(openLines(place).map(nameOf));
     if (!redraw(place, key, lines)) return;
-    for (const line of place.querySelectorAll("details")) line.open = wereOpen.has(nameOf(line));
+    for (const line2 of place.querySelectorAll("details")) line2.open = wereOpen.has(nameOf(line2));
+  }
+  function work(things, shell3) {
+    if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
+    const made = things.filter((thing) => wentWell(thing) && (thing.look || thing.marked));
+    const lines = things.filter((thing) => !made.includes(thing)).map((thing) => line(thing, shell3));
+    return [
+      made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell3))),
+      ...lines.length > FEW ? [fold("Nothing to look at", lines)] : lines
+    ];
   }
   function drawEarlier(state2, isOpen3, shell3) {
-    const place = part("earlier");
-    place.hidden = !isOpen3;
+    part("earlier").hidden = !isOpen3;
     if (!isOpen3) return;
-    redrawLines(
-      part("earlier-work"),
-      [state2.finished, state2.artifacts],
-      () => state2.finished.length ? state2.finished.map((one) => finished(one, state2, shell3)) : [h("p", { class: "dim" }, "Nothing is finished yet.")]
-    );
+    const things = state2.finished.map((one) => thingOf(one, state2));
+    redrawLines(part("earlier-work"), things, () => work(things, shell3));
     redrawLines(part("earlier-words"), state2.log, () => state2.log.map(said).reverse());
     part("earlier-said").hidden = !state2.log.length;
+  }
+  function mainButton({ look }, shell3) {
+    if (!look) return false;
+    if (look.kind === "release") return outside("main", look.href, "Open the release");
+    if (look.kind === "change") return outside("main", look.href, "Open the change");
+    const [link2] = look.artifact.links;
+    return look.artifact.copies.length || !link2 ? pageButton("main", look.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
+  }
+  function list(title, lines) {
+    return fold(`${title} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words2) => h("li", {}, words2)))] : []);
+  }
+  function sheet(thing, shell3) {
+    const workers = thing.tasks.length > 1 ? `${thing.tasks.length} workers, one request` : "1 worker";
+    const links = [
+      ...thing.others.pages.map((page) => pageButton("link", page, page.title, shell3)),
+      ...thing.others.changes.map((change) => outside("link", change, "Its change"))
+    ];
+    return [
+      h("div", { class: "head" }, h("b", {}, thing.title), button("link", shell3.close, "Close · Esc")),
+      thing.look && h("div", { class: "big" }, picture2({ ...thing, marked: false }, true)),
+      ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), limit)),
+      ...thing.results.map((result) => h("p", {}, result)),
+      mainButton(thing, shell3),
+      links.length > 0 && h("div", { class: "links" }, ...links),
+      h("small", {}, [thing.ended, thing.at > 0 && time(thing.at), workers].filter(Boolean).join(" · ")),
+      list("Evidence", thing.evidence),
+      list("Not checked", thing.unchecked)
+    ];
+  }
+  function drawThing(state2, request, shell3) {
+    const place = part("thing");
+    const one = state2.finished.find((one2) => one2.request === request);
+    place.hidden = !one;
+    if (!one) return void redraw(place, null, () => []);
+    const thing = { ...thingOf(one, state2), opened: true, marked: false };
+    redrawLines(place, thing, () => sheet(thing, shell3));
   }
 
   // src/review.ts
@@ -1867,7 +2040,7 @@ A quick reader answered from the ${kind}: `;
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
-    const list2 = () => shell3.pop(
+    const list3 = () => shell3.pop(
       h("b", {}, "In this plan"),
       ...plan.items.map((item, at2) => {
         const said2 = answerInWords(plan, item);
@@ -1890,13 +2063,13 @@ A quick reader answered from the ${kind}: `;
       h("span", { class: "marks" }, ...strip),
       h("span", {}, `${done} of ${plan.items.length} answered`),
       ...now2 ? [button("step now", () => jump(now2.id), `now ${plan.items.indexOf(now2) + 1} · ${name(now2)}`)] : [],
-      button("link", list2, `all ${plan.items.length}`)
+      button("link", list3, `all ${plan.items.length}`)
     ];
   }
   function after(others, shell3) {
     const [first] = others;
     if (!first) return null;
-    const list2 = () => shell3.pop(
+    const list3 = () => shell3.pop(
       h("b", {}, "After this plan, in order"),
       ...others.map(
         (one, at2) => h(
@@ -1911,7 +2084,7 @@ A quick reader answered from the ${kind}: `;
     );
     return button(
       "after",
-      list2,
+      list3,
       h("small", {}, "after this plan"),
       h(
         "span",
@@ -1950,10 +2123,10 @@ A quick reader answered from the ${kind}: `;
   }
   function nothingToDraw(artifact) {
     if (!artifact) return [];
-    const links2 = artifact.links.map((href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href)));
+    const links = artifact.links.map((href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href)));
     const nodes = [h("h1", {}, artifact.title)];
     if (artifact.missing) nodes.push(h("p", { class: "dim" }, `VEGA has no copy of it: ${artifact.missing}.`));
-    if (links2.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links2);
+    if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
   function askedBy({ asks, mistake }, reopen) {
@@ -1964,14 +2137,14 @@ A quick reader answered from the ${kind}: `;
     return [h("p", {}, what, button("link", () => reopen("page-once"), "Once"), button("link", () => reopen("page-for-task"), "For this Task"), no)];
   }
   function aboutPage({ url, reaches }, copy2, reopen) {
-    const outside = h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
-    outside.addEventListener("click", () => {
+    const outside2 = h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
+    outside2.addEventListener("click", () => {
       const close = closePage;
       closePage = () => void setTimeout(close, BROWSER_STARTS_WITHIN);
     });
     const own = "The worker's own page, in a frame that has no access to the window.";
     return [
-      h("p", {}, h("span", {}, own, copy2.summary && ` r${copy2.revision}: ${copy2.summary}`), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside)
+      h("p", {}, h("span", {}, own, copy2.summary && ` r${copy2.revision}: ${copy2.summary}`), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside2)
     ];
   }
   function drawPage(task, artifact, copy2, plan, item, canAsk, shell3) {
@@ -2172,7 +2345,7 @@ A quick reader answered from the ${kind}: `;
     told = why;
     part("setup-notice").textContent = why;
   }
-  function list(setup) {
+  function list2(setup) {
     const missing = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
     return h("ul", {}, ...missing.map((one, at2) => row(one, setup, missing.slice(0, at2).some((before) => before.command === one.command))));
   }
@@ -2189,12 +2362,12 @@ A quick reader answered from the ${kind}: `;
       return [
         h("h1", {}, "VEGA needs a few things first"),
         h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
-        list(setup),
+        list2(setup),
         press("Set up")
       ];
     }
     if (step2 === "working") {
-      return [h("h1", {}, "Setting up"), list(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
+      return [h("h1", {}, "Setting up"), list2(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
     }
     if (step2 === "person" && named) {
       const command = named.run ? code(named.run) : h("p", {}, named.command);
@@ -2232,6 +2405,46 @@ A quick reader answered from the ${kind}: `;
     redraw(part("setup"), setup, () => [h("div", {}, ...shown2(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
   }
 
+  // src/shelf.ts
+  var AT_MOST = 4;
+  var TIME_TO_SEE2 = 7e3;
+  var known2 = /* @__PURE__ */ new Set();
+  var ticking = "";
+  function nameOf2({ request, at: at2 }) {
+    return `${request}
+${at2}`;
+  }
+  function isTrivial({ look, marked: marked2 }) {
+    return !look && !marked2;
+  }
+  function noticeNewTrifles(things, again) {
+    const fresh = things.find((thing) => isTrivial(thing) && thing.at > performance.timeOrigin && !known2.has(nameOf2(thing)));
+    for (const thing of things) known2.add(nameOf2(thing));
+    if (!fresh) return;
+    const mine = ticking = nameOf2(fresh);
+    setTimeout(() => {
+      if (ticking !== mine) return;
+      ticking = "";
+      again();
+    }, TIME_TO_SEE2);
+  }
+  function tick(trifle) {
+    return h("span", { class: "trifle", role: "status" }, h("i", { class: "spark" }), h("span", {}, `${trifle.title}: ${trifle.ended}`));
+  }
+  function drawShelf(state2, shell3, showEarlier2) {
+    const place = part("shelf");
+    const things = state2.finished.filter(wentWell).map((one) => thingOf(one, state2));
+    noticeNewTrifles(things, shell3.redraw);
+    const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
+    const more = made.length - AT_MOST;
+    const trifle = things.find((thing) => nameOf2(thing) === ticking);
+    const items2 = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked, thing.at], () => tile(thing, true, shell3)]);
+    if (more > 0) items2.push([more, () => button("link", showEarlier2, `and ${more} more`)]);
+    if (trifle) items2.push([nameOf2(trifle), () => tick(trifle)]);
+    keepEach(place, items2);
+    place.hidden = !items2.length;
+  }
+
   // src/app.ts
   var LONG_PASTE = 600;
   var EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
@@ -2246,7 +2459,9 @@ A quick reader answered from the ${kind}: `;
       forget();
       closePop();
       render();
-      if (next2.what === "earlier") return part("earlier").focus({ preventScroll: true });
+      if (next2.what === "earlier" || next2.what === "thing") {
+        return part(next2.what).focus({ preventScroll: true });
+      }
       const plan = planOpen();
       const now2 = plan?.items.find((item) => answer(plan, item) === null);
       if (plan && now2 && plan.items.some((item) => answer(plan, item) !== null)) goTo2(plan, now2.id);
@@ -2371,12 +2586,32 @@ A quick reader answered from the ${kind}: `;
     const { workers } = state;
     part("workers").textContent = count(workers.length, "worker");
     drawDeck(state, shell2);
+    if (open3.what === "thing" && !isFinished(state, open3.request)) open3 = { what: "nothing" };
     drawEarlier(state, open3.what === "earlier", shell2);
+    drawThing(state, open3.what === "thing" ? open3.request : null, shell2);
+    drawShelf(state, shell2, showEarlier);
+    part("to-earlier").classList.toggle("news", state.news);
+    part("to-earlier").title = state.news ? "VEGA wrote something here" : "";
     drawStrip(state);
     drawAnswers(state);
     const isNew = !workers.length && !state.finished.length && !state.log.length;
     box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
     drawUnder();
+    tellWhatYouSee(state);
+  }
+  function isFinished({ finished }, request) {
+    return finished.some((one) => one.request === request);
+  }
+  var looked = "";
+  function tellWhatYouSee({ finished, news }) {
+    if (document.hidden) return;
+    const earlier = open3.what === "earlier";
+    const isSeen2 = (one) => open3.what === "thing" ? one.request === open3.request : earlier && !one.marked;
+    const seen = finished.filter((one) => !one.opened && isSeen2(one)).map(({ request, at: at2, limits }) => ({ request, at: at2, limits }));
+    const now2 = seen.length || earlier && news ? JSON.stringify([seen, earlier, news]) : "";
+    if (now2 === looked) return;
+    looked = now2;
+    if (now2) void act({ op: "looked", seen, earlier }).then(shell2.tell);
   }
   function isAsking2(now2) {
     return now2.asking !== "" || now2.queued.length > 0;
@@ -2389,10 +2624,10 @@ A quick reader answered from the ${kind}: `;
   }
   function drawStrip(now2) {
     const { asking, queued, busy, stopping } = now2;
-    const line = (words2, how) => h("div", {}, h("q", {}, words2), h("span", {}, how));
+    const line2 = (words2, how) => h("div", {}, h("q", {}, words2), h("span", {}, how));
     redraw(part("strip"), [asking, queued, busy, stopping], () => [
-      asking && line(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
-      ...queued.map(({ text }) => line(text, "comes next")),
+      asking && line2(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
+      ...queued.map(({ text }) => line2(text, "comes next")),
       asking && busy && button("link", stop, "Stop · Esc")
     ]);
     part("strip").hidden = !isAsking2(now2);
@@ -2433,11 +2668,11 @@ A quick reader answered from the ${kind}: `;
     return matching(commands(state, OWN), box.value);
   }
   function drawSlash() {
-    const list2 = offered();
-    marked = Math.min(marked, Math.max(0, list2.length - 1));
-    part("slash").hidden = !list2.length;
+    const list3 = offered();
+    marked = Math.min(marked, Math.max(0, list3.length - 1));
+    part("slash").hidden = !list3.length;
     part("slash").replaceChildren(
-      ...list2.map(
+      ...list3.map(
         (command, at2) => button(at2 === marked ? "on" : "", () => run(command), h("b", {}, `/${command.name}`), h("span", {}, command.about))
       )
     );
@@ -2461,13 +2696,13 @@ A quick reader answered from the ${kind}: `;
   async function say(typed) {
     const text = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
     if (!text) return;
-    const kept = { typed, pasted };
+    const kept2 = { typed, pasted };
     empty();
     const why = await act({ op: "say", text });
     shell2.tell(why);
     if (why && !box.value) {
-      box.value = kept.typed;
-      pasted = kept.pasted;
+      box.value = kept2.typed;
+      pasted = kept2.pasted;
       fit();
       drawChips();
     }
@@ -2485,11 +2720,11 @@ A quick reader answered from the ${kind}: `;
     drawChips();
   });
   box.addEventListener("keydown", (event) => {
-    const list2 = offered();
+    const list3 = offered();
     if (event.isComposing) return;
-    if (list2.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    if (list3.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      marked = (marked + (event.key === "ArrowDown" ? 1 : list2.length - 1)) % list2.length;
+      marked = (marked + (event.key === "ArrowDown" ? 1 : list3.length - 1)) % list3.length;
       drawSlash();
     } else if (event.key === "ArrowUp" && !box.value) {
       event.preventDefault();
@@ -2497,7 +2732,7 @@ A quick reader answered from the ${kind}: `;
       fit();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      const command = list2[marked];
+      const command = list3[marked];
       const [ours, said2] = ownCommand(OWN, box.value);
       if (command) run(command);
       else if (ours) {
@@ -2507,6 +2742,8 @@ A quick reader answered from the ${kind}: `;
     }
   });
   ignoreInputMeantForAPage();
+  document.addEventListener("visibilitychange", draw2);
+  keepFocusFromPictures();
   document.addEventListener("keydown", (event) => {
     const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
     const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();

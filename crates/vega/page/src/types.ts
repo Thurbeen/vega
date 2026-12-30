@@ -77,7 +77,12 @@ export interface Finished {
   ended: string;
   at: number;
   tasks: string[];
+  opened: boolean;
+  marked: boolean;
   results: string[];
+  limits: string[];
+  evidence: string[];
+  unchecked: string[];
   changes: string[];
 }
 
@@ -100,6 +105,7 @@ export interface Artifact {
   path: string;
   revision: number;
   summary: string;
+  questions: string[];
   links: string[];
   copies: Copy[];
   missing?: string;
@@ -201,6 +207,7 @@ export interface State {
   asking: string;
   answers: Answer[];
   finished: Finished[];
+  news: boolean;
   fleetError: string;
   workers: Worker[];
   ended: Ended[];
@@ -223,5 +230,6 @@ export type Change = State & { from: number };
 export type Open =
   | { what: "nothing" }
   | { what: "earlier" }
+  | { what: "thing"; request: string }
   | { what: "plan"; key: string }
   | { what: "artifact"; task: string; id: string };

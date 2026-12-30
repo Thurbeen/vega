@@ -5,12 +5,14 @@ import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, followSwipes, stopWriting, take } from "./deck.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
-import { drawEarlier } from "./earlier.ts";
+import { drawEarlier, drawThing } from "./earlier.ts";
 import { drawReview, forget, goTo, leavePage, type Shell } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
+import { drawShelf } from "./shelf.ts";
 import { open as openTheDay } from "./sign.ts";
-import type { Decision, Open, Plan, State } from "./types.ts";
+import { keepFocusFromPictures } from "./things.ts";
+import type { Decision, Finished, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
 const EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
@@ -28,7 +30,9 @@ const shell: Shell & Desk = {
     forget();
     closePop();
     render();
-    if (next.what === "earlier") return part("earlier").focus({ preventScroll: true });
+    if (next.what === "earlier" || next.what === "thing") {
+      return part(next.what).focus({ preventScroll: true });
+    }
     const plan = planOpen();
     const now = plan?.items.find((item) => answer(plan, item) === null);
     if (plan && now && plan.items.some((item) => answer(plan, item) !== null)) goTo(plan, now.id);
@@ -165,12 +169,35 @@ function draw(): void {
   const { workers } = state;
   part("workers").textContent = count(workers.length, "worker");
   drawDeck(state, shell);
+  if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawEarlier(state, open.what === "earlier", shell);
+  drawThing(state, open.what === "thing" ? open.request : null, shell);
+  drawShelf(state, shell, showEarlier);
+  part("to-earlier").classList.toggle("news", state.news);
+  part("to-earlier").title = state.news ? "VEGA wrote something here" : "";
   drawStrip(state);
   drawAnswers(state);
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
+  tellWhatYouSee(state);
+}
+
+function isFinished({ finished }: State, request: string): boolean {
+  return finished.some((one) => one.request === request);
+}
+
+let looked = "";
+
+function tellWhatYouSee({ finished, news }: State): void {
+  if (document.hidden) return;
+  const earlier = open.what === "earlier";
+  const isSeen = (one: Finished) => (open.what === "thing" ? one.request === open.request : earlier && !one.marked);
+  const seen = finished.filter((one) => !one.opened && isSeen(one)).map(({ request, at, limits }) => ({ request, at, limits }));
+  const now = seen.length || (earlier && news) ? JSON.stringify([seen, earlier, news]) : "";
+  if (now === looked) return;
+  looked = now;
+  if (now) void act({ op: "looked", seen, earlier }).then(shell.tell);
 }
 
 function isAsking(now: State): boolean {
@@ -322,6 +349,8 @@ box.addEventListener("keydown", (event) => {
   }
 });
 ignoreInputMeantForAPage();
+document.addEventListener("visibilitychange", draw);
+keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
   const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
   const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();

@@ -18,6 +18,7 @@ pub enum Reach {
     Once,
     ForTask,
     Never,
+    Nothing,
 }
 
 #[derive(Debug, thiserror::Error)]

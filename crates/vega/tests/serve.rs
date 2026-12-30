@@ -651,6 +651,11 @@ fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
     let mut allowed = soon("the page", || vega.hold("page-for-task/exporter/map/1"));
     let opened = told(&mut allowed);
     assert_eq!(opened["reaches"], json!(["api.example.com"]));
+    for reconnects in ["", "Last-Event-ID: 1\r\n"] {
+        let small = vega.hold_with("page-small/exporter/map/1", reconnects);
+        let small = told(&mut small.expect("an answer"));
+        assert_eq!(small["reaches"], json!([]), "a picture reaches nothing");
+    }
     let host = opened["url"].as_str().expect("an address");
     let host = host
         .trim_start_matches("http://")

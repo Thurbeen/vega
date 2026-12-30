@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::finished::sentence;
 use super::{Desk, Entry, Who, conflict};
 use crate::text::cut;
 use crate::web::Refusal;
@@ -11,6 +12,7 @@ const UNDER_WAY: &str = "Under way";
 const LIMIT: &str = "Limit:";
 const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
+const WORDS_OF_A_NOD: usize = 2;
 
 #[derive(Debug)]
 struct Shown {
@@ -27,6 +29,9 @@ pub(super) struct Told {
     has_new_words: bool,
     shown: Vec<Shown>,
     last_id: u64,
+    is_down: Option<u64>,
+    has_news: bool,
+    is_reading_the_board: bool,
 }
 
 impl Who {
@@ -42,13 +47,34 @@ fn leaves_by_itself(text: &str) -> bool {
     text.trim().trim_end_matches(['.', '…']) == UNDER_WAY
 }
 
-fn limits_in(text: &str) -> Option<String> {
-    let limits: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.starts_with(LIMIT))
-        .collect();
-    (!limits.is_empty()).then(|| limits.join("\n"))
+fn limits_in(text: &str) -> impl Iterator<Item = &str> {
+    let lines = text.lines().map(str::trim);
+    lines.filter(|line| line.starts_with(LIMIT))
+}
+
+pub(super) fn limit_about(line: &str, request: &str) -> Option<String> {
+    let said = line.trim().strip_prefix(LIMIT)?.trim_start();
+    let name = said.get(..request.len())?;
+    let rest = said.get(request.len()..)?.strip_prefix([',', ':'])?;
+    name.eq_ignore_ascii_case(request).then(|| sentence(rest))
+}
+
+fn is_news(text: &str) -> bool {
+    let lines = text.lines().map(str::trim);
+    let new = lines.filter(|line| !line.starts_with("Done:") && !line.starts_with(LIMIT));
+    new.flat_map(str::split_whitespace).count() > WORDS_OF_A_NOD
+}
+
+impl Told {
+    pub(super) fn lines(&self) -> impl Iterator<Item = String> {
+        let limits = self.shown.iter().filter(|one| one.entry.who == Who::Report);
+        limits.map(|one| one.entry.text.clone())
+    }
+
+    pub(super) fn drop_limits(&mut self, read: &[String]) {
+        self.shown
+            .retain(|one| one.entry.who != Who::Report || !read.contains(&one.entry.text));
+    }
 }
 
 impl Desk {
@@ -60,6 +86,12 @@ impl Desk {
         self.told.turn += 1;
         self.told.is_yours = order.is_some();
         self.told.order = order.map(|order| cut(order, LONGEST_ORDER));
+        self.told.is_reading_the_board = false;
+    }
+
+    pub(super) fn begin_reading_the_board(&mut self) {
+        self.begin_turn(None);
+        self.told.is_reading_the_board = true;
     }
 
     pub(super) fn settle_arriving(&mut self) {
@@ -100,14 +132,28 @@ impl Desk {
             return;
         };
         Arc::make_mut(entry).who = if is_yours { Who::Vega } else { Who::Report };
-        let shown = if is_yours {
-            Some(Arc::clone(entry))
-        } else {
-            limits_in(&entry.text).map(|limits| Arc::new(Entry::new(Who::Report, limits)))
-        };
-        if let Some(entry) = shown {
-            self.show(entry, now);
+        let entry = Arc::clone(entry);
+        if is_yours {
+            return self.show(entry, now);
         }
+        let may_be_news = !self.told.is_reading_the_board && !self.board.workers.is_empty();
+        self.told.has_news |= may_be_news && is_news(&entry.text);
+        for limit in limits_in(&entry.text) {
+            if !self.was_seen(limit) {
+                self.show(Arc::new(Entry::new(Who::Report, limit.to_owned())), now);
+            }
+        }
+    }
+
+    pub(super) fn put_unread_limits_back(&mut self, at: usize) {
+        let unread = self.told.shown.iter().map(|one| &one.entry);
+        let is_missing = |limit: &&Arc<Entry>| {
+            let mut reports = self.log.iter().filter(|entry| entry.who == Who::Report);
+            limit.who == Who::Report
+                && !reports.any(|entry| limits_in(&entry.text).any(|line| line == limit.text))
+        };
+        let missing: Vec<Arc<Entry>> = unread.filter(is_missing).cloned().collect();
+        self.log.splice(at..at, missing);
     }
 
     pub(super) fn show(&mut self, entry: Arc<Entry>, now: Instant) {
@@ -128,18 +174,32 @@ impl Desk {
         self.told.shown.retain(|one| one.entry.who == Who::Report);
     }
 
-    pub(super) fn drop_the_last_error(&mut self) {
-        let shown = &mut self.told.shown;
-        if let Some(at) = shown.iter().rposition(|one| one.entry.who == Who::Error) {
-            shown.remove(at);
-        }
+    pub(super) fn say_it_is_down(&mut self, why: &str) {
+        self.say(Who::Error, why);
+        self.told.is_down = Some(self.told.last_id);
+        self.down = true;
+    }
+
+    pub(super) fn unsay_it_is_down(&mut self) {
+        let is_down = self.told.is_down.take();
+        self.told.shown.retain(|one| Some(one.id) != is_down);
+    }
+
+    pub(super) fn has_news(&self) -> bool {
+        self.told.has_news
+    }
+
+    pub(super) fn told_news_is_read(&mut self) {
+        self.told.has_news = false;
     }
 
     pub(super) fn dismiss(&mut self, id: u64) -> Result<(), Refusal> {
-        let before = self.told.shown.len();
-        self.told.shown.retain(|one| one.id != id);
-        if self.told.shown.len() == before {
+        let Some(at) = self.told.shown.iter().position(|one| one.id == id) else {
             return Err(conflict("that answer is not shown"));
+        };
+        let read = self.told.shown.remove(at);
+        if read.entry.who == Who::Report {
+            self.see(&read.entry.text);
         }
         Ok(())
     }
@@ -154,7 +214,9 @@ impl Desk {
             json!({"id": one.id, "who": one.entry.who, "text": one.entry.text,
                 "blocks": one.entry.blocks})
         };
-        self.told.shown.iter().map(view).collect()
+        let is_carried = self.carried();
+        let is_said = |one: &&Shown| one.entry.who != Who::Report || !is_carried(&one.entry.text);
+        self.told.shown.iter().filter(is_said).map(view).collect()
     }
 
     pub(super) fn asking(&self) -> &str {

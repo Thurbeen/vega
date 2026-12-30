@@ -1,8 +1,9 @@
-import type { Block, Change, State } from "./types.ts";
+import type { Block, Change, Finished, State } from "./types.ts";
 
 export type Action =
   | { op: "say"; text: string }
   | { op: "dismiss"; answer: number }
+  | { op: "looked"; seen: Pick<Finished, "request" | "at" | "limits">[]; earlier: boolean }
   | { op: "stop" | "start" | "install" | "signin" | "terminal" }
   | { op: "raw"; why: string }
   | { op: "decide"; id: string; verdict: "once" | "always" | "deny" }
@@ -48,7 +49,7 @@ export async function blocks(route: string): Promise<Block[] | null> {
   return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
 }
 
-export type Reach = "page" | "page-once" | "page-for-task" | "page-never";
+export type Reach = "page" | "page-once" | "page-for-task" | "page-never" | "page-small";
 
 export interface Opened {
   url: string;
