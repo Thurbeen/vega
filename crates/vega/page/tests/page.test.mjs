@@ -1313,6 +1313,29 @@ test("the kind of a card is read from what the worker declared", async (t) => {
   ]);
 });
 
+test("an expired sign-in is one card with one press, and says where to finish", async (t) => {
+  const { page, show, told } = await vega(t, { agent: "down", signing: "no" });
+  assert.equal(await page.locator(".who").innerText(), "VEGA is signed out");
+  assert.equal(await asks(page), "Sign in to Claude Code again.");
+  await page.keyboard.press("Enter");
+  await told("signin");
+  show({ signing: "browser" });
+  await page.getByText("Finish in your browser.").waitFor();
+  await canAnswer(page);
+  await page.getByRole("button", { name: "No browser opened, or it shows a code" }).click();
+  await told("terminal");
+  show({ signing: "terminal" });
+  await page.getByText("Finish in the terminal window.").waitFor();
+  assert.equal(await page.locator(".call .code").innerText(), "claude auth login");
+  await canAnswer(page);
+  await page.getByRole("button", { name: "I have signed in" }).click();
+  await told("start");
+  show({ signing: "failed" });
+  await page.getByText("The sign-in did not finish.").waitFor();
+  show({ agent: "ready", signing: null });
+  await page.locator("#calls .call").waitFor({ state: "detached" });
+});
+
 test("a stuck worker is a card, and words about it go to VEGA", async (t) => {
   const { page, told } = await vega(t, { ended: [stuck("docs", { summary: "docs needs a token. Nothing changed after that." })] });
   assert.match(await page.locator(".who").innerText(), /Request docs is stuck/);

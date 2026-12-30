@@ -329,9 +329,7 @@ fn an_agent_that_cannot_start_says_why_in_plain_words() {
         options.resume.clear();
     });
     match signed_out.next() {
-        Event::Unready { why } => {
-            assert!(why.starts_with("claude is not signed in."), "{why}");
-        }
+        Event::SignedOut => {}
         other => panic!("{other:?}"),
     }
     let heard = signed_out.end();

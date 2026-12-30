@@ -26,6 +26,7 @@ use crate::home::{Home, Waiting};
 use crate::markdown::{self, Block};
 use crate::pages::Copy;
 use crate::plan::{Outgoing, Review};
+use crate::sign_in::Signing;
 use crate::text::clean_lines;
 use crate::web::Refusal;
 
@@ -224,6 +225,8 @@ pub enum Msg {
     Agent(core::Event),
     Told(Option<u64>),
     Untold(Option<u64>, String),
+    Signing(Signing),
+    SignedIn,
     FleetMessage(Waiting),
     Typed(String),
     Trouble(String),
@@ -290,6 +293,15 @@ pub enum Effect {
         fact: Value,
     },
     Opened(Vec<(String, String)>),
+    FollowSignIn {
+        claude: PathBuf,
+    },
+    SignIn {
+        how: Signing,
+        claude: PathBuf,
+        done: Done,
+    },
+    EndSignIn,
     StartReader {
         id: u64,
         options: core::Options,
@@ -334,6 +346,7 @@ pub struct Desk {
     mode: String,
     opening_past: bool,
     down: bool,
+    signing: Option<Signing>,
     raw: bool,
     busy: bool,
     stopping: bool,
@@ -343,6 +356,7 @@ pub struct Desk {
     heard_at: Instant,
     asked: VecDeque<Asked>,
     queued: VecDeque<Queued>,
+    unanswered: Option<Queued>,
     from_fleet: VecDeque<Waiting>,
     reading: Option<Waiting>,
     retold: u8,
@@ -383,6 +397,7 @@ impl Desk {
             mode: String::new(),
             opening_past: false,
             down: false,
+            signing: None,
             raw: false,
             busy: false,
             stopping: false,
@@ -392,6 +407,7 @@ impl Desk {
             heard_at: Instant::now(),
             asked: VecDeque::new(),
             queued: VecDeque::new(),
+            unanswered: None,
             from_fleet: VecDeque::new(),
             reading: None,
             retold: 0,
@@ -435,6 +451,8 @@ impl Desk {
             Msg::Agent(event) => self.on_agent(event, now),
             Msg::Told(receipt) => self.on_told(receipt),
             Msg::Untold(receipt, why) => self.on_untold(receipt, &why),
+            Msg::Signing(signing) => self.on_signing(signing),
+            Msg::SignedIn => self.on_signed_in(),
             Msg::FleetMessage(arrived) => self.on_fleet_message(arrived),
             Msg::Typed(text) => self.on_typed(text),
             Msg::Trouble(why) => self.say(Who::Error, &why),
@@ -462,9 +480,9 @@ impl Desk {
                 Ok(())
             }
             Action::Start {} => self.start_again(),
-            Action::Install {} | Action::SignIn {} | Action::Terminal {} => {
-                Err(conflict("VEGA is set up already"))
-            }
+            Action::Install {} => Err(conflict("VEGA is set up already")),
+            Action::SignIn {} => return self.sign_in(Signing::Browser, done),
+            Action::Terminal {} => return self.sign_in(Signing::Terminal, done),
             Action::Raw { why } => self.open_own_screen(&why),
             Action::Decide { id, verdict } => self.decide(&id, verdict),
             Action::Answer { id, answers } => self.answer(&id, answers),
@@ -575,6 +593,7 @@ impl Desk {
             log: self.window_log(),
             rest: json!({
                 "agent": agent,
+                "signing": self.signing,
                 "name": self.agent_name(),
                 "task": self.cfg.parent,
                 "mode": self.mode,

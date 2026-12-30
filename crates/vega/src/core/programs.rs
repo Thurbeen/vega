@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 const VERSION_WAIT: Duration = Duration::from_secs(10);
 const VERSION_LENGTH: u64 = 200;
 const ANSWER_WAIT: Duration = Duration::from_secs(15);
+const OUTPUT_LENGTH: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Programs {
@@ -80,6 +81,27 @@ pub fn finishes(command: &mut Command, wait: Duration) -> std::io::Result<bool> 
             }
         }
     }
+}
+
+pub fn output_of(command: &mut Command, wait: Duration) -> Option<String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let (tell, told) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        thread::spawn(move || {
+            let mut said = String::new();
+            let read = stdout.take(OUTPUT_LENGTH).read_to_string(&mut said);
+            let _ = tell.send(read.is_ok().then_some(said));
+        });
+    }
+    let said = told.recv_timeout(wait).ok().flatten();
+    let _ = child.kill();
+    let _ = child.wait();
+    said
 }
 
 pub fn status_says_yes(program: &Path, args: &[&str]) -> bool {

@@ -14,6 +14,7 @@ use crate::follow::{self, Reader};
 use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
 use crate::paths;
+use crate::sign_in::{Seen, SignInWatch, Signing};
 use crate::web::{self, Hub, Limits};
 use crate::{core, pages};
 
@@ -43,6 +44,7 @@ pub struct Runner {
     fleet: Arc<Client>,
     msgs: Sender<Msg>,
     link: Option<Arc<Link>>,
+    sign_in: SignInWatch,
 }
 
 impl Runner {
@@ -51,6 +53,7 @@ impl Runner {
             fleet,
             msgs,
             link: None,
+            sign_in: SignInWatch::default(),
         }
     }
 
@@ -66,6 +69,7 @@ impl Runner {
     }
 
     pub fn close(&self) {
+        self.sign_in.end();
         if let Some(link) = &self.link {
             link.line
                 .lock()
@@ -205,6 +209,23 @@ impl Runner {
                     }
                 });
             }
+            Effect::FollowSignIn { claude } => {
+                let msgs = self.msgs.clone();
+                self.sign_in.follow(claude, move |seen| {
+                    let _ = msgs.send(match seen {
+                        Seen::SignedIn => Msg::SignedIn,
+                        Seen::Failed => Msg::Signing(Signing::Failed),
+                    });
+                });
+            }
+            Effect::SignIn { how, claude, done } => {
+                let opened = self.sign_in.open(how, &claude);
+                if opened.is_ok() {
+                    let _ = self.msgs.send(Msg::Signing(how));
+                }
+                drop(done.send(opened.map_err(super::conflict)));
+            }
+            Effect::EndSignIn => self.sign_in.end(),
             Effect::StartReader { id, options } => self.start_reader(id, options),
             Effect::EndReader(agent) => drop(thread::spawn(move || drop(agent))),
             Effect::Comment { comment, key, done } => {

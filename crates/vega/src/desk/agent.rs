@@ -1,12 +1,14 @@
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::asks::What;
-use super::{Asked, Desk, Effect, Entry, Queued, Signal, Who, conflict, past};
+use super::{Asked, Desk, Done, Effect, Entry, Queued, Signal, Who, conflict, past};
 use crate::core::{CLAUDE, Command, Event, Options, Past};
 use crate::fleet::Role;
 use crate::home::Waiting;
+use crate::sign_in::Signing;
 use crate::text::{clean, clean_lines, clean_typed, count, cut, quote};
 use crate::web::Refusal;
 
@@ -75,6 +77,9 @@ impl Desk {
         let resume = self.session.clone();
         self.opening_past = !resume.is_empty() && self.agent_name() == CLAUDE.agent;
         self.mode.clear();
+        if self.signing.take().is_some() {
+            self.out.push(Effect::EndSignIn);
+        }
         match self.agent_options(resume) {
             Ok(options) => {
                 self.down = false;
@@ -96,6 +101,66 @@ impl Desk {
         self.unsay_it_is_down();
         self.launch_agent();
         Ok(())
+    }
+
+    fn on_signed_out(&mut self) {
+        if self.quitting {
+            return;
+        }
+        self.agent = None;
+        if self.stopping {
+            self.end_turn(None, String::new(), Instant::now());
+        }
+        let unanswered = self.unanswered.take();
+        let is_cut_off = self.busy && unanswered.is_none() && self.reading.is_none();
+        self.let_go();
+        if let Some(mut typed) = unanswered {
+            let text = clean_lines(&typed.text);
+            let shown = |entry: &Arc<Entry>| entry.text == text;
+            if let Some(at) = self.log.iter().rposition(shown) {
+                self.log.remove(at);
+            }
+            typed.proof.clear();
+            self.queued.push_front(typed);
+        }
+        if is_cut_off {
+            self.say(Who::Error, "The sign-in ended in the middle of this turn. Once you are signed in, tell VEGA to go on.");
+        }
+        self.down = true;
+        self.signing = Some(Signing::No);
+        self.out.push(Effect::FollowSignIn {
+            claude: self.claude(),
+        });
+        self.signal(Signal::Blocked);
+    }
+
+    fn claude(&self) -> PathBuf {
+        let found = self.cfg.programs.find(CLAUDE.agent);
+        found.unwrap_or_else(|| CLAUDE.agent.into())
+    }
+
+    pub(super) fn sign_in(&mut self, how: Signing, done: Done) {
+        self.out.push(if self.signing.is_some() {
+            Effect::SignIn {
+                how,
+                claude: self.claude(),
+                done,
+            }
+        } else {
+            Effect::Reply(done, Err(conflict("VEGA is set up already")))
+        });
+    }
+
+    pub(super) fn on_signing(&mut self, signing: Signing) {
+        if self.signing.is_some() {
+            self.signing = Some(signing);
+        }
+    }
+
+    pub(super) fn on_signed_in(&mut self) {
+        if self.signing.is_some() {
+            let _ = self.start_again();
+        }
     }
 
     pub(super) fn hear(&mut self, text: &str) -> Result<(), Refusal> {
@@ -164,7 +229,14 @@ impl Desk {
     }
 
     pub(super) fn on_agent(&mut self, event: Event, now: Instant) {
+        if matches!(
+            event,
+            Event::Text(_) | Event::Tool { .. } | Event::Question { .. } | Event::Permission { .. }
+        ) {
+            self.unanswered = None;
+        }
         match event {
+            Event::SignedOut => self.on_signed_out(),
             Event::Ready { session, mode, .. } => {
                 self.mode = clean(&mode);
                 self.opened = session;
@@ -240,6 +312,11 @@ impl Desk {
             .into_iter()
             .map(Arc::new)
             .collect();
+        if let Some(again) = since.iter().find(|entry| entry.who == Who::You) {
+            let is_refused =
+                |last: &mut Arc<Entry>| last.who == again.who && last.text == again.text;
+            while self.log.pop_if(is_refused).is_some() {}
+        }
         let since_at = self.log.len();
         self.log.extend(since);
         self.put_unread_limits_back(since_at);
@@ -278,6 +355,7 @@ impl Desk {
     }
 
     fn end_turn(&mut self, failed: Option<String>, session: String, now: Instant) {
+        self.unanswered = None;
         let stopped = std::mem::take(&mut self.stopping);
         let failed = failed.filter(|_| !stopped);
         let unanswered = stopped && self.reading.is_some();
@@ -324,6 +402,7 @@ impl Desk {
 
     fn let_go(&mut self) {
         self.agent = None;
+        self.unanswered = None;
         self.opening_past = false;
         let was_speaking = !self.stopping && (self.busy || self.has_new_words());
         (self.busy, self.stopping) = (false, false);
@@ -430,6 +509,7 @@ impl Desk {
                     self.begin_reading_the_board();
                     self.say(Who::Fleet, &typed.text);
                 }
+                self.unanswered = Some(typed);
             } else {
                 self.queued.push_front(typed);
             }
@@ -521,7 +601,7 @@ impl Desk {
         self.from_fleet.push_back(arrived);
         self.keep_waiting_after(Some(id));
         self.pump();
-        if !self.busy {
+        if !self.busy && self.signing.is_none() {
             self.signal(Signal::Idle);
         }
     }

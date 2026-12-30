@@ -568,6 +568,225 @@ fn an_agent_that_stopped_can_be_started_again_on_the_same_conversation() {
     assert_eq!(options(&effects).resume, "s-1");
 }
 
+fn signed_out() -> Msg {
+    Msg::Agent(Event::SignedOut)
+}
+
+#[test]
+fn a_message_from_fleet_outlasts_every_expired_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let arrived = arrival(&desk, "the build ended");
+    desk.update(arrived);
+    for _ in 0..5 {
+        let effects = desk.update(signed_out());
+        let is_blocked = |effect: &Effect| matches!(effect, Effect::Signal { state, .. } if state.name() == "blocked");
+        assert!(effects.iter().any(is_blocked), "Fleet knows: {effects:?}");
+        assert_eq!(desk.view().rest["signing"], "no");
+        desk.update(Msg::SignedIn);
+        assert_eq!(desk.view().rest["signing"], Value::Null);
+        let agent;
+        (desk, agent, _) = attached(desk);
+        assert!(agent.sent()[0].contains("the build ended"));
+    }
+    assert!(said(&desk, Who::Error).is_empty());
+}
+
+#[test]
+fn only_a_turn_that_did_nothing_yet_is_sent_again_after_a_sign_in() {
+    let scene = bare_scene();
+    for (begins, again) in [(None, 1), (Some(uses("Bash")), 0), (Some(told("I")), 0)] {
+        let (mut desk, _, _) = attached(scratch_desk(&scene));
+        say(&mut desk, "build it");
+        if let Some(event) = begins {
+            desk.update(event);
+        }
+        desk.update(signed_out());
+        let cut_off = said(&desk, Who::Error);
+        assert_eq!(cut_off.len(), 1 - again, "{cut_off:?}");
+        desk.update(Msg::SignedIn);
+        let (_, agent, _) = attached(desk);
+        assert_eq!(agent.sent().len(), again);
+    }
+}
+
+#[test]
+fn a_turn_you_stopped_is_not_sent_again_after_a_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(scratch_desk(&scene));
+    say(&mut desk, "delete it");
+    act(&mut desk, Action::Stop {}).expect("stops");
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (desk, agent, _) = attached(desk);
+    assert!(agent.sent().is_empty(), "{:?}", agent.sent());
+    assert_eq!(said(&desk, Who::You), ["delete it"]);
+
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let arrived = arrival(&desk, "the build ended");
+    desk.update(arrived);
+    act(&mut desk, Action::Stop {}).expect("stops");
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (_, agent, _) = attached(desk);
+    assert!(agent.sent().is_empty(), "{:?}", agent.sent());
+}
+
+#[test]
+fn words_sent_again_after_a_sign_in_are_shown_once() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "build it");
+    let arrived = arrival(&desk, "a result");
+    desk.update(arrived);
+    for _ in 0..2 {
+        desk.update(signed_out());
+        desk.update(Msg::SignedIn);
+        (desk, _, _) = attached(desk);
+    }
+    assert_eq!(said(&desk, Who::You), ["build it"]);
+    let refused = Past::Typed("build it".to_owned());
+    desk.update(Msg::Agent(Event::Past(vec![refused.clone(), refused])));
+    assert_eq!(said(&desk, Who::You), ["build it"]);
+}
+
+#[test]
+fn fleet_stays_told_that_vega_is_blocked_until_you_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    desk.update(signed_out());
+    let arrived = arrival(&desk, "a result");
+    let effects = desk.update(arrived);
+    let is_signal = |effect: &Effect| matches!(effect, Effect::Signal { .. });
+    assert!(!effects.iter().any(is_signal), "{effects:?}");
+}
+
+#[test]
+fn words_from_before_a_crash_do_not_come_back_with_a_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(scratch_desk(&scene));
+    say(&mut desk, "old words");
+    desk.update(closed());
+    act(&mut desk, Action::Start {}).expect("starts");
+    let (mut desk, _, _) = attached(desk);
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (_, agent, _) = attached(desk);
+    assert!(agent.sent().is_empty(), "{:?}", agent.sent());
+}
+
+#[test]
+fn what_fleet_typed_is_proved_once() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let effects = desk.update(Msg::Typed("the brief".into()));
+    assert_eq!(proofs(&effects).len(), 1);
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (_, agent, effects) = attached(desk);
+    assert_eq!(agent.sent().len(), 1);
+    assert!(proofs(&effects).is_empty());
+}
+
+#[test]
+fn a_turn_that_asked_you_something_is_not_sent_again_after_a_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(scratch_desk(&scene));
+    say(&mut desk, "build it");
+    desk.update(Msg::Agent(Event::Question {
+        id: "q".into(),
+        asks: vec![Ask {
+            header: String::new(),
+            question: "Which?".into(),
+            options: vec![],
+            several: false,
+        }],
+    }));
+    act(
+        &mut desk,
+        Action::Answer {
+            id: "q".into(),
+            answers: Some(vec![Answer {
+                picked: vec![],
+                typed: "the shop".into(),
+            }]),
+        },
+    )
+    .expect("answered");
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (_, agent, _) = attached(desk);
+    assert_eq!(agent.sent().len(), 0, "{:?}", agent.sent());
+}
+
+#[test]
+fn words_with_a_tab_are_shown_once_after_a_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(scratch_desk(&scene));
+    say(&mut desk, "fix\tit");
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (desk, _, _) = attached(desk);
+    assert_eq!(
+        said(&desk, Who::You).len(),
+        1,
+        "{:?}",
+        said(&desk, Who::You)
+    );
+}
+
+#[test]
+fn a_message_from_fleet_at_the_restart_does_not_double_your_words() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "build it");
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let arrived = arrival(&desk, "a result");
+    desk.update(arrived);
+    let (mut desk, _, _) = attached(desk);
+    desk.update(Msg::Agent(Event::Past(vec![Past::Typed(
+        "build it".into(),
+    )])));
+    assert_eq!(said(&desk, Who::You), ["build it"]);
+}
+
+#[test]
+fn words_behind_a_turn_you_stopped_are_sent_after_a_sign_in() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    say(&mut desk, "delete it");
+    say(&mut desk, "then this");
+    act(&mut desk, Action::Stop {}).expect("stops");
+    let effects = desk.update(signed_out());
+    let states: Vec<_> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Signal { state, .. } => Some(state.name()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(states.last(), Some(&"blocked"), "{states:?}");
+    desk.update(Msg::SignedIn);
+    let (_, agent, _) = attached(desk);
+    assert_eq!(agent.sent().len(), 1);
+    assert!(agent.sent()[0].ends_with("then this"));
+}
+
+#[test]
+fn a_late_word_of_the_sign_in_changes_nothing_once_vega_runs() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(scratch_desk(&scene));
+    say(&mut desk, "build it");
+    desk.update(signed_out());
+    desk.update(Msg::SignedIn);
+    let (mut desk, agent, _) = attached(desk);
+    let effects = desk.update(Msg::SignedIn);
+    assert!(effects.is_empty(), "{effects:?}");
+    assert_eq!(desk.view().rest["signing"], Value::Null);
+    assert_eq!(agent.sent().len(), 1);
+}
+
 #[test]
 fn a_withdrawn_request_goes_and_leaves_the_next_one() {
     let scene = bare_scene();

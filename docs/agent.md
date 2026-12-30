@@ -470,8 +470,8 @@ checksum. An adapter there wins over one on PATH.
 
 A missing or older adapter is one line above the input when VEGA starts:
 run `vega setup`, then start VEGA again. VEGA never signs you in or out and
-reads no credential: when the agent says it is not signed in, VEGA repeats it
-and you sign in with `claude auth login`.
+reads no credential: when the agent says it is not signed in, the window has a
+[card](#when-the-sign-in-expires).
 
 ## Signing in to Claude
 
@@ -482,6 +482,26 @@ command prints and only asks `claude auth status` whether you are signed in. Whe
 no browser opens, or the page shows a code, a second button runs the same command
 in a terminal window: paste the code there. Where no terminal can be opened, the
 page shows the command to copy.
+
+### When the sign-in expires
+
+```text
+Claude Code refuses a turn ──▶ the card "Sign in to Claude Code again."
+  "Open the sign-in", or in a terminal ──▶ signed in ──▶ the same conversation goes on
+```
+
+VEGA stops the agent and keeps what waits: Fleet's messages, and your last words if
+the turn had not begun to work on them. Both are sent once you are signed in. Words of
+yours that VEGA had begun to work on are not sent twice, and the window says so: tell
+VEGA to go on. A message from Fleet is sent again even then, as after any failed turn. A
+turn you stopped is not sent again.
+
+VEGA notices a sign-in in another terminal too. It asks `claude auth status` every
+30 seconds, every 2 seconds for ten minutes after you pressed, and uses only whether you are signed
+in and until when. A Claude Code that does not say until when needs a press on "I
+have signed in".
+
+### What the terms say
 
 Anthropic's [terms for Claude Code](https://code.claude.com/docs/en/legal-and-compliance),
 read on 28 December 2026, say:

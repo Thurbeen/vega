@@ -185,6 +185,8 @@ export interface Part {
   needed: boolean;
 }
 
+export type Signing = "no" | "browser" | "terminal" | "failed";
+
 export interface Setup {
   step: "starting" | "ask" | "working" | "person" | "failed" | "open";
   parts: Part[];
@@ -193,13 +195,14 @@ export interface Setup {
   why: string;
   next: string | null;
   plans: string;
-  signing: "no" | "browser" | "terminal";
+  signing: Signing;
 }
 
 export interface State {
   setup?: Setup;
   log: Entry[];
   agent: "starting" | "ready" | "down" | "raw";
+  signing: Signing | null;
   name: string;
   task: string;
   busy: boolean;

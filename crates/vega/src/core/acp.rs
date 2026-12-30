@@ -385,14 +385,11 @@ impl Client {
 
     fn failed(&mut self, call: Call, error: &Value) -> Vec<Event> {
         let code = error.get("code").and_then(Value::as_i64);
-        let said = if code == Some(SIGN_IN_NEEDED) {
-            format!(
-                "{} is not signed in. Sign in with its own command, then start VEGA again",
-                self.adapter.agent
-            )
-        } else {
-            why(error)
-        };
+        if code == Some(SIGN_IN_NEEDED) {
+            self.cancel_asked();
+            return vec![Event::SignedOut];
+        }
+        let said = why(error);
         match call {
             Call::Prompt if code == Some(NOT_FOUND) || said.contains(SESSION_ENDED) => {
                 vec![Event::Closed {
@@ -406,7 +403,7 @@ impl Client {
                     session: self.session.clone(),
                 }]
             }
-            Call::Load if code != Some(SIGN_IN_NEEDED) => {
+            Call::Load => {
                 let session = std::mem::take(&mut self.session);
                 self.open_session();
                 vec![Event::Lost { session, why: said }]
