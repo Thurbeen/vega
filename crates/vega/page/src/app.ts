@@ -7,7 +7,7 @@ import { drawCrew, drawDot } from "./crew.ts";
 import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, followPulls, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
-import { flyName } from "./motion.ts";
+import { flyName, play } from "./motion.ts";
 import { drawReview, followSizeOfPage, forget, goTo, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
@@ -205,9 +205,15 @@ function draw(): void {
 
 let atWork: Set<string> | null = null;
 let hasOrdered = false;
+let wasStuck = false;
 
 function sendOffTheNew(now: State): void {
   if (!isKnown(now)) return;
+  const dot = part("workers");
+  const isStuck = dot.className === "stuck";
+  const isSeen = !atWork || (open.what === "nothing" && isInSight(dot));
+  if (atWork && isSeen && isStuck && !wasStuck) play(dot, "alarm");
+  if (isSeen || !isStuck) wasStuck = isStuck;
   const unfinished = now.workers.filter(({ mark, lead }) => mark !== "done" && !lead);
   const started = atWork && unfinished.find(({ name, mark }) => mark !== "stuck" && !atWork?.has(name));
   if (started && hasOrdered && isInSight(part("workers")) && part("workers").className !== "absent") flyName(started.name, box);

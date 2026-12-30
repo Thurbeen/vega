@@ -215,7 +215,9 @@ body[data-mode="review"] #shelf { display: none; }
 #thing .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 #thing ul { margin: 6px 0 0; padding-left: 18px; }
 #workers { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--green); cursor: pointer; }
-#workers::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#workers::before { content: ""; width: 14px; height: 14px; background: currentColor; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); forced-color-adjust: none; }
+#workers.stuck::before { clip-path: polygon(50% 4%, 96% 50%, 50% 96%, 4% 50%); }
+body[data-look="sky"] #workers { filter: drop-shadow(0 0 5px currentColor); }
 #workers.stuck { color: var(--accent); }
 #workers.absent { visibility: hidden; }
 .glyph { flex: none; width: 13px; height: 13px; vertical-align: -2px; }

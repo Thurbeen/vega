@@ -4153,6 +4153,92 @@ test("news of the workers keeps the place of the keyboard and an open fold", asy
   assert.equal(await page.evaluate(() => document.activeElement.id), "crew", "a row that is folded away leaves the focus in the sheet");
 });
 
+const alarms = (page) => page.evaluate(() => window.moved.filter((name) => name === "alarm").length);
+
+test("a failure beats three times at the dot, once, and not for one that was there before", async (t) => {
+  const { page, show, until, settled } = await vega(t, { agent: "starting", workers: [] }, moving);
+  await motions(page);
+  show({ agent: "ready", workers: [member("old", "stuck")] });
+  await until("the red dot", () => page.locator("#workers.stuck").count());
+  await settled();
+  assert.equal(await alarms(page), 0, "the window opened on it");
+  show({ workers: [atWork("one")] });
+  await until("the green dot", async () => (await page.locator("#workers").getAttribute("class")) === "");
+  await holdFlights(page);
+  show({ workers: [member("one", "stuck")] });
+  await until("the beat", async () => (await alarms(page)) === 1);
+  show({ workers: [member("one", "stuck"), atWork("two")] });
+  await settled();
+  assert.equal(await alarms(page), 1, "it is not told again");
+});
+
+test("a failure while a plan is read, or while the window is hidden, beats once the dot is seen", async (t) => {
+  const { page, show, until, settled } = await vega(t, { ...planned, workers: [atWork("one")] }, { documents: new Proxy({}, { get: () => plannedBlocks }), ...moving });
+  await motions(page);
+  await page.getByRole("button", { name: "Open the plan" }).click();
+  show({ workers: [member("one", "stuck")] });
+  await until("the red dot", () => page.evaluate(() => document.getElementById("workers").className === "stuck"));
+  assert.equal(await alarms(page), 0, "nobody sees it behind the plan");
+  await page.keyboard.press("Escape");
+  await until("the beat", async () => (await alarms(page)) === 1);
+  show({ workers: [atWork("one")] });
+  await until("the green dot", () => page.evaluate(() => document.getElementById("workers").className === ""));
+  const hide = (isHidden) =>
+    page.evaluate((isHidden) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: isHidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, isHidden);
+  await hide(true);
+  show({ workers: [member("one", "stuck")] });
+  await until("the red dot", () => page.evaluate(() => document.getElementById("workers").className === "stuck"));
+  await settled();
+  assert.equal(await alarms(page), 1, "nobody sees it in a hidden window");
+  await hide(false);
+  await until("the second beat", async () => (await alarms(page)) === 2);
+});
+
+test("a failure under an open sheet beats once the sheet is closed", async (t) => {
+  const { page, show, until, settled } = await vega(t, { workers: [atWork("one")] }, moving);
+  await motions(page);
+  for (const [at, key] of ["n", "w"].entries()) {
+    show({ workers: [atWork("one")] });
+    await until("the green dot", async () => (await page.locator("#workers").getAttribute("class")) === "");
+    await page.keyboard.press(key);
+    show({ workers: [member("one", "stuck")] });
+    await until("the red dot", () => page.locator("#workers.stuck").count());
+    await settled();
+    assert.equal(await alarms(page), at, `${key} covers the dot`);
+    await page.keyboard.press("Escape");
+    await until("the beat", async () => (await alarms(page)) === at + 1);
+  }
+});
+
+test("a failure does not beat in Calm or with reduced motion", async (t) => {
+  for (const [state, how] of [[{ look: calm }, moving], [{}, {}]]) {
+    const { page, show, until, settled } = await vega(t, { ...state, workers: [atWork("one")] }, how);
+    await motions(page);
+    show({ workers: [member("one", "stuck")] });
+    await until("the red dot", () => page.locator("#workers.stuck").count());
+    await settled();
+    assert.equal(await alarms(page), 0);
+  }
+});
+
+test("the dot is a star while all goes well and a diamond when one is stuck, with a glow only in the sky", async (t) => {
+  const { page, show, until } = await vega(t, { workers: [atWork("one")] });
+  const look = () => page.locator("#workers").evaluate((dot) => [getComputedStyle(dot, "::before").clipPath, getComputedStyle(dot).filter]);
+  const [star, glow] = await look();
+  assert.match(star, /polygon/);
+  assert.match(glow, /drop-shadow/);
+  show({ workers: [member("one", "stuck")] });
+  await until("the red dot", () => page.locator("#workers.stuck").count());
+  const [diamond] = await look();
+  assert.match(diamond, /polygon/);
+  assert.notEqual(diamond, star);
+  show({ look: { calm: true, theme: "system" } });
+  await until("no glow", async () => (await look())[1] === "none");
+});
+
 test("no name flies when the dot is absent", async (t) => {
   const { page, show } = await vega(t, { asking: "Go", busy: true }, moving);
   show({ workers: [member("one", "you")] });

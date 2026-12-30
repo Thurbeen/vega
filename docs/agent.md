@@ -96,8 +96,8 @@ a plan            it fills the window, each decision at its place in the text;
 your order        a strip above the input while VEGA works on it, then one answer
 the shelf         above the input: what was made since you looked, four at most
 Earlier           a word beside the input, or N: everything that is finished
-the dot           top right, or W: the workers. Absent when nothing runs, green at
-                  work, red when one is stuck
+the dot           top right, or W: the workers. Absent when nothing runs, a green
+                  star at work, a red diamond when one is stuck
 ```
 
 With several cards, pull the top one with the mouse or a finger: sideways for the next
@@ -221,8 +221,9 @@ W, or the dot ──▶ the workers, under the request they serve ──▶ one 
 | ring | `asleep` | its session is paused |
 
 - The dot is red while a worker that VEGA started is stuck, until you start it again or
-  set its card aside. A worker that waits for you does not colour the dot. Its tooltip
-  has the numbers.
+  set its card aside. It beats three times when it turns red, or once you see it again
+  if something covered it. It does not beat when the window opens on it. A worker that
+  waits for you does not colour the dot. Its tooltip has the numbers.
 - Workers that a worker started stand under the same request. Their plans and pages are
   not in the window: VEGA copies those of its own workers.
 - The line is the result, else why its session has a problem, else the open Question, else what Fleet says the worker does

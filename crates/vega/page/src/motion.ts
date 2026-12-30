@@ -13,7 +13,8 @@ const MOTIONS = {
   ],
   beat: [[{ offset: 0, transform: "none" }, { offset: 0.4, transform: "scale(1.35)", color: "var(--amber)" }], 500, EASE],
   return: [[{ offset: 0, transform: "scale(.05)", opacity: 0 }], 340, EASE],
-  flare: [[{ offset: 0, transform: "none", textShadow: "none" }, { offset: 0.3, transform: "scale(1.12)", color: "var(--green)", textShadow: "0 0 14px var(--green)" }], 600, "ease-out"],
+  flare: [[{ offset: 0, transform: "none" }, { offset: 0.3, transform: "scale(1.7)", filter: "drop-shadow(0 0 9px currentColor)" }], 600, "ease-out"],
+  alarm: [[0, 1, 2].flatMap((beat) => [{ offset: beat / 3, transform: "none" }, { offset: (beat + 0.5) / 3, transform: "scale(1.9)" }]), 1350, "ease-in-out"],
   land: [[{ offset: 0, transform: "translateY(-22px)", opacity: 0 }, { offset: 0.7, transform: "translateY(2px)", opacity: 1 }], 550, EASE],
   lit: [[{ offset: 0, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }, { offset: 0.4, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }], 1400, "ease-out"],
 } satisfies Record<string, [Keyframe[], number, string]>;
