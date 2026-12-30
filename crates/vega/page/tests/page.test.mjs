@@ -924,6 +924,25 @@ for (const deed of ["next", "aside"]) {
   });
 }
 
+test("the card put aside from the palette goes, also when an earlier one left meanwhile", async (t) => {
+  const { page, show } = await vega(t, { plans: three });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Control+k");
+  show({ plans: three.slice(1) });
+  await canAnswer(page);
+  await page.keyboard.type("aside");
+  await page.keyboard.press("Enter");
+  assert.equal(await asks(page), "What about link?");
+});
+
+test("a card that is being changed takes no own words, and the other keys still work", async (t) => {
+  const { page } = await vega(t, { plans: [{ ...three[0], changing: true }, ...three.slice(1)] });
+  assert.equal(await page.getByRole("button", { name: /In your own words/ }).count(), 0);
+  await page.keyboard.press("o");
+  await page.keyboard.press("s");
+  assert.equal(await asks(page), "What about name?");
+});
+
 test("own words chosen with the mouse for a card that left answer no other card", async (t) => {
   const window = await vega(t, { plans: three });
   const { page, acts, settled } = window;

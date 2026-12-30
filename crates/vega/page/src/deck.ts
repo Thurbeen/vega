@@ -129,9 +129,8 @@ function step(by: number, shell: Shell): void {
 function later(shell: Shell): void {
   const call = shown[at];
   if (!call || shown.length < 2) return;
-  if (at === shown.length - 1) at = 0;
   order = [...order.filter((key) => key !== call.key), call.key];
-  top = null;
+  top = shown[(at + 1) % shown.length]?.key ?? null;
   leaveWords();
   shell.redraw();
 }
@@ -219,7 +218,7 @@ function drawCall(call: Call, isAlone: boolean, shell: Shell): HTMLElement {
     h(
       "div",
       { class: "foot" },
-      call.own && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
+      call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
       ...call.links.map(drawLink),
       h("span", { class: "space" }),
       !isAlone && button("link", () => later(shell), "Later · S"),
@@ -325,7 +324,7 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
     j: () => step(1, shell),
     k: () => step(-1, shell),
     s: () => later(shell),
-    o: () => call.own && write(call.key, shell),
+    o: () => call.own && !call.isClosed && write(call.key, shell),
   };
   const move = moves[key];
   const isPressed = target instanceof Element && !!target.closest("button, a, summary");

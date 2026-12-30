@@ -1,4 +1,4 @@
-import { h, part } from "./dom.ts";
+import { h, isField, part } from "./dom.ts";
 
 export interface Deed {
   name: string;
@@ -24,18 +24,39 @@ const sheet = part<HTMLDialogElement>("sheet");
 let hearKey: (event: KeyboardEvent) => void = () => {};
 
 let isPressedBeside = false;
+let left: { field: HTMLInputElement | HTMLTextAreaElement; at: number | null } | null = null;
+let onClosed: () => void = () => {};
+
+function giveBack(): void {
+  const { field, at } = left ?? {};
+  left = null;
+  field?.focus({ preventScroll: true });
+  if (typeof at === "number") field?.setSelectionRange(at, at);
+}
+
+function shut(then?: () => void): void {
+  sheet.close();
+  giveBack();
+  then?.();
+  onClosed();
+}
 
 sheet.addEventListener("pointerdown", ({ target }) => (isPressedBeside = target === sheet));
-sheet.addEventListener("click", ({ target }) => target === sheet && isPressedBeside && sheet.close());
+sheet.addEventListener("click", ({ target }) => target === sheet && isPressedBeside && shut());
+sheet.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  shut();
+});
 sheet.addEventListener("keydown", (event) => {
   event.stopPropagation();
-  if (!isPaletteKey(event)) return hearKey(event);
+  const isEscape = event.key === "Escape" && !event.isComposing;
+  if (!isEscape && !isPaletteKey(event)) return hearKey(event);
   event.preventDefault();
-  if (!event.repeat) sheet.close();
+  if (isEscape || !event.repeat) shut();
 });
 
 export function whenSheetCloses(then: () => void): void {
-  sheet.addEventListener("close", () => setTimeout(then));
+  onClosed = then;
 }
 
 export function isSheetOpen(): boolean {
@@ -51,12 +72,17 @@ function open(label: string, inside: HTMLElement, hear: typeof hearKey): void {
   hearKey = hear;
   sheet.setAttribute("aria-label", label);
   sheet.replaceChildren(inside);
+  const { activeElement: field } = document;
+  if (isField(field)) {
+    left = { field, at: field.selectionStart };
+    field.blur();
+  }
   sheet.showModal();
 }
 
 export function showKeys(): void {
   const keys = KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), does));
-  open("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && sheet.close());
+  open("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && shut());
 }
 
 export function showPalette(deeds: Deed[]): void {
@@ -70,9 +96,7 @@ export function showPalette(deeds: Deed[]): void {
     input: () => mark(0),
   });
   const run = (deed: Deed | undefined) => {
-    if (!deed) return;
-    sheet.close();
-    deed.run();
+    if (deed) shut(deed.run);
   };
   const mark = (at: number) => {
     found = deeds.filter(({ name }) => name.toLowerCase().includes(field.value.trim().toLowerCase()));

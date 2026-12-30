@@ -1392,8 +1392,8 @@ A quick reader answered from the ${kind}: `;
     return matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   function centreOf(element) {
-    const { left, top: top2, width, height } = element.getBoundingClientRect();
-    return { x: left + width / 2, y: top2 + height / 2 };
+    const { left: left2, top: top2, width, height } = element.getBoundingClientRect();
+    return { x: left2 + width / 2, y: top2 + height / 2 };
   }
   function play(element, name3) {
     if (isStill()) return;
@@ -1401,12 +1401,12 @@ A quick reader answered from the ${kind}: `;
     element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name3, duration });
   }
   function ghostOf(card) {
-    const { left, top: top2, width, height } = card.getBoundingClientRect();
+    const { left: left2, top: top2, width, height } = card.getBoundingClientRect();
     const ghost = card.cloneNode(true);
     ghost.className = "call flies";
     ghost.inert = true;
     ghost.setAttribute("aria-hidden", "true");
-    Object.assign(ghost.style, { left: `${left}px`, top: `${top2}px`, width: `${width}px`, height: `${height}px` });
+    Object.assign(ghost.style, { left: `${left2}px`, top: `${top2}px`, width: `${width}px`, height: `${height}px` });
     document.body.append(ghost);
     ghost.scrollTop = card.scrollTop;
     return ghost;
@@ -1457,9 +1457,9 @@ A quick reader answered from the ${kind}: `;
     inTheAir.delete(key);
   }
   function growFromWorkers(card) {
-    const { left, top: top2 } = card.getBoundingClientRect();
+    const { left: left2, top: top2 } = card.getBoundingClientRect();
     const { x, y } = centreOf(part("workers"));
-    card.style.transformOrigin = `${x - left}px ${y - top2}px`;
+    card.style.transformOrigin = `${x - left2}px ${y - top2}px`;
     play(card, "return");
   }
 
@@ -1599,9 +1599,8 @@ A quick reader answered from the ${kind}: `;
   function later(shell3) {
     const call = shown[at];
     if (!call || shown.length < 2) return;
-    if (at === shown.length - 1) at = 0;
     order = [...order.filter((key) => key !== call.key), call.key];
-    top = null;
+    top = shown[(at + 1) % shown.length]?.key ?? null;
     leaveWords();
     shell3.redraw();
   }
@@ -1681,7 +1680,7 @@ A quick reader answered from the ${kind}: `;
       h(
         "div",
         { class: "foot" },
-        call.own && !isWriting(call) && !call.choices.some((choice2) => choice2.writes) && button("link", () => write(call.key, shell3), "In your own words · O"),
+        call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice2) => choice2.writes) && button("link", () => write(call.key, shell3), "In your own words · O"),
         ...call.links.map(drawLink),
         h("span", { class: "space" }),
         !isAlone && button("link", () => later(shell3), "Later · S")
@@ -1779,7 +1778,7 @@ A quick reader answered from the ${kind}: `;
       j: () => step(1, shell3),
       k: () => step(-1, shell3),
       s: () => later(shell3),
-      o: () => call.own && write(call.key, shell3)
+      o: () => call.own && !call.isClosed && write(call.key, shell3)
     };
     const move = moves[key];
     const isPressed = target instanceof Element && !!target.closest("button, a, summary");
@@ -2532,16 +2531,36 @@ ${at2}`;
   var hearKey = () => {
   };
   var isPressedBeside = false;
+  var left = null;
+  var onClosed = () => {
+  };
+  function giveBack2() {
+    const { field, at: at2 } = left ?? {};
+    left = null;
+    field?.focus({ preventScroll: true });
+    if (typeof at2 === "number") field?.setSelectionRange(at2, at2);
+  }
+  function shut(then) {
+    sheet2.close();
+    giveBack2();
+    then?.();
+    onClosed();
+  }
   sheet2.addEventListener("pointerdown", ({ target }) => isPressedBeside = target === sheet2);
-  sheet2.addEventListener("click", ({ target }) => target === sheet2 && isPressedBeside && sheet2.close());
+  sheet2.addEventListener("click", ({ target }) => target === sheet2 && isPressedBeside && shut());
+  sheet2.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    shut();
+  });
   sheet2.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (!isPaletteKey(event)) return hearKey(event);
+    const isEscape = event.key === "Escape" && !event.isComposing;
+    if (!isEscape && !isPaletteKey(event)) return hearKey(event);
     event.preventDefault();
-    if (!event.repeat) sheet2.close();
+    if (isEscape || !event.repeat) shut();
   });
   function whenSheetCloses(then) {
-    sheet2.addEventListener("close", () => setTimeout(then));
+    onClosed = then;
   }
   function isSheetOpen() {
     return sheet2.open;
@@ -2554,11 +2573,16 @@ ${at2}`;
     hearKey = hear;
     sheet2.setAttribute("aria-label", label);
     sheet2.replaceChildren(inside);
+    const { activeElement: field } = document;
+    if (isField(field)) {
+      left = { field, at: field.selectionStart };
+      field.blur();
+    }
     sheet2.showModal();
   }
   function showKeys() {
     const keys = KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), does));
-    open3("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && sheet2.close());
+    open3("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && shut());
   }
   function showPalette(deeds2) {
     let marked2 = 0;
@@ -2575,9 +2599,7 @@ ${at2}`;
       input: () => mark(0)
     });
     const run2 = (deed) => {
-      if (!deed) return;
-      sheet2.close();
-      deed.run();
+      if (deed) shut(deed.run);
     };
     const mark = (at2) => {
       found = deeds2.filter(({ name: name3 }) => name3.toLowerCase().includes(field.value.trim().toLowerCase()));
@@ -2672,8 +2694,8 @@ ${at2}`;
   }
   function moveOn(shown3, item) {
     const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
-    const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
-    goTo2(plan, left?.id ?? item.id);
+    const left2 = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
+    goTo2(plan, left2?.id ?? item.id);
     render();
   }
   function closePop() {
