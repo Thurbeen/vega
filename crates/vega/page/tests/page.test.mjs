@@ -187,7 +187,7 @@ for (const colorScheme of ["dark", "light"]) {
     assert.ok(grounds.length >= 3, "the ground is a light, not one colour");
     for (const ground of grounds) {
       await page.evaluate((color) => Object.assign(document.body.style, { background: color }), ground);
-      for (const text of [".nothing span", "#workers", "#to-earlier", "#strip q", "#strip span"]) {
+      for (const text of [".nothing > span:last-child", "#workers", "#to-earlier", "#strip q", "#strip span"]) {
         const found = await contrast(page, text);
         assert.ok(found >= 4.5, `${text} on ${ground} has ${found.toFixed(2)}`);
       }
@@ -253,7 +253,11 @@ for (const colorScheme of ["dark", "light"]) {
       const measured = await worstOnPixels(page, [...ground, "#place span", ".call .who", ".call h2", ".call p"]);
       show({ plans: [], busy: false, asking: "", answers: [] });
       await until("nothing", () => page.locator(".nothing").count());
-      measured.push(...(await worstOnPixels(page, ["#workers", "#to-earlier", "#box", ...((await page.locator(".nothing span").isVisible()) ? [".nothing span"] : [])])));
+      measured.push(...(await worstOnPixels(page, ["#workers", "#to-earlier", "#box", ...((await page.locator(".nothing > span:last-child").isVisible()) ? [".nothing > span:last-child"] : [])])));
+      if (await sessions(page).first().isVisible()) {
+        await sessions(page).first().focus();
+        measured.push(...(await worstOnPixels(page, ["#session-name"])));
+      }
       assert.deepEqual(measured.filter(([, worst]) => worst < 4.5), []);
     });
   }
@@ -307,7 +311,7 @@ test("the only card comes back once when the reply to Undo is late", async (t) =
   await page.getByRole("button", { name: "Undo" }).click();
   await card(page).waitFor();
   await page.waitForTimeout(600);
-  assert.deepEqual(await page.evaluate(() => window.moved.filter((name) => name !== "flare" && name !== "breathe")), ["return"]);
+  assert.deepEqual(await page.evaluate(() => window.moved.filter((name) => name !== "flare")), ["return"]);
 });
 
 test("words typed while VEGA starts stay in sight, and there is no opening", async (t) => {
@@ -353,7 +357,7 @@ test("three long answers that were not sent leave the words free", async (t) => 
   const { page } = await vega(t, { unsent }, { how: { viewport: { width: 400, height: 760 } } });
   for (let height = 760; height >= 360; height -= 40) {
     await page.setViewportSize({ width: 400, height });
-    const [words, sent, compose] = await page.evaluate(() => [".nothing span", "#sent", "#compose"].map((place) => document.querySelector(place).getBoundingClientRect().toJSON()));
+    const [words, sent, compose] = await page.evaluate(() => [".nothing > span:last-child", "#sent", "#compose"].map((place) => document.querySelector(place).getBoundingClientRect().toJSON()));
     assert.ok(words.bottom <= sent.top + 1 && sent.bottom <= compose.top + 1, `at ${height}: ${[words.bottom, sent.top, sent.bottom, compose.top]}`);
   }
 });
@@ -368,13 +372,13 @@ for (const { finished, tall, low } of [{ finished: [], tall: 760, low: 400 }, { 
   for (let height = tall; height >= 360; height -= 20) {
     await page.setViewportSize({ width: 400, height });
     const boxes = await page.evaluate(() =>
-      ["#top", ".sign", ".nothing span", "#sent", "#compose"]
+      ["#top", ".sign", ".nothing > span:last-child", "#sent", "#compose"]
         .map((place) => ({ place, box: document.querySelector(place).getBoundingClientRect() }))
         .filter(({ box }) => box.height)
         .map(({ place, box }) => [place, box.top, box.bottom]),
     );
     if (boxes.some(([place]) => place === ".sign")) drawn.push(height);
-    assert.ok(height < low || boxes.some(([place]) => place === ".nothing span"), `the words are gone at ${height}`);
+    assert.ok(height < low || boxes.some(([place]) => place === ".nothing > span:last-child"), `the words are gone at ${height}`);
     boxes.slice(1).forEach(([place, top], at) => assert.ok(top >= boxes[at][2] - 1, `${place} starts over ${boxes[at][0]} at ${height}: ${JSON.stringify(boxes)}`));
   }
   assert.ok(drawn.includes(tall) && !drawn.includes(360), `the sign is drawn at ${drawn}`);
@@ -4677,4 +4681,219 @@ test("no name flies when the dot is absent", async (t) => {
   show({ workers: [member("one", "you")] });
   await page.waitForTimeout(EVENT_LAG + 100);
   assert.equal(await page.locator(".name.flies").count(), 0);
+});
+
+const sessions = (page) => page.locator("#heavens button");
+const starInFocus = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label"));
+const running = [member("csv", "work", { request: "one", title: "Export" }), member("login", "stuck", { request: "two", title: "Login" }), member("docs", "waits", { request: "one", title: "Export" }), member("shop", "you", { request: "three", title: "Shop" })];
+const crowd = (...figures) => figures.flatMap((size, at) => Array.from({ length: size }, (_, k) => member(`s${at}-${k}`, "work", { request: `r${at}`, title: `Request ${at}` })));
+const places = (page) => sessions(page).evaluateAll((all) => Object.fromEntries(all.map((one) => [one.getAttribute("aria-label").split(/[,:] /)[1], one.getBoundingClientRect().toJSON()])));
+
+test("when nothing needs you each running session is a button in the sky, by request, and says what it does", async (t) => {
+  const { page, show, until } = await vega(t, { workers: [...running, member("old", "done"), member("nap", "asleep"), member("gone", "stuck", { aside: true })] });
+  assert.deepEqual(await sessions(page).evaluateAll((all) => all.map((one) => [one.className, one.getAttribute("aria-label")])), [
+    ["work", "Export, csv: at work"],
+    ["waits", "Export, docs: waits for checks"],
+    ["stuck", "Login, login: stuck"],
+    ["you", "Shop, shop: waits for you"],
+    ["asleep", "Request nap, nap: asleep"],
+  ]);
+  assert.equal(await page.getByRole("group", { name: "Workers" }).count(), 1);
+  assert.equal(await page.locator(".sign").count(), 0);
+  assert.equal(await page.locator(".nothing > span").last().innerText(), "Nothing needs you.");
+  show({ plans: three });
+  await until("a card in its place", () => card(page).count());
+  assert.equal(await sessions(page).count(), 0);
+  show({ plans: [] });
+  await until("the sky again", async () => (await sessions(page).count()) === 5);
+  show({ workers: [member("old", "done")] });
+  await until("the plain mark", () => page.locator(".sign").isVisible());
+});
+
+for (const [name, viewport, figures, apart] of [
+  ["25 sessions in a large window", { width: 1180, height: 760 }, [6, 5, 4, 3, 3, 2, 1, 1], 14],
+  ["40 sessions in a large window", { width: 1180, height: 760 }, [8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1], 15],
+  ["25 requests of one session", { width: 1180, height: 760 }, Array(25).fill(1), 14],
+  ["5 sessions in a large window", { width: 1180, height: 760 }, [2, 1, 1, 1], 24],
+  ["25 sessions on a phone", { width: 360, height: 640 }, [6, 5, 4, 3, 3, 2, 1, 1], 7],
+]) {
+  test(`each of ${name} has a place of its own, in the window and clear of the star of VEGA`, async (t) => {
+    const { page } = await vega(t, { workers: crowd(...figures) }, { how: { viewport } });
+    const all = Object.values(await places(page)).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
+    assert.equal(await page.locator("#heavens .disc circle").count(), figures.length);
+    assert.equal(await page.locator("#heavens .disc line:not(.leash)").count(), all.length - figures.length);
+    assert.equal(all.length, figures.reduce((sum, size) => sum + size));
+    const [starX, starY] = await middle(page.locator("#heavens > .vega"));
+    const words = await page.locator(".nothing > span").last().boundingBox();
+    for (const [at, [x, y]] of all.entries()) {
+      assert.ok(x > 8 && x < viewport.width - 8 && y > 20 && y < words.y, `${x}, ${y} is in the sky`);
+      assert.ok(Math.hypot(x - starX, y - starY) > 22, "it does not touch the star");
+      const near = Math.min(...all.filter((_, other) => other !== at).map(([a, b]) => Math.hypot(x - a, y - b)));
+      assert.ok(near >= apart, `another one is ${near.toFixed(1)} away`);
+    }
+  });
+}
+
+const centres = async (page) => Object.fromEntries(Object.entries(await places(page)).map(([name, { x, y, width, height }]) => [name, [x + width / 2, y + height / 2]]));
+const apart = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
+test("a figure keeps its place when other requests come and go, and when one of its sessions ends", async (t) => {
+  const { page, show, until } = await vega(t, { workers: crowd(3, 4, 2) });
+  const before = await centres(page);
+  show({ workers: crowd(3, 4, 2, 5).filter(({ name }) => !name.startsWith("s0") && name !== "s1-1") });
+  await until("the change", async () => (await sessions(page).count()) === 10);
+  const after = await centres(page);
+  for (const name of ["s1-0", "s1-2", "s1-3", "s2-0", "s2-1"]) assert.ok(apart(after[name], before[name]) < 0.2, `${name}: ${before[name]} became ${after[name]}`);
+});
+
+const named = (name, title) => member(name, "work", { request: title, title });
+
+test("no star lies on another one or on VEGA through a long day of sessions that start and end", async (t) => {
+  const requests = ["Billing CSV", "Search on large accounts", "Faster exports", "Rate limits", "German onboarding emails", "Install guide", "Old feature flags", "Flaky upload test", "Pricing page", "Audit log"];
+  let seed = 388 * 7919;
+  const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const { page, show, until } = await vega(t, { workers: [] }, { how: { viewport: { width: 1180, height: 820 } } });
+  let workers = [];
+  for (let step = 0; step < 40; step += 1) {
+    if (workers.length < 4 || (chance() < 0.65 && workers.length < 25)) workers = [named(`s${step}`, requests[Math.floor(chance() * requests.length)]), ...workers];
+    else workers = workers.toSpliced(Math.floor((seed / 2147483647) * workers.length), 1);
+    show({ workers });
+    const names = workers.map(({ name }) => name).sort().join();
+    await until(`step ${step}`, async () => Object.keys(await places(page)).sort().join() === names);
+    const all = Object.values(await centres(page));
+    const star = await middle(page.locator("#heavens > .vega"));
+    const near = Math.min(...all.flatMap((one, at) => [apart(one, star), ...all.slice(0, at).map((other) => apart(one, other) * 1.5)]));
+    assert.ok(near >= 20, `at step ${step} two are ${near.toFixed(1)} apart`);
+  }
+});
+
+test("figures that would cross turn away from each other", async (t) => {
+  const requests = { "Install guide": 3, "Flaky upload test": 1, "Add tests": 1, "Audit log": 6, "Pricing page": 1, "German onboarding emails": 6, "Old feature flags": 4, "Rate limits": 1, "Billing CSV": 6 };
+  const workers = Object.entries(requests).flatMap(([title, size], at) => Array.from({ length: size }, (_, k) => named(`s${at}-${k}`, title)));
+  const { page } = await vega(t, { workers }, { how: { viewport: { width: 1180, height: 820 } } });
+  const all = Object.values(await centres(page));
+  const near = Math.min(...all.flatMap((one, at) => all.slice(0, at).map((other) => apart(one, other))));
+  assert.ok(near >= 13, `two are ${near.toFixed(1)} apart`);
+});
+
+test("a request with one session after another stays where it is", async (t) => {
+  const { page, show, until } = await vega(t, { workers: [named("s0", "Faster exports")] });
+  const first = (await centres(page)).s0;
+  for (let at = 1; at < 14; at += 1) {
+    show({ workers: [named(`s${at}`, "Faster exports")] });
+    await until("the next one", async () => (await centres(page))[`s${at}`]);
+    assert.deepEqual((await centres(page))[`s${at}`], first);
+  }
+});
+
+test("a new session leaves the keyboard on its star, also when it comes first as VEGA sends it", async (t) => {
+  const [a, b] = [named("a1", "One"), named("b1", "Two")];
+  const { page, show, until } = await vega(t, { workers: [a, b] });
+  await sessions(page).nth(1).focus();
+  show({ workers: [named("b2", "Two"), named("c1", "Three"), b, a] });
+  await until("the new ones", async () => (await sessions(page).count()) === 4);
+  assert.equal(await starInFocus(page), "Two, b1: at work");
+  assert.equal(await page.locator("#session-name").innerText(), "Two · at work");
+  assert.deepEqual(await sessions(page).evaluateAll((all) => all.filter((one) => one.tabIndex === 0).map((one) => one.getAttribute("aria-label"))), ["Two, b1: at work"]);
+});
+
+test("closing a worker opened by key puts the keyboard back on its star", async (t) => {
+  const { page } = await vega(t, { workers: running });
+  await sessions(page).nth(1).focus();
+  await page.keyboard.press("Enter");
+  await page.locator("#crew .head b").waitFor();
+  await page.keyboard.press("Escape");
+  assert.match(await starInFocus(page), /docs/);
+});
+
+for (const [width, height] of [[360, 640], [480, 800], [1180, 760]]) {
+  test(`a click on the middle of any of 40 stars opens that one, ${width} by ${height}`, async (t) => {
+    const { page } = await vega(t, { workers: crowd(8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1) }, { how: { viewport: { width, height } } });
+    const missed = await sessions(page).evaluateAll((all) => all.filter((one) => {
+      const { x, y, width, height } = one.getBoundingClientRect();
+      return !one.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    }).map((one) => one.getAttribute("aria-label")));
+    assert.deepEqual(missed, []);
+  });
+}
+
+for (const [width, height] of [[360, 480], [400, 700], [700, 520], [1000, 560], [1180, 760]]) {
+  test(`three long answers that were not sent leave the sky its words, ${width} by ${height}`, async (t) => {
+    const why = "Fleet is away, and it has not said when it is back. ".repeat(3);
+    const unsent = ["one", "two", "three"].map((card) => ({ card, said: `“A” · Request ${card}`, actions: [], why }));
+    const { page } = await vega(t, { unsent, workers: crowd(6, 5, 4, 3, 3, 2, 1, 1) }, { how: { viewport: { width, height } } });
+    const [sky, words, sent] = await page.evaluate(() => ["#heavens", ".nothing > span:last-child", "#sent"].map((place) => document.querySelector(place).getBoundingClientRect().toJSON()));
+    assert.ok(words.bottom <= sent.top + 1, `the words end at ${words.bottom}, the answers start at ${sent.top}`);
+    for (const [x, y] of Object.values(await centres(page))) assert.ok(!(await sessions(page).first().isVisible()) || (y > sky.top - 2 && y < sky.bottom + 2 && x > 0 && x < width), `${x}, ${y}`);
+  });
+}
+
+test("a session keeps its button when its state changes, and the keyboard goes to its neighbour when it ends", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running });
+  await sessions(page).nth(0).evaluate((one) => (one.dataset.mine = "yes"));
+  await sessions(page).nth(0).focus();
+  show({ workers: [{ ...running[0], mark: "waits" }, ...running.slice(1), member("new", "work", { request: "one", title: "Export" })] });
+  await until("the new state", async () => (await starInFocus(page)) === "Export, csv: waits");
+  assert.equal(await sessions(page).nth(0).getAttribute("data-mine"), "yes");
+  assert.equal(await sessions(page).nth(2).getAttribute("aria-label"), "Export, new: at work");
+  show({ workers: running.slice(1) });
+  await until("its end", async () => (await sessions(page).count()) === 3);
+  assert.equal(await starInFocus(page), "Export, docs: waits for checks");
+});
+
+test("pointing at a session, or reaching it by key, writes its request and state under the sky", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running });
+  const name = () => page.locator("#session-name").innerText();
+  assert.equal(await name(), "");
+  await sessions(page).nth(2).hover();
+  assert.equal(await name(), "Login · stuck");
+  show({ workers: running.map((one) => (one.name === "login" ? { ...one, mark: "work" } : one)) });
+  await until("the news in the name", async () => (await name()) === "Login · at work");
+  await page.mouse.move(5, 5);
+  assert.equal(await name(), "");
+  await sessions(page).nth(0).focus();
+  assert.equal(await name(), "Export · at work");
+  await page.keyboard.press("Tab");
+  assert.equal(await name(), "");
+});
+
+test("the sky is one stop for Tab, and the arrow keys walk it", async (t) => {
+  const { page } = await vega(t, { workers: running });
+  const isInSky = () => page.evaluate(() => !!document.activeElement.closest("#heavens"));
+  const walk = async (key) => {
+    await page.keyboard.press(key);
+    return starInFocus(page);
+  };
+  await dot(page).focus();
+  assert.match(await walk("Tab"), /csv/);
+  assert.match(await walk("ArrowRight"), /docs/);
+  assert.match(await walk("ArrowDown"), /login/);
+  assert.match(await walk("ArrowLeft"), /docs/);
+  assert.match(await walk("Home"), /csv/);
+  assert.match(await walk("ArrowUp"), /shop/, "it goes round");
+  assert.match(await walk("Home"), /csv/);
+  assert.match(await walk("End"), /shop/);
+  await page.keyboard.press("Tab");
+  assert.equal(await isInSky(), false, "one Tab leaves the sky");
+  assert.match(await walk("Shift+Tab"), /shop/, "and one comes back to where it was");
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await isInSky(), false);
+});
+
+for (const workers of [[], running]) {
+  test(`nothing moves on the empty screen with ${workers.length} sessions once it is drawn`, async (t) => {
+    const { page, until } = await vega(t, { workers, opened: today() }, moving);
+    await page.locator(".nothing").waitFor();
+    await until("a still window", () => page.evaluate(() => document.getAnimations().every((one) => one.playState !== "running")));
+  });
+}
+
+test("a session opens its worker, by click and by Enter", async (t) => {
+  const { page } = await vega(t, { workers: running });
+  const opened = async () => (await page.locator("#crew .head b").innerText()).trim();
+  await sessions(page).nth(1).click();
+  assert.equal(await opened(), "docs says so");
+  await page.keyboard.press("Escape");
+  await sessions(page).nth(0).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await opened(), "csv says so");
 });

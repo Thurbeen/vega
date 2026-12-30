@@ -91,6 +91,8 @@ never removed for you.
 
 ```text
 the deck          only what needs you, one card on top; else "Nothing needs you."
+the sky           there while no card is: each request a figure of stars around VEGA,
+                  each session a star you can open. Without sessions, the sign of VEGA
 a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
 your order        a strip above the input while VEGA works on it, then one answer
@@ -107,7 +109,7 @@ or the previous one, up to put it aside. A pull never answers. `?` lists the key
 An answered card flies to the workers, and `Undo` brings it back. When a worker
 starts after your order, its name flies there from the input; when several start at
 once, one name flies. New work lands on the shelf. At the first opening of a day, if
-nothing waits, the sign of VEGA is drawn once; any key or click ends that. VEGA
+nothing waits and no session runs, the sign of VEGA is drawn once; any key or click ends that. VEGA
 keeps the day in `opened-on` in its home. None of this moves when the system asks
 for reduced motion.
 
@@ -183,6 +185,7 @@ What VEGA's agent reads and does stays out of the window:
 | Put it at the back | `S` | Later | swipe up |
 | Write to VEGA | `/` | the message box | the message box |
 | See the workers | `W` | the dot | the dot |
+| Open one session, when nothing needs you | Tab, the arrows, Enter | its star | its star |
 
 ```text
 answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agent
@@ -235,6 +238,16 @@ W, or the dot ──▶ the workers, under the request they serve ──▶ one 
   set its card aside. It beats three times when it turns red, or once you see it again
   if something covered it. It does not beat when the window opens on it. A worker that
   waits for you does not colour the dot. Its tooltip has the numbers.
+- When nothing needs you, the sessions are in the sky too: the same workers, without the
+  finished, the replaced and those you set aside. Lines join the sessions of one
+  request. A green star works, an amber diamond waits for you, a red one is stuck, a
+  hollow one waits, a dim point is asleep. A figure keeps its place while its request
+  has a session. It moves a little when a session joins it, and takes another size or
+  a turn when the sky gets fuller or emptier. A reload lays the sky anew.
+- Point at a star, or reach it by key, to read its request and state under the sky; a
+  click or Enter opens the worker, and `Esc` goes back to a star opened by Enter. The
+  sky is one stop for Tab, and the arrows, Home and End walk it. A low window has no
+  room for it and shows the words alone.
 - Workers that a worker started stand under the same request. Their plans and pages are
   not in the window: VEGA copies those of its own workers.
 - The line is the result, else why its session has a problem, else the open Question, else what Fleet says the worker does

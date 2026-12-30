@@ -10,6 +10,7 @@ import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
+import { drawSessions, followSessions, returnToSession } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
 import { drawShelf } from "./shelf.ts";
@@ -49,6 +50,7 @@ const shell: Shell & Desk = {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     render();
     hearKeys();
+    returnToSession();
   },
   send(plan) {
     const [item] = plan.items;
@@ -213,6 +215,7 @@ function draw(): void {
   document.body.dataset.mode = reviewing ? "review" : "quiet";
   const { workers } = state;
   drawDot(workers);
+  drawSessions(workers, (worker) => shell.show({ what: "crew", worker }));
   drawCrew(state, open.what === "crew" ? open : null, shell);
   sendOffTheNew(state);
   drawDeck(state, shell);
@@ -474,6 +477,7 @@ document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
 whenSheetCloses(render);
 scatterStars();
+followSessions();
 
 follow(
   (now) => {
