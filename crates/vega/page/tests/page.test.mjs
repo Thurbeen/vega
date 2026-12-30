@@ -5218,6 +5218,7 @@ for (const [count, quiet] of Object.entries(manyInTheCorner)) {
     const workers = quiet.map((one, at) => (at === 3 ? { ...one, mark: "stuck" } : at % 11 === 4 ? { ...one, mark: "you" } : one));
     const { page, show, until } = await vega(t, { workers });
     const large = count === "0" ? {} : await places(page);
+    const [vx, vy] = count === "0" ? [0, 0] : await middle(page.locator("#heavens .vega"));
     const width = await page.locator("#heavens").evaluate((sky) => sky.clientWidth).catch(() => 1);
     assert.equal(await page.locator("#corner").evaluate((one) => getComputedStyle(one).visibility), "hidden", "one sky at a time");
     show({ plans: three });
@@ -5231,9 +5232,9 @@ for (const [count, quiet] of Object.entries(manyInTheCorner)) {
     const small = await loud(page).evaluateAll((all) => all.map((one) => [one.getAttribute("aria-label").split(/[,:] /)[1], one.getBoundingClientRect().toJSON()]));
     const [cx, cy] = await middle(page.locator("#workers"));
     for (const [name, { x, y, width: wide, height }] of small) {
-      const [here, there] = [[x + wide / 2 - cx, y + height / 2 - cy], large[name]];
-      const sky = [there.x + there.width / 2 - 590, there.y + there.height / 2];
-      assert.ok(Math.abs(here[0] - (sky[0] * 76) / width) < 1, `${name} is at ${here[0]}, not ${(sky[0] * 76) / width}`);
+      const there = large[name];
+      const should = [there.x + there.width / 2 - vx, there.y + there.height / 2 - vy].map((far) => (far * 76) / width);
+      [x + wide / 2 - cx, y + height / 2 - cy].forEach((far, axis) => assert.ok(Math.abs(far - should[axis]) < 1, `${name} is ${far} from VEGA, not ${should[axis]}`));
       assert.ok(wide <= 24.1 && x >= box.x - 12 && y >= -12 && y + height <= box.y + 58, name);
     }
   });
@@ -5263,6 +5264,107 @@ test("the corner stands still, and news leaves its buttons in place", async (t) 
   show({ workers: [...running, member("new", "work", { request: "four", title: "New" })] });
   await settled();
   assert.equal(await loud(page).first().getAttribute("data-mine"), "yes");
+});
+
+const starsInSight = (page) =>
+  page.evaluate(() => ["#workers", "#heavens .vega", ".sign .star"].filter((name) => document.querySelector(name)?.checkVisibility({ visibilityProperty: true })));
+
+for (const workers of [[], running]) {
+  test(`exactly one star of VEGA is in sight, whatever the height, with ${workers.length} sessions`, async (t) => {
+    const { page, show, until } = await vega(t, { workers }, { how: { viewport: { width: 1180, height: 760 } } });
+    const large = workers.length ? "#heavens .vega" : ".sign .star";
+    const only = (star, when) => until(`only ${star} ${when}`, async () => (await starsInSight(page)).join() === star);
+    await only(large, "at first");
+    for (const [height, star] of [[340, "#workers"], [760, large], [520, large]]) {
+      await page.setViewportSize({ width: 1180, height });
+      await only(star, `at ${height}`);
+    }
+    const text = "A long answer. ".repeat(60);
+    show({ answers: [{ id: 1, who: "vega", text, blocks: [said(text)] }], finished: fullShelf, busy: true, asking: "go on" });
+    await only("#workers", "under a long answer");
+    show({ answers: [], finished: [], busy: false, asking: "" });
+    await only(large, "after it");
+    show({ plans: three });
+    await only("#workers", "beside a card");
+  });
+
+  test(`the last card flies to the star in the middle, with ${workers.length} sessions`, async (t) => {
+    const { page, told, until } = await vega(t, { plans: three.slice(0, 1), workers }, moving);
+    await holdFlights(page);
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...how) {
+        const motion = animate.apply(this, how);
+        if (motion.id === "flare") window.flared = !!this.closest(".vega, .sign");
+        return motion;
+      };
+    });
+    await canAnswer(page);
+    await page.keyboard.press("b");
+    await told("hold");
+    await page.locator(".nothing").waitFor();
+    await page.evaluate(() => document.getAnimations().filter(({ id }) => id === "flight").forEach((flight) => (flight.currentTime = flight.effect.getTiming().duration - 1)));
+    const [landed, star] = [await middle(flying(page).first()), await middle(page.locator(workers.length ? "#heavens .vega" : ".sign .star path"))];
+    landed.forEach((at, axis) => assert.ok(Math.abs(at - star[axis]) < 12, `lands at ${landed}, the star is at ${star}`));
+    await page.evaluate(() => document.getAnimations().filter(({ id }) => id === "flight").forEach((flight) => flight.finish()));
+    await until("the flare", () => page.evaluate(() => window.flared === true));
+  });
+}
+
+test("a name flies to the star in the middle while the sky is shown", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running, asking: "Go", busy: true }, moving);
+  await holdFlights(page);
+  show({ workers: [...running, atWork("new")] });
+  await until("a name", () => page.locator(".name.flies").count());
+  await page.evaluate(() => document.getAnimations().filter(({ id }) => id === "flight").forEach((flight) => (flight.currentTime = 459)));
+  const [landed, star] = [await middle(page.locator(".name.flies")), await middle(page.locator("#heavens .vega"))];
+  landed.forEach((at, axis) => assert.ok(Math.abs(at - star[axis]) < 12, `lands at ${landed}, the star is at ${star}`));
+});
+
+test("in the corner two that stand too close together open the list", async (t) => {
+  const close = crowd(3, 2, 2).map((one) => (/^s0-[12]$/.test(one.name) ? { ...one, mark: "you" } : one));
+  const { page } = await vega(t, { plans: three, workers: close });
+  assert.equal(await loud(page).count(), 2);
+  for (const at of [0, 1]) {
+    await page.mouse.click(...(await middle(loud(page).nth(at))));
+    await crew(page).waitFor();
+    assert.equal(await rows(page).count(), 7, "all of them");
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("the keyboard stays on the star of VEGA when it moves, and comes back to it from the workers", async (t) => {
+  const { page, show, until } = await vega(t, { workers: running });
+  const onStar = (name) => until(`the keyboard on ${name}`, () => page.evaluate((name) => document.activeElement.matches(name), name));
+  await dot(page).focus();
+  await page.keyboard.press("Enter");
+  await crew(page).waitFor();
+  await page.keyboard.press("Escape");
+  await onStar("#heavens .vega");
+  show({ plans: three });
+  await onStar("#workers");
+  await page.keyboard.press("Enter");
+  await crew(page).waitFor();
+  await page.keyboard.press("Escape");
+  await onStar("#workers");
+  show({ plans: [] });
+  await onStar("#heavens .vega");
+  await page.setViewportSize({ width: 1180, height: 340 });
+  await onStar("#workers");
+  await page.setViewportSize({ width: 1180, height: 760 });
+  await onStar("#heavens .vega");
+});
+
+test("each worker that gets stuck beats on its own, also beside one that was stuck before", async (t) => {
+  const { page, show, until, settled } = await vega(t, { workers: [member("old", "stuck"), atWork("one"), atWork("two")] }, moving);
+  await motions(page);
+  show({ workers: [member("old", "stuck"), member("one", "stuck"), atWork("two")] });
+  await until("the first beat", async () => (await alarms(page)) === 1);
+  show({ workers: [member("old", "stuck"), member("one", "stuck"), member("two", "stuck")] });
+  await until("the second beat", async () => (await alarms(page)) === 2);
+  show({ workers: [member("old", "stuck"), member("one", "stuck"), member("two", "stuck"), atWork("three")] });
+  await settled();
+  assert.equal(await alarms(page), 2);
 });
 
 test("the sky is one stop for Tab, and the arrow keys walk it", async (t) => {

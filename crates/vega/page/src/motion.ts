@@ -18,9 +18,16 @@ const MOTIONS = {
   land: [[{ offset: 0, transform: "translateY(-22px)", opacity: 0 }, { offset: 0.7, transform: "translateY(2px)", opacity: 1 }], 550, EASE],
   lit: [[{ offset: 0, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }, { offset: 0.4, boxShadow: "0 0 0 2px var(--amber), 0 0 22px var(--glow)" }], 1400, "ease-out"],
 } satisfies Record<string, [Keyframe[], number, string]>;
-const FLIGHT: KeyframeAnimationOptions = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
+const WHOLE_FLIGHT = 460;
+const SHORTEST_FLIGHT = 160;
+const FLIGHT: KeyframeAnimationOptions = { id: "flight", duration: WHOLE_FLIGHT, easing: "cubic-bezier(.5, 0, .6, 1)" };
 
-const inTheAir = new Map<string, () => void>();
+interface Flight {
+  aim: () => void;
+  callOff: () => void;
+}
+
+const inTheAir = new Map<string, Flight>();
 
 export function isStill(): boolean {
   return document.body.dataset.look === "calm" || matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -87,29 +94,53 @@ export function flyName(name: string, from: HTMLElement): void {
 }
 
 function fly(ghost: HTMLElement, key: string): void {
-  const [from, to] = [centreOf(ghost), centreOf(starOfVega())];
-  const [x, y] = [to.x - from.x, to.y - from.y];
-  const flight = ghost.animate(
+  const from = centreOf(ghost);
+  let star = starOfVega();
+  const land = () => {
+    inTheAir.delete(key);
+    ghost.remove();
+    play(star, "flare");
+  };
+  const wayTo = (to: Element): [number, number] => {
+    const { x, y } = centreOf(to);
+    return [x - from.x, y - from.y];
+  };
+  const [x, y] = wayTo(star);
+  let flight = ghost.animate(
     [
       { transform: "none", opacity: 1 },
       { transform: `translate(${x * 0.25}px, ${y * 0.5 - 26}px) scale(.55) rotate(5deg)`, opacity: 0.9, offset: 0.45 },
-      { transform: `translate(${x}px, ${y}px) scale(.03)`, opacity: 0.2 },
+      landing(x, y),
     ],
     FLIGHT,
   );
-  inTheAir.set(key, () => {
+  flight.onfinish = land;
+  const aim = () => {
+    if (star === starOfVega()) return;
+    star = starOfVega();
+    const { transform, opacity } = getComputedStyle(ghost);
+    const duration = Math.max(SHORTEST_FLIGHT, WHOLE_FLIGHT - Number(flight.currentTime));
+    flight.cancel();
+    flight = ghost.animate([{ transform, opacity }, landing(...wayTo(star))], { ...FLIGHT, duration });
+    flight.onfinish = land;
+  };
+  const callOff = () => {
     flight.cancel();
     ghost.remove();
-  });
-  flight.onfinish = () => {
-    inTheAir.delete(key);
-    ghost.remove();
-    play(starOfVega(), "flare");
   };
+  inTheAir.set(key, { aim, callOff });
+}
+
+function landing(x: number, y: number): Keyframe {
+  return { transform: `translate(${x}px, ${y}px) scale(.03)`, opacity: 0.2 };
+}
+
+export function aimAtTheStar(): void {
+  for (const { aim } of inTheAir.values()) aim();
 }
 
 export function callOff(key: string): void {
-  inTheAir.get(key)?.();
+  inTheAir.get(key)?.callOff();
   inTheAir.delete(key);
 }
 

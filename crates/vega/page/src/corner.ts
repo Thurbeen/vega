@@ -5,6 +5,7 @@ const WIDE = 76;
 const HIGH = 46;
 const SCALE = WIDE / (2 * SKY.half);
 const TARGET = 24;
+const SMALLEST_TARGET = 12;
 
 export interface Body {
   name: string;
@@ -37,7 +38,9 @@ function drawLoud(stars: Star[], bodies: Map<string, Body>, turn: number): void 
     const button = buttonOf(body);
     button.title = body.words;
     button.setAttribute("aria-label", body.words);
-    button.style.setProperty("--target", `${Math.min(TARGET, ...apart).toFixed(1)}px`);
+    const target = Math.min(TARGET, ...apart);
+    button.style.setProperty("--target", `${target.toFixed(1)}px`);
+    button.inert = target < SMALLEST_TARGET;
     button.style.translate = `${(x * SCALE).toFixed(1)}px ${(y * SCALE).toFixed(1)}px`;
     return button;
   });

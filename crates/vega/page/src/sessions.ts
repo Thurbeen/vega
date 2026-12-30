@@ -1,8 +1,8 @@
 import { type Figure, figuresOf, type Point, type Seen, seen, SKY, type Star, tilted } from "./constellations.ts";
 import { type Body, drawCorner, loudInCorner } from "./corner.ts";
 import { byRequest, countInWords, isInFront, markOf, stateOf } from "./crew.ts";
-import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, svg } from "./dom.ts";
-import { isStill } from "./motion.ts";
+import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, starOfVega, svg } from "./dom.ts";
+import { aimAtTheStar, isStill } from "./motion.ts";
 import type { Worker } from "./types.ts";
 
 type Open = (worker: string) => void;
@@ -27,13 +27,14 @@ const sessions = new Map<string, Session>();
 const sky = h("div", { id: "heavens", role: "group", "aria-label": "Workers" });
 const title = h("span", { id: "session-name", "aria-hidden": "true" });
 const disc = svg("svg", { class: "disc", viewBox: `${-SKY.half} ${-SKY.half} ${2 * SKY.half} ${2 * SKY.half}`, "aria-hidden": "true" });
-const vega = button("vega", () => openAll(), drawing("core", STAR));
+const vega = button("vega", openAllFrom, drawing("core", STAR));
 sky.append(disc, vega);
 
 let stars: Star[] = [];
 let placed = "";
 let named: Element | null = null;
-let opened: string | null = null;
+let lastReached: EventTarget | null = null;
+let wayBack: (() => Element | undefined) | null = null;
 let steps = 0;
 let turning = 0;
 let scale = 0;
@@ -89,6 +90,7 @@ export function placeSky(): void {
   sky.classList.toggle("tiny", scale < SMALLEST);
   const isShown = scale >= SMALLEST || !!document.querySelector(".sign")?.getClientRects().length;
   document.body.classList.toggle("in-sky", isShown);
+  aimAtTheStar();
   if (!scale) return;
   disc.style.width = `${(2 * SKY.half * scale).toFixed(1)}px`;
   move();
@@ -150,7 +152,7 @@ function show({ button, worker }: Session): void {
 
 function star(name: string, open: Open): HTMLButtonElement {
   const made = button("", ({ detail }) => {
-    opened = detail ? null : name;
+    wayBack = detail ? null : () => sessions.get(name)?.button;
     open(name);
   });
   made.tabIndex = -1;
@@ -158,8 +160,24 @@ function star(name: string, open: Open): HTMLButtonElement {
 }
 
 export function returnToSession(isFromItsWorker: boolean): void {
-  if (opened && isFromItsWorker) sessions.get(opened)?.button.focus({ preventScroll: true });
-  opened = null;
+  if (isFromItsWorker) focusOn(wayBack?.());
+  wayBack = null;
+}
+
+function openAllFrom({ detail }: UIEvent): void {
+  wayBack = detail ? null : starOfVega;
+  openAll();
+}
+
+function focusOn(element: Element | undefined): void {
+  if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+}
+
+export function keepingTheStar(change: () => void): void {
+  const focused = document.activeElement === document.body ? lastReached : document.activeElement;
+  const isOnStar = focused === vega || focused === part("workers");
+  change();
+  if (isOnStar && document.activeElement !== starOfVega()) focusOn(starOfVega());
 }
 
 export function drawSessions(workers: Worker[], open: Open): void {
@@ -221,7 +239,11 @@ export function followSessions(isSomethingOver: () => boolean, showAll: () => vo
   isCovered = isSomethingOver;
   openAll = showAll;
   const sessionAt = (target: EventTarget | null) => (target instanceof Element ? target.closest("#heavens .star") : null);
-  new ResizeObserver(placeSky).observe(sky);
+  part("workers").addEventListener("click", openAllFrom);
+  document.addEventListener("focusin", ({ target }) => (lastReached = target));
+  document.addEventListener("pointerdown", () => (lastReached = null), true);
+  const size = new ResizeObserver(() => keepingTheStar(placeSky));
+  for (const place of [sky, part("deck")]) size.observe(place);
   matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", startTurning);
   document.addEventListener("input", () => (typedAt = performance.now()));
   for (const look of ["pointerenter", "focusin"]) sky.addEventListener(look, keepApart);

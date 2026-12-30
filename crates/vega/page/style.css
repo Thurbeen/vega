@@ -152,7 +152,7 @@ body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you,
 .sign { position: relative; width: 120px; height: 133px; }
 .sign svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sign .star { transform-origin: 26.5% 32.7%; }
-.sign .star path { fill: var(--green); }
+.sign .star path { fill: var(--green); color: var(--green); transform-box: fill-box; transform-origin: center; }
 .sign .lines path { fill: none; stroke: var(--muted); stroke-width: .95; transform-box: fill-box; transform-origin: center; }
 .sign .lines path:first-of-type { stroke-width: .6; stroke-dasharray: 1; opacity: .75; }
 .dec { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 7px; }

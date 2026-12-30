@@ -41,7 +41,7 @@ export function part<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
-export function isInSight(element: HTMLElement): boolean {
+export function isInSight(element: Element): boolean {
   return !document.hidden && element.getClientRects().length > 0;
 }
 
@@ -156,6 +156,6 @@ export function isSkyInSight(): boolean {
   return document.body.classList.contains("in-sky");
 }
 
-export function starOfVega(): HTMLElement {
-  return (isSkyInSight() && document.querySelector<HTMLElement>("#heavens .vega")) || part("workers");
+export function starOfVega(): Element {
+  return (isSkyInSight() && document.querySelector("#heavens .vega, .sign .star path")) || part("workers");
 }

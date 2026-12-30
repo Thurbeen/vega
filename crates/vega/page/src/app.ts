@@ -10,7 +10,7 @@ import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
-import { drawSessions, followSessions, glyphOf, placeSky, returnToSession } from "./sessions.ts";
+import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
 import { drawShelf } from "./shelf.ts";
@@ -194,7 +194,7 @@ function render(): void {
   if (isSheetOpen() || isPressing()) return;
   const wasTyping = mayBeTyping();
   minding(() => {
-    draw();
+    keepingTheStar(draw);
     pinCard();
     fitNotice();
   });
@@ -219,8 +219,6 @@ function draw(): void {
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawCrew(state, open.what === "crew" ? open : null, shell);
   drawDeck(state, shell);
-  placeSky();
-  sendOffTheNew(state);
   drawEarlier(state, open.what === "earlier", shell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);
   drawShelf(state, shell, showEarlier);
@@ -231,21 +229,28 @@ function draw(): void {
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
+  placeSky();
+  sendOffTheNew(state);
   tellWhatYouSee(state);
 }
 
 let atWork: Set<string> | null = null;
 let hasOrdered = false;
-let wasStuck = false;
+const toldStuck = new Set<string>();
+
+function tellStuck(stuck: string[]): void {
+  for (const name of toldStuck) if (!stuck.includes(name)) toldStuck.delete(name);
+  for (const name of stuck) {
+    const glyph = open.what === "nothing" ? glyphOf(name) : null;
+    if (toldStuck.has(name) || (atWork && !glyph)) continue;
+    toldStuck.add(name);
+    if (atWork && glyph) play(glyph, "alarm");
+  }
+}
 
 function sendOffTheNew(now: State): void {
   if (!isKnown(now)) return;
-  const stuck = now.workers.find(needsStart);
-  const isStuck = !!stuck;
-  const glyph = stuck && glyphOf(stuck.name);
-  const isSeen = !atWork || (open.what === "nothing" && !!glyph);
-  if (atWork && glyph && isSeen && !wasStuck) play(glyph, "alarm");
-  if (isSeen || !isStuck) wasStuck = isStuck;
+  tellStuck(now.workers.filter(needsStart).map(({ name }) => name));
   const unfinished = now.workers.filter(({ mark, lead }) => !["done", "replaced"].includes(mark) && !lead);
   const started = atWork && unfinished.find(({ name, mark }) => mark !== "stuck" && !atWork?.has(name));
   if (started && hasOrdered && isInSight(starOfVega())) flyName(started.name, box);
@@ -472,7 +477,6 @@ document.addEventListener(
   },
   true,
 );
-part("workers").addEventListener("click", showWorkers);
 part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", hearKeys, true);
