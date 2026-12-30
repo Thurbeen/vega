@@ -2232,10 +2232,17 @@ fn everything_the_workers_of_a_request_declared_is_listed() {
             {"kind": "Page", "id": "ci", "text": "The site is down"},
             {"kind": "Finding", "title": "One"},
             {"kind": "Finding", "title": "Two"},
+            {"kind": "Finding", "id": "empty"},
         ]),
     );
     show_board(&mut desk, &[first.clone(), on("b", json!([]))]);
-    let limits = json!(["CI is slow", "The site is down", "One", "Two"]);
+    let limits = json!([
+        "CI is slow",
+        "The site is down",
+        "One",
+        "Two",
+        "Finding empty"
+    ]);
     assert_eq!(finished(&desk)["limits"], limits);
     let _ = looked_at(&mut desk, "Shop");
     assert_eq!(finished(&desk)["opened"], true);
@@ -2262,6 +2269,9 @@ fn an_unread_limit_outlives_the_conversation() {
     assert_eq!(finished(&desk)["limits"], json!(["No check ran."]));
     let _ = looked_at(&mut desk, "Login loop");
     assert_eq!(finished(&desk)["opened"], true);
+    assert_eq!(finished(&desk)["limits"], json!(["No check ran."]));
+    let kept = (Who::Report, "Limit: Login loop, no check ran.".to_owned());
+    assert_eq!(window(&desk)[1], kept);
 }
 
 fn label_in(effects: &[Effect]) -> String {

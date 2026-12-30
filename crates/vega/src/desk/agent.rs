@@ -240,7 +240,9 @@ impl Desk {
             .into_iter()
             .map(Arc::new)
             .collect();
+        let since_at = self.log.len();
         self.log.extend(since);
+        self.put_unread_limits_back(since_at);
         self.show_waiting();
     }
 

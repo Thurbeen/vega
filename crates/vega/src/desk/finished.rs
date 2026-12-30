@@ -69,12 +69,10 @@ fn found(tasks: &[&Task]) -> Vec<String> {
     limits
         .map(|one| {
             let first = one.text.lines().next().unwrap_or_default();
-            let line = if one.title.is_empty() {
-                first
-            } else {
-                &one.title
-            };
-            let line = cut(line, LONGEST_LINE);
+            let named = format!("{} {}", one.kind, one.id);
+            let words = [one.title.as_str(), first, named.trim()];
+            let line = words.into_iter().find(|words| !words.trim().is_empty());
+            let line = cut(line.unwrap_or_default(), LONGEST_LINE);
             let times = titles.entry(line.clone()).or_default();
             *times += 1;
             match times {
@@ -204,9 +202,8 @@ impl Desk {
 
     fn limits_said_about(&self, request: &str) -> Vec<String> {
         let said = self.log.iter().filter(|entry| entry.who == Who::Report);
-        let lines = said.flat_map(|entry| entry.text.lines()).map(str::to_owned);
-        let limits = lines.chain(self.told.lines());
-        let limits = limits.filter_map(|line| self.limit_of(&line));
+        let lines = said.flat_map(|entry| entry.text.lines());
+        let limits = lines.filter_map(|line| self.limit_of(line));
         limits
             .filter(|(about, _)| about == request)
             .map(|(_, limit)| limit)

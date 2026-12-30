@@ -145,6 +145,17 @@ impl Desk {
         }
     }
 
+    pub(super) fn put_unread_limits_back(&mut self, at: usize) {
+        let unread = self.told.shown.iter().map(|one| &one.entry);
+        let is_missing = |limit: &&Arc<Entry>| {
+            let mut reports = self.log.iter().filter(|entry| entry.who == Who::Report);
+            limit.who == Who::Report
+                && !reports.any(|entry| limits_in(&entry.text).any(|line| line == limit.text))
+        };
+        let missing: Vec<Arc<Entry>> = unread.filter(is_missing).cloned().collect();
+        self.log.splice(at..at, missing);
+    }
+
     pub(super) fn show(&mut self, entry: Arc<Entry>, now: Instant) {
         let shown = &mut self.told.shown;
         shown.retain(|one| match entry.who {
