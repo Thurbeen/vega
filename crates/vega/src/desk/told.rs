@@ -13,17 +13,48 @@ const LIMIT: &str = "Limit:";
 const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
 const DONE: &str = "Done:";
-const ENDS_OF_A_SENTENCE: [char; 9] = ['.', ',', ';', ':', '!', '?', '…', '—', '\n'];
-const WORDS_OF_A_NOD: &str = "\
-    acknowledged all am and around as be before board calm clear done everything fine good \
-    got here holding horde i i'm is it listening noted now ok okay on quiet ready set slayer \
-    so far stand standing still thank thanks the then unchanged under understood \
-    waiting watching way well will by";
-const WORDS_OF_NOTHING: &str = "\
-    action add at attention board change changed changes demons do else for from further here \
-    is me more moment need needed needs new news no none nothing now on report required \
-    right say slayer so far still tell that the there there's this to update updates you your \
-    yet";
+const ENDS_OF_A_SENTENCE: [char; 9] = ['.', ',', ';', ':', '!', '…', '—', '–', '\n'];
+const QUOTES: [char; 4] = ['`', '*', '_', '"'];
+const EMPTY_PHRASES: [&str; 38] = [
+    "acknowledged",
+    "all quiet",
+    "got it",
+    "i am standing by",
+    "i am waiting",
+    "i will wait",
+    "i'll wait",
+    "i'm standing by",
+    "i'm waiting",
+    "no action needed",
+    "no action required",
+    "no change",
+    "no changes",
+    "no news",
+    "no reply needed",
+    "no response needed",
+    "noted",
+    "nothing else",
+    "nothing needs you",
+    "nothing needs you now",
+    "nothing needs you right now",
+    "nothing new",
+    "nothing new to report",
+    "nothing to add",
+    "nothing to relay",
+    "nothing to report",
+    "ok",
+    "okay",
+    "ready",
+    "ready and waiting",
+    "standing by",
+    "standing by for the next event",
+    "standing by for the next message",
+    "still standing by",
+    "the board is unchanged",
+    "understood",
+    "waiting",
+    "will do",
+];
 
 #[derive(Debug)]
 struct Shown {
@@ -70,21 +101,18 @@ pub(super) fn limit_about(line: &str, request: &str) -> Option<String> {
     name.eq_ignore_ascii_case(request).then(|| sentence(rest))
 }
 
-fn is_a_nod(sentence: &str) -> bool {
+fn is_empty_phrase(sentence: &str) -> bool {
     let sentence = sentence.to_lowercase().replace('’', "'");
-    let is_apart = |letter: char| !letter.is_alphanumeric() && letter != '\'';
-    let words = || sentence.split(is_apart).filter(|word| !word.is_empty());
-    let is_negative = words().any(|word| ["no", "none", "nothing"].contains(&word));
-    let empty = if is_negative {
-        WORDS_OF_NOTHING
-    } else {
-        WORDS_OF_A_NOD
-    };
-    words().all(|word| empty.split_whitespace().any(|one| one == word))
+    let words = sentence.split_whitespace();
+    let words = words.map(|word| word.trim_matches(QUOTES));
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    let said: Vec<&str> = words.into_iter().filter(|word| *word != "slayer").collect();
+    said.is_empty() || EMPTY_PHRASES.contains(&said.join(" ").as_str())
 }
 
 fn says_nothing(text: &str) -> bool {
-    text.split(ENDS_OF_A_SENTENCE).all(is_a_nod)
+    let text = text.replace(" - ", ". ");
+    text.split(ENDS_OF_A_SENTENCE).all(is_empty_phrase)
 }
 
 fn is_news(text: &str) -> bool {

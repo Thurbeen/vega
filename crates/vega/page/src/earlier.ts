@@ -48,9 +48,11 @@ function redrawLines(place: HTMLElement, key: unknown, lines: () => Child[]): vo
 function work(things: Thing[], shell: Shell): Child[] {
   if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
   const made = things.filter((thing) => thing.isMade);
-  const lines = things.filter((thing) => !thing.isMade || !wentWell(thing)).map((thing) => line(thing, shell));
+  const failed = made.filter((thing) => !wentWell(thing)).map((thing) => line(thing, shell));
+  const lines = things.filter((thing) => !thing.isMade).map((thing) => line(thing, shell));
   return [
     made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell))),
+    ...failed,
     ...(lines.length > FEW ? [fold("Nothing to look at", lines)] : lines),
   ];
 }

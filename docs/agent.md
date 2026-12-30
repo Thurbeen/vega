@@ -114,7 +114,7 @@ What VEGA's agent reads and does stays out of the window:
 | --- | --- |
 | your own words | the strip while VEGA works on them, then Earlier |
 | the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
-| a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it |
+| a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it. If something of a failed request is on the shelf, its picture has the mark too |
 | an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
 | the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. They put a mark on the word `Earlier` until you open it. A message that carries nothing, such as `Standing by.`, is left out; reading the board again after a start is no news |

@@ -1981,7 +1981,11 @@ A quick reader answered from the ${kind}: `;
     if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
     const { task, id, copies } = look.artifact;
     const copy2 = copies.at(-1);
-    if (copy2?.picture) return h("span", { class: `picture page${isMarked}` }, h("img", { src: copy2.url, alt: "", loading: "lazy" }));
+    if (copy2?.picture) {
+      const image = h("img", { src: copy2.url, alt: "", loading: "lazy" });
+      image.addEventListener("error", () => image.remove());
+      return h("span", { class: `picture page${isMarked}` }, sketch(), image);
+    }
     const page = isLive && copy2 && !copy2.markdown && livePage(`${task}/${id}/${copy2.revision}`);
     return h("span", { class: `picture page${isMarked}` }, sketch(), page);
   }
@@ -2041,9 +2045,11 @@ A quick reader answered from the ${kind}: `;
   function work(things, shell3) {
     if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
     const made = things.filter((thing) => thing.isMade);
-    const lines = things.filter((thing) => !thing.isMade || !wentWell(thing)).map((thing) => line(thing, shell3));
+    const failed = made.filter((thing) => !wentWell(thing)).map((thing) => line(thing, shell3));
+    const lines = things.filter((thing) => !thing.isMade).map((thing) => line(thing, shell3));
     return [
       made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell3))),
+      ...failed,
       ...lines.length > FEW ? [fold("Nothing to look at", lines)] : lines
     ];
   }

@@ -1737,6 +1737,21 @@ test("one failure leaves what the other workers made on the shelf and in Earlier
   await page.locator("#done, #steps", { hasText: "Opening hours" }).first().waitFor();
 });
 
+test("six failures that left something are all in sight in Earlier", async (t) => {
+  const names = [1, 2, 3, 4, 5, 6].map((at) => `jobs ${at}`);
+  const left = (name) => ({ ended: "failed", tasks: [name, "check"], made: { tasks: [name], results: [], changes: [] } });
+  const { page } = await vega(t, { finished: names.map((name) => ended(name, left(name))), artifacts: names.map((name) => made(name)) });
+  await page.getByRole("button", { name: "Earlier" }).click();
+  assert.equal(await page.locator("#earlier .past-line").filter({ hasText: "failed", visible: true }).count(), 6);
+});
+
+test("a picture that cannot be read leaves the sketch of a page", async (t) => {
+  const broken = made("loaf", { copies: [{ revision: 1, summary: "", url: "data:image/png;base64,AAAA", markdown: false, picture: true }] });
+  const { page } = await vega(t, { finished: [ended("loaf picture", { opened: false, tasks: ["loaf"] })], artifacts: [broken] });
+  await page.locator("#shelf .picture img").waitFor({ state: "detached" });
+  assert.equal(await page.locator("#shelf .picture .sketch").isVisible(), true);
+});
+
 test("a picture that a worker made is shown whole, and named as one", async (t) => {
   const url = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><rect width="480" height="320" fill="red"/></svg>')}`;
   const loaf = made("loaf", { copies: [{ revision: 1, summary: "", url, markdown: false, picture: true }] });

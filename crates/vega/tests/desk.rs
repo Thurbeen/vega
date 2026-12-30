@@ -2507,7 +2507,11 @@ fn a_message_that_carries_nothing_is_no_news_and_stays_out_of_earlier() {
         "No action needed. Standing by.",
         "Noted; the board is unchanged.",
         "All quiet, Slayer. No news.",
-        "Understood. I'm waiting.",
+        "Understood. I’m waiting.",
+        "`Standing by.`",
+        "Standing by - nothing new.",
+        "Will do.",
+        "No response needed.",
         "…",
     ] {
         unasked(&mut desk, nothing);
@@ -2525,6 +2529,21 @@ fn a_message_that_carries_nothing_is_no_news_and_stays_out_of_earlier() {
         "No worker answers.",
         "Standing by. The release failed.",
         "2 waiting.",
+        "Is it ok?",
+        "All set?",
+        "Ready?",
+        "Everything is standing still.",
+        "Nothing is right.",
+        "There is no board.",
+        "No update from the board.",
+        "There is still no report.",
+        "Do nothing yet.",
+        "Say no.",
+        "The board is clear.",
+        "Everything is done.",
+        "It is ready now.",
+        "❌",
+        "Standing by ❌",
     ] {
         unasked(&mut desk, news);
         assert_eq!(desk.view().rest["news"], true, "{news}");

@@ -143,7 +143,11 @@ export function picture({ look, marked }: Thing, isLive = false): HTMLElement {
   if (look.kind !== "page") return h("span", { class: `picture ${look.kind}${isMarked}` }, h("b", {}, look.name));
   const { task, id, copies } = look.artifact;
   const copy = copies.at(-1);
-  if (copy?.picture) return h("span", { class: `picture page${isMarked}` }, h("img", { src: copy.url, alt: "", loading: "lazy" }));
+  if (copy?.picture) {
+    const image = h("img", { src: copy.url, alt: "", loading: "lazy" });
+    image.addEventListener("error", () => image.remove());
+    return h("span", { class: `picture page${isMarked}` }, sketch(), image);
+  }
   const page = isLive && copy && !copy.markdown && livePage(`${task}/${id}/${copy.revision}`);
   return h("span", { class: `picture page${isMarked}` }, sketch(), page);
 }
