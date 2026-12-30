@@ -1761,19 +1761,107 @@ test("a finger answers the text it was put on", async (t) => {
   assert.deepEqual(acts.map(({ op, version }) => [op, version]), [["pick", "v1"]]);
 });
 
-for (const width of [1180, 420, 360]) {
-  test(`the options of a plan on a page stay where they are after the last answer, ${width} wide`, async (t) => {
-    const { page, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { how: { viewport: { width, height: 700 } } });
-    await page.keyboard.press("Enter");
-    await planSeen(page);
-    await inPlan(page, "Revise").waitFor();
-    const { y } = await inPlan(page, "Revise").boundingBox();
-    await inPlan(page, "Approve").click();
-    await page.locator(".go-send").waitFor();
-    await settled();
-    assert.equal((await inPlan(page, "Revise").boundingBox()).y, y);
-  });
+const inLines = (count) => Array.from({ length: count }, (_, at) => `Line ${at} of the question.`).join("\n");
+const asking = (question, more = {}) => ({ ...plainPlan, items: [{ ...plainPlan.items[0], question, ...more }] });
+const topOf = async (page, name) => (await inPlan(page, name).boundingBox()).y;
+
+for (const [width, height] of [[1180, 760], [900, 640], [420, 700], [360, 640]]) {
+  for (const count of [1, 18, 30]) {
+    test(`the options of a plan on a page stay where they are whatever comes, ${width} wide, ${count} lines`, async (t) => {
+      const { page, show, settled } = await vega(t, { plans: [asking(inLines(count))], artifacts: [htmlPlan] }, { how: { viewport: { width, height } } });
+      await page.keyboard.press("Enter");
+      await planSeen(page);
+      await inPlan(page, "Revise").scrollIntoViewIfNeeded();
+      await canAnswer(page);
+      const y = await topOf(page, "Revise");
+      await inPlan(page, "Approve").click();
+      await page.locator(".go-send").waitFor();
+      await settled();
+      assert.equal(await topOf(page, "Revise"), y);
+      show({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two started.")] }] });
+      await page.locator("#strip").waitFor();
+      assert.equal(await topOf(page, "Revise"), y);
+    });
+  }
 }
+
+test("a press let go over a worker's page does not stop the window", async (t) => {
+  const { page, acts, show } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await inPlan(page, "Approve").hover();
+  await page.mouse.down();
+  const { x, y } = await page.locator("#page iframe").boundingBox();
+  await page.mouse.move(x + 60, y + 60, { steps: 4 });
+  await page.mouse.up();
+  show({ plans: [asking("Is it ready now?")] });
+  await page.locator("#review .q", { hasText: "ready now" }).waitFor();
+  assert.deepEqual(acts, []);
+});
+
+test("a plan that changed while the window was hidden is seen before it is answered", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  const hide = (hidden) => page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    if (!hidden) document.querySelector("#review .opt").dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+  }, hidden);
+  await hide(true);
+  show({ plans: [{ ...asking("Drop the table?"), version: "v2" }] });
+  await settled();
+  await canAnswer(page);
+  await hide(false);
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("a choice that slid under the pointer is not taken, and the words after it are no keys", async (t) => {
+  const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] });
+  await page.evaluate(() => {
+    const top = () => document.querySelector("#calls .choice").getBoundingClientRect().top;
+    const before = top();
+    const look = () => {
+      if (top() === before) return requestAnimationFrame(look);
+      const approve = document.querySelector("#calls .choice");
+      approve.focus();
+      approve.dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
+    };
+    look();
+  });
+  show({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two started.")] }] });
+  await settled();
+  await canAnswer(page);
+  await page.keyboard.type("Add a column");
+  await settled();
+  assert.deepEqual(acts, []);
+});
+
+test("the card of a plan on a page stays while its answer is on the way", async (t) => {
+  let comes = () => {};
+  const refuses = (act) => (act.op === "pick" ? new Promise((yes) => (comes = () => yes(""))) : "");
+  const { page, show, told, settled } = await vega(t, { plans: [plainPlan], artifacts: [htmlPlan] }, { refuses });
+  await page.keyboard.press("Enter");
+  await planSeen(page);
+  await inPlan(page, "Approve").click();
+  await told("pick");
+  show({ plans: [withApproval] });
+  await settled();
+  assert.equal(await inPlan(page, "Revise").count(), 1);
+  comes();
+});
+
+test("quick answers all count while nothing moves", async (t) => {
+  const ids = ["a1", "b1", "c1", "d1"];
+  const documents = { "plan/one": ids.map((id) => ({ kind: "decision", id })) };
+  const { page, acts, told } = await vega(t, { plans: [plan("one", ids.map((id) => decision(id)))] }, { documents, how: { viewport: { width: 1180, height: 1500 } } });
+  await page.getByRole("button", { name: OPEN }).click();
+  await planSeen(page);
+  await page.evaluate((ids) => ids.forEach((id) => document.querySelector(`[data-decision=${id}] .opt`).dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }))), ids);
+  await told("pick", 4);
+  assert.deepEqual(acts.map((act) => act.item).sort(), ids);
+});
 
 test("Revise opens its box on a question that just changed, so the words are no keys", async (t) => {
   const { page, acts, show, settled } = await vega(t, { plans: [plainPlan] });

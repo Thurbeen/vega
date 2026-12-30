@@ -24,6 +24,9 @@
   function button(kind, act2, ...children) {
     return h("button", { type: "button", class: kind, click: (event) => act2(event) }, ...children);
   }
+  function letGoOf({ currentTarget }) {
+    if (currentTarget instanceof HTMLElement) currentTarget.blur();
+  }
   function part(id) {
     const found = document.getElementById(id);
     if (!found) throw new Error(`the page has no #${id}`);
@@ -46,6 +49,7 @@
     const hold = (by) => {
       window.clearTimeout(timer);
       pressed = by;
+      document.documentElement.toggleAttribute("data-pressed", by === "pointer");
     };
     const letGo = (by) => {
       if (!pressed || by !== pressed) return;
@@ -834,6 +838,7 @@ A quick reader answered from the ${kind}: `;
   var SHORT = 3;
   var TIME_TO_SEE = 400;
   var movedAt = -TIME_TO_SEE;
+  var changedAt = -TIME_TO_SEE;
   var WHAT_TO_CHANGE = "What should change? Then Enter";
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
@@ -872,11 +877,17 @@ A quick reader answered from the ${kind}: `;
   function timesSettled(plan, item) {
     return settled.get(`${plan.key}/${item.id}`) ?? 0;
   }
-  function movedByItself() {
+  function markChanged() {
+    changedAt = performance.now();
+  }
+  function markMoved() {
     movedAt = performance.now();
   }
-  function isSeen() {
+  function isStill() {
     return performance.now() - movedAt >= TIME_TO_SEE;
+  }
+  function isRead() {
+    return performance.now() - changedAt >= TIME_TO_SEE;
   }
   function ownWords(key, hint, desk, send2) {
     const input = h("input", {
@@ -891,7 +902,7 @@ A quick reader answered from the ${kind}: `;
         const { key: pressed2, isComposing } = event;
         if (pressed2 !== "Enter" || isComposing || !input.value.trim()) return;
         event.preventDefault();
-        if (!isSeen()) return;
+        if (!isRead()) return;
         const text = input.value;
         drafts.set(key, text);
         void send2(text).then((sent) => {
@@ -919,11 +930,13 @@ A quick reader answered from the ${kind}: `;
   function ownWordsBox(plan, item) {
     return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
   }
-  function option(key, on, recommended, label, then, pick) {
+  function option(key, on, recommended, label, then, pick, writes = false) {
     return button(
       `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
       (event) => {
-        if (event.detail <= 1) pick();
+        if (event.detail > 1) return;
+        if (writes || isRead() && isStill()) pick();
+        else if (event.detail) letGoOf(event);
       },
       h("b", {}, key),
       h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
@@ -946,12 +959,17 @@ A quick reader answered from the ${kind}: `;
       !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
       h("div", { class: "q" }, item.question),
       ...item.options.map(
-        (o) => option(o.key, picked === o.key, item.recommend === o.key, o.label, o.then ?? "", () => {
-          if (isSeen()) void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw());
-        })
+        (o) => option(
+          o.key,
+          picked === o.key,
+          item.recommend === o.key,
+          o.label,
+          o.then ?? "",
+          () => void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw())
+        )
       ),
       item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
-      plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus()),
+      plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
       ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
       said2 && h("div", { class: "state" }, plan.sending ? `Sending: ${said2}` : `Your answer: ${said2}. You can change it until you send.`),
       ask3 && button("link ask-decision", ask3, "Ask about this decision")
@@ -1806,7 +1824,7 @@ A quick reader answered from the ${kind}: `;
   };
   var FLIGHT = { id: "flight", duration: 460, easing: "cubic-bezier(.5, 0, .6, 1)" };
   var inTheAir = /* @__PURE__ */ new Map();
-  function isStill() {
+  function isStill2() {
     return document.body.dataset.look === "calm" || matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
   function centreOf(element) {
@@ -1814,7 +1832,7 @@ A quick reader answered from the ${kind}: `;
     return { x: left2 + width / 2, y: top2 + height / 2 };
   }
   function play(element, name3) {
-    if (isStill()) return;
+    if (isStill2()) return;
     const [frames, duration, easing] = MOTIONS[name3];
     element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name3, duration });
   }
@@ -1835,25 +1853,25 @@ A quick reader answered from the ${kind}: `;
     return `translate(${x}px, ${Math.min(0, y)}px) rotate(${x / 45}deg)`;
   }
   function pull(card, x, y) {
-    if (!isStill()) card.style.transform = pulled(x, y);
+    if (!isStill2()) card.style.transform = pulled(x, y);
   }
   function fallBack(card) {
     const { transform } = card.style;
     card.style.transform = "";
-    if (transform && !isStill()) card.animate([{ offset: 0, transform }], { id: "fall", duration: 200, easing: EASE });
+    if (transform && !isStill2()) card.animate([{ offset: 0, transform }], { id: "fall", duration: 200, easing: EASE });
   }
   function toss(card, x, y) {
     card.style.transform = "";
-    if (isStill()) return;
+    if (isStill2()) return;
     const ghost = ghostOf(card);
     const frames = [{ transform: pulled(x, y) }, { transform: pulled(x * 3, y * 3), opacity: 0 }];
     ghost.animate(frames, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
   }
   function flyToWorkers(card, key) {
-    if (!isStill()) fly(ghostOf(card), key);
+    if (!isStill2()) fly(ghostOf(card), key);
   }
   function flyName(name3, from) {
-    if (isStill()) return;
+    if (isStill2()) return;
     const { left: left2, top: top2 } = from.getBoundingClientRect();
     const ghost = h("div", { class: "name flies", "aria-hidden": "true" }, name3);
     Object.assign(ghost.style, { left: `${left2 + 10}px`, top: `${top2 + 6}px` });
@@ -1926,7 +1944,7 @@ A quick reader answered from the ${kind}: `;
     const day = (/* @__PURE__ */ new Date()).toLocaleDateString("sv");
     if (state2.opened === day) return;
     void act({ op: "opened", day });
-    if (isInUse || !isEmpty || isStill()) return;
+    if (isInUse || !isEmpty || isStill2()) return;
     document.body.classList.add("opening");
     window.setTimeout(endOpening, WHOLE_OPENING);
   }
@@ -1939,7 +1957,7 @@ A quick reader answered from the ${kind}: `;
   var wanted = [];
   var returning = null;
   var at = 0;
-  var changedAt = 0;
+  var changedAt2 = 0;
   var shown = [];
   var writing = null;
   var known = null;
@@ -1975,12 +1993,16 @@ A quick reader answered from the ${kind}: `;
     isDeaf = false;
     return wasDeaf;
   }
-  function isSeen2() {
-    return performance.now() - changedAt >= TIME_TO_SEE;
+  function isSeen() {
+    return performance.now() - changedAt2 >= TIME_TO_SEE;
   }
   function deliberately(answer2, writes = false) {
     return (event) => {
-      if (event.detail <= 1 && (writes || isSeen2())) answer2();
+      if (event.detail > 1) return;
+      if (writes || isSeen() && isStill()) return answer2();
+      if (!event.detail) return;
+      letGoOf(event);
+      hearNoKeys();
     };
   }
   async function take(shell3, card, said2, actions) {
@@ -2080,7 +2102,7 @@ A quick reader answered from the ${kind}: `;
         const text = input.value.trim();
         if (key !== "Enter" || isComposing || !text) return;
         event.preventDefault();
-        if (!isSeen2()) return;
+        if (!isSeen()) return;
         drafts.delete(own.draft);
         writing = null;
         input.blur();
@@ -2169,7 +2191,7 @@ A quick reader answered from the ${kind}: `;
     const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
     if (asked3 !== question2 && isInSight(place)) {
       question2 = asked3;
-      changedAt = performance.now();
+      changedAt2 = performance.now();
     }
     const card = place.querySelector(".call");
     if (card && back && top === back && !wasHere) growFromWorkers(card);
@@ -2224,7 +2246,7 @@ A quick reader answered from the ${kind}: `;
     if (!move && !answer2) return false;
     event.preventDefault();
     if (move) move();
-    else if (!event.repeat && !call.isClosed && (choice2?.writes || isSeen2())) answer2?.();
+    else if (!event.repeat && !call.isClosed && (choice2?.writes || isSeen())) answer2?.();
     return true;
   }
   function isOnScrollbar(card, { target, offsetX }) {
@@ -2388,10 +2410,12 @@ A quick reader answered from the ${kind}: `;
   var latest = /* @__PURE__ */ Symbol("none");
   var shownIn = "";
   var question3 = "";
+  var onCard = null;
   var sendable = "";
   var sendableAt = 0;
   function forget() {
     current = null;
+    onCard = null;
     revision = null;
   }
   function artifactOf(state2, open5, plan) {
@@ -2406,8 +2430,13 @@ A quick reader answered from the ${kind}: `;
   }
   function goTo2(plan, id) {
     current = id;
-    const slot = part("document").querySelector(`[data-slot="${CSS.escape(id)}"]`);
-    if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
+    const place = part("document");
+    const slot = place.querySelector(`[data-slot="${CSS.escape(id)}"]`);
+    if (slot) {
+      const top2 = Math.max(0, Math.min(slot.offsetTop - ABOVE, place.scrollHeight - place.clientHeight));
+      if (Math.abs(top2 - place.scrollTop) > 1) markMoved();
+      place.scrollTop = top2;
+    }
     const frame = part("page").querySelector("iframe");
     if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
   }
@@ -2605,11 +2634,23 @@ A quick reader answered from the ${kind}: `;
     }
     return read2.get(key);
   }
+  function pinCard() {
+    const over = part("page").querySelector(".over");
+    if (!over || over.dataset.pinned === question3) return;
+    over.style.removeProperty("--top");
+    over.style.setProperty("--top", `${over.offsetTop}px`);
+    over.dataset.pinned = question3;
+  }
+  function pinCardAnew() {
+    part("page").querySelector(".over")?.removeAttribute("data-pinned");
+    pinCard();
+  }
   function markWhatIsNew(plan, item) {
+    if (document.hidden) return;
     const asks = JSON.stringify([plan.key, plan.version, item?.id]);
-    if (item && asks !== question3) {
+    if (asks !== question3) {
       question3 = asks;
-      movedByItself();
+      markChanged();
     }
     const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
     if (sends !== sendable) sendableAt = performance.now();
@@ -2621,8 +2662,9 @@ A quick reader answered from the ${kind}: `;
     if (!plan && !(open5.what === "artifact" && artifact)) return false;
     const task = plan?.task ?? artifact?.task ?? "";
     const copy2 = pageCopy(artifact, plan);
-    const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
-    if (plan) markWhatIsNew(plan, item);
+    const item = plan?.items.find((one) => one.id === current) ?? (plan && (next(plan) ?? plan.items.find((one) => one.id === onCard)));
+    onCard = item?.id ?? null;
+    if (plan) markWhatIsNew(plan, copy2 ? item : void 0);
     const from = plan ? void 0 : state2.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
     const jump = (id) => {
       if (!plan) return;
@@ -2671,7 +2713,7 @@ A quick reader answered from the ${kind}: `;
         const slots = { ...around(state2, task, markdown, shell3), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
         return [...markdown ? [] : nothingToDraw(artifact), ...draw(content ?? [], slots)];
       });
-      if (fresh) movedByItself();
+      if (fresh) markChanged();
       if (fresh && where !== shownIn) place.scrollTop = 0;
       shownIn = where;
       for (const one of plan?.items ?? []) {
@@ -3008,6 +3050,7 @@ ${at2}`;
   var LONG_PASTE = 600;
   var EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
   var box = part("box");
+  var told2 = "";
   var state = null;
   var open4 = { what: "nothing" };
   var pasted = [];
@@ -3048,9 +3091,8 @@ ${at2}`;
       void take(shell2, plan.key, `${said2} · ${plan.request}`, [send2]);
     },
     tell(why) {
-      const notice = part("notice");
-      notice.textContent = why;
-      notice.hidden = !why;
+      told2 = why;
+      if (!isPressing()) minding(showTold);
     },
     next: moveOn,
     redraw: render,
@@ -3068,10 +3110,7 @@ ${at2}`;
     const plan = state?.plans.find((one) => one.key === shown3.key) ?? shown3;
     const left2 = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
     if (!left2) stayAt(item.id);
-    else if (!isPressing()) {
-      goTo2(plan, left2.id);
-      movedByItself();
-    }
+    else if (!isPressing()) goTo2(plan, left2.id);
     render();
   }
   function closePop() {
@@ -3119,10 +3158,30 @@ ${at2}`;
     const active = document.activeElement;
     return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
   }
+  function showTold() {
+    const notice = part("notice");
+    notice.textContent = told2;
+    notice.hidden = !told2;
+  }
+  function placesOfAnswers() {
+    return ["#calls .choice", "#review .opt"].map((answers2) => {
+      const inSight = [...document.querySelectorAll(answers2)].filter(isInSight);
+      return inSight.map((one) => Math.round(one.getBoundingClientRect().top)).join();
+    });
+  }
+  function minding(change) {
+    const before = placesOfAnswers();
+    change();
+    const after2 = placesOfAnswers();
+    if (before.some((place, at2) => place && after2[at2] && place !== after2[at2])) markMoved();
+  }
   function render() {
     if (isSheetOpen() || isPressing()) return;
     const wasTyping = mayBeTyping();
-    draw2();
+    minding(() => {
+      draw2();
+      pinCard();
+    });
     if (wasTyping && !mayBeTyping()) hearNoKeys();
   }
   function draw2() {
@@ -3171,8 +3230,8 @@ ${at2}`;
   function tellWhatYouSee({ finished, news }) {
     if (document.hidden) return;
     const earlier = open4.what === "earlier";
-    const isSeen3 = (one) => open4.what === "thing" ? one.request === open4.request : earlier && !one.marked;
-    const seen = finished.filter((one) => !one.opened && isSeen3(one)).map(({ request: request2, at: at2, limits }) => ({ request: request2, at: at2, limits }));
+    const isSeen2 = (one) => open4.what === "thing" ? one.request === open4.request : earlier && !one.marked;
+    const seen = finished.filter((one) => !one.opened && isSeen2(one)).map(({ request: request2, at: at2, limits }) => ({ request: request2, at: at2, limits }));
     const now2 = seen.length || earlier && news ? JSON.stringify([seen, earlier, news]) : "";
     if (now2 === looked) return;
     looked = now2;
@@ -3306,7 +3365,11 @@ ${at2}`;
       } else void say(box.value);
     }
   });
-  followPresses(render);
+  followPresses(() => {
+    minding(showTold);
+    render();
+  });
+  window.addEventListener("resize", pinCardAnew);
   ignoreInputMeantForAPage();
   document.addEventListener("visibilitychange", render);
   keepFocusFromPictures();

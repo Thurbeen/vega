@@ -1,7 +1,7 @@
 import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, isReview, movedByItself, name, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, keepTyping, part, redraw } from "./dom.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -18,6 +18,7 @@ let closePage = () => {};
 let latest = Symbol("none");
 let shownIn = "";
 let question = "";
+let onCard: string | null = null;
 let sendable = "";
 let sendableAt = 0;
 
@@ -30,6 +31,7 @@ export interface Shell extends Desk {
 
 export function forget(): void {
   current = null;
+  onCard = null;
   revision = null;
 }
 
@@ -48,8 +50,13 @@ export function stayAt(id: string): void {
 
 export function goTo(plan: Plan, id: string): void {
   current = id;
-  const slot = part("document").querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
-  if (slot) part("document").scrollTop = Math.max(0, slot.offsetTop - ABOVE);
+  const place = part("document");
+  const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
+  if (slot) {
+    const top = Math.max(0, Math.min(slot.offsetTop - ABOVE, place.scrollHeight - place.clientHeight));
+    if (Math.abs(top - place.scrollTop) > 1) markMoved();
+    place.scrollTop = top;
+  }
   const frame = part("page").querySelector("iframe");
   if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
 }
@@ -264,11 +271,25 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
+export function pinCard(): void {
+  const over = part("page").querySelector<HTMLElement>(".over");
+  if (!over || over.dataset.pinned === question) return;
+  over.style.removeProperty("--top");
+  over.style.setProperty("--top", `${over.offsetTop}px`);
+  over.dataset.pinned = question;
+}
+
+export function pinCardAnew(): void {
+  part("page").querySelector(".over")?.removeAttribute("data-pinned");
+  pinCard();
+}
+
 function markWhatIsNew(plan: Plan, item: Decision | undefined): void {
+  if (document.hidden) return;
   const asks = JSON.stringify([plan.key, plan.version, item?.id]);
-  if (item && asks !== question) {
+  if (asks !== question) {
     question = asks;
-    movedByItself();
+    markChanged();
   }
   const sends = next(plan) ? "" : `${plan.key}/${plan.version}`;
   if (sends !== sendable) sendableAt = performance.now();
@@ -281,8 +302,9 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   if (!plan && !(open.what === "artifact" && artifact)) return false;
   const task = plan?.task ?? artifact?.task ?? "";
   const copy = pageCopy(artifact, plan);
-  const item = plan?.items.find((one) => one.id === current) ?? (plan && next(plan));
-  if (plan) markWhatIsNew(plan, item);
+  const item = plan?.items.find((one) => one.id === current) ?? (plan && (next(plan) ?? plan.items.find((one) => one.id === onCard)));
+  onCard = item?.id ?? null;
+  if (plan) markWhatIsNew(plan, copy ? item : undefined);
   const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
   const jump = (id: string) => {
     if (!plan) return;
@@ -335,7 +357,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
       const slots: Around = { ...around(state, task, markdown, shell), decision: (id) => h("div", { class: "slot", "data-slot": id }) };
       return [...(markdown ? [] : nothingToDraw(artifact)), ...draw(content ?? [], slots)];
     });
-    if (fresh) movedByItself();
+    if (fresh) markChanged();
     if (fresh && where !== shownIn) place.scrollTop = 0;
     shownIn = where;
     for (const one of plan?.items ?? []) {

@@ -1,6 +1,6 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
-import { count, drafts, TIME_TO_SEE } from "./cards.ts";
-import { button, h, isField, isInSight, part, redraw } from "./dom.ts";
+import { count, drafts, isStill, TIME_TO_SEE } from "./cards.ts";
+import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
 import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
@@ -76,7 +76,11 @@ function isSeen(): boolean {
 
 function deliberately(answer: () => void, writes = false): (event: UIEvent) => void {
   return (event) => {
-    if (event.detail <= 1 && (writes || isSeen())) answer();
+    if (event.detail > 1) return;
+    if (writes || (isSeen() && isStill())) return answer();
+    if (!event.detail) return;
+    letGoOf(event);
+    hearNoKeys();
   };
 }
 

@@ -31,6 +31,10 @@ export function button(kind: string, act: (event: UIEvent) => void, ...children:
   return h("button", { type: "button", class: kind, click: (event) => act(event as UIEvent) }, ...children);
 }
 
+export function letGoOf({ currentTarget }: Event): void {
+  if (currentTarget instanceof HTMLElement) currentTarget.blur();
+}
+
 export function part<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
   if (!found) throw new Error(`the page has no #${id}`);
@@ -58,6 +62,7 @@ export function followPresses(released: () => void): void {
   const hold = (by: typeof pressed) => {
     window.clearTimeout(timer);
     pressed = by;
+    document.documentElement.toggleAttribute("data-pressed", by === "pointer");
   };
   const letGo = (by: typeof pressed) => {
     if (!pressed || by !== pressed) return;

@@ -1,5 +1,5 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, answerInWords, answers, count, type Desk, movedByItself, ownWordsBox, withUnsentWords } from "./cards.ts";
+import { answer, answerInWords, answers, count, type Desk, markMoved, ownWordsBox, withUnsentWords } from "./cards.ts";
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
@@ -8,7 +8,7 @@ import { calls, deckByKey, drawDeck, hearNoKeys, isKnown, hearKeys, deckDeeds, f
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw } from "./dom.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName } from "./motion.ts";
-import { drawReview, forget, goTo, leavePage, type Shell, stayAt } from "./review.ts";
+import { drawReview, forget, goTo, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSetup, lost } from "./setup.ts";
 import { lookDeeds, scatterStars, wear } from "./sky.ts";
@@ -22,6 +22,7 @@ const LONG_PASTE = 600;
 const EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
 
 const box = part<HTMLTextAreaElement>("box");
+let told = "";
 let state: State | null = null;
 let open: Open = { what: "nothing" };
 let pasted: string[] = [];
@@ -64,9 +65,8 @@ const shell: Shell & Desk = {
     void take(shell, plan.key, `${said} · ${plan.request}`, [send]);
   },
   tell(why) {
-    const notice = part("notice");
-    notice.textContent = why;
-    notice.hidden = !why;
+    told = why;
+    if (!isPressing()) minding(showTold);
   },
   next: moveOn,
   redraw: render,
@@ -86,10 +86,7 @@ function moveOn(shown: Plan, item: Decision): void {
   const plan = state?.plans.find((one) => one.key === shown.key) ?? shown;
   const left = plan.items.find((one) => one.id !== item.id && answer(plan, one) === null);
   if (!left) stayAt(item.id);
-  else if (!isPressing()) {
-    goTo(plan, left.id);
-    movedByItself();
-  }
+  else if (!isPressing()) goTo(plan, left.id);
   render();
 }
 
@@ -146,10 +143,33 @@ function mayBeTyping(): boolean {
   return (isField(active) || active instanceof HTMLIFrameElement) && active.checkVisibility();
 }
 
+function showTold(): void {
+  const notice = part("notice");
+  notice.textContent = told;
+  notice.hidden = !told;
+}
+
+function placesOfAnswers(): string[] {
+  return ["#calls .choice", "#review .opt"].map((answers) => {
+    const inSight = [...document.querySelectorAll<HTMLElement>(answers)].filter(isInSight);
+    return inSight.map((one) => Math.round(one.getBoundingClientRect().top)).join();
+  });
+}
+
+function minding(change: () => void): void {
+  const before = placesOfAnswers();
+  change();
+  const after = placesOfAnswers();
+  if (before.some((place, at) => place && after[at] && place !== after[at])) markMoved();
+}
+
 function render(): void {
   if (isSheetOpen() || isPressing()) return;
   const wasTyping = mayBeTyping();
-  draw();
+  minding(() => {
+    draw();
+    pinCard();
+  });
   if (wasTyping && !mayBeTyping()) hearNoKeys();
 }
 
@@ -360,7 +380,11 @@ box.addEventListener("keydown", (event) => {
     else void say(box.value);
   }
 });
-followPresses(render);
+followPresses(() => {
+  minding(showTold);
+  render();
+});
+window.addEventListener("resize", pinCardAnew);
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();

@@ -311,16 +311,14 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 #page:empty { display: none; }
 #page iframe { flex: 1; width: 100%; border: 0; background: #fff; }
-#review:has(#page > .over) #steps { order: -2; }
-#review:has(#page > .over) #done { order: -1; border-top: 0; border-bottom: 1px solid var(--amber); }
-#page .dec :is(.who, .q) { order: -2; }
-#page .dec .state { order: -1; }
 #page > .about { flex: none; }
 #page > .about p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
 #page > .about span:first-child { flex: 1 1 260px; }
 #page > .asks p { color: var(--text); font-size: 13px; border: 0; border-bottom: 1px solid var(--line); }
 #page > .about b { overflow-wrap: anywhere; }
-#page > .over { position: absolute; right: 16px; bottom: 44px; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 70px); overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); border-radius: 10px; }
+#page > .over { position: absolute; right: 16px; bottom: 100px; width: min(420px, calc(100% - 32px)); max-height: calc(100% - 126px); overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); border-radius: 10px; }
+#page > .over[style*="--top"] { top: var(--top); bottom: auto; max-height: calc(100% - var(--top) - 16px); }
+[data-pressed] iframe { pointer-events: none; }
 
 #sheet { width: min(600px, calc(100% - 24px)); max-width: none; max-height: calc(100% - min(90px, 12vh) - 12px); margin: min(90px, 12vh) auto auto; padding: 0; overflow-y: auto; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow); }
 #sheet::backdrop { background: rgba(20, 8, 8, .45); }
