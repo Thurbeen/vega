@@ -287,6 +287,7 @@ button.entry { cursor: pointer; }
 }
 @container deck (max-height: 70px) {
   .nothing { display: none; }
+  #deck:has(.nothing) > #sent { min-height: 0; max-height: 100cqh; margin-top: 0; }
 }
 @media (max-width: 640px) {
   #deck { padding: 4px 12px; }
