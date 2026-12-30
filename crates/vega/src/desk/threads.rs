@@ -83,7 +83,8 @@ struct Told<'a> {
 
 fn said_in(id: &str, thread: &Thread, declared: &[Decl]) -> Vec<Said> {
     let replies = declared.iter().enumerate();
-    let replies = replies.filter(|(_, decl)| decl.kind == "Comment" && decl.thread == id);
+    let replies = replies
+        .filter(|(_, decl)| decl.kind == "Comment" && decl.thread == id && !decl.text.is_empty());
     let replies = replies.map(|(at, decl)| (at + 1, By::Worker, &decl.text));
     let asked = thread.messages.iter();
     let asked = asked.map(|message| (message.declared, By::You, &message.text));

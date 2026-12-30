@@ -23,12 +23,22 @@ pub struct State {
     pub question: String,
     pub title: String,
     pub intro: String,
+    #[serde(skip)]
+    pub not_shown: String,
     pub artifact: String,
     pub revision: u64,
     pub changing: bool,
     pub approves: bool,
     pub blocks: Vec<Block>,
     pub items: Vec<QItem>,
+}
+
+impl State {
+    pub fn introduction(&self) -> String {
+        let said = [self.not_shown.as_str(), self.intro.as_str()];
+        let said: Vec<&str> = said.into_iter().filter(|part| !part.is_empty()).collect();
+        said.join("\n\n")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
