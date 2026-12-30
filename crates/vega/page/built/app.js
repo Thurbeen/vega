@@ -1100,7 +1100,8 @@ A quick reader answered from the ${kind}: `;
     const [href, name3] = [...results.join("\n").matchAll(RELEASE)].find(([href2]) => isItsOwn(href2)) ?? [];
     return href && name3 ? { kind: "release", name: name3.replace(/^v(?=\d)/, ""), href } : null;
   }
-  function lookOf(one, pages) {
+  function lookOf(one, all) {
+    const pages = all.filter(({ task }) => one.tasks.includes(task));
     const release = releaseOf(one);
     if (release) return release;
     const made = pages.find(({ questions }) => !questions.length);
@@ -1111,11 +1112,13 @@ A quick reader answered from the ${kind}: `;
   }
   function thingOf(one, state2) {
     const pages = state2.artifacts.filter(({ task, copies, links }) => one.tasks.includes(task) && (copies.length > 0 || links.length > 0));
-    const look2 = lookOf(one, pages);
+    const made = wentWell(one) ? null : lookOf(one.made, pages);
+    const look2 = made ?? lookOf(one, pages);
     return {
       ...one,
       title: one.request.charAt(0).toUpperCase() + one.request.slice(1),
       look: look2,
+      isMade: wentWell(one) ? !!look2 || one.marked : !!made,
       others: {
         pages: pages.filter((page) => look2?.kind !== "page" || page !== look2.artifact),
         changes: one.changes.filter((change) => look2?.kind !== "change" || change !== look2.href)
@@ -1196,6 +1199,11 @@ A quick reader answered from the ${kind}: `;
     if (look2.kind !== "page") return h("span", { class: `picture ${look2.kind}${isMarked}` }, h("b", {}, look2.name));
     const { task, id, copies } = look2.artifact;
     const copy2 = copies.at(-1);
+    if (copy2?.picture) {
+      const image = h("img", { src: copy2.url, alt: "", loading: "lazy" });
+      image.addEventListener("error", () => image.remove());
+      return h("span", { class: `picture page${isMarked}` }, sketch(), image);
+    }
     const page = isLive && copy2 && !copy2.markdown && livePage(`${task}/${id}/${copy2.revision}`);
     return h("span", { class: `picture page${isMarked}` }, sketch(), page);
   }
@@ -2268,10 +2276,12 @@ A quick reader answered from the ${kind}: `;
   }
   function work(things, shell3) {
     if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
-    const made = things.filter((thing) => wentWell(thing) && (thing.look || thing.marked));
-    const lines = things.filter((thing) => !made.includes(thing)).map((thing) => line(thing, shell3));
+    const made = things.filter((thing) => thing.isMade);
+    const failed = made.filter((thing) => !wentWell(thing)).map((thing) => line(thing, shell3));
+    const lines = things.filter((thing) => !thing.isMade).map((thing) => line(thing, shell3));
     return [
       made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell3))),
+      ...failed,
       ...lines.length > FEW ? [fold2("Nothing to look at", lines)] : lines
     ];
   }
@@ -2288,6 +2298,7 @@ A quick reader answered from the ${kind}: `;
     if (look2.kind === "release") return outside("main", look2.href, "Open the release");
     if (look2.kind === "change") return outside("main", look2.href, "Open the change");
     const [link2] = look2.artifact.links;
+    if (look2.artifact.copies.at(-1)?.picture) return pageButton("main", look2.artifact, "Open the picture", shell3);
     return look2.artifact.copies.length || !link2 ? pageButton("main", look2.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
   }
   function list2(title, lines) {
@@ -2757,11 +2768,12 @@ ${at2}`;
   }
   function drawShelf(state2, shell3, showEarlier2) {
     const place = part("shelf");
-    const things = state2.finished.filter(wentWell).map((one) => thingOf(one, state2));
-    noticeNewTrifles(things, shell3.redraw);
-    const made = things.filter((thing) => !thing.opened && !isTrivial(thing)).sort((a, b) => Number(b.marked) - Number(a.marked));
+    const things = state2.finished.map((one) => thingOf(one, state2));
+    const well = things.filter(wentWell);
+    noticeNewTrifles(well, shell3.redraw);
+    const made = things.filter((thing) => !thing.opened && thing.isMade).sort((a, b) => Number(b.marked) - Number(a.marked));
     const more = made.length - AT_MOST;
-    const trifle = things.find((thing) => nameOf2(thing) === ticking);
+    const trifle = well.find((thing) => nameOf2(thing) === ticking);
     const items2 = made.slice(0, AT_MOST).map((thing) => [[inWords(thing), thing.look, thing.marked, thing.at], () => tile(thing, true, shell3)]);
     if (more > 0) items2.push([more, () => button("link", showEarlier2, `and ${more} more`)]);
     if (trifle) items2.push([nameOf2(trifle), () => tick(trifle)]);

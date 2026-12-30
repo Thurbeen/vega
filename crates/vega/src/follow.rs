@@ -47,6 +47,7 @@ pub struct Page {
     pub summary: String,
     pub url: String,
     pub markdown: bool,
+    pub picture: bool,
     #[serde(skip)]
     pub copy: Copy,
 }
@@ -121,6 +122,7 @@ impl Reader {
                     summary: clean(&d.summary),
                     url: self.pages.url(&copy),
                     markdown: copy.markdown(),
+                    picture: copy.picture(),
                     copy,
                 })
             })

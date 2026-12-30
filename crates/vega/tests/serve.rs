@@ -681,6 +681,32 @@ fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
 }
 
 #[test]
+fn a_copy_says_whether_it_is_a_picture() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let folder = plan_folder(&scene, "exporter");
+    write_settled(&folder.join("loaf.PNG"), "a picture");
+    write_settled(&folder.join("hours.html"), "<p>hours</p>");
+    for (id, path) in [("loaf", "loaf.PNG"), ("hours", "hours.html")] {
+        let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": 1,
+            "source": {"path": path}});
+        let client = &scene.client;
+        client.declare("exporter", &declared).expect("declared");
+    }
+    let vega = start(&scene, |_| {});
+    let is_picture = |state: &Value, id: &str| {
+        let all = state["artifacts"].as_array().expect("a list").iter();
+        let mut named = all.filter(|one| one["id"] == id);
+        named
+            .next()
+            .and_then(|one| one["copies"][0]["picture"].as_bool())
+    };
+    vega.until("both copies", |state| {
+        is_picture(state, "loaf") == Some(true) && is_picture(state, "hours") == Some(false)
+    });
+}
+
+#[test]
 fn a_document_without_a_question_is_read_from_its_copy() {
     let scene = scene();
     asks_about_its_plan(&scene);

@@ -1308,6 +1308,7 @@ fn revisions(scene: &Scene, revisions: &[u64]) -> Msg {
             summary: String::new(),
             url: String::new(),
             markdown: true,
+            picture: false,
             copy: Copy {
                 folder: format!("exporter/plan/r{revision}"),
                 main,
@@ -2055,7 +2056,7 @@ fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() 
     let relayed = "<fleet-message note=\"data\">\nhello concluded\n</fleet-message>";
     let past = vec![
         Past::Typed("You are VEGA. Read AGENTS.md, as an older brief said.".to_owned()),
-        Past::Said("Ready.".to_owned()),
+        Past::Said("Two workers run.".to_owned()),
         Past::Typed("What runs?".to_owned()),
         Past::Said("I look.".to_owned()),
         Past::Tool("Bash".to_owned()),
@@ -2065,7 +2066,7 @@ fn an_earlier_conversation_is_kept_in_the_same_places_and_answers_nothing_now() 
     ];
     desk.update(Msg::Agent(Event::Past(past)));
     let expected = [
-        (Who::Report, "Ready."),
+        (Who::Report, "Two workers run."),
         (Who::You, "What runs?"),
         (Who::Vega, "Two."),
         (Who::Report, "Done: hello."),
@@ -2142,6 +2143,23 @@ fn a_finished_request_is_one_plain_line_however_many_workers_served_it() {
         "the newest first"
     );
     assert_eq!(finished[1]["results"], json!(["Merged.", "Fine."]));
+}
+
+#[test]
+fn one_failure_leaves_what_the_other_workers_made() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let mut failed = shipped("See https://example.test/a/releases/tag/v9.", 40);
+    failed["result"]["outcome"] = json!("failed");
+    let page = worker_on("page", "Site jobs", shipped("Wrote the page.", 30));
+    let check = worker_on("check", "Site jobs", failed);
+    show_board(&mut desk, &[page, check.clone()]);
+    assert_eq!(finished(&desk)["ended"], "failed");
+    let made = json!({"tasks": ["page"], "results": ["Wrote the page."], "changes": []});
+    assert_eq!(finished(&desk)["made"], made);
+    show_board(&mut desk, &[check]);
+    let nothing = json!({"tasks": [], "results": [], "changes": []});
+    assert_eq!(finished(&desk)["made"], nothing);
 }
 
 #[test]
@@ -2688,6 +2706,76 @@ fn news_without_a_limit_marks_earlier_until_it_is_opened() {
     assert_eq!(desk.view().rest["news"], true, "Earlier is not open");
     let _ = look(&mut desk, json!([]), true);
     assert_eq!(desk.view().rest["news"], false);
+}
+
+fn texts(desk: &Desk) -> Vec<String> {
+    window(desk).into_iter().map(|(_, text)| text).collect()
+}
+
+#[test]
+fn a_message_that_carries_nothing_is_no_news_and_stays_out_of_earlier() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    show_board(&mut desk, &[worker_on("docs", "Install guide", json!({}))]);
+    for nothing in [
+        "Standing by, Slayer.",
+        "Still standing by.",
+        "Ready and waiting, Slayer!",
+        "Nothing new to report.",
+        "Nothing needs you right now, Slayer.",
+        "No action needed. Standing by.",
+        "Noted; the board is unchanged.",
+        "All quiet, Slayer. No news.",
+        "Understood. I’m waiting.",
+        "`Standing by.`",
+        "Standing by - nothing new.",
+        "Will do.",
+        "No response needed.",
+        "…",
+    ] {
+        unasked(&mut desk, nothing);
+        assert_eq!(desk.view().rest["news"], false, "{nothing}");
+        assert!(!texts(&desk).contains(&nothing.to_owned()), "{nothing}");
+    }
+    for news in [
+        "Key missing.",
+        "The docs worker waits for a key.",
+        "Waiting for you, Slayer.",
+        "Nothing works.",
+        "Nothing new, but the site is down.",
+        "No change, needs you.",
+        "Not ready.",
+        "No worker answers.",
+        "Standing by. The release failed.",
+        "2 waiting.",
+        "Is it ok?",
+        "All set?",
+        "Ready?",
+        "Everything is standing still.",
+        "Nothing is right.",
+        "There is no board.",
+        "No update from the board.",
+        "There is still no report.",
+        "Do nothing yet.",
+        "Say no.",
+        "The board is clear.",
+        "Everything is done.",
+        "It is ready now.",
+        "❌",
+        "Standing by ❌",
+        "No changes.",
+        "No change.",
+        "Ready.",
+    ] {
+        unasked(&mut desk, news);
+        assert_eq!(desk.view().rest["news"], true, "{news}");
+        assert!(texts(&desk).contains(&news.to_owned()), "{news}");
+        let _ = look(&mut desk, json!([]), true);
+    }
+    say(&mut desk, "Are you there?");
+    desk.update(told("Standing by."));
+    desk.update(done());
+    assert_eq!(answers(&desk), ["Standing by."], "you asked");
 }
 
 #[test]

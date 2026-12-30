@@ -12,7 +12,46 @@ const UNDER_WAY: &str = "Under way";
 const LIMIT: &str = "Limit:";
 const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
-const WORDS_OF_A_NOD: usize = 2;
+const DONE: &str = "Done:";
+const ENDS_OF_A_SENTENCE: [char; 9] = ['.', ',', ';', ':', '!', '…', '—', '–', '\n'];
+const QUOTES: [char; 4] = ['`', '*', '_', '"'];
+const EMPTY_PHRASES: [&str; 35] = [
+    "acknowledged",
+    "all quiet",
+    "got it",
+    "i am standing by",
+    "i am waiting",
+    "i will wait",
+    "i'll wait",
+    "i'm standing by",
+    "i'm waiting",
+    "no action needed",
+    "no action required",
+    "no news",
+    "no reply needed",
+    "no response needed",
+    "noted",
+    "nothing else",
+    "nothing needs you",
+    "nothing needs you now",
+    "nothing needs you right now",
+    "nothing new",
+    "nothing new to report",
+    "nothing to add",
+    "nothing to relay",
+    "nothing to report",
+    "ok",
+    "okay",
+    "ready and waiting",
+    "standing by",
+    "standing by for the next event",
+    "standing by for the next message",
+    "still standing by",
+    "the board is unchanged",
+    "understood",
+    "waiting",
+    "will do",
+];
 
 #[derive(Debug)]
 struct Shown {
@@ -59,10 +98,24 @@ pub(super) fn limit_about(line: &str, request: &str) -> Option<String> {
     name.eq_ignore_ascii_case(request).then(|| sentence(rest))
 }
 
+fn is_empty_phrase(sentence: &str) -> bool {
+    let sentence = sentence.to_lowercase().replace('’', "'");
+    let words = sentence.split_whitespace();
+    let words = words.map(|word| word.trim_matches(QUOTES));
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    let said: Vec<&str> = words.into_iter().filter(|word| *word != "slayer").collect();
+    said.is_empty() || EMPTY_PHRASES.contains(&said.join(" ").as_str())
+}
+
+fn says_nothing(text: &str) -> bool {
+    let text = text.replace(" - ", ". ");
+    text.split(ENDS_OF_A_SENTENCE).all(is_empty_phrase)
+}
+
 fn is_news(text: &str) -> bool {
     let lines = text.lines().map(str::trim);
-    let new = lines.filter(|line| !line.starts_with("Done:") && !line.starts_with(LIMIT));
-    new.flat_map(str::split_whitespace).count() > WORDS_OF_A_NOD
+    let mut new = lines.filter(|line| !line.starts_with(DONE) && !line.starts_with(LIMIT));
+    !new.all(says_nothing)
 }
 
 impl Told {
@@ -226,7 +279,8 @@ impl Desk {
     pub(super) fn window_log(&self) -> Vec<Arc<Entry>> {
         let is_shown = |entry: &&Arc<Entry>| {
             let is_the_brief = entry.who == Who::You && self.holds_the_brief(&entry.text);
-            entry.who.is_for_the_window() && !is_the_brief
+            let is_empty = entry.who == Who::Report && says_nothing(&entry.text);
+            entry.who.is_for_the_window() && !is_the_brief && !is_empty
         };
         self.log.iter().filter(is_shown).cloned().collect()
     }
