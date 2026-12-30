@@ -258,8 +258,36 @@ fn before_fleet_hears(settings: &mut Value, command: &str) -> Option<()> {
 
 fn this_vega() -> Result<String, String> {
     let program = std::env::current_exe().map_err(|why| why.to_string())?;
+    Ok(in_a_hook(&program))
+}
+
+fn in_a_hook(program: &Path) -> String {
     let path = program.display().to_string().replace('\\', "/");
-    Ok(format!("'{}'", path.replace('\'', "'\\''")))
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
+pub fn harnesses_that_run(client: &Client, program: &Path) -> Vec<String> {
+    let runs = |text: &str| {
+        let hook = in_a_hook(program);
+        let in_json = hook.replace('\\', "\\\\");
+        let in_toml = in_json.replace('\\', "\\\\");
+        [hook, in_json, in_toml]
+            .iter()
+            .any(|hook| text.contains(hook))
+    };
+    let files = fs::read_dir(harnesses(client)).into_iter().flatten();
+    let mut on: Vec<String> = files
+        .flatten()
+        .filter(|file| {
+            fs::read_to_string(file.path()).is_ok_and(|text| text.starts_with(MARK) && runs(&text))
+        })
+        .filter_map(|file| {
+            let name = file.file_name().into_string().ok()?;
+            Some(name.strip_suffix("-plans.toml")?.to_owned())
+        })
+        .collect();
+    on.sort();
+    on
 }
 
 fn tells_fleet_of_prompts(profile: &Table) -> bool {

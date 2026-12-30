@@ -565,6 +565,30 @@ and, on the same page:
 The page does not name a button like this one. That it is allowed is our
 reading: VEGA starts Anthropic's own flow and takes no part in it.
 
+## Remove VEGA
+
+`vega remove`, in a terminal on Linux or WSL, shows what goes and what stays, and asks
+once. `--yes` answers for you.
+
+| Goes | Stays |
+| --- | --- |
+| every Task that runs from this VEGA's folder, with its session, at once | its workers, which go on without VEGA |
+| the release's own files in `~/.local/share/vega`, and the link `~/.local/bin/vega` | every other file there: what you added or changed, and a `.git`. The folder then gets the name `vega.kept.…` |
+| the window's settings, pages and unsent answers in `~/.config/vega` | files there that VEGA did not write, `workspace`, which can hold work, a folder that is a link and one that `VEGA_HOME` names |
+| `harnesses/vega.toml` beside Fleet's config | the same file when you changed it or another Task uses it |
+| | Fleet, Claude Code with its sign-in and conversations, and the other tools |
+
+A release lists its files with their checksums in `release.sums`. Only a file that is
+still as in that list when its turn comes is deleted. A folder without the list, such as a git checkout or an
+older release, is not touched: the pasted line brings an older release up to date.
+
+VEGA stops before it changes anything when Fleet cannot be read, when a worker or another
+Task has a place in its folder, or while [plan mode](#claude-codes-plan-mode) still runs through it. When
+Fleet does not end the session, the files stay, and the same command goes on later. A
+Fleet before 3.46.4 first lets a turn that is at work end, for at most five minutes. VEGA
+looks only in the Fleet store that `FLEET_CONFIG` or the usual place names. The setting
+that lets Fleet's service find your programs stays too, since workers use it.
+
 ## One VEGA
 
 VEGA is a Fleet Task, `vega` unless it was installed under another name, and

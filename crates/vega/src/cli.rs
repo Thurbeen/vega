@@ -15,7 +15,7 @@ use crate::{demo, first, inbox, look, pack, paths, plan_mode, plans_with, versio
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str = "Commands: start, serve, setup, set, plan-mode, where, look, page pack, pages prune, post, seed, version";
+const USAGE: &str = "Commands: start, serve, setup, remove, set, plan-mode, where, look, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -114,6 +114,10 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
         Some("serve") => serve(task()?, asked),
         Some("start") => start(&task()?, asked.for_window, args, supplies),
         Some("setup") => set_up(&task()?, &asked, args, supplies),
+        Some("remove") if args.iter().any(|arg| !["remove", "--yes"].contains(&arg.as_str())) => Err(
+            "remove takes only --yes: it removes this VEGA's folder, with every Task that runs from it. To take out one Task and keep the folder, run `./install.sh --uninstall --name NAME` there. Nothing was removed.".to_owned(),
+        ),
+        Some("remove") => remove(asked.yes, args),
         Some("set") => plans_with::set(
             &client()?,
             &task()?,
@@ -295,6 +299,38 @@ fn with_home_programs(args: &[String]) -> Result<(), String> {
 #[cfg(not(target_os = "linux"))]
 fn with_home_programs(_args: &[String]) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn remove(yes: bool, args: &[String]) -> Result<String, String> {
+    if in_task().is_some() {
+        return Err(
+            "a session of Fleet cannot remove VEGA: run `vega remove` in a terminal of yours"
+                .to_owned(),
+        );
+    }
+    with_home_programs(args)?;
+    let program = std::env::current_exe().and_then(|program| program.canonicalize());
+    let removal = crate::remove::Removal {
+        client: &client()?,
+        program: program.map_err(|why| why.to_string())?,
+        link: std::env::home_dir()
+            .unwrap_or_default()
+            .join(".local/bin/vega"),
+        settings_of: &|task| {
+            let usual = |name: &str| env(name).filter(|_| name != "VEGA_HOME");
+            paths::vega_home(&usual, false, task)
+        },
+        chosen_settings: env("VEGA_HOME").filter(|chosen| !chosen.is_empty()),
+    };
+    let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+    let asks = stdin.is_terminal() && stdout.is_terminal();
+    removal.run(yes, asks, &mut stdin.lock(), &mut stdout.lock())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn remove(_yes: bool, _args: &[String]) -> Result<String, String> {
+    Err("`vega remove` works on Linux. Here, `./install.ps1 -Uninstall` or `./install.sh --uninstall` takes the Task out; then delete VEGA's folder.".to_owned())
 }
 
 fn set_up(
