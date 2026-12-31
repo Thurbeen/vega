@@ -251,7 +251,7 @@ fn sentence_end(text: &str) -> usize {
             .next()
             .is_none_or(char::is_whitespace);
         let is_short = text[..at].ends_with("e.g") || text[..at].ends_with("i.e");
-        (c == '\n' || c == ';' || (c == '.' && ends && !is_short)).then_some(at)
+        (c == '\n' || (ends && (c == ';' || (c == '.' && !is_short)))).then_some(at)
     };
     text.char_indices().find_map(stops).unwrap_or(text.len())
 }
