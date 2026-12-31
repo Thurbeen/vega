@@ -1,6 +1,6 @@
 import { button, h, part } from "./dom.ts";
 import { linked } from "./links.ts";
-import { act, type Interface, openInterface } from "./server.ts";
+import { act, type Interface, keyOf, openInterface } from "./server.ts";
 import type { Artifact } from "./types.ts";
 
 const LOOKS_AGAIN = { silent: 3000, forbids: 15_000, leaves: 15_000, refused: 3000 };
@@ -93,7 +93,7 @@ function drawAnswer(place: HTMLElement, artifact: Live, answer: Interface): void
 export function drawInterface(artifact: Live, leavePage: () => void): void {
   current = artifact;
   const place = part("page");
-  const key = `${artifact.task}/${artifact.id}`;
+  const key = keyOf(artifact.task, artifact.id);
   const shown = `${key} ${artifact.live}`;
   if (place.querySelector<HTMLElement>(".live")?.dataset.shown === shown) return;
   leavePage();

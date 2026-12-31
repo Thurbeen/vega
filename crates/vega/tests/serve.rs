@@ -92,7 +92,7 @@ impl Vega {
         stream.set_read_timeout(Some(PATIENCE)).ok()?;
         write!(
             stream,
-            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\n{header}\r\n"
+            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\nAccept: text/event-stream\r\n{header}\r\n"
         )
         .ok()?;
         let mut held = BufReader::new(stream);
@@ -1621,7 +1621,7 @@ fn opened_at(port: u16, route: &str) -> (BufReader<TcpStream>, Value) {
     patience.expect("a read timeout");
     write!(
         stream,
-        "GET /{route} HTTP/1.1\r\nHost: {OUTSIDE_HOST}\r\nSec-Fetch-Site: same-origin\r\n\r\n"
+        "GET /{route} HTTP/1.1\r\nHost: {OUTSIDE_HOST}\r\nSec-Fetch-Site: same-origin\r\nAccept: text/event-stream\r\n\r\n"
     )
     .expect("it is sent");
     let mut held = BufReader::new(stream);
@@ -1743,6 +1743,19 @@ fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
         let asked = format!("GET /{route}/exporter/map/1");
         let status = at_port(port, &asked, &clicked);
         assert_eq!(status, 403, "a clicked link to {route}");
+    }
+    for route in ["page-once", "page-for-task", "page-never"] {
+        let fetched = [
+            ("Host", OUTSIDE_HOST),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Sec-Fetch-Mode", "cors"),
+            ("Accept", "*/*"),
+        ];
+        let route = format!("{route}/exporter/map/1");
+        let status = at_port(port, &format!("GET /{route}"), &fetched);
+        assert_eq!(status, 403, "a fetch of {route}");
+        let here = vega.ask("GET", &route, "").expect("an answer");
+        assert_eq!(here.0, 403, "a fetch of {route} on this machine");
     }
     let (_allowed, told) = opened_at(port, "page-for-task/exporter/map/1");
     assert_eq!(told["reaches"], json!(["api.example.com"]));

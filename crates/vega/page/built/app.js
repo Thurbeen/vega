@@ -269,6 +269,9 @@
       return null;
     }
   }
+  function keyOf(...names) {
+    return names.map(encodeURIComponent).join("/");
+  }
   async function blocks(route) {
     return (await read(route))?.blocks ?? null;
   }
@@ -1373,7 +1376,7 @@ A quick reader answered from the ${kind}: `;
       image.addEventListener("error", () => image.remove());
       return h("span", { class: `picture page${isMarked}` }, sketch(), image);
     }
-    const page = isLive && copy2 && !copy2.markdown && livePage(`${task}/${id}/${copy2.revision}`);
+    const page = isLive && copy2 && !copy2.markdown && livePage(keyOf(task, id, copy2.revision));
     return h("span", { class: `picture page${isMarked}` }, sketch(), page);
   }
   function tile(thing, isLive, shell3) {
@@ -1491,12 +1494,12 @@ A quick reader answered from the ${kind}: `;
     shell3.show({ what: "crew", worker });
     if (!worker && crew.worker) focusOn(crew.worker);
   }
-  function keyOf(place) {
+  function keyOf2(place) {
     return place.dataset.key ?? place.innerText;
   }
   function focusOn(key) {
     const places = part("crew").querySelectorAll("button, a, summary");
-    const again = [...places].find((one) => keyOf(one) === key && one.checkVisibility()) ?? part("crew");
+    const again = [...places].find((one) => keyOf2(one) === key && one.checkVisibility()) ?? part("crew");
     again.focus({ preventScroll: true });
   }
   function deedsFor({ mark, paused, hasSession, handed }) {
@@ -1591,7 +1594,7 @@ A quick reader answered from the ${kind}: `;
     }
     const worker = state2.workers.find(({ name: name4 }) => name4 === crew.worker);
     const held2 = document.activeElement;
-    const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf(held2) : "";
+    const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf2(held2) : "";
     const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place, state2.workers, () => list(state2, crew, shell3));
     if (drawn2 && key) focusOn(key);
   }
@@ -3226,7 +3229,7 @@ A quick reader answered from the ${kind}: `;
   function drawInterface(artifact, leavePage2) {
     current = artifact;
     const place = part("page");
-    const key = `${artifact.task}/${artifact.id}`;
+    const key = keyOf(artifact.task, artifact.id);
     const shown3 = `${key} ${artifact.live}`;
     if (place.querySelector(".live")?.dataset.shown === shown3) return;
     leavePage2();
@@ -3480,7 +3483,7 @@ A quick reader answered from the ${kind}: `;
       const open5 = (reach) => {
         closePage();
         const mine = latest = Symbol(reach);
-        closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, reach, (opened) => {
+        closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened) => {
           if (mine !== latest) return;
           frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
@@ -3628,7 +3631,7 @@ A quick reader answered from the ${kind}: `;
     }
     const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
     const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
-    const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
+    const route = plan ? `plan/${keyOf(plan.key)}` : `document/${keyOf(task, artifact?.id ?? "")}`;
     const content = fetchBlocks(key, route, shell3);
     const where = plan ? plan.key : `${task}/${artifact?.id}`;
     const isLoading = content === void 0 && where === shownIn;

@@ -298,6 +298,11 @@ impl Desk {
         route: &str,
         outside: Option<&Outside>,
     ) {
+        let waits_for_events = asked.request.only("Accept") == Some("text/event-stream");
+        let first = route.split('/').next().unwrap_or_default();
+        if DECIDES_REACH.contains(&first) && !waits_for_events {
+            return refuse(exchange, 403, "not asked by VEGA's own page");
+        }
         match (route, asked.request.method.as_str()) {
             ("", "GET") => self.asset(exchange, "text/html; charset=utf-8", INDEX, outside),
             ("style.css", "GET") => self.asset(exchange, "text/css; charset=utf-8", STYLE, outside),

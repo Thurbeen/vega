@@ -2928,6 +2928,23 @@ test("the shelf holds what was made since you looked, four at most, limits first
   assert.deepEqual([acts.at(-1).earlier, acts.at(-1).seen.map(({ request }) => request)], [true, names.concat("five")]);
 });
 
+test("the name of an Artifact leads to no other address of VEGA", async (t) => {
+  const id = "../../page-for-task/exporter/map";
+  const copy = (markdown) => [{ revision: 1, summary: "", url: "about:blank", markdown }];
+  for (const [kind, more] of Object.entries({ page: { copies: copy(false) }, document: { copies: copy(true) }, live: { copies: copy(false), live: "http://127.0.0.1:9/" } })) {
+    const { page, settled } = await vega(t, { finished: [ended("Notes", { opened: false, tasks: ["one"] })], artifacts: [made("one", { id, revision: 1, ...more })] });
+    const asked = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    await page.reload();
+    await page.locator("#shelf .tile").first().click();
+    await page.locator("#thing .main").first().click();
+    await settled();
+    const named = asked.filter((path) => path.includes("page-for-task"));
+    assert.ok(named.length, `${kind}: ${asked}`);
+    assert.deepEqual(named.filter((path) => path.startsWith("/page-for-task")), [], kind);
+  }
+});
+
 test("a page on the shelf is the page itself, loaded one at a time and out of reach", async (t) => {
   const names = ["one", "two", "three"];
   const { page, held } = await vega(t, { finished: names.map((name) => ended(name, { opened: false, tasks: [name] })), artifacts: names.map((name) => made(name)) }, { body: "<p>The changelog</p><input autofocus>" });

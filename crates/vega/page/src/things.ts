@@ -1,6 +1,6 @@
 import { button, h, type Child } from "./dom.ts";
 import { linkTo } from "./links.ts";
-import { openPage } from "./server.ts";
+import { keyOf, openPage } from "./server.ts";
 import type { Artifact, Finished, Made, Open, State } from "./types.ts";
 
 const SETTLES_WITHIN = 1200;
@@ -149,7 +149,7 @@ export function picture({ look, marked }: Thing, isLive = false): HTMLElement {
     image.addEventListener("error", () => image.remove());
     return h("span", { class: `picture page${isMarked}` }, sketch(), image);
   }
-  const page = isLive && copy && !copy.markdown && livePage(`${task}/${id}/${copy.revision}`);
+  const page = isLive && copy && !copy.markdown && livePage(keyOf(task, id, copy.revision));
   return h("span", { class: `picture page${isMarked}` }, sketch(), page);
 }
 
