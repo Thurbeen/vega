@@ -405,24 +405,26 @@ question ──▶ reader ──search, read──▶ vega repository FOLDER ─
   so a `CLAUDE.md` of the repository is no instruction.
 - It skips submodules, files that git treats as binary and files over 8 MB.
 - VEGA looks its source up in the file and shows the line as the file has it.
-- It can miss what is there: a search shows the 46 places at most where most of its words meet,
-  and the code may use another word. The reader marks an answer as found, in any
+- It can miss what is there: a search shows at most 46 places, those where most of its
+  words meet, and the code may use another word. So an empty answer says that the reader
+  found nothing, not that nothing is there. The reader marks an answer as found, in any
   language, before VEGA shows a source. "I found none", or no mark, is `Unsure`.
 - For a Task on another place the switch names the place and stays off. A Task without a
   git repository has no such reader.
 - It needs `git` on the `PATH` of VEGA.
 
-Measured with `haiku` on this repository, three times the same five questions, with the
-machine under load:
+Measured with `haiku` on this repository: 25 questions with a known answer, each asked
+twice, five to a session and five sessions at once:
 
 | Question | First word | Median | Cost at list price |
 | --- | --- | --- | --- |
-| the first | 2.3 to 4.0 s | 3.4 s | $0.0009 |
-| each next one | 1.5 to 8.0 s | 4.8 s | $0.0006 to $0.0033 |
+| the first of a session | 2.4 to 9.2 s | 4.6 s | $0.0004 to $0.0026 |
+| each next one | 1.6 to 7.6 s | 2.9 s | $0.0004 to $0.0025 |
 
-The target is 5 s: 6 of the 12 next ones met it. In another run, 5 of 30 answers were not
-right: 3 said that nothing says it, and 2 said "I found none" of something that is there.
-One of those 2 was not marked `Unsure`.
+The target is 5 s: 5 of the 10 first ones and 35 of the 40 next ones met it. 3 of the 50
+answers were not right, and none of the 3 had a source: 2 said that the reader found
+nothing, and 1 said "I found none" of something that is there, marked `Unsure`. The search
+was tuned on 15 of the 25 questions; of the 20 answers to the other 10, 1 was not right.
 
 Its process needs about four seconds to start, so choosing it in the switch starts it
 before you ask.

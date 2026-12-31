@@ -4447,7 +4447,7 @@ test("what the repository says names its file, and says who looked", async (t) =
   await item.getByText("From src/queue.rs:2: const LIMIT: usize = 50_000;").waitFor();
   assert.match(await item.innerText(), /repository reader · read only · first word 1\.3 s/);
   show({ asked: [exchange({ scope: "repository", stage: "silent", answer: "", source: null })] });
-  await item.getByText("Neither the plan nor the repository says. one, who wrote it, may know.").waitFor();
+  await item.getByText("The reader found nothing on it in the plan or the repository, and can miss what is there. one, who wrote it, may know.").waitFor();
   assert.equal(await item.getByRole("button", { name: "Look in the repository" }).count(), 0);
 });
 

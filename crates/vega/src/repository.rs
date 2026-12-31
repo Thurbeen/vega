@@ -257,7 +257,7 @@ impl Repository {
             let fits = |text: &String| shown.len() + text.len() <= ROOM_FOR_PLACES;
             let around = format!("{}\n{}\n\n", place.file, place.text);
             let alone = format!("{}:{}:{}\n", place.file, place.line, place.own);
-            let around = Some(around).filter(|_| at < SHOWN_WITH_LINES_AROUND);
+            let around = (at < SHOWN_WITH_LINES_AROUND).then_some(around);
             let Some(text) = around.filter(fits).or(Some(alone).filter(fits)) else {
                 break;
             };

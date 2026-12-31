@@ -442,7 +442,7 @@
   function answerOf(kind, exchange) {
     const looked2 = isFromRepository(exchange);
     if (exchange.stage === "waiting") return exchange.answer || (looked2 ? "Looking in the repository…" : `Reading the ${kind}…`);
-    if (exchange.stage === "silent") return `${looked2 ? `Neither the ${kind} nor the repository says.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
+    if (exchange.stage === "silent") return `${looked2 ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
     return exchange.answer;
   }
   function sourceOf(kind, exchange) {
