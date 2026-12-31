@@ -20,6 +20,7 @@ const SEARCH_WAIT: Duration = Duration::from_secs(10);
 const LOOK_UP_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_OUTPUT: u64 = 8 * 1024 * 1024;
 const LARGEST_FILE: u64 = 8 * 1024 * 1024;
+const IN_ITS_NAME: usize = 6;
 const DEFINED_WITHIN: usize = 8;
 const DEFINES: [&str; 13] = [
     "const",
@@ -262,8 +263,9 @@ impl Repository {
         let in_name = meets(words, file);
         let own = |line: usize| lines.get(line - 1).copied().unwrap_or_default();
         let mut best: Vec<usize> = found.iter().copied().filter(|line| *line > 0).collect();
-        let weight =
-            |line: usize| 3 * meets(words, own(line)) + 4 * meets(words, defined_in(own(line)));
+        let weight = |line: usize| {
+            3 * meets(words, own(line)) + IN_ITS_NAME * meets(words, defined_in(own(line)))
+        };
         best.sort_by_key(|line| Reverse(weight(*line)));
         best.truncate(LINES_WEIGHED);
         let mut places: Vec<Place<'_>> = Vec::new();
