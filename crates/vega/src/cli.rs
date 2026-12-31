@@ -29,7 +29,7 @@ struct Asked {
     json: bool,
     for_window: bool,
     repository: Option<String>,
-    port: Option<u16>,
+    ports: address::Ports,
     only: Option<BTreeSet<String>>,
     pace: Option<Pace>,
     end: Option<BTreeSet<u32>>,
@@ -77,10 +77,9 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
             "repository" => asked.repository = Some(value()?),
-            "port" => {
-                let port = value()?.parse().ok().filter(|port| *port > 0);
-                asked.port = Some(port.ok_or("--port takes a number from 1 to 65535")?);
-            }
+            "port" => asked.ports.window = Some(port(name, &value()?)?),
+            "pages" => asked.ports.pages_at = Some(value()?),
+            "pages-port" => asked.ports.pages = Some(port(name, &value()?)?),
             "pace" => {
                 let pace = Pace::named(&value()?);
                 asked.pace = Some(pace.ok_or("--pace takes on, slower or off")?);
@@ -99,6 +98,11 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         }
     }
     Ok(asked)
+}
+
+fn port(flag: &str, given: &str) -> Result<u16, String> {
+    let port = given.parse().ok().filter(|port| *port > 0);
+    port.ok_or_else(|| format!("--{flag} takes a number from 1 to 65535"))
 }
 
 fn went(gone: &str) -> String {
@@ -137,7 +141,7 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
         Some("remove") => remove(asked.yes, args),
         Some("set") if asked.words.get(1).is_some_and(|word| word == "address") => {
             let home = home(&task()?)?;
-            address::set(&home.dir, &asked.words[2..], asked.port)
+            address::set(&home.dir, &asked.words[2..], &asked.ports)
         }
         Some("set") => plans_with::set(
             &client()?,

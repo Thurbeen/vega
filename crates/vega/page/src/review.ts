@@ -260,6 +260,14 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
   ];
 }
 
+const HERE = "127.0.0.1";
+
+function whyNotOpened(copy: Copy): string {
+  const isElsewhere = ![HERE, "localhost"].includes(location.hostname);
+  if (isElsewhere && new URL(copy.url).hostname === HERE) return "This page shows only on the machine VEGA runs on.";
+  return "VEGA cannot open this page. Close it and open it again.";
+}
+
 function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, shell: Shell): void {
   const place = part("page");
   if (!copy) {
@@ -278,7 +286,7 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
         frame.src = current ? `${opened.url}#${current}` : opened.url;
         asking.replaceChildren(...askedBy(opened, open));
         about.replaceChildren(...aboutPage(opened, copy, open));
-      }, () => shell.tell("VEGA cannot open this page. Close it and open it again."));
+      }, () => shell.tell(whyNotOpened(copy)));
     };
     open("page");
     place.replaceChildren(asking, frame, h("div", { class: "over" }), about);

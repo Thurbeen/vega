@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Rules, Site, TICK};
 use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
 use super::{http, not_found, random_hex};
-use crate::address::Address;
+use crate::address::Place;
 use crate::desk::{Action, Entry, View};
 use crate::markdown;
-use crate::pages::{FRAMES, Reach, Server};
+use crate::pages::{FRAMES, Outside, Reach, Server};
 use crate::text::clean_typed;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
@@ -23,6 +23,7 @@ const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/style.css");
 const SCRIPT: &str = include_str!("../../page/built/app.js");
 const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
+const DECIDES_REACH: [&str; 3] = ["page-once", "page-for-task", "page-never"];
 const ACT_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,12 +104,15 @@ struct Local {
     desk: Arc<Desk>,
 }
 
-struct Outside(Arc<Desk>);
+struct Elsewhere {
+    desk: Arc<Desk>,
+    pages: Option<Outside>,
+}
 
 #[derive(Debug)]
 pub struct Window {
     listener: Listener<Local>,
-    outside: Option<Listener<Outside>>,
+    outside: Option<Listener<Elsewhere>>,
     file: Option<PathBuf>,
 }
 
@@ -140,9 +144,10 @@ impl Window {
         let _ = self.listener.site().desk.pages.set(pages);
     }
 
-    pub fn open_at(&mut self, address: Address) -> Result<()> {
-        let site = Outside(Arc::clone(&self.listener.site().desk));
-        let Address { origin, port } = address;
+    pub fn open_at(&mut self, place: Place, pages: Option<Outside>) -> Result<()> {
+        let desk = Arc::clone(&self.listener.site().desk);
+        let site = Elsewhere { desk, pages };
+        let Place { origin, port } = place;
         self.outside = Some(Listener::behind(Limits::default(), port, origin, site)?);
         Ok(())
     }
@@ -215,7 +220,7 @@ struct Change<'a> {
     rest: &'a Value,
 }
 
-fn change(before: &[Arc<Entry>], view: &View) -> io::Result<String> {
+fn change(before: &[Arc<Entry>], view: &View, outside: Option<&Outside>) -> io::Result<String> {
     let same = |(a, b): &(&Arc<Entry>, &Arc<Entry>)| Arc::ptr_eq(a, b) || a == b;
     let from = before.iter().zip(&view.log).take_while(same).count();
     let change = Change {
@@ -223,7 +228,11 @@ fn change(before: &[Arc<Entry>], view: &View) -> io::Result<String> {
         log: view.log.get(from..).unwrap_or_default(),
         rest: &view.rest,
     };
-    serde_json::to_string(&change).map_err(io::Error::other)
+    let change = serde_json::to_string(&change).map_err(io::Error::other)?;
+    Ok(match outside {
+        Some(outside) => outside.in_its_words(&change),
+        None => change,
+    })
 }
 
 fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
@@ -249,11 +258,11 @@ impl Site for Local {
         if !same(token, &self.token) {
             return not_found(exchange);
         }
-        self.desk.answer(exchange, asked, route);
+        self.desk.answer(exchange, asked, route, None);
     }
 }
 
-impl Site for Outside {
+impl Site for Elsewhere {
     fn rules(&self) -> Rules {
         Rules::new()
     }
@@ -264,40 +273,58 @@ impl Site for Outside {
         if from_another_site && !asked.path.is_empty() {
             return refuse(exchange, 403, "not asked by VEGA's own page");
         }
-        if asked.path.starts_with("page") {
+        let is_a_page = asked.path.starts_with("page");
+        if is_a_page && self.pages.is_none() {
             return not_found(exchange);
         }
         if asked.path.starts_with("live/") {
             return refuse(exchange, 403, "It shows only on the computer it runs on.");
         }
-        self.0.answer(exchange, asked, asked.path);
+        let route = asked.path.split('/').next().unwrap_or_default();
+        if DECIDES_REACH.contains(&route) && from != Some("same-origin") {
+            return refuse(exchange, 403, "not asked by VEGA's own page");
+        }
+        let pages = self.pages.as_ref();
+        self.desk.answer(exchange, asked, asked.path, pages);
     }
 }
 
 impl Desk {
-    fn answer(&self, exchange: Exchange, asked: &Asked<'_>, route: &str) {
+    fn answer(
+        &self,
+        exchange: Exchange,
+        asked: &Asked<'_>,
+        route: &str,
+        outside: Option<&Outside>,
+    ) {
         match (route, asked.request.method.as_str()) {
-            ("", "GET") => self.asset(exchange, "text/html; charset=utf-8", INDEX),
-            ("style.css", "GET") => self.asset(exchange, "text/css; charset=utf-8", STYLE),
-            ("app.js", "GET") => self.asset(exchange, "text/javascript; charset=utf-8", SCRIPT),
+            ("", "GET") => self.asset(exchange, "text/html; charset=utf-8", INDEX, outside),
+            ("style.css", "GET") => self.asset(exchange, "text/css; charset=utf-8", STYLE, outside),
+            ("app.js", "GET") => {
+                self.asset(exchange, "text/javascript; charset=utf-8", SCRIPT, outside)
+            }
             ("state", "GET") => {
                 let (view, _) = self.hub.now();
-                match change(&[], &view) {
+                match change(&[], &view, outside) {
                     Ok(state) => json_reply(exchange, state.as_bytes()),
                     Err(_) => refuse(exchange, 500, "no state"),
                 }
             }
-            ("events", "GET") => drop(self.events(exchange, asked)),
+            ("events", "GET") => drop(self.events(exchange, asked, outside)),
             ("act", "POST") => self.act(exchange, asked),
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
                 Some(("live", key)) => self.interface(exchange, asked, key),
-                Some(("page", key)) => self.page(exchange, asked, key, Reach::AsAllowed),
-                Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once),
-                Some(("page-for-task", key)) => self.page(exchange, asked, key, Reach::ForTask),
-                Some(("page-never", key)) => self.page(exchange, asked, key, Reach::Never),
-                Some(("page-small", key)) => self.page(exchange, asked, key, Reach::Nothing),
+                Some(("page", key)) => self.page(exchange, asked, key, Reach::AsAllowed, outside),
+                Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once, outside),
+                Some(("page-for-task", key)) => {
+                    self.page(exchange, asked, key, Reach::ForTask, outside)
+                }
+                Some(("page-never", key)) => self.page(exchange, asked, key, Reach::Never, outside),
+                Some(("page-small", key)) => {
+                    self.page(exchange, asked, key, Reach::Nothing, outside)
+                }
                 _ => not_found(exchange),
             },
             _ => not_found(exchange),
@@ -310,13 +337,17 @@ fn json_reply(exchange: Exchange, body: &[u8]) {
 }
 
 impl Desk {
-    fn asset(&self, exchange: Exchange, kind: &str, body: &str) {
-        let pictures = self
-            .pages
-            .get()
-            .map_or("'none'".to_owned(), |pages| pages.origin());
+    fn asset(&self, exchange: Exchange, kind: &str, body: &str, outside: Option<&Outside>) {
+        let here = || self.pages.get().map(|pages| pages.origin());
+        let pictures = outside
+            .map(|outside| outside.origin().to_owned())
+            .or_else(here)
+            .unwrap_or("'none'".to_owned());
+        let frames = outside.map_or(FRAMES.to_owned(), |outside| {
+            format!("{} {FRAMES}", outside.origin())
+        });
         let policy = format!(
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pictures}; frame-src {FRAMES}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pictures}; frame-src {frames}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         );
         reply(exchange.under(policy), 200, kind, body.as_bytes(), &[]);
     }
@@ -357,7 +388,14 @@ impl Desk {
         }
     }
 
-    fn page(&self, exchange: Exchange, asked: &Asked<'_>, key: &str, reach: Reach) {
+    fn page(
+        &self,
+        exchange: Exchange,
+        asked: &Asked<'_>,
+        key: &str,
+        reach: Reach,
+        outside: Option<&Outside>,
+    ) {
         let (view, _) = self.hub.now();
         let (Some(copy), Some(pages)) = (view.pages.get(key), self.pages.get()) else {
             return not_found(exchange);
@@ -368,7 +406,11 @@ impl Desk {
             _ if reconnects => Reach::AsAllowed,
             reach => reach,
         };
-        match pages.open(copy, reach) {
+        let opened = match outside {
+            Some(outside) => outside.show(copy, reach),
+            None => pages.open(copy, reach),
+        };
+        match opened {
             Ok(opened) => {
                 let told = json!({"url": opened.url(), "reaches": opened.reaches(), "asks": opened.asks(), "mistake": opened.mistake().is_some()});
                 let _ = hold_open(exchange, asked, &told.to_string(), &|| !opened.is_stopped());
@@ -378,16 +420,25 @@ impl Desk {
         }
     }
 
-    fn events(&self, exchange: Exchange, asked: &Asked<'_>) -> io::Result<()> {
+    fn events(
+        &self,
+        exchange: Exchange,
+        asked: &Asked<'_>,
+        outside: Option<&Outside>,
+    ) -> io::Result<()> {
         let _watching = self.hub.watch();
         let chunked = asked.request.modern;
         let mut out = start_events(exchange, chunked)?;
         let (mut view, mut version) = self.hub.now();
-        frame(&mut out, chunked, &event(&change(&[], &view)?))?;
+        frame(&mut out, chunked, &event(&change(&[], &view, outside)?))?;
         let mut quiet = Instant::now();
         while !asked.closed.load(Ordering::SeqCst) {
             if let Some((next, newer)) = self.hub.after(version, TICK) {
-                frame(&mut out, chunked, &event(&change(&view.log, &next)?))?;
+                frame(
+                    &mut out,
+                    chunked,
+                    &event(&change(&view.log, &next, outside)?),
+                )?;
                 (view, version, quiet) = (next, newer, Instant::now());
             } else if quiet.elapsed() >= KEEP_ALIVE {
                 frame(&mut out, chunked, ":\n\n")?;

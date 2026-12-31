@@ -48,7 +48,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {} } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1" } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
   const streams = new Set();
@@ -119,7 +119,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     server.closeAllConnections();
     server.close();
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.goto(`http://${host}:${server.address().port}/`);
   await page.waitForFunction(() => document.body.dataset.mode);
   if (await page.locator("#calls .call").count()) await page.waitForTimeout(TIME_TO_SEE);
   const until = async (what, seen, within = 3000) => {
@@ -3486,6 +3486,15 @@ test("a page that cannot be opened says so", async (t) => {
   const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { opens: false });
   await page.getByRole("button", { name: OPEN }).click();
   await page.getByText("VEGA cannot open this page.").waitFor();
+});
+
+test("a page that opens on VEGA's machine alone says so on another one", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const here = { ...htmlPlan, copies: [{ ...htmlPlan.copies[0], url: "http://127.0.0.1:9/plan.html" }] };
+  const { page } = await vega(t, { plans: [asked], artifacts: [here] }, { opens: false, host: "vega.localhost" });
+  await page.getByRole("button", { name: OPEN }).click();
+  await page.getByText("This page shows only on the machine VEGA runs on.").waitFor();
+  assert.equal(await page.getByText("Close it and open it again").count(), 0);
 });
 
 const lanterns = {

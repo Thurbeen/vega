@@ -197,6 +197,11 @@ impl Exchange {
         }
     }
 
+    pub(crate) fn ruled_by(mut self, rules: Rules) -> Self {
+        self.rules = rules;
+        self
+    }
+
     pub(crate) fn under(mut self, policy: String) -> Self {
         self.rules = vec![(POLICY, policy)];
         self

@@ -3461,6 +3461,12 @@ A quick reader answered from the ${kind}: `;
       h("p", {}, h("span", {}, own, ...copy2.summary ? linked(` r${copy2.revision}: ${copy2.summary}`) : []), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside2)
     ];
   }
+  var HERE = "127.0.0.1";
+  function whyNotOpened(copy2) {
+    const isElsewhere = ![HERE, "localhost"].includes(location.hostname);
+    if (isElsewhere && new URL(copy2.url).hostname === HERE) return "This page shows only on the machine VEGA runs on.";
+    return "VEGA cannot open this page. Close it and open it again.";
+  }
   function drawPage(task, artifact, copy2, plan, item, canAsk, shell3) {
     const place = part("page");
     if (!copy2) {
@@ -3479,7 +3485,7 @@ A quick reader answered from the ${kind}: `;
           frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
           about2.replaceChildren(...aboutPage(opened, copy2, open5));
-        }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
+        }, () => shell3.tell(whyNotOpened(copy2)));
       };
       open5("page");
       place.replaceChildren(asking, frame, h("div", { class: "over" }), about2);

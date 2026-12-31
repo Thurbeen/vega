@@ -8,14 +8,31 @@ use crate::home::write_private;
 
 const FILE: &str = "address";
 const USUAL_PORT: u16 = 8745;
+const USUAL_PAGES_PORT: u16 = 8746;
+const PAGES_TAKES: &str = "--pages takes a second address for what workers made, with another name or port than the first, such as https://vega.example.net:8446; --pages-port names its own local port";
 const TAKES: &str = "address takes `off`, or where a proxy shows the page, without a path, such as https://vega.example.net:8445";
 const AFTER_A_START: &str =
     "It counts once VEGA starts again: `fleet restart` with the name of its Task.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Address {
+pub struct Place {
     pub origin: String,
     pub port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Address {
+    #[serde(flatten)]
+    pub window: Place,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<Place>,
+}
+
+#[derive(Debug, Default)]
+pub struct Ports {
+    pub window: Option<u16>,
+    pub pages_at: Option<String>,
+    pub pages: Option<u16>,
 }
 
 impl Address {
@@ -50,7 +67,24 @@ fn as_a_browser_writes_it(address: &str) -> Option<String> {
     })
 }
 
-pub fn set(home: &Path, words: &[String], port: Option<u16>) -> Result<String, String> {
+fn place_of_pages(ports: &Ports, window: &Place) -> Result<Option<Place>, String> {
+    let Some(at) = &ports.pages_at else {
+        return match ports.pages {
+            Some(_) => Err(PAGES_TAKES.to_owned()),
+            None => Ok(None),
+        };
+    };
+    let pages = Place {
+        origin: as_a_browser_writes_it(at).ok_or(PAGES_TAKES)?,
+        port: ports.pages.unwrap_or(USUAL_PAGES_PORT),
+    };
+    if pages.origin == window.origin || pages.port == window.port {
+        return Err(PAGES_TAKES.to_owned());
+    }
+    Ok(Some(pages))
+}
+
+pub fn set(home: &Path, words: &[String], ports: &Ports) -> Result<String, String> {
     let [value] = words else {
         return Err(TAKES.to_owned());
     };
@@ -61,14 +95,22 @@ pub fn set(home: &Path, words: &[String], port: Option<u16>) -> Result<String, S
             _ => Ok(format!("The outside address is off. {AFTER_A_START}")),
         };
     }
-    let address = Address {
+    let window = Place {
         origin: as_a_browser_writes_it(value).ok_or(TAKES)?,
-        port: port.unwrap_or(USUAL_PORT),
+        port: ports.window.unwrap_or(USUAL_PORT),
     };
-    let raw = serde_json::to_vec(&address).map_err(|why| why.to_string())?;
+    let pages = place_of_pages(ports, &window)?;
+    let made = pages.as_ref().map_or(String::new(), |pages| {
+        format!(
+            " What workers made shows at {}, passed on to http://127.0.0.1:{}.",
+            pages.origin, pages.port
+        )
+    });
+    let said = format!(
+        "VEGA's page opens at {} too, for a proxy that passes it on to http://127.0.0.1:{}.{made} Whoever reaches that address can steer your agents. {AFTER_A_START}",
+        window.origin, window.port
+    );
+    let raw = serde_json::to_vec(&Address { window, pages }).map_err(|why| why.to_string())?;
     write_private(&file, &raw).map_err(|why| why.to_string())?;
-    Ok(format!(
-        "VEGA's page opens at {} too, for a proxy that passes it on to http://127.0.0.1:{}. Whoever reaches that address can steer your agents. {AFTER_A_START}",
-        address.origin, address.port
-    ))
+    Ok(said)
 }
