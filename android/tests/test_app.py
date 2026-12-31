@@ -137,10 +137,14 @@ class App(unittest.TestCase):
         adb("shell", "settings", "put", "global", "window_animation_scale", "0")
 
     def setUp(self):
-        adb("shell", "pm", "clear", APP)
+        self.forget_everything()
         adb("logcat", "-c")
         self.vega = FakeVega()
         self.addCleanup(self.vega.stop)
+
+    def forget_everything(self):
+        adb("shell", "am", "force-stop", APP)
+        adb("shell", "run-as", APP, "rm", "-rf", "shared_prefs", "app_webview", "cache")
 
     def tearDown(self):
         picture(self.id().rsplit(".", 1)[-1])
