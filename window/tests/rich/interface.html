@@ -28,6 +28,12 @@ const run = async () => {
   await tell(`referrer ${document.referrer}`);
   await tell("ready to type");
 };
-field.oninput = () => fetch("/saved", { method: "PUT", body: field.value });
+let sent = Promise.resolve();
+const inOrder = (send) => { sent = sent.then(send, send); };
+field.onkeydown = ({ key }) => { if (key === "Shift") inOrder(() => tell("hears keys")); };
+field.oninput = () => {
+  const entry = field.value;
+  inOrder(() => fetch("/saved", { method: "PUT", body: entry }));
+};
 void run();
 </script>
