@@ -26,7 +26,7 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).expect("a file");
 }
 
-fn git(checkout: &Path, args: &[&str]) {
+fn git(checkout: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
         .args([
@@ -43,6 +43,7 @@ fn git(checkout: &Path, args: &[&str]) {
         .output()
         .expect("git runs");
     assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
 fn make_checkout(at: &Path) -> PathBuf {
@@ -602,12 +603,7 @@ impl Work {
     }
 
     fn head(&self) -> String {
-        let out = Command::new("git")
-            .args(["rev-parse", "HEAD"])
-            .current_dir(&self.checkout)
-            .output()
-            .expect("git runs");
-        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        git(&self.checkout, &["rev-parse", "HEAD"])
     }
 
     fn fleet_that_follows(&self, state: &str, head: &str) -> Arc<Client> {
@@ -642,7 +638,7 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
     type Change = fn(&Work);
-    let cases: [(&str, Change); 12] = [
+    let cases: [(&str, Change); 22] = [
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
         }),
@@ -679,7 +675,49 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
             dirs(work, &[work.checkout.clone(), "/nowhere/site".into()]);
         }),
         ("files that are in no repository", |work| {
-            work.change(|task| task["spec"]["workspace"] = json!([]));
+            work.change(|task| {
+                task["spec"]["workspace"] = json!([]);
+                let status = task["status"].as_object_mut().expect("a status");
+                status.remove("workspace");
+            });
+            let folder = work.scene.client.scratch_workspace("docs");
+            write(&folder.join("report.md"), "mine");
+        }),
+        ("files beside its checkout", |work| {
+            write(&work.checkout.with_file_name("notes.md"), "mine");
+        }),
+        ("files whose changes git was told not to show", |work| {
+            let args = ["update-index", "--assume-unchanged", "Cargo.toml"];
+            git(&work.checkout, &args);
+        }),
+        ("files whose changes git was told not to show", |work| {
+            let args = ["update-index", "--skip-worktree", "Cargo.toml"];
+            git(&work.checkout, &args);
+        }),
+        ("a submodule", |work| {
+            let entry = format!("160000,{},library", work.head());
+            let args = ["update-index", "--add", "--cacheinfo", &entry];
+            git(&work.checkout, &args);
+        }),
+        ("it ran on another computer", |work| {
+            work.change(|task| task["status"]["workspace"]["host"] = json!("elsewhere"));
+        }),
+        ("Not safe to remove: Fleet keeps it awake", |work| {
+            work.change(|task| task["spec"]["keepAlive"] = json!(true));
+        }),
+        ("Not safe to remove: it has an open question", |work| {
+            let fact = json!({"kind": "Question", "id": "q", "text": "Which one?"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("Not safe to remove: a message waits for it", |work| {
+            let client = &work.scene.client;
+            client.send("docs", &[], "One more thing.").expect("sent");
+        }),
+        ("Not safe to remove: its agent still works", |work| {
+            work.change(|task| {
+                task["status"]["sessionState"] = json!("Running");
+                task["status"]["agentState"] = json!("working");
+            });
         }),
         ("a change it opened cannot be read", |work| {
             let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
@@ -701,6 +739,17 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
         assert!(told.contains(loss), "{loss}: {told}");
         assert!(!told.contains(NOTHING_FOUND), "{loss}: {told}");
     }
+}
+
+#[test]
+fn a_folder_that_cannot_be_opened_is_not_taken_for_an_empty_one() {
+    let work = Work::all_saved();
+    let folder = work.checkout.join("private");
+    fs::create_dir(&folder).expect("a folder");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).expect("closed");
+    let told = work.told();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).expect("open");
+    assert!(told.contains("a checkout cannot be read"), "{told}");
 }
 
 #[test]

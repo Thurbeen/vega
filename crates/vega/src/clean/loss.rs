@@ -5,12 +5,15 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use super::output::{
-    Output, checkouts, children, git, has_tag, is_from_git, is_plain_folder, is_shared, name_of,
+    MARK_OF_A_FLEET_WORKSPACE, Output, checkouts, children, has_tag, is_from_git, is_plain_folder,
+    is_shared, name_of, run_git,
 };
+use super::why_it_stays;
 use crate::fleet::{Change, Client, Task};
 use crate::text::clean;
 
 const AFTER_LABEL: &str = "vega.fleet.dev/after";
+const SOURCES_OF_A_FLEET_WORKSPACE: &str = ".fleet-sources";
 const NAMED: usize = 3;
 const NOTES_OF_CARGO: [&str; 3] = [
     "CACHEDIR.TAG",
@@ -67,7 +70,8 @@ fn not_proven(checkout: &Path, ignored: PathBuf) -> Option<BTreeSet<PathBuf>> {
 
 fn ask(checkout: &Path, words: &[&str]) -> Option<Vec<u8>> {
     let words: Vec<_> = words.iter().map(OsStr::new).collect();
-    git(checkout, &words)
+    let told = run_git(checkout, &words)?;
+    told.stderr.is_empty().then_some(told.stdout)
 }
 
 fn unsaved_in(checkout: &Path) -> Option<Unsaved> {
@@ -139,7 +143,24 @@ fn lost_with_checkout(checkout: &Path, changes: &[Change]) -> Option<Vec<String>
     if tracked.any(|entry| entry.starts_with(SUBMODULE)) {
         lost.push("a submodule, which VEGA does not look into".to_owned());
     }
+    let tags = ask(checkout, &["ls-files", "-v", "-z"])?;
+    let is_not_compared = |entry: &[u8]| {
+        let tag = entry.first();
+        tag.is_some_and(|tag| tag.is_ascii_lowercase() || *tag == b'S')
+    };
+    if tags.split(|byte| *byte == 0).any(is_not_compared) {
+        lost.push("files whose changes git was told not to show".to_owned());
+    }
     Some(lost)
+}
+
+fn holds_more_than(checkouts: &[PathBuf]) -> bool {
+    let is_known = |path: &PathBuf| {
+        let marks = [MARK_OF_A_FLEET_WORKSPACE, SOURCES_OF_A_FLEET_WORKSPACE];
+        checkouts.contains(path) || marks.contains(&name_of(path))
+    };
+    let mut workspaces = checkouts.iter().filter_map(|checkout| checkout.parent());
+    workspaces.any(|folder| !children(folder).is_ok_and(|all| all.iter().all(is_known)))
 }
 
 fn lost_with_folders(
@@ -163,6 +184,9 @@ fn lost_with_folders(
             lost.push("another Task uses its checkout".to_owned());
         }
         lost.extend(lost_with_checkout(checkout, changes).unwrap_or_else(|| vec![unreadable()]));
+    }
+    if holds_more_than(&checkouts) {
+        lost.push("files beside its checkout".to_owned());
     }
     if task.spec.workspace.is_empty() {
         let holds_files = |folder: &PathBuf| match children(folder) {
@@ -213,6 +237,7 @@ pub fn held_by(client: &Client, task: &Task, all: &[Task], changes: &[Change]) -
     let is_its_own = |change: &&Change| opened.contains(change.url.as_str());
     let its_own: Vec<Change> = changes.iter().filter(is_its_own).cloned().collect();
     let mut held = waits_on(task, all);
+    held.extend(why_it_stays(task).map(str::to_owned));
     if its_own.len() < opened.len() {
         held.push("a change it opened cannot be read".to_owned());
     }

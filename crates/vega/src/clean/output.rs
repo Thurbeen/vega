@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::fleet::Task;
 
-const MARK_OF_A_FLEET_WORKSPACE: &str = ".fleet-workspace.json";
+pub(super) const MARK_OF_A_FLEET_WORKSPACE: &str = ".fleet-workspace.json";
 const TAG: &str = "CACHEDIR.TAG";
 const TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 const DEEPEST: usize = 6;
@@ -221,7 +221,7 @@ fn found_below(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
-pub(super) fn git(checkout: &Path, args: &[&OsStr]) -> Option<Vec<u8>> {
+pub(super) fn run_git(checkout: &Path, args: &[&OsStr]) -> Option<std::process::Output> {
     let mut command = Command::new("git");
     for name in GIT_LOCATION {
         command.env_remove(name);
@@ -232,16 +232,16 @@ pub(super) fn git(checkout: &Path, args: &[&OsStr]) -> Option<Vec<u8>> {
         .arg(checkout);
     command.args(["-c", "core.fsmonitor=false"]).args(args);
     let out = command.stdin(Stdio::null()).output().ok()?;
-    out.status.success().then_some(out.stdout)
+    out.status.success().then_some(out)
 }
 
 fn git_knows_nothing_of(checkout: &Path, path: &Path) -> bool {
     let about = |verb: &str, flag: &str| {
         let words = [verb, flag, "--"].map(OsStr::new);
-        git(checkout, &[&words[..], &[path.as_os_str()]].concat())
+        run_git(checkout, &[&words[..], &[path.as_os_str()]].concat())
     };
     let is_ignored = about("check-ignore", "-q").is_some();
-    is_ignored && about("ls-files", "-z").is_some_and(|files| files.is_empty())
+    is_ignored && about("ls-files", "-z").is_some_and(|files| files.stdout.is_empty())
 }
 
 fn unescaped(field: &[u8]) -> PathBuf {
