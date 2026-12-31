@@ -4708,7 +4708,7 @@ const redThenGreen = () => (recorded ??= (async () => {
   return Buffer.from(film);
 })());
 
-async function viewing(t, tag, { late, isBroken, ...how } = {}) {
+async function viewing(t, tag, { isBroken, failures = 0, ...how } = {}) {
   const viewer = (await readFile(new URL("media.html", root), "utf8")).replaceAll("KIND", tag);
   const tinyFilm = tag === "video" ? await redThenGreen() : Buffer.alloc(0);
   const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800"><rect width="1600" height="800"/></svg>';
@@ -4729,13 +4729,13 @@ async function viewing(t, tag, { late, isBroken, ...how } = {}) {
     if (inside) return route.fulfill({ contentType: "text/html", body: holder });
     const isShown = route.request().resourceType() === "document";
     if (isShown) return route.fulfill({ contentType: "text/html", body: viewer });
-    await late;
+    if (failures-- > 0) return route.abort();
     if (tag === "img" || isBroken) return route.fulfill({ contentType: "image/svg+xml", body: picture });
     const from = Number(/bytes=(\d+)/.exec(route.request().headers().range)?.[1] ?? 0);
     const range = `bytes ${from}-${tinyFilm.length - 1}/${tinyFilm.length}`;
     return route.fulfill({ status: 206, contentType: "video/webm", headers: { "Accept-Ranges": "bytes", "Content-Range": range }, body: tinyFilm.subarray(from) });
   });
-  await page.goto("http://viewer.test/top", { waitUntil: "commit" });
+  await page.goto("http://viewer.test/top");
   const frame = page.frameLocator("iframe").frameLocator("iframe");
   await frame.locator("#over").waitFor({ state: "attached" });
   const told = async (count) => {
@@ -5063,15 +5063,49 @@ test("a question right after a step to another moment gets no blank picture", as
   assert.equal(await colourOf(page, picture), "010");
 });
 
-for (const tag of ["img", "video"]) {
-  test(`what is not loaded yet is no picture, ${tag}`, async (t) => {
-    let come;
-    const { say, told } = await viewing(t, tag, { late: new Promise((done) => (come = done)) });
-    t.after(come);
+for (const [tag, state, value] of [["img", "complete", false], ["video", "readyState", 1]]) {
+  test(`what is loaded only in part gives no picture, ${tag}`, async (t) => {
+    const { say, told, shown } = await viewing(t, tag);
+    await shown.waitForFunction((name) => document.querySelector(name).complete ?? document.querySelector(name).readyState >= 2, tag);
     await say({ vega: "look at", id: "q1" });
-    assert.equal((await told(1))[0].picture, "");
+    assert.notEqual((await told(1))[0].picture, "");
+    await shown.evaluate(([name, key, is]) => Object.defineProperty(document.querySelector(name), key, { get: () => is }), [tag, state, value]);
+    await say({ vega: "look at", id: "q2" });
+    assert.equal((await told(2))[1].picture, "");
   });
 }
+
+test("a question gets no frame of a moment that the person moved to after it", async (t) => {
+  const { page, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await page.evaluate(() => {
+    const viewer = frames[0].frames[0];
+    viewer.postMessage({ vega: "look at", id: "q1", at: 2 }, "*");
+    viewer.postMessage({ vega: "show", at: 0 }, "*");
+  });
+  await page.waitForFunction(() => globalThis.told.length);
+  assert.equal((await page.evaluate(() => globalThis.told))[0].picture, "");
+});
+
+for (const tag of ["img", "video"]) {
+  test(`what does not load with permission for pictures is still shown, ${tag}`, async (t) => {
+    const { frame, shown } = await viewing(t, tag, { failures: 1 });
+    await shown.waitForFunction((name) => document.querySelector(name).naturalWidth || document.querySelector(name).videoWidth, tag);
+    assert.equal(await frame.locator("#wrong").isVisible(), false);
+  });
+}
+
+test("a film that breaks off later says so and does not start again", async (t) => {
+  const { frame, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await shown.evaluate(() => {
+    const film = document.querySelector("video");
+    film.currentTime = 2;
+    film.dispatchEvent(new Event("error"));
+  });
+  await frame.locator("#wrong").waitFor();
+  assert.equal(await shown.evaluate(() => document.querySelector("video").currentTime), 2);
+});
 
 test("a live interface next to a film cannot pass off a picture or a place", async (t) => {
   const url = "http://127.0.0.1:9/";

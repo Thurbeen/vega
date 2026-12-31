@@ -150,7 +150,8 @@ const pictureAt = async ({ at, ...spot }) => {
   shown.pause();
   if (typeof at === "number" && Math.floor(shown.currentTime) !== at) shown.currentTime = at;
   await isStill();
-  return drawn(spot);
+  const isAtTheMoment = typeof at !== "number" || Math.abs(shown.currentTime - at - 0.5) < 0.6;
+  return isAtTheMoment ? drawn(spot) : "";
 };
 let handedOver = Promise.resolve();
 const handOver = ({ id, ...wanted }) => {
@@ -167,7 +168,7 @@ addEventListener("message", ({ source, data }) => {
 });
 const load = () => (shown.src = location.pathname);
 shown.addEventListener("error", () => {
-  const mayLoadWithoutPictures = shown.crossOrigin !== null;
+  const mayLoadWithoutPictures = shown.crossOrigin !== null && !shown.readyState;
   shown.removeAttribute("crossorigin");
   if (mayLoadWithoutPictures) return load();
   wrong.hidden = !plays;
