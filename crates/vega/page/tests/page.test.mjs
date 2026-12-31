@@ -754,6 +754,126 @@ test("the arrows, J and K go through the deck, and Later puts a card at its back
   assert.deepEqual(acts, [], "none of it is an answer");
 });
 
+const words = (page) => page.locator(".nothing > :last-child").innerText();
+
+test("S puts one card after the other aside, then the sky is there, and S brings them back", async (t) => {
+  const { page, acts, until } = await vega(t, { plans: three, workers: running });
+  for (const next of ["What about name?", "What about link?"]) {
+    await page.keyboard.press("s");
+    assert.equal(await asks(page), next);
+  }
+  await page.keyboard.press("s");
+  await until("the sky", () => page.locator("#heavens").isVisible());
+  assert.equal(await words(page), "Put aside: 3. S brings them back.");
+  assert.equal(await page.locator("#place").innerText(), "");
+  await canAnswer(page);
+  for (const key of ["a", "Enter", "ArrowRight", "o"]) await page.keyboard.press(key);
+  assert.equal(await card(page).count(), 0);
+  await page.keyboard.press("s");
+  assert.equal(await asks(page), "What about size?");
+  assert.match(await place(page), /1 of 3/);
+  assert.deepEqual(acts, [], "none of it is an answer");
+});
+
+test("the only card can be put aside, and comes back by a click on the words", async (t) => {
+  const { page } = await vega(t, { plans: three.slice(0, 1) });
+  await page.getByRole("button", { name: "Later" }).click();
+  assert.equal(await words(page), "Put aside: 1. S brings it back.");
+  await page.getByRole("button", { name: "Put aside" }).click();
+  assert.equal(await asks(page), "What about size?");
+});
+
+test("a new card comes up while others are aside, and so does one whose question changed", async (t) => {
+  const { page, show, until } = await vega(t, { plans: three.slice(0, 2) });
+  for (const _ of [1, 2]) await page.keyboard.press("s");
+  assert.equal(await words(page), "Put aside: 2. S brings them back.");
+  show({ plans: three });
+  await until("the new card", async () => (await card(page).count()) && (await asks(page)) === "What about link?");
+  assert.match(await place(page), /3 of 3/);
+  await canAnswer(page);
+  await page.keyboard.press("s");
+  assert.equal(await words(page), "Put aside: 3. S brings them back.");
+  show({ plans: [three[0], { ...plan("two", [decision("colour")]), version: "v2" }, three[2]] });
+  await until("the changed card", async () => (await card(page).count()) && (await asks(page)) === "What about colour?");
+  show({ plans: [three[0], three[2]] });
+  await until("the words", async () => (await card(page).count()) === 0);
+  assert.equal(await words(page), "Put aside: 2. S brings them back.");
+  show({ plans: [] });
+  await until("no card", async () => (await words(page)) === "Nothing needs you.");
+});
+
+test("a card of VEGA put aside comes up again when it asks something else", async (t) => {
+  const { page, show, until } = await vega(t, { agent: "down", signing: "browser" });
+  await card(page).waitFor();
+  await page.keyboard.press("s");
+  assert.equal(await words(page), "Put aside: 1. S brings it back.");
+  show({ signing: "failed" });
+  await until("the card", () => card(page).count());
+});
+
+test("the words about cards put aside stay while Fleet is away, and those about nothing do not", async (t) => {
+  const { page, show, settled, until } = await vega(t, { plans: three.slice(0, 1) });
+  await page.keyboard.press("s");
+  show({ fleetError: "no store" });
+  await settled();
+  await page.getByRole("button", { name: "Put aside: 1" }).waitFor();
+  show({ plans: [] });
+  await until("no words", async () => !(await page.locator(".nothing > :last-child").isVisible()));
+});
+
+test("S does not put aside a card that came up on the sky just before it, and held down it takes one card", async (t) => {
+  const { page, show, until } = await vega(t, { plans: three.slice(0, 1) });
+  await page.keyboard.press("s");
+  show({ plans: three });
+  await until("the new card", () => card(page).count());
+  await page.keyboard.press("s");
+  assert.equal(await asks(page), "What about name?", "nobody has seen it yet");
+  await canAnswer(page);
+  for (let times = 0; times < 4; times += 1) await page.keyboard.down("s");
+  await page.keyboard.up("s");
+  assert.equal(await asks(page), "What about link?");
+  await page.keyboard.down("s");
+  await page.keyboard.down("s");
+  await page.keyboard.up("s");
+  assert.equal(await words(page), "Put aside: 3. S brings them back.");
+});
+
+test("an answer taken back comes up, also when the rest is aside", async (t) => {
+  const { page, show, until } = await vega(t, { plans: three.slice(0, 2) });
+  for (const _ of [1, 2]) await page.keyboard.press("s");
+  show({ unsent: [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }] });
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await until("its card", async () => (await card(page).count()) && (await asks(page)) === "What about size?");
+});
+
+test("of two cards that arrive while others are aside the first one comes up", async (t) => {
+  const { page, show, until } = await vega(t, { plans: three.slice(0, 1) });
+  await page.keyboard.press("s");
+  show({ plans: three });
+  await until("a card", () => card(page).count());
+  assert.equal(await asks(page), "What about name?");
+});
+
+test("an answer goes on to a card that is not aside, and a card reached by arrow is no longer aside", async (t) => {
+  const { page, told, until } = await vega(t, { plans: three });
+  await page.keyboard.press("s");
+  await canAnswer(page);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await asks(page), "What about size?");
+  await page.keyboard.press("s");
+  assert.equal(await asks(page), "What about name?");
+  await page.keyboard.press("s");
+  assert.equal(await asks(page), "What about link?");
+  await canAnswer(page);
+  await page.keyboard.press("a");
+  assert.equal((await told("hold")).card, "three");
+  await until("the words", async () => (await card(page).count()) === 0);
+  assert.equal(await words(page), "Put aside: 2. S brings them back.");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await until("the card taken back", async () => (await card(page).count()) && (await asks(page)) === "What about link?");
+});
+
 test("a swipe turns the deck, up puts a card aside, and neither presses the choice under the finger", async (t) => {
   const { page, acts, settled } = await vega(t, { plans: three }, { how: { hasTouch: true } });
   const touch = await page.context().newCDPSession(page);

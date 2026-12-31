@@ -103,7 +103,9 @@ the corner        top right beside a card: the same sky in small. It opens the w
 ```
 
 With several cards, pull the top one with the mouse or a finger: sideways for the next
-or the previous one, up to put it aside. A pull never answers. `?` lists the keys, and
+or the previous one, up to put it aside. A pull never answers. With every card put
+aside the sky is there, and `S` or the words under it bring them back. A new card comes
+up by itself, and so does one that changed. A reload brings all back. `?` lists the keys, and
 `Ctrl K` (`⌘ K` on a Mac) finds what else the window can do by its name.
 
 An answered card flies to the workers, and `Undo` brings it back. When a worker
@@ -182,7 +184,7 @@ What VEGA's agent reads and does stays out of the window:
 | Your own words | `O`, then Enter | the link, then Enter | the link |
 | Open the plan | Enter | the button | the button |
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
-| Put it at the back | `S` | Later | swipe up |
+| Put it aside, or bring back what is aside | `S` | Later, or the words under the sky | swipe up, or the same words |
 | Write to VEGA | `/` | the message box | the message box |
 | See the workers | `W` | the star of VEGA, or the corner | the same |
 | Open one session, when nothing needs you | Tab, the arrows, Enter | its star | its star |
