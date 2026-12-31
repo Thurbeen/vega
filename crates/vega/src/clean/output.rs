@@ -6,9 +6,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use serde_json::Value;
+
 use crate::fleet::Task;
 
-const MARK_OF_A_FLEET_WORKSPACE: &str = ".fleet-workspace.json";
+pub(super) const MARK_OF_A_FLEET_WORKSPACE: &str = ".fleet-workspace.json";
 const TAG: &str = "CACHEDIR.TAG";
 const TAG_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
 const DEEPEST: usize = 6;
@@ -44,7 +46,7 @@ const GIT_LOCATION: [&str; 10] = [
     "GIT_CONFIG_PARAMETERS",
 ];
 
-fn is_plain_folder(path: &Path) -> bool {
+pub(super) fn is_plain_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
 
@@ -52,11 +54,11 @@ fn is_plain_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_file())
 }
 
-fn name_of(path: &Path) -> &str {
+pub(super) fn name_of(path: &Path) -> &str {
     path.file_name().and_then(OsStr::to_str).unwrap_or_default()
 }
 
-fn children(folder: &Path) -> io::Result<Vec<PathBuf>> {
+pub(super) fn children(folder: &Path) -> io::Result<Vec<PathBuf>> {
     fs::read_dir(folder)?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect()
@@ -73,7 +75,7 @@ fn folders_of(task: &Task) -> Vec<PathBuf> {
     made.chain(given.map(PathBuf::from)).collect()
 }
 
-fn is_shared(checkout: &Path, task: &Task, all: &[Task]) -> bool {
+pub(super) fn is_shared(checkout: &Path, task: &Task, all: &[Task]) -> bool {
     let others = all
         .iter()
         .filter(|one| one.metadata.uid != task.metadata.uid);
@@ -82,27 +84,30 @@ fn is_shared(checkout: &Path, task: &Task, all: &[Task]) -> bool {
     others.flat_map(folders_of).map(real).any(overlaps)
 }
 
-fn checkouts(task: &Task) -> Vec<PathBuf> {
+pub(super) fn is_from_git(source: &Value) -> bool {
+    source.as_str().is_some_and(|url| url.starts_with("git+"))
+}
+
+pub(super) fn checkouts(task: &Task) -> Vec<PathBuf> {
     let Some(workspace) = task.status.workspace.as_ref() else {
         return Vec::new();
     };
     if task.runs_elsewhere() || task.spec.workspace.len() != workspace.dirs.len() {
         return Vec::new();
     }
-    let sources = task.spec.workspace.iter().map(|source| source.as_str());
-    let from_git = |source: Option<&str>| source.is_some_and(|url| url.starts_with("git+"));
+    let sources = task.spec.workspace.iter();
     let made_by_fleet = |dir: &PathBuf| {
         let mark = dir.parent().map(|key| key.join(MARK_OF_A_FLEET_WORKSPACE));
         is_plain_folder(dir) && mark.is_some_and(|mark| is_plain_file(&mark))
     };
     let dirs = sources.zip(workspace.dirs.iter().cloned());
-    let dirs = dirs.filter(|(source, _)| from_git(*source));
+    let dirs = dirs.filter(|(source, _)| is_from_git(source));
     dirs.filter_map(|(_, dir)| fs::canonicalize(dir).ok())
         .filter(made_by_fleet)
         .collect()
 }
 
-fn has_tag(folder: &Path) -> bool {
+pub(super) fn has_tag(folder: &Path) -> bool {
     let tag = folder.join(TAG);
     is_plain_file(&tag) && fs::read(tag).is_ok_and(|tag| tag.starts_with(TAG_SIGNATURE))
 }
@@ -216,7 +221,7 @@ fn found_below(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
-fn git(checkout: &Path, args: &[&str], path: &Path) -> Option<(bool, Vec<u8>)> {
+pub(super) fn run_git(checkout: &Path, args: &[&OsStr]) -> Option<std::process::Output> {
     let mut command = Command::new("git");
     for name in GIT_LOCATION {
         command.env_remove(name);
@@ -226,15 +231,17 @@ fn git(checkout: &Path, args: &[&str], path: &Path) -> Option<(bool, Vec<u8>)> {
         .arg("-C")
         .arg(checkout);
     command.args(["-c", "core.fsmonitor=false"]).args(args);
-    command.arg("--").arg(path).stdin(Stdio::null());
-    let out = command.output().ok()?;
-    Some((out.status.success(), out.stdout))
+    let out = command.stdin(Stdio::null()).output().ok()?;
+    out.status.success().then_some(out)
 }
 
 fn git_knows_nothing_of(checkout: &Path, path: &Path) -> bool {
-    let is_ignored = git(checkout, &["check-ignore", "-q"], path).is_some_and(|(ok, _)| ok);
-    let tracked = git(checkout, &["ls-files", "-z"], path);
-    is_ignored && tracked.is_some_and(|(ok, files)| ok && files.is_empty())
+    let about = |verb: &str, flag: &str| {
+        let words = [verb, flag, "--"].map(OsStr::new);
+        run_git(checkout, &[&words[..], &[path.as_os_str()]].concat())
+    };
+    let is_ignored = about("check-ignore", "-q").is_some();
+    is_ignored && about("ls-files", "-z").is_some_and(|files| files.stdout.is_empty())
 }
 
 fn unescaped(field: &[u8]) -> PathBuf {
@@ -309,7 +316,7 @@ pub struct Output {
 }
 
 impl Output {
-    fn proven(checkout: &Path, path: PathBuf) -> io::Result<Option<Self>> {
+    pub(super) fn proven(checkout: &Path, path: PathBuf) -> io::Result<Option<Self>> {
         let is_safe = is_a_profile_of_cargo(&path)?
             && !holds_a_mount(&path)?
             && !is_used_by_a_program(checkout, &path)?
