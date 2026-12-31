@@ -241,7 +241,8 @@ impl Trap {
 
 fn controlled(hostile: String) -> impl Fn(&str) -> Option<String> {
     move |path| match path {
-        "/control" => Some(html("", &framing("/bare"))),
+        "/control" => Some(html("", &framing("/parent-that-is-not-top"))),
+        "/parent-that-is-not-top" => Some(html("", "<iframe src='/bare'></iframe>")),
         "/bare" => Some(html("", &hostile)),
         "/" | "/%zz" => Some(html("", "refused")),
         path if path.starts_with("/xxx") => Some(html("", "refused")),
