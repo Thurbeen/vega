@@ -387,7 +387,7 @@ export function followPlaceOfCard(): void {
   let top: number | undefined;
   new ResizeObserver(() => {
     const now = part("page").querySelector(".over")?.getBoundingClientRect().top;
-    if (now !== top) markMoved();
+    if (now !== undefined && top !== undefined && now !== top) markMoved();
     top = now;
   }).observe(part("page"));
 }
