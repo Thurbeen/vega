@@ -546,6 +546,7 @@ under its own host alone.
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
+| `GET live-as-allowed/TASK/ARTIFACT` | the address of an interface at an outside address, as a server-sent event, or none while you have not said yes; `live-once`, `live-for-task` and `live-never` answer that |
 | `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
@@ -620,8 +621,17 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   `"renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/#cinder"}]`.
   - VEGA shows an `http` address on `127.0.0.1` or `localhost`, asked for as
     `127.0.0.1`, that a worker on this machine declared: one whose place is named `local`.
-    Any other address is a link,
-    and so is every view with another name. VEGA's own ports are refused.
+    VEGA's own ports are refused.
+  - An `https` address with a name, such as `https://lanterns.example/`, waits for your
+    word. Until then VEGA does not contact it, and it is a link for your browser.
+    `Show it once` lasts while it is open. `For this Task` is kept in
+    `pages/<task>.<uid>/.allowed.json`, for that one name and port. `Stop` ends it, and
+    ends what the pages of that Task may reach too.
+    Its server must allow both `http://127.0.0.1:*` and `http://*.localhost:*` in
+    `frame-ancestors`. VEGA cannot see that it refuses: the frame then stays empty.
+    `vega-window` on Linux shows no other address, so it gives the link alone, and so
+    does VEGA's page on another device.
+  - Any other address is a link, and so is every view with another name.
   - It is not a copy: what you enter goes to the worker's server, which keeps it. A
     new revision with the same address leaves the open interface as it is.
   - It has the frame of a page: no way to the window, no other window, no dialog, no

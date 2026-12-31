@@ -63,7 +63,7 @@ struct Asks {
     reach: Vec<String>,
 }
 
-fn is_label(label: &str) -> bool {
+pub(super) fn is_label(label: &str) -> bool {
     let inner = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
     (1..=63).contains(&label.len())
         && label.bytes().all(inner)
@@ -71,7 +71,7 @@ fn is_label(label: &str) -> bool {
         && !label.ends_with('-')
 }
 
-fn is_port(port: &str) -> bool {
+pub(super) fn is_port(port: &str) -> bool {
     let digits = port.bytes().all(|b| b.is_ascii_digit());
     digits && port.parse::<u16>().is_ok_and(|port| port > 0)
 }

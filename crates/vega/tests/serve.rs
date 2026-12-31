@@ -798,10 +798,9 @@ fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
         named.next().map(|one| one["live"].clone())
     };
     let here = format!("http://127.0.0.1:{port}/map?x=1#cinder");
-    let state = vega.until("the interface", |state| {
+    vega.until("the interface", |state| {
         live(state, "review") == Some(json!(here))
     });
-    assert_eq!(live(&state, "far"), Some(Value::Null), "it stays a link");
     let (status, told) = vega.ask("GET", "live/exporter/review", "").expect("told");
     assert_eq!(status, 200, "{told}");
     let told: Value = serde_json::from_str(&told).expect("JSON");
@@ -810,9 +809,54 @@ fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
         told,
         json!({"found": "shows", "url": here, "sandbox": sandbox})
     );
-    for none in ["live/exporter/far", "live/exporter/plan", "live/review"] {
+    for none in ["live/exporter/plan", "live/review"] {
         assert_eq!(vega.ask("GET", none, "").expect("an answer").0, 404);
     }
+}
+
+#[test]
+fn an_interface_at_an_outside_address_is_shown_after_a_yes_and_no_longer_after_a_stop() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let far = "https://lanterns.example:8443/map?a=\"1\"&b=2#cinder";
+    declares_an_interface(&scene, "far", far);
+    declares_an_interface(&scene, "other", "https://other.example/");
+    let vega = start(&scene, |_| {});
+    let (status, told_of) = soon("the interface", || {
+        vega.ask("GET", "live/exporter/far", "")
+            .filter(|(status, _)| *status != 404)
+    });
+    assert_eq!(status, 200, "{told_of}");
+    let told_of: Value = serde_json::from_str(&told_of).expect("JSON");
+    assert_eq!(told_of, json!({"found": "outside", "url": far}));
+    for route in ["live-once", "live-for-task", "live-never"] {
+        let route = format!("{route}/exporter/far");
+        assert_eq!(vega.ask("GET", &route, "").expect("an answer").0, 403);
+    }
+    let opened = |route: &str| {
+        let mut held = vega.hold(route).expect("an answer");
+        let url = told_in(&mut held);
+        (held, url)
+    };
+    let as_allowed = |id: &str| opened(&format!("live-as-allowed/exporter/{id}")).1;
+    assert_eq!(as_allowed("far"), "", "nobody said yes");
+
+    let (once, holder) = opened("live-once/exporter/far");
+    let shown = page(&holder, "GET", "", "").expect("the page around it");
+    let policy = "frame-src https://lanterns.example:8443;";
+    assert!(shown.head.contains(policy), "{}", shown.head);
+    let framed = "src=\"https://lanterns.example:8443/map?a=&quot;1&quot;&amp;b=2#cinder\"";
+    assert!(shown.body.contains(framed), "{}", shown.body);
+    drop(once);
+    assert_eq!(as_allowed("far"), "", "once is once");
+
+    let (mut kept, _) = opened("live-for-task/exporter/far");
+    assert_ne!(as_allowed("far"), "");
+    assert_eq!(as_allowed("other"), "", "a yes is for one address");
+    assert_eq!(opened("live-never/exporter/far").1, "");
+    let ended = kept.read_to_string(&mut String::new());
+    assert!(ended.is_ok(), "an open one ends too");
+    assert_eq!(as_allowed("far"), "");
 }
 
 fn lanterns_at(listener: TcpListener, header: &'static str) {

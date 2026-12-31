@@ -1,11 +1,13 @@
 import { button, h, part } from "./dom.ts";
 import { linked } from "./links.ts";
-import { act, type Interface, keyOf, openInterface } from "./server.ts";
+import { isElsewhere, isLinuxWebKit } from "./place.ts";
+import { act, type Interface, keyOf, openInterface, openOutside, type Yes } from "./server.ts";
 import type { Artifact } from "./types.ts";
 
-const LOOKS_AGAIN = { silent: 3000, forbids: 15_000, leaves: 15_000, refused: 3000 };
+const LOOKS_AGAIN = { outside: 0, silent: 3000, forbids: 15_000, leaves: 15_000, refused: 3000 };
 
 type Live = Artifact & { live: string };
+type Keep = (close: () => void) => void;
 type Missing = "silent" | "forbids" | "leaves";
 
 const words: Record<Missing, { title: string; why: (host: string) => string; ask: string; message: (url: string) => string }> = {
@@ -29,6 +31,7 @@ const words: Record<Missing, { title: string; why: (host: string) => string; ask
   },
 };
 
+const SANDBOX = "allow-scripts allow-same-origin allow-forms";
 const AGAIN = "Ask again";
 const asked = new Map<string, string>();
 let current: Live | null = null;
@@ -61,10 +64,47 @@ function doneWithIt(artifact: Artifact, url: string): Node[] {
   return [refusal, press];
 }
 
-function whose(artifact: Artifact, url: string): Node {
+function whose(artifact: Artifact, url: string, more = "", ...ways: Node[]): Node {
   const { task } = artifact;
-  const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
-  return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), ...doneWithIt(artifact, url), inBrowser(url));
+  const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.${more}`;
+  return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), ...ways, ...doneWithIt(artifact, url), inBrowser(url));
+}
+
+function atAnotherAddress(artifact: Artifact, url: string, why: string, ...ways: Node[]): HTMLElement {
+  return h("div", { class: "missing", "data-found": "outside" }, h("h2", {}, "This interface is at another address"), h("p", {}, why), h("div", { class: "ways" }, ...ways, inBrowser(url), ...doneWithIt(artifact, url)));
+}
+
+function drawOutside(about: HTMLElement, artifact: Live, url: string, keep: Keep): void {
+  const { host } = new URL(url);
+  if (isLinuxWebKit()) {
+    about.replaceChildren(atAnotherAddress(artifact, url, `This window shows nothing from ${host}. Your browser does.`));
+    return;
+  }
+  let close = () => {};
+  let last = Symbol();
+  const open = (yes: Yes) => {
+    close();
+    const mine = (last = Symbol(yes));
+    const place = about.parentElement;
+    const clear = () => place?.querySelector("iframe")?.remove();
+    close = openOutside(keyOf(artifact.task, artifact.id), yes, (opened) => {
+      if (mine !== last || !about.isConnected) return;
+      clear();
+      if (opened.url) {
+        about.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame.", button("link", () => open("live-never"), "Stop")));
+        about.after(framed(opened.url, SANDBOX));
+        return;
+      }
+      const why = `VEGA has not contacted ${host}. Shown here, it reaches what a browser tab reaches, but not this window.`;
+      about.replaceChildren(atAnotherAddress(artifact, url, why, button("main", () => open("live-once"), "Show it once"), button("main", () => open("live-for-task"), "For this Task")));
+    }, () => {
+      if (mine !== last || !about.isConnected) return;
+      clear();
+      about.replaceChildren(atAnotherAddress(artifact, url, "VEGA cannot show it now. Close it and open it again."));
+    });
+    keep(close);
+  };
+  open("live-as-allowed");
 }
 
 function framed(url: string, sandbox: string): HTMLElement {
@@ -100,9 +140,12 @@ function missing(artifact: Artifact, found: Missing, url: string): HTMLElement {
   return h("div", { class: "missing", "data-found": found }, h("h2", {}, title), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press, inBrowser(url), ...doneWithIt(artifact, url)), note);
 }
 
-function drawAnswer(place: HTMLElement, artifact: Live, answer: Interface): void {
+function drawAnswer(place: HTMLElement, artifact: Live, answer: Interface, keep: Keep): void {
   if (answer.found === "refused") {
-    place.replaceChildren(h("p", {}, h("span", {}, ...linked(answer.why))));
+    const opensElsewhere = artifact.live.startsWith("https:");
+    place.replaceChildren(h("p", {}, h("span", {}, ...linked(answer.why)), opensElsewhere && inBrowser(artifact.live)));
+  } else if (answer.found === "outside") {
+    drawOutside(place, artifact, answer.url, keep);
   } else if (answer.found === "shows") {
     asked.delete(`${artifact.task}/${artifact.id}`);
     place.replaceChildren(whose(artifact, answer.url));
@@ -125,10 +168,10 @@ function finished(artifact: Live): HTMLElement {
     note.textContent = await resume(artifact);
     open.disabled = false;
   }, "Open it again");
-  return h("div", { class: "missing" }, h("h2", {}, "You are done with it"), h("p", {}, `${task} was told to stop its server. The files it saved stay.`), h("div", { class: "ways" }, open), note);
+  return h("div", { class: "missing" }, h("h2", {}, "You are done with it"), h("p", {}, `${task} was told to stop its server. The files it saved stay.`), h("div", { class: "ways" }, !isElsewhere() && open), note);
 }
 
-export function drawInterface(artifact: Live, leavePage: () => void): void {
+export function drawInterface(artifact: Live, leavePage: () => void, keep: Keep): void {
   current = artifact;
   const place = part("page");
   const key = keyOf(artifact.task, artifact.id);
@@ -144,8 +187,8 @@ export function drawInterface(artifact: Live, leavePage: () => void): void {
   const look = async () => {
     const answer = await openInterface(key);
     if (!about.isConnected) return;
-    drawAnswer(about, artifact, answer);
-    if (answer.found !== "shows") setTimeout(() => about.isConnected && void look(), LOOKS_AGAIN[answer.found]);
+    drawAnswer(about, artifact, answer, keep);
+    if (answer.found !== "shows" && answer.found !== "outside") setTimeout(() => about.isConnected && void look(), LOOKS_AGAIN[answer.found]);
   };
   void look();
 }

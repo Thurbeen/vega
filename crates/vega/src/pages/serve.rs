@@ -26,7 +26,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const HTML: &str = "text/html; charset=utf-8";
 
 pub(super) struct Files {
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     secret: String,
     origin: String,
 }
@@ -34,9 +34,9 @@ pub(super) struct Files {
 #[derive(Debug)]
 pub struct Server {
     files: Listener<Files>,
-    framed_by: String,
-    limits: Limits,
-    stops: Arc<Stops>,
+    pub(super) framed_by: String,
+    pub(super) limits: Limits,
+    pub(super) stops: Arc<Stops>,
 }
 
 pub fn serve(dir: PathBuf, framed_by: &str, limits: Limits) -> web::Result<Server> {

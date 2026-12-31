@@ -23,7 +23,14 @@ const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/style.css");
 const SCRIPT: &str = include_str!("../../page/built/app.js");
 const ANSWERS_WITHIN: Duration = Duration::from_millis(500);
-const DECIDES_REACH: [&str; 3] = ["page-once", "page-for-task", "page-never"];
+const DECIDES_REACH: [&str; 6] = [
+    "page-once",
+    "page-for-task",
+    "page-never",
+    "live-once",
+    "live-for-task",
+    "live-never",
+];
 const ACT_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,7 +285,7 @@ impl Site for Elsewhere {
         if is_a_page && self.pages.is_none() {
             return not_found(exchange);
         }
-        if asked.path.starts_with("live/") {
+        if asked.path.starts_with("live") {
             return refuse(exchange, 403, "It shows only on the computer it runs on.");
         }
         let route = asked.path.split('/').next().unwrap_or_default();
@@ -322,6 +329,12 @@ impl Desk {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
                 Some(("live", key)) => self.interface(exchange, asked, key),
+                Some(("live-as-allowed", key)) => {
+                    self.framed(exchange, asked, key, Reach::AsAllowed);
+                }
+                Some(("live-once", key)) => self.framed(exchange, asked, key, Reach::Once),
+                Some(("live-for-task", key)) => self.framed(exchange, asked, key, Reach::ForTask),
+                Some(("live-never", key)) => self.framed(exchange, asked, key, Reach::Never),
                 Some(("page", key)) => self.page(exchange, asked, key, Reach::AsAllowed, outside),
                 Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once, outside),
                 Some(("page-for-task", key)) => {
@@ -335,6 +348,15 @@ impl Desk {
             },
             _ => not_found(exchange),
         }
+    }
+}
+
+fn still_meant(asked: &Asked<'_>, reach: Reach) -> Reach {
+    let reconnects = asked.request.only("Last-Event-ID").is_some();
+    match reach {
+        Reach::Nothing => Reach::Nothing,
+        _ if reconnects => Reach::AsAllowed,
+        reach => reach,
     }
 }
 
@@ -394,6 +416,22 @@ impl Desk {
         }
     }
 
+    fn framed(&self, exchange: Exchange, asked: &Asked<'_>, key: &str, reach: Reach) {
+        let (view, _) = self.hub.now();
+        let interface = view.interfaces.get(key);
+        let outside = interface.and_then(|one| Some((one.url(), one.outside()?)));
+        let (Some((url, outside)), Some(pages)) = (outside, self.pages.get()) else {
+            return not_found(exchange);
+        };
+        match pages.frame(url, outside, still_meant(asked, reach)) {
+            Ok(framed) => {
+                let told = json!({"url": framed.url()}).to_string();
+                let _ = hold_open(exchange, asked, &told, &|| !framed.is_stopped());
+            }
+            Err(_) => refuse(exchange, 500, "no address for this interface"),
+        }
+    }
+
     fn page(
         &self,
         exchange: Exchange,
@@ -406,12 +444,7 @@ impl Desk {
         let (Some(copy), Some(pages)) = (view.pages.get(key), self.pages.get()) else {
             return not_found(exchange);
         };
-        let reconnects = asked.request.only("Last-Event-ID").is_some();
-        let reach = match reach {
-            Reach::Nothing => Reach::Nothing,
-            _ if reconnects => Reach::AsAllowed,
-            reach => reach,
-        };
+        let reach = still_meant(asked, reach);
         let opened = match outside {
             Some(outside) => outside.show(copy, reach),
             None => pages.open(copy, reach),

@@ -364,17 +364,29 @@ fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
 }
 
 #[test]
-fn only_an_address_of_this_machine_is_an_interface() {
+fn an_interface_is_at_this_machine_or_at_an_https_name() {
     let at = |url: &str| Interface::at(url).map(|shown| shown.url().to_owned());
     for (declared, shown) in [
         ("http://127.0.0.1:18744/#a", "http://127.0.0.1:18744/#a"),
         ("http://localhost:18744?b=1", "http://127.0.0.1:18744/?b=1"),
         ("http://localhost", "http://127.0.0.1:80/"),
+        ("https://Lanterns.example/#a", "https://Lanterns.example/#a"),
+        ("https://lanterns.lan:8443", "https://lanterns.lan:8443"),
     ] {
         assert_eq!(at(declared).as_deref(), Some(shown), "{declared}");
     }
     for other in [
         "https://127.0.0.1:18744/",
+        "https://localhost/",
+        "https://vega.localhost/",
+        "https://lanterns/",
+        "https://me@lanterns.example/",
+        "https://lanterns.example:443@evil.example/",
+        "https://lanterns.example\\@evil.example/",
+        "https://lanterns.example;script-src/",
+        "https://*.example/",
+        "https://[::1]/",
+        "https://lanterns.example:0/",
         "http://lanterns.example/",
         "http://127.0.0.1.lanterns.example/",
         "http://127.0.0.1@lanterns.example/",

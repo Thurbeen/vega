@@ -46,14 +46,14 @@
   function followPresses(released) {
     const isOnButton = ({ target }) => target instanceof Element && !!target.closest("button, a, summary");
     let timer = 0;
-    const hold = (by) => {
+    const hold2 = (by) => {
       window.clearTimeout(timer);
       pressed = by;
       document.documentElement.toggleAttribute("data-pressed", by === "pointer");
     };
     const letGo = (by) => {
       if (!pressed || by !== pressed) return;
-      hold(null);
+      hold2(null);
       window.setTimeout(released);
     };
     const awaitClick = (by) => {
@@ -63,7 +63,7 @@
     };
     const listen = (name4, heard) => window.addEventListener(name4, heard, true);
     listen("pointerdown", (event) => {
-      if (event.button === 0 && isOnButton(event)) hold("pointer");
+      if (event.button === 0 && isOnButton(event)) hold2("pointer");
     });
     listen("pointermove", ({ buttons, pointerType }) => !buttons && pointerType === "mouse" && awaitClick("pointer"));
     listen("pointerup", () => awaitClick("pointer"));
@@ -71,7 +71,7 @@
     listen("pointercancel", () => letGo("pointer"));
     listen("contextmenu", () => letGo("pointer"));
     listen("keydown", (event) => {
-      if (event.key === " " && !event.repeat && isOnButton(event)) hold("space");
+      if (event.key === " " && !event.repeat && isOnButton(event)) hold2("space");
     });
     listen("keyup", ({ key }) => key === " " && awaitClick("space"));
     listen("blur", ({ target }) => target === window && letGo(pressed));
@@ -284,7 +284,13 @@
     }
   }
   function openPage(key, reach, shown3, refused) {
-    const held2 = new EventSource(`${reach}/${key}`);
+    return hold(`${reach}/${key}`, shown3, refused);
+  }
+  function openOutside(key, yes, shown3, refused) {
+    return hold(`${yes}/${key}`, shown3, refused);
+  }
+  function hold(route, shown3, refused) {
+    const held2 = new EventSource(route);
     held2.onmessage = (event) => shown3(JSON.parse(event.data));
     held2.onerror = () => {
       if (held2.readyState === EventSource.CLOSED) refused();
@@ -3184,8 +3190,13 @@ ${reader}: `;
     redrawLines(place, thing, () => sheet2(thing, shell3));
   }
 
+  // src/place.ts
+  var HERE = "127.0.0.1";
+  var isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
+  var isLinuxWebKit = () => /Linux/.test(navigator.userAgent) && /AppleWebKit/.test(navigator.userAgent) && !/Chrom/.test(navigator.userAgent);
+
   // src/live.ts
-  var LOOKS_AGAIN = { silent: 3e3, forbids: 15e3, leaves: 15e3, refused: 3e3 };
+  var LOOKS_AGAIN = { outside: 0, silent: 3e3, forbids: 15e3, leaves: 15e3, refused: 3e3 };
   var words2 = {
     silent: {
       title: "Its server does not answer",
@@ -3206,6 +3217,7 @@ ${reader}: `;
       message: (url) => `VEGA cannot show your interface: ${url} redirects to another address. Redirect to a path alone, such as /app, and never to localhost.`
     }
   };
+  var SANDBOX = "allow-scripts allow-same-origin allow-forms";
   var AGAIN = "Ask again";
   var asked2 = /* @__PURE__ */ new Map();
   var current = null;
@@ -3232,10 +3244,46 @@ ${reader}: `;
     }, "Done with it");
     return [refusal, press2];
   }
-  function whose(artifact, url) {
+  function whose(artifact, url, more = "", ...ways) {
     const { task } = artifact;
-    const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
-    return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), ...doneWithIt(artifact, url), inBrowser(url));
+    const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.${more}`;
+    return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), ...ways, ...doneWithIt(artifact, url), inBrowser(url));
+  }
+  function atAnotherAddress(artifact, url, why, ...ways) {
+    return h("div", { class: "missing", "data-found": "outside" }, h("h2", {}, "This interface is at another address"), h("p", {}, why), h("div", { class: "ways" }, ...ways, inBrowser(url), ...doneWithIt(artifact, url)));
+  }
+  function drawOutside(about2, artifact, url, keep) {
+    const { host } = new URL(url);
+    if (isLinuxWebKit()) {
+      about2.replaceChildren(atAnotherAddress(artifact, url, `This window shows nothing from ${host}. Your browser does.`));
+      return;
+    }
+    let close = () => {
+    };
+    let last2 = /* @__PURE__ */ Symbol();
+    const open5 = (yes) => {
+      close();
+      const mine = last2 = Symbol(yes);
+      const place = about2.parentElement;
+      const clear = () => place?.querySelector("iframe")?.remove();
+      close = openOutside(keyOf(artifact.task, artifact.id), yes, (opened) => {
+        if (mine !== last2 || !about2.isConnected) return;
+        clear();
+        if (opened.url) {
+          about2.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame.", button("link", () => open5("live-never"), "Stop")));
+          about2.after(framed(opened.url, SANDBOX));
+          return;
+        }
+        const why = `VEGA has not contacted ${host}. Shown here, it reaches what a browser tab reaches, but not this window.`;
+        about2.replaceChildren(atAnotherAddress(artifact, url, why, button("main", () => open5("live-once"), "Show it once"), button("main", () => open5("live-for-task"), "For this Task")));
+      }, () => {
+        if (mine !== last2 || !about2.isConnected) return;
+        clear();
+        about2.replaceChildren(atAnotherAddress(artifact, url, "VEGA cannot show it now. Close it and open it again."));
+      });
+      keep(close);
+    };
+    open5("live-as-allowed");
   }
   function framed(url, sandbox) {
     return h("iframe", { src: url, sandbox, allow: "fullscreen", referrerpolicy: "no-referrer", title: "The interface of a worker" });
@@ -3267,9 +3315,12 @@ ${reader}: `;
     }, wasAsked ? AGAIN : ask3);
     return h("div", { class: "missing", "data-found": found }, h("h2", {}, title2), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press2, inBrowser(url), ...doneWithIt(artifact, url)), note2);
   }
-  function drawAnswer2(place, artifact, answer2) {
+  function drawAnswer2(place, artifact, answer2, keep) {
     if (answer2.found === "refused") {
-      place.replaceChildren(h("p", {}, h("span", {}, ...linked(answer2.why))));
+      const opensElsewhere = artifact.live.startsWith("https:");
+      place.replaceChildren(h("p", {}, h("span", {}, ...linked(answer2.why)), opensElsewhere && inBrowser(artifact.live)));
+    } else if (answer2.found === "outside") {
+      drawOutside(place, artifact, answer2.url, keep);
     } else if (answer2.found === "shows") {
       asked2.delete(`${artifact.task}/${artifact.id}`);
       place.replaceChildren(whose(artifact, answer2.url));
@@ -3290,9 +3341,9 @@ ${reader}: `;
       note2.textContent = await resume(artifact);
       open5.disabled = false;
     }, "Open it again");
-    return h("div", { class: "missing" }, h("h2", {}, "You are done with it"), h("p", {}, `${task} was told to stop its server. The files it saved stay.`), h("div", { class: "ways" }, open5), note2);
+    return h("div", { class: "missing" }, h("h2", {}, "You are done with it"), h("p", {}, `${task} was told to stop its server. The files it saved stay.`), h("div", { class: "ways" }, !isElsewhere() && open5), note2);
   }
-  function drawInterface(artifact, leavePage2) {
+  function drawInterface(artifact, leavePage2, keep) {
     current = artifact;
     const place = part("page");
     const key = keyOf(artifact.task, artifact.id);
@@ -3308,8 +3359,8 @@ ${reader}: `;
     const look2 = async () => {
       const answer2 = await openInterface(key);
       if (!about2.isConnected) return;
-      drawAnswer2(about2, artifact, answer2);
-      if (answer2.found !== "shows") setTimeout(() => about2.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
+      drawAnswer2(about2, artifact, answer2, keep);
+      if (answer2.found !== "shows" && answer2.found !== "outside") setTimeout(() => about2.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
     };
     void look2();
   }
@@ -3535,10 +3586,8 @@ ${reader}: `;
       h("p", {}, h("span", {}, own, ...copy2.summary ? linked(` r${copy2.revision}: ${copy2.summary}`) : []), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside2)
     ];
   }
-  var HERE = "127.0.0.1";
   var NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
   var HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
-  var isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
   var opensFromHere = (href) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
   function notShown(artifact, copy2) {
     const links = copy2.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
@@ -3705,7 +3754,9 @@ ${reader}: `;
     const place = part("document");
     place.hidden = !!copy2 || !!live;
     if (live) {
-      keepTyping(part("page"), () => drawInterface(live, leavePage));
+      keepTyping(part("page"), () => drawInterface(live, leavePage, (close) => {
+        closePage = close;
+      }));
       drawMarks(null);
       return true;
     }
