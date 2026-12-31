@@ -234,6 +234,10 @@ impl Runner {
             }
             Effect::EndSignIn => self.sign_in.end(),
             Effect::StartReader { id, options } => self.start_reader(id, options),
+            Effect::Settle(unsettled) => {
+                let msgs = self.msgs.clone();
+                thread::spawn(move || drop(msgs.send(unsettled.settle())));
+            }
             Effect::EndReader(agent) => drop(thread::spawn(move || drop(agent))),
             Effect::Comment { comment, key, done } => {
                 let (fleet, msgs) = (Arc::clone(&self.fleet), self.msgs.clone());

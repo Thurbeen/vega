@@ -407,7 +407,7 @@ question ──▶ reader ──search, read──▶ vega repository FOLDER ─
 - VEGA looks its source up in the file and shows the line as the file has it.
 - It can miss what is there: a search shows the 14 places where most of its words meet,
   and the code may use another word. "I found none" names what it searched for and is
-  marked `Unsure` when no passage backs it.
+  always marked `Unsure`, never shown with a source.
 - For a Task on another place the switch names the place and stays off. A Task without a
   git repository has no such reader.
 - It needs `git` on the `PATH` of VEGA.

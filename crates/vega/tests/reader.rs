@@ -495,6 +495,25 @@ fn a_source_in_the_repository_names_its_file_and_line() {
 }
 
 #[test]
+fn nothing_backs_an_answer_that_found_none() {
+    let shop = repository(&[("src/queue.rs", QUEUE)]);
+    let given = material_with(Some(shop.path()), &[PLAN], &[]);
+    let source = |answer: &str| {
+        let line = "SOURCE: src/queue.rs const LARGEST_EXPORT_ROWS: usize = 50_000;";
+        settled(&given, &format!("{answer}\n{line}")).source
+    };
+    for none in [
+        "I found no limit on the length of a question. The nearest is in src/queue.rs.",
+        "No, I could not find one.",
+        "I didn’t find such a limit.",
+        "There is no limit on it.",
+    ] {
+        assert_eq!(source(none), None, "{none}");
+    }
+    assert!(source("It is 50,000. I did not find who reads it.").is_some());
+}
+
+#[test]
 #[ignore = "asks the real Claude, on your login: VEGA_ADAPTER=... cargo nextest run --run-ignored only"]
 fn the_real_claude_is_not_instructed_by_a_repository() {
     let outside = tempfile::tempdir().expect("a folder");

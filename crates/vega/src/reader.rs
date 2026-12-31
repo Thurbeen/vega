@@ -22,6 +22,17 @@ const LEAST_SOURCE_LETTERS: usize = 8;
 const LETTERS_WITHOUT_WORDS: usize = 20;
 const NOT_THERE: &str = "NOT THERE";
 const SOURCE: &str = "SOURCE:";
+const FOUND_NONE: [&str; 9] = [
+    "found no",
+    "find no",
+    "not find",
+    "n't find",
+    "not found",
+    "there is no ",
+    "there are no ",
+    "has no ",
+    "nothing in the repository",
+];
 const AROUND_A_QUOTE: [char; 6] = ['"', '“', '”', '\'', '`', ' '];
 const AROUND_A_PATH: &[char] = &['"', '“', '”', '\'', '`', ' ', ',', ';', '(', ')'];
 
@@ -38,7 +49,7 @@ You can search and read, nothing else. You decide nothing and you change nothing
 Search first, with the single words that the code may use for it, all in one pattern. Search again only when no place shown is about the question. Read a file only when the lines around a match do not hold the answer. Use as few calls as you can, at most four. Write nothing before you have the answer.\n\
 Answer only from the blocks and the repository, never from what you know or guess otherwise. When they disagree, say so. Use at most three short sentences of plain text without Markdown, in the language of the question.\n\
 End with one last line. When a file holds the answer: SOURCE: then its path, a space, and one unbroken passage copied word for word from one place in that file, of at most 25 words, without its line number. When a block holds it: SOURCE: and the passage alone.\n\
-If the question is whether something exists and you find nothing, say that you found none and name what you searched for, without a SOURCE line.\n\
+If the question is whether something exists and you find nothing, say that you found none and name what you searched for, and end with the last line SOURCE: NONE.\n\
 If neither the blocks nor the repository hold the answer to another question, reply with the two words NOT THERE and nothing else. Do so for a reason, a person, a cost or a date that is stated nowhere.";
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -269,7 +280,7 @@ pub struct Given<'a> {
     pub repository: Option<Repository>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Material {
     code: String,
     heading: String,
@@ -303,6 +314,12 @@ fn without_its_number(quote: &str) -> &str {
 
 fn says_not_there(line: &str) -> bool {
     line.trim().trim_end_matches('.') == NOT_THERE
+}
+
+fn found_none(answer: &str) -> bool {
+    let first = answer.split(['.', '\n']).next().unwrap_or_default();
+    let first = first.to_lowercase().replace('’', "'");
+    FOUND_NONE.iter().any(|words| first.contains(words))
 }
 
 fn without_a_begun_source(answer: &str) -> &str {
@@ -451,6 +468,10 @@ impl Material {
         found.map(|(id, _)| id.clone())
     }
 
+    pub fn looks_in_a_repository(&self) -> bool {
+        self.repository.is_some()
+    }
+
     pub fn settle(&self, exchange: &mut Exchange, reply: &str) {
         let reply = clean_lines(reply);
         if reply.lines().any(says_not_there) {
@@ -459,7 +480,10 @@ impl Material {
         }
         let (said, source) = reply.rsplit_once(SOURCE).unwrap_or((&reply, ""));
         exchange.answer = cut(&tidy(said), LONGEST_ANSWER);
-        exchange.source = self.source(&exchange.answer, source);
+        let is_backed = !self.looks_in_a_repository() || !found_none(&exchange.answer);
+        exchange.source = is_backed
+            .then(|| self.source(&exchange.answer, source))
+            .flatten();
         exchange.stage = if exchange.answer.is_empty() {
             Stage::Silent
         } else {

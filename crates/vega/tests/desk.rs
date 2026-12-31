@@ -1553,7 +1553,18 @@ fn the_first_word_after_a_search_is_the_first_word() {
     assert_eq!(reading.asked()[0]["answer"], "");
     reading.passes(Duration::from_secs(2));
     reading.does(Msg::Reader(1, Event::Text("Fifty.".to_owned())));
-    reading.does(reader_done(1));
+    let mut effects = reading.does(reader_done(1));
+    assert_eq!(
+        reading.stages(),
+        ["waiting"],
+        "git does not run on the desk"
+    );
+    let Some(Effect::Settle(unsettled)) = effects.pop() else {
+        panic!("the source is looked up apart: {effects:?}")
+    };
+    reading.passes(Duration::from_secs(1));
+    reading.does(unsettled.settle());
+    assert_eq!(reading.stages(), ["said"]);
     assert_eq!(reading.asked()[0]["firstWordMs"], 2500);
     assert_eq!(reading.asked()[0]["answer"], "Fifty.");
 }

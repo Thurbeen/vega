@@ -28,14 +28,14 @@ use crate::home::{self, Home, Look, Theme, Waiting};
 use crate::markdown::{self, Block};
 use crate::pages::{Copy, Interface};
 use crate::plan::{Outgoing, Review};
-use crate::reader::Scope;
+use crate::reader::{Exchange, Scope};
 use crate::sign_in::Signing;
 use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
 pub use crew::{Deed, Errand};
-pub use reader::{ASK_MODEL, Read};
+pub use reader::{ASK_MODEL, Read, Unsettled};
 pub use run::{ADDRESS_FILE, Runner, serve};
 pub use threads::{Comment, Place};
 
@@ -266,6 +266,7 @@ pub enum Msg {
     ReaderStarted(u64, Box<dyn Agent>),
     ReaderFailed(u64, String),
     Reader(u64, core::Event),
+    Settled(u64, Box<Exchange>),
     Commented {
         key: String,
         sent: Result<String, String>,
@@ -340,6 +341,7 @@ pub enum Effect {
         options: core::Options,
     },
     EndReader(Box<dyn Agent>),
+    Settle(Box<Unsettled>),
     Comment {
         comment: Comment,
         key: String,
@@ -517,6 +519,7 @@ impl Desk {
             Msg::ReaderStarted(id, agent) => self.on_reader_started(id, agent, now),
             Msg::ReaderFailed(id, why) => self.on_reader_failed(id, &why),
             Msg::Reader(id, event) => self.on_reader(id, event, now),
+            Msg::Settled(id, answered) => self.on_settled(id, *answered, now),
             Msg::Commented { key, sent, done } => self.on_commented(&key, sent, done),
             Msg::Ran {
                 task,

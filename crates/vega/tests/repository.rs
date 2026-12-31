@@ -226,7 +226,10 @@ fn what_defines_a_thing_comes_before_what_only_mentions_it() {
         checkout.write(&format!("{name}.txt"), &mentions);
     }
     checkout.write("src/post.rs", "const HEAVIEST_PARCEL: u32 = 31;\n");
-    checkout.write("src/post.py", "def weigh_parcel(it):\n    return it.weight\n");
+    checkout.write(
+        "src/post.py",
+        "def weigh_parcel(it):\n    return it.weight\n",
+    );
     let mut served = checkout.serve();
     let (_, found) = served.calls("search", json!({"pattern": "parcel|limit|max"}));
     assert!(found.contains("1:const HEAVIEST_PARCEL"), "{found}");

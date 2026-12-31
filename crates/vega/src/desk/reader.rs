@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Desk, Effect, conflict};
+use super::{Desk, Effect, Msg, conflict};
 use crate::core::{self, Agent, CLAUDE, Event, Options, OwnTools, Usage, Verdict};
 use crate::fleet::Task;
 use crate::follow::Shown;
@@ -76,6 +76,25 @@ struct Session {
     spent: Usage,
     before: Usage,
     since: Instant,
+}
+
+#[derive(Debug)]
+pub struct Unsettled {
+    reader: u64,
+    material: Material,
+    exchange: Exchange,
+    said: String,
+}
+
+impl Unsettled {
+    fn settled(mut self) -> Exchange {
+        self.material.settle(&mut self.exchange, &self.said);
+        self.exchange
+    }
+
+    pub fn settle(self) -> Msg {
+        Msg::Settled(self.reader, Box::new(self.settled()))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -534,23 +553,48 @@ impl Desk {
         let Some(session) = &mut self.readers.session else {
             return;
         };
-        let answered = session.answering.take();
-        let usage = session.spent.since(session.before);
-        session.before = session.spent;
         session.since = now;
         let page = self.readers.pages.get_mut(&session.read);
-        if let Some(page) = page {
-            let found = page
-                .asked
-                .iter_mut()
-                .find(|one| Some(&one.id) == answered.as_ref());
-            if let Some(exchange) = found {
-                note_first_word(exchange, &self.readers.asked_at, now);
-                self.readers.asked_at.remove(&exchange.id);
-                session.material.settle(exchange, &session.said);
-                exchange.usage = usage;
-                let _ = reader::save(&page.file, &page.asked);
+        let answered = session.answering.as_ref();
+        let found =
+            page.and_then(|page| page.asked.iter_mut().find(|one| Some(&one.id) == answered));
+        let Some(exchange) = found else {
+            session.answering = None;
+            self.pump_reader(now);
+            return;
+        };
+        note_first_word(exchange, &self.readers.asked_at, now);
+        let unsettled = Box::new(Unsettled {
+            reader: session.id,
+            material: session.material.clone(),
+            exchange: exchange.clone(),
+            said: session.said.clone(),
+        });
+        if session.material.looks_in_a_repository() {
+            self.out.push(Effect::Settle(unsettled));
+        } else {
+            let reader = unsettled.reader;
+            self.on_settled(reader, unsettled.settled(), now);
+        }
+    }
+
+    pub(super) fn on_settled(&mut self, id: u64, settled: Exchange, now: Instant) {
+        let answers = |session: &&mut Session| {
+            session.id == id && session.answering.as_ref() == Some(&settled.id)
+        };
+        let Some(session) = self.readers.session.as_mut().filter(answers) else {
+            return;
+        };
+        session.answering = None;
+        session.since = now;
+        let usage = session.spent.since(session.before);
+        session.before = session.spent;
+        self.readers.asked_at.remove(&settled.id);
+        if let Some(page) = self.readers.pages.get_mut(&session.read) {
+            if let Some(exchange) = page.asked.iter_mut().find(|one| one.id == settled.id) {
+                *exchange = Exchange { usage, ..settled };
             }
+            let _ = reader::save(&page.file, &page.asked);
         }
         self.pump_reader(now);
     }
