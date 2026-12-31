@@ -1,4 +1,4 @@
-import { followSpots, wayTo } from "./spots.ts";
+import { followSpots, frameAt, wayTo } from "./spots.ts";
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
@@ -11,6 +11,10 @@ const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
 const NARROWEST = 320;
 const ROOM_FOR_THE_OFFER = 44;
+const SEEN = {
+  video: { from: "this one frame", only: "one frame, no motion, no sound", missing: "This frame" },
+  img: { from: "the picture", only: "this picture only", missing: "The picture" },
+};
 const PANE_IS_A_TAB = "(max-width: 899px)";
 const WIDEST_SHARE = 0.45;
 const NEAR_THE_END = 60;
@@ -30,6 +34,7 @@ export interface Reading {
   revision: number;
   kind: "plan" | "document";
   onPage: boolean;
+  isLive: boolean;
   reads: boolean;
   checkout: Checkout | null;
   decisions: Subject[];
@@ -53,7 +58,8 @@ interface Document {
 }
 
 let now: Reading | null = null;
-let hasPlaces = false;
+let places: Copy["places"] = null;
+let copies: Copy[] = [];
 let shell: Desk | null = null;
 let asked: Exchange[] = [];
 let threads: Thread[] = [];
@@ -112,6 +118,15 @@ export function leaveReader(): void {
   tab = "text";
   here.hidden = true;
   forgetIdlePassage();
+}
+
+function placesIn(revision: number): Copy["places"] {
+  return copies.find((copy) => copy.revision === revision)?.places ?? null;
+}
+
+function seenIn(revision: number): (typeof SEEN)["img"] | null {
+  const shows = placesIn(revision);
+  return shows && shows !== "audio" ? SEEN[shows] : null;
 }
 
 function forgetIdlePassage(): void {
@@ -207,10 +222,10 @@ function placeOfQuote(quote: string): HTMLElement | null {
   return cardOf(decisionAsked(quote)?.id) ?? blockWith(quote);
 }
 
-function quoteButton(text: string, before: string, find: () => HTMLElement | null): HTMLElement {
+function quoteButton(text: string, before: string, find: () => HTMLElement | null, revision = now?.revision): HTMLElement {
   const shown = `${before}${short(text)}`;
   if (!now?.onPage) return button("quote", () => goTo(find()), shown);
-  const showSpot = wayTo(text);
+  const showSpot = revision === now.revision ? wayTo(text) : null;
   const lead = () => {
     showText();
     showSpot?.();
@@ -241,6 +256,8 @@ function isFromRepository({ scope }: Exchange): boolean {
 function answerOf(kind: string, exchange: Exchange): string {
   const looked = isFromRepository(exchange);
   if (exchange.stage === "waiting") return exchange.answer || (looked ? "Looking in the repository…" : `Reading the ${kind}…`);
+  const seen = seenIn(exchange.revision);
+  if (exchange.stage === "silent" && seen) return `${seen.missing} does not show it. ${exchange.task}, who made it, may know.`;
   if (exchange.stage === "silent") return `${looked ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
   return exchange.answer;
 }
@@ -249,6 +266,8 @@ function sourceOf(kind: string, exchange: Exchange): Node | null {
   const { stage, source } = exchange;
   if (stage !== "said") return null;
   const read = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
+  const seen = seenIn(exchange.revision);
+  if (seen) return h("small", {}, `Read from ${seen.from}. Check it there.`);
   if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read} backs this answer.`);
   const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
   const before = `From ${from[source.part]}: `;
@@ -275,7 +294,7 @@ function fitting(text: string, room: number): string {
 
 function asComment(kind: string, exchange: Exchange): string {
   if (exchange.stage !== "said") return exchange.question;
-  const reader = isFromRepository(exchange) ? "A reader with the repository answered" : `A quick reader answered from the ${kind}`;
+  const reader = isFromRepository(exchange) ? "A reader with the repository answered" : `A quick reader answered from ${seenIn(exchange.revision)?.from ?? `the ${kind}`}`;
   const before = `${exchange.question}\n\n${reader}: `;
   const room = LONGEST_COMMENT - bytesOf(before);
   return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
@@ -283,7 +302,7 @@ function asComment(kind: string, exchange: Exchange): string {
 
 function whoAnswers(kind: string, exchange: Exchange): string {
   const { firstWordMs } = exchange;
-  const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · this ${kind} only`;
+  const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
   const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1000).toFixed(1)} s`;
   return `${who}${waited}`;
 }
@@ -317,7 +336,7 @@ function message(reading: Reading, item: Item): Child[] {
   const { kind, task } = reading;
   const revision = (exchange ?? thread)?.revision;
   const quote = (exchange ?? thread)?.quote;
-  const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
+  const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote), revision) : null;
   passage?.classList.toggle("gone", isGone(thread));
   return [
     h(
@@ -559,8 +578,8 @@ function drawQuestion(reading: Reading): void {
     question.focus({ preventScroll: true });
   };
   part("who").hidden = replyTo !== "" || (!reads && whom === "worker");
-  redraw(part("who"), [kind, task, whom, reads, checkout], () => [
-    choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+  redraw(part("who"), [kind, places, task, whom, reads, checkout], () => [
+    choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), seenIn(reading.revision)?.only ?? `this ${kind} only`),
     reads && checkout && repositoryChoice(checkout, chooses("repository")),
     choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment"),
   ]);
@@ -604,7 +623,10 @@ export function drawAsked(document: (Document & { copies: Copy[] }) | undefined,
   }
   if (reading?.revision !== now?.revision) here.hidden = true;
   now = reading ?? now;
-  hasPlaces = !!document?.copies.some((copy) => copy.places && copy.revision === now?.revision);
+  copies = document?.copies ?? [];
+  const kept = now && placesIn(now.revision);
+  places = now?.isLive ? null : kept;
+  if (now && kept) now = { ...now, reads: now.reads && !now.isLive && kept !== "audio", checkout: null };
   shell = desk;
   const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
   asked = all.asked.filter(isAbout);
@@ -615,8 +637,17 @@ export function drawAsked(document: (Document & { copies: Copy[] }) | undefined,
   if (isPaneOpen()) drawStream();
 }
 
-function send(text: string, { task, artifact, revision }: Reading): Promise<string> {
+async function askAboutAPlace(text: string, { task, artifact, revision }: Reading): Promise<string> {
+  if (quoted && quotedIn !== revision) return `This place is in revision ${quotedIn}. Open that revision to ask about it.`;
+  const given = await frameAt(quoted);
+  if (!given) return "VEGA got no picture of it. Your question was not sent.";
+  return act({ op: "ask", scope: "artifact", task, artifact, revision, text, ...given });
+}
+
+function send(text: string, reading: Reading): Promise<string> {
+  const { task, artifact, revision } = reading;
   if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
+  if (places && whom !== "worker") return askAboutAPlace(text, reading);
   const about = { task, artifact, revision, quote: quoted, text };
   return whom === "worker" ? act({ op: "comment", exchange: null, ...about, revision: wayTo(quoted) ? quotedIn : revision }) : act({ op: "ask", scope: scope(), ...about });
 }
@@ -739,12 +770,12 @@ stream.addEventListener("scroll", () => {
 new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
 followSpots((anchor) => {
-  if (!now?.onPage || !hasPlaces) return;
+  if (!now?.onPage || !places) return;
   selected = anchor;
   const isWriting = question.value.trim() !== "" || replyTo !== "";
   if (isWriting || matchMedia(PANE_IS_A_TAB).matches) {
     const { left, top } = part("page").getBoundingClientRect();
-    return offer(new DOMRect(left, top + ROOM_FOR_THE_OFFER), ["worker"]);
+    return offer(new DOMRect(left, top + ROOM_FOR_THE_OFFER), now.reads ? ["reader", "worker"] : ["worker"]);
   }
   turnTo("worker");
   openPane(anchor);

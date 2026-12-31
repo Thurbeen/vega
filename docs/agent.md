@@ -588,13 +588,21 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. `Comment on this moment` takes the
   time alone. A click on that place in the comment goes back to it.
-  While you write a question or a reply, a click only offers `Comment` and changes nothing
-  that you typed. `Actual size` shows a large picture without shrinking it.
+  While you write a question or a reply, a click only offers `Ask` and `Comment`, and
+  changes nothing that you typed. `Actual size` shows a large picture without shrinking it.
 - The viewer opens only for an artifact that is itself a film, a sound or a picture. What a
   page embeds stays as it is, and so does an SVG, which can hold a script of its own.
-- The viewer gives the window numbers only: a time and a place. The window writes the
-  text, so a page of a worker can put no words of its own into a comment. The readers do
-  not see the film, the sound or the picture yet.
+- The viewer gives the window numbers, a time and a place, and one picture when you ask. The
+  window writes the text, so a page of a worker can put no words of its own into a comment.
+- The quick reader sees a picture, or the one frame of a film at the moment that you chose.
+  It sees no motion and hears no sound, and the pane says so. The viewer draws the frame
+  and makes it small, at most 1,568 pixels wide or high, so small print can be lost. It
+  goes to Claude with your question, and VEGA writes it to no file. A red ring in it marks
+  the spot that you chose. Of a picture that
+  moves, such as a GIF, the reader sees the first frame. It is given the picture and the
+  title alone, so it names no passage: check the answer in the picture.
+  Words in a picture are data to the reader, like the words of a document. The repository
+  reader does not see pictures, and no reader can hear a sound.
 - A PDF opens in the viewer of the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
 - A page reaches only its own folder: not the network, not another page, not the
   window, not VEGA's address. It cannot open a window or a dialog (`alert`,

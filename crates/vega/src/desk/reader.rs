@@ -104,7 +104,13 @@ pub(super) struct Readers {
     pages: BTreeMap<Read, Page>,
     session: Option<Session>,
     sessions: u64,
-    asked_at: BTreeMap<String, Instant>,
+    under_way: BTreeMap<String, UnderWay>,
+}
+
+#[derive(Debug)]
+struct UnderWay {
+    since: Instant,
+    picture: Option<String>,
 }
 
 impl Readers {
@@ -183,7 +189,7 @@ impl Desk {
             }
         }
         for one in before.values().flat_map(|page| &page.asked) {
-            self.readers.asked_at.remove(&one.id);
+            self.readers.under_way.remove(&one.id);
         }
     }
 
@@ -206,7 +212,7 @@ impl Desk {
             let is_it = read.task == task && read.artifact == artifact;
             if is_it && !page.asked.is_empty() {
                 for one in &page.asked {
-                    self.readers.asked_at.remove(&one.id);
+                    self.readers.under_way.remove(&one.id);
                 }
                 page.asked.clear();
                 let _ = reader::save(&page.file, &page.asked);
@@ -226,6 +232,22 @@ impl Desk {
             .ok_or_else(|| format!("VEGA cannot read the repository of {} here", read.task))
     }
 
+    fn places(&self, read: &Read) -> Option<&'static str> {
+        let copies = &self.shown(&read.task, &read.artifact)?.copies;
+        let copy = copies.iter().find(|copy| copy.revision == read.revision)?;
+        copy.places
+    }
+
+    fn may_see(&self, read: &Read, scope: Scope, picture: &str) -> Result<(), &'static str> {
+        match self.places(read) {
+            Some("audio") => Err("a reader cannot hear a sound"),
+            Some(_) if scope != Scope::Artifact => Err("only the quick reader sees a picture"),
+            Some(_) if !reader::is_picture(picture) => Err("VEGA got no picture of it"),
+            None if !picture.is_empty() => Err("this artifact is no picture"),
+            _ => Ok(()),
+        }
+    }
+
     fn given(&self, read: &Read, scope: Scope) -> Result<Material, String> {
         let shown = self
             .shown(&read.task, &read.artifact)
@@ -235,6 +257,16 @@ impl Desk {
             .iter()
             .map(|copy| (copy.revision, copy.copy.main.clone()))
             .collect();
+        if self.places(read).is_some() {
+            return Material::new(&Given {
+                title: &shown.title,
+                revisions: vec![(read.revision, reader::IN_THE_PICTURE.to_owned())],
+                items: Vec::new(),
+                brief: "",
+                earlier: &[],
+                repository: None,
+            });
+        }
         let items: Vec<QItem> = self
             .reviews
             .values()
@@ -307,9 +339,11 @@ impl Desk {
         &mut self,
         (read, scope): (Read, Scope),
         (quote, text): (&str, &str),
+        picture: String,
         now: Instant,
     ) -> Result<(), Refusal> {
         self.may_read(&read)?;
+        self.may_see(&read, scope, &picture).map_err(conflict)?;
         let question = tidy_line(text);
         if question.is_empty() {
             return Err(conflict("the question is empty"));
@@ -317,7 +351,11 @@ impl Desk {
         self.repository(&read, scope).map_err(conflict)?;
         self.open_reader(&read, scope, now)?;
         let id = crate::web::random_hex(6).map_err(conflict)?;
-        self.readers.asked_at.insert(id.clone(), now);
+        let under_way = UnderWay {
+            since: now,
+            picture: Some(picture).filter(|picture| !picture.is_empty()),
+        };
+        self.readers.under_way.insert(id.clone(), under_way);
         if let Some(page) = self.readers.pages.get_mut(&read) {
             page.asked.push(Exchange {
                 id,
@@ -356,6 +394,10 @@ impl Desk {
     ) -> Result<(), String> {
         let folder = self.cfg.home.empty_folder();
         let own_tools = self.own_tools(&read, scope)?;
+        let system = match self.places(&read) {
+            Some(_) => reader::SYSTEM_OF_A_PICTURE,
+            None => scope.system(),
+        };
         self.readers.sessions += 1;
         let id = self.readers.sessions;
         self.out.push(Effect::StartReader {
@@ -364,7 +406,7 @@ impl Desk {
                 dir: folder.map_err(|why| why.to_string())?,
                 model: self.cfg.ask_model.clone(),
                 mode: "default".to_owned(),
-                system: scope.system().to_owned(),
+                system: system.to_owned(),
                 sealed: true,
                 own_tools: own_tools.clone(),
                 programs: self.cfg.programs.clone(),
@@ -403,7 +445,7 @@ impl Desk {
         for one in &mut page.asked {
             if one.stage == Stage::Waiting {
                 one.stage = Stage::Failed;
-                self.readers.asked_at.remove(&one.id);
+                self.readers.under_way.remove(&one.id);
                 one.answer = cut(&clean(why), 300);
             }
         }
@@ -443,7 +485,13 @@ impl Desk {
         } else {
             session.material.opening()
         };
-        let sent = agent.send(&format!("{opening}{}", session.material.asks(next)));
+        let said = format!("{opening}{}", session.material.asks(next));
+        let under_way = self.readers.under_way.get_mut(&next.id);
+        let picture = under_way.and_then(|one| one.picture.take());
+        let sent = match picture {
+            Some(picture) => agent.show(&picture, &said),
+            None => agent.send(&said),
+        };
         session.opened = true;
         session.answering = Some(next.id.clone());
         session.said.clear();
@@ -543,7 +591,7 @@ impl Desk {
             page.and_then(|page| page.asked.iter_mut().find(|one| Some(&one.id) == answered));
         if let Some(exchange) = found {
             if !words.is_empty() {
-                note_first_word(exchange, &self.readers.asked_at, now);
+                note_first_word(exchange, &self.readers.under_way, now);
             }
             exchange.answer = words;
         }
@@ -565,7 +613,7 @@ impl Desk {
             self.pump_reader(now);
             return;
         };
-        note_first_word(exchange, &self.readers.asked_at, now);
+        note_first_word(exchange, &self.readers.under_way, now);
         let unsettled = Box::new(Unsettled {
             reader: session.id,
             material: session.material.clone(),
@@ -584,7 +632,7 @@ impl Desk {
     }
 
     pub(super) fn on_settled(&mut self, id: u64, settled: Exchange, now: Instant) {
-        self.readers.asked_at.remove(&settled.id);
+        self.readers.under_way.remove(&settled.id);
         let answers = |session: &&mut Session| {
             session.id == id && session.answering.as_ref() == Some(&settled.id)
         };
@@ -658,7 +706,7 @@ impl Desk {
     }
 
     fn remove_exchange(&mut self, id: &str) -> Result<(), Refusal> {
-        self.readers.asked_at.remove(id);
+        self.readers.under_way.remove(id);
         for page in self.readers.pages.values_mut() {
             let before = page.asked.len();
             page.asked.retain(|one| one.id != id);
@@ -690,10 +738,10 @@ fn may_use(session: &Session, tool: &str) -> bool {
     own.is_some_and(|own| own.holds(tool))
 }
 
-fn note_first_word(exchange: &mut Exchange, asked_at: &BTreeMap<String, Instant>, now: Instant) {
-    let asked = asked_at.get(&exchange.id);
+fn note_first_word(exchange: &mut Exchange, under_way: &BTreeMap<String, UnderWay>, now: Instant) {
+    let asked = under_way.get(&exchange.id);
     if let Some(asked) = asked.filter(|_| exchange.first_word_ms.is_none()) {
-        let waited = now.saturating_duration_since(*asked).as_millis();
+        let waited = now.saturating_duration_since(asked.since).as_millis();
         exchange.first_word_ms = u64::try_from(waited).ok();
     }
 }

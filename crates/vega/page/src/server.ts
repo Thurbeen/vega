@@ -18,7 +18,7 @@ export type Action =
   | { op: "aside"; ended: string }
   | { op: "hold"; card: string; said: string; actions: Action[] }
   | { op: "undo"; card: string }
-  | { op: "ask"; task: string; artifact: string; revision: number; quote: string; text: string; scope: Scope }
+  | { op: "ask"; task: string; artifact: string; revision: number; quote: string; text: string; scope: Scope; picture?: string }
   | { op: "read"; task: string; artifact: string; revision: number; scope: Scope }
   | { op: "pane"; width: number }
   | { op: "opened"; day: string }

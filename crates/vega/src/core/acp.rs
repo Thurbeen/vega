@@ -70,7 +70,7 @@ struct Client {
     mode: String,
     open: bool,
     replay: Replay,
-    held: Option<String>,
+    held: Option<Value>,
     message: String,
     asked: HashMap<String, Asked>,
     out: Vec<Value>,
@@ -476,7 +476,7 @@ impl Client {
     fn ready(&mut self) -> Vec<Event> {
         self.open = true;
         if let Some(prompt) = self.held.take() {
-            self.prompt(&prompt);
+            self.prompt(prompt);
         }
         vec![Event::Ready {
             session: self.session.clone(),
@@ -485,14 +485,27 @@ impl Client {
         }]
     }
 
-    fn prompt(&mut self, said: &str) {
+    fn said(&self, said: &str) -> Value {
         let said = if self.options.sealed {
             said.replace(OPENS_A_FILE, &OPENS_NOTHING.to_string())
         } else {
             said.to_owned()
         };
-        let params = json!({"sessionId": self.session, "prompt": [{"type": "text", "text": said}]});
+        json!({"type": "text", "text": said})
+    }
+
+    fn prompt(&mut self, blocks: Value) {
+        let mut params = json!({"sessionId": self.session});
+        params["prompt"] = blocks;
         self.call(Call::Prompt, "session/prompt", &params);
+    }
+
+    fn prompt_when_open(&mut self, blocks: Value) {
+        if self.open {
+            self.prompt(blocks);
+        } else {
+            self.held = Some(blocks);
+        }
     }
 
     fn updated(&mut self, params: &Value) -> Vec<Event> {
@@ -743,11 +756,16 @@ impl Agent for Acp {
 
     fn send(&mut self, text: &str) -> Result<()> {
         let mut shared = held(&self.shared);
-        if shared.client.open {
-            shared.client.prompt(text);
-        } else {
-            shared.client.held = Some(text.to_owned());
-        }
+        let said = shared.client.said(text);
+        shared.client.prompt_when_open(json!([said]));
+        shared.flush()
+    }
+
+    fn show(&mut self, picture: &str, text: &str) -> Result<()> {
+        let mut shared = held(&self.shared);
+        let said = shared.client.said(text);
+        let shown = json!({"type": "image", "mimeType": "image/jpeg", "data": picture});
+        shared.client.prompt_when_open(json!([shown, said]));
         shared.flush()
     }
 

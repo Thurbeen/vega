@@ -208,6 +208,8 @@ pub enum Action {
         text: String,
         #[serde(default)]
         scope: Scope,
+        #[serde(default)]
+        picture: String,
     },
     Leave {
         task: String,
@@ -585,13 +587,14 @@ impl Desk {
                 quote,
                 text,
                 scope,
+                picture,
             } => {
                 let read = Read {
                     task,
                     artifact,
                     revision,
                 };
-                self.ask((read, scope), (&quote, &text), now)
+                self.ask((read, scope), (&quote, &text), picture, now)
             }
             Action::Read {
                 task,

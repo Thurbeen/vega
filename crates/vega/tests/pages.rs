@@ -784,7 +784,7 @@ fn a_film_a_sound_and_a_picture_open_in_the_viewer_of_vega() {
             "{viewer}"
         );
         assert_eq!(body("Accept: */*\r\n"), "its own bytes");
-        assert!(pages.copy().places(), "{file}");
+        assert_eq!(pages.copy().places(), Some(tag));
     }
 }
 
@@ -802,12 +802,12 @@ fn what_a_page_embeds_and_a_drawing_with_a_script_stay_as_they_are() {
         let (_, _, body) = ask(&format!("{}{file}", page.page()), SHOWN);
         assert_eq!(String::from_utf8(body).expect("text"), own);
     }
-    assert!(!pages.copy().places());
+    assert_eq!(pages.copy().places(), None);
     let pages = pages_of(&files, "chart.svg");
     let page = pages.open();
     let (_, _, body) = ask(page.page(), SHOWN);
     assert_eq!(String::from_utf8(body).expect("text"), "<svg/>");
-    assert!(!pages.copy().places());
+    assert_eq!(pages.copy().places(), None);
 }
 
 #[test]

@@ -101,7 +101,7 @@ export interface Copy {
   url: string;
   markdown: boolean;
   picture: boolean;
-  places: boolean;
+  places: "video" | "audio" | "img" | null;
 }
 
 export interface Artifact {
