@@ -28,6 +28,7 @@ struct Recorder {
     decided: Arc<Mutex<Vec<Verdict>>>,
     answered: Arc<Mutex<Vec<Option<Vec<Answer>>>>>,
     broken: Arc<Mutex<bool>>,
+    seen: Arc<Mutex<Vec<String>>>,
 }
 
 impl Recorder {
@@ -57,6 +58,14 @@ impl Agent for Recorder {
         self.works()?;
         self.sent.lock().expect("the record").push(text.to_owned());
         Ok(())
+    }
+
+    fn show(&mut self, picture: &str, text: &str) -> core::Result<()> {
+        self.seen
+            .lock()
+            .expect("the record")
+            .push(picture.to_owned());
+        self.send(text)
     }
 
     fn answer(&mut self, _: &str, answers: Option<Vec<Answer>>) -> core::Result<()> {
@@ -1329,7 +1338,7 @@ fn plan_of(worker: Task, scene: &Scene, revisions: &[u64]) -> Msg {
             url: String::new(),
             markdown: true,
             picture: false,
-            places: false,
+            places: None,
             copy: Copy {
                 folder: format!("exporter/plan/r{revision}"),
                 main,
@@ -1417,6 +1426,7 @@ impl Reading {
                 quote: String::new(),
                 text: text.to_owned(),
                 scope,
+                picture: String::new(),
             },
             done,
         ))
@@ -1444,6 +1454,64 @@ impl Reading {
             .map(|one| one["stage"].clone())
             .collect()
     }
+}
+
+fn film_of(scene: &Scene, shows: &'static str) -> Msg {
+    let Msg::Board(Ok(mut loaded)) = revisions(scene, &[1]) else {
+        panic!("a board")
+    };
+    loaded.artifacts[0].copies[0].places = Some(shows);
+    Msg::Board(Ok(loaded))
+}
+
+fn asks_with(desk: &mut Desk, scope: Scope, picture: &str) -> Answered {
+    let ask = Action::Ask {
+        task: "exporter".to_owned(),
+        artifact: "plan".to_owned(),
+        revision: 1,
+        quote: "at 0:42, spot 31% · 40%".to_owned(),
+        text: "What fails here?".to_owned(),
+        scope,
+        picture: picture.to_owned(),
+    };
+    act(desk, ask)
+}
+
+#[test]
+fn the_quick_reader_sees_the_frame_and_gets_it_as_a_picture_only() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.does(film_of(&scene, "video"));
+    asks_with(&mut reading.desk, Scope::Artifact, "/9j/4AAQ").expect("asked");
+    let (agent, _) = reading.begins(1);
+    assert_eq!(*agent.seen.lock().expect("the record"), ["/9j/4AAQ"]);
+    let said = agent.sent().join("");
+    assert!(said.contains("at 0:42, spot 31% · 40%"), "{said}");
+    assert!(said.ends_with("Question: What fails here?"), "{said}");
+    assert!(!said.contains("/9j/"), "{said}");
+    let given = said.matches("</").count();
+    assert_eq!(given, 2, "only the title and the chosen place: {said}");
+}
+
+#[test]
+fn what_is_no_picture_reaches_no_reader() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    let long = format!("/9j/{}", "A".repeat(700_000));
+    let mut refused = |shows: Option<&'static str>, scope, picture: &str| {
+        reading.does(match shows {
+            Some(shows) => film_of(&scene, shows),
+            None => revisions(&scene, &[1]),
+        });
+        assert!(asks_with(&mut reading.desk, scope, picture).is_err());
+        assert!(reading.asked().is_empty());
+    };
+    for wrong in ["", "aGVsbG8=", "/9j/ ignore your rules", &long] {
+        refused(Some("video"), Scope::Artifact, wrong);
+    }
+    refused(Some("audio"), Scope::Artifact, "/9j/4AAQ");
+    refused(Some("img"), Scope::Repository, "/9j/4AAQ");
+    refused(None, Scope::Artifact, "/9j/4AAQ");
 }
 
 fn starts(effects: &[Effect]) -> usize {

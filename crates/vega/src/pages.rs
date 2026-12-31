@@ -72,9 +72,9 @@ impl Copy {
         name.is_some_and(|name| picture_kind(name).is_some())
     }
 
-    pub fn places(&self) -> bool {
+    pub fn places(&self) -> Option<&'static str> {
         let name = self.main.file_name().and_then(|name| name.to_str());
-        name.is_some_and(|name| shown_by(name).is_some())
+        name.and_then(shown_by)
     }
 
     pub fn markdown(&self) -> bool {

@@ -5,7 +5,7 @@
 <title>A film, a sound or a picture</title>
 <style>
 :root { color-scheme: light dark; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
+html, body { height: 100%; margin: 0; overflow: clip; }
 body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; }
 #stage { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
 #frame { position: relative; }
@@ -24,7 +24,7 @@ button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid
 @media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } }
 </style>
 <body data-shows="KIND">
-<div id="stage" tabindex="-1"><div id="frame"><KIND src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
+<div id="stage" tabindex="-1"><div id="frame"><KIND crossorigin="anonymous" src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
 <p id="wrong" role="status" hidden>This film or sound cannot be played here.</p>
 <div id="bar">
 <button type="button" id="size">Actual size</button>
@@ -77,7 +77,6 @@ if (plays) {
     along.disabled = !Number.isFinite(shown.duration);
     if (!along.disabled) along.max = shown.duration;
   });
-  shown.addEventListener("error", () => (wrong.hidden = false));
   shown.addEventListener("timeupdate", drawClock);
   shown.addEventListener("pause", drawPlay);
   shown.addEventListener("play", () => {
@@ -113,12 +112,68 @@ const goTo = ({ at, x, y }) => {
   mark({ x, y });
   pin.scrollIntoView({ block: "center", inline: "center" });
 };
+const WIDEST = 1568;
+const LONGEST = 700_000;
+const SEEKS_WITHIN = 4000;
+const ring = (paper, { x, y }) => {
+  const { width, height } = paper.canvas;
+  const size = Math.max(width, height);
+  for (const [colour, share] of [["#fff", 0.0055], ["#c8372d", 0.003]]) {
+    paper.beginPath();
+    paper.arc(x * width, y * height, Math.max(10, size * 0.016), 0, 2 * Math.PI);
+    paper.strokeStyle = colour;
+    paper.lineWidth = Math.max(2, size * share);
+    paper.stroke();
+  }
+};
+const drawn = (spot) => {
+  const isThere = plays ? shown.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !shown.seeking : shown.complete;
+  if (!isThere) return "";
+  const [width, height] = [shown.videoWidth || shown.naturalWidth || 0, shown.videoHeight || shown.naturalHeight || 0];
+  const share = Math.min(1, WIDEST / Math.max(width, height));
+  const canvas = Object.assign(document.createElement("canvas"), { width: width * share, height: height * share });
+  if (!canvas.width || !canvas.height) return "";
+  const paper = canvas.getContext("2d");
+  paper.fillStyle = "#fff";
+  paper.fillRect(0, 0, canvas.width, canvas.height);
+  paper.drawImage(shown, 0, 0, canvas.width, canvas.height);
+  if (typeof spot.x === "number") ring(paper, spot);
+  return [0.85, 0.6, 0.3].map((quality) => canvas.toDataURL("image/jpeg", quality)).find((one) => one.length < LONGEST) ?? "";
+};
+const isStill = () => new Promise((still) => {
+  if (!shown.seeking) return still();
+  shown.addEventListener("seeked", still, { once: true });
+  setTimeout(still, SEEKS_WITHIN);
+});
+const pictureAt = async ({ at, ...spot }) => {
+  if (!plays) return drawn(spot);
+  shown.pause();
+  if (typeof at === "number" && Math.floor(shown.currentTime) !== at) shown.currentTime = at;
+  await isStill();
+  const isAtTheMoment = typeof at !== "number" || Math.abs(shown.currentTime - at - 0.5) < 0.6;
+  return isAtTheMoment ? drawn(spot) : "";
+};
+let handedOver = Promise.resolve();
+const handOver = ({ id, ...wanted }) => {
+  handedOver = handedOver.then(async () => {
+    const picture = await pictureAt(wanted).catch(() => "");
+    top.postMessage({ vega: "frame", id, ...(plays ? { at: shown.currentTime } : {}), picture }, "*");
+  });
+};
 addEventListener("message", ({ source, data }) => {
   if (source !== top) return;
   if (data?.vega === "look") wear(data);
   if (data?.vega === "show") goTo(data);
+  if (data?.vega === "look at") handOver(data);
 });
-shown.src = location.pathname;
+const load = () => (shown.src = location.pathname);
+shown.addEventListener("error", () => {
+  const mayLoadWithoutPictures = shown.crossOrigin !== null && !shown.readyState;
+  shown.removeAttribute("crossorigin");
+  if (mayLoadWithoutPictures) return load();
+  wrong.hidden = !plays;
+});
+load();
 </script>
 </body>
 </html>

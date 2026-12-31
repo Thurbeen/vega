@@ -55,7 +55,7 @@ pub struct Page {
     pub url: String,
     pub markdown: bool,
     pub picture: bool,
-    pub places: bool,
+    pub places: Option<&'static str>,
     #[serde(skip)]
     pub copy: Copy,
 }

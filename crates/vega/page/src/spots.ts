@@ -52,6 +52,36 @@ export function wayTo(anchor: string): (() => void) | null {
   return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
 }
 
+const PICTURE = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
+const ANSWERS_WITHIN = 5000;
+let frames = 0;
+
+export interface Frame {
+  quote: string;
+  picture: string;
+}
+
+export function frameAt(quote: string): Promise<Frame | null> {
+  const viewer = frame()?.contentWindow?.[0];
+  if (!viewer) return Promise.resolve(null);
+  const id = `frame-${++frames}`;
+  return new Promise((given) => {
+    const end = (found: Frame | null) => {
+      clearTimeout(late);
+      removeEventListener("message", hear);
+      given(found);
+    };
+    const hear = ({ source, data }: MessageEvent) => {
+      if (source !== viewer || data?.vega !== "frame" || data.id !== id) return;
+      const picture = PICTURE.exec(String(data.picture))?.[1];
+      end(picture ? { quote: quote || anchorOf({ vega: "spot", at: data.at }), picture } : null);
+    };
+    const late = setTimeout(() => end(null), ANSWERS_WITHIN);
+    addEventListener("message", hear);
+    viewer.postMessage({ vega: "look at", id, ...spotOf(quote) }, "*");
+  });
+}
+
 export function followSpots(chosen: (anchor: string) => void): void {
   addEventListener("message", ({ source, data }) => {
     const held = frame();

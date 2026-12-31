@@ -153,6 +153,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub trait Agent: Send + std::fmt::Debug {
     fn name(&self) -> &'static str;
     fn send(&mut self, text: &str) -> Result<()>;
+    fn show(&mut self, _picture: &str, _text: &str) -> Result<()> {
+        Err(Error::Unsupported("this agent sees no pictures"))
+    }
     fn decide(&mut self, id: &str, verdict: Verdict) -> Result<()>;
     fn answer(&mut self, _id: &str, _answers: Option<Vec<Answer>>) -> Result<()> {
         Err(Error::Unsupported("this agent asks no questions"))

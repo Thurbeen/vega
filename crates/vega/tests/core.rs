@@ -184,6 +184,24 @@ fn a_claude_turn_streams_text_tools_and_a_permission_request() {
 }
 
 #[test]
+fn a_picture_goes_to_claude_as_a_picture_before_the_words() {
+    let mut talk = talk(&[], |_| {});
+    talk.agent
+        .show("/9j/4AAQ", "What fails here?")
+        .expect("it is sent");
+    let id = asked_id(&talk.until(asked));
+    talk.agent.decide(&id, Verdict::Once).expect("decided");
+    talk.until(done);
+    assert_eq!(
+        sent(&talk.end(), "session/prompt")["prompt"],
+        json!([
+            {"type": "image", "mimeType": "image/jpeg", "data": "/9j/4AAQ"},
+            {"type": "text", "text": "What fails here?"}
+        ])
+    );
+}
+
+#[test]
 fn a_denial_and_a_lasting_yes_pick_the_agents_own_options() {
     let (heard, _) = decided(Verdict::Deny, &[]);
     assert_eq!(outcome(&heard)["optionId"], "no-1");

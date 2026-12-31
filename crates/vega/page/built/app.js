@@ -170,6 +170,29 @@
     const spot = spotOf(anchor);
     return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
   }
+  var PICTURE = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
+  var ANSWERS_WITHIN = 5e3;
+  var frames = 0;
+  function frameAt(quote) {
+    const viewer = frame()?.contentWindow?.[0];
+    if (!viewer) return Promise.resolve(null);
+    const id = `frame-${++frames}`;
+    return new Promise((given4) => {
+      const end = (found) => {
+        clearTimeout(late);
+        removeEventListener("message", hear);
+        given4(found);
+      };
+      const hear = ({ source, data }) => {
+        if (source !== viewer || data?.vega !== "frame" || data.id !== id) return;
+        const picture3 = PICTURE.exec(String(data.picture))?.[1];
+        end(picture3 ? { quote: quote || anchorOf({ vega: "spot", at: data.at }), picture: picture3 } : null);
+      };
+      const late = setTimeout(() => end(null), ANSWERS_WITHIN);
+      addEventListener("message", hear);
+      viewer.postMessage({ vega: "look at", id, ...spotOf(quote) }, "*");
+    });
+  }
   function followSpots(chosen2) {
     addEventListener("message", ({ source, data }) => {
       const held2 = frame();
@@ -410,6 +433,10 @@
   var SHOWN_QUOTE = 160;
   var NARROWEST = 320;
   var ROOM_FOR_THE_OFFER = 44;
+  var SEEN = {
+    video: { from: "this one frame", only: "one frame, no motion, no sound", missing: "This frame" },
+    img: { from: "the picture", only: "this picture only", missing: "The picture" }
+  };
   var PANE_IS_A_TAB = "(max-width: 899px)";
   var WIDEST_SHARE = 0.45;
   var NEAR_THE_END = 60;
@@ -417,7 +444,8 @@
   var KINDS = ["plan", "document"];
   var LONGEST_COMMENT = 4e3;
   var now = null;
-  var hasPlaces = false;
+  var places = null;
+  var copies = [];
   var shell = null;
   var asked = [];
   var threads = [];
@@ -470,6 +498,13 @@
     tab = "text";
     here.hidden = true;
     forgetIdlePassage();
+  }
+  function placesIn(revision2) {
+    return copies.find((copy2) => copy2.revision === revision2)?.places ?? null;
+  }
+  function seenIn(revision2) {
+    const shows = placesIn(revision2);
+    return shows && shows !== "audio" ? SEEN[shows] : null;
   }
   function forgetIdlePassage() {
     if (question.value.trim()) return;
@@ -549,10 +584,10 @@
   function placeOfQuote(quote) {
     return cardOf(decisionAsked(quote)?.id) ?? blockWith(quote);
   }
-  function quoteButton(text2, before, find) {
+  function quoteButton(text2, before, find, revision2 = now?.revision) {
     const shown3 = `${before}${short(text2)}`;
     if (!now?.onPage) return button("quote", () => goTo(find()), shown3);
-    const showSpot = wayTo(text2);
+    const showSpot = revision2 === now.revision ? wayTo(text2) : null;
     const lead = () => {
       showText();
       showSpot?.();
@@ -579,6 +614,8 @@
   function answerOf(kind, exchange) {
     const looked2 = isFromRepository(exchange);
     if (exchange.stage === "waiting") return exchange.answer || (looked2 ? "Looking in the repository…" : `Reading the ${kind}…`);
+    const seen2 = seenIn(exchange.revision);
+    if (exchange.stage === "silent" && seen2) return `${seen2.missing} does not show it. ${exchange.task}, who made it, may know.`;
     if (exchange.stage === "silent") return `${looked2 ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
     return exchange.answer;
   }
@@ -586,6 +623,8 @@
     const { stage, source } = exchange;
     if (stage !== "said") return null;
     const read3 = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
+    const seen2 = seenIn(exchange.revision);
+    if (seen2) return h("small", {}, `Read from ${seen2.from}. Check it there.`);
     if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read3} backs this answer.`);
     const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
     const before = `From ${from[source.part]}: `;
@@ -608,7 +647,7 @@
   }
   function asComment(kind, exchange) {
     if (exchange.stage !== "said") return exchange.question;
-    const reader = isFromRepository(exchange) ? "A reader with the repository answered" : `A quick reader answered from the ${kind}`;
+    const reader = isFromRepository(exchange) ? "A reader with the repository answered" : `A quick reader answered from ${seenIn(exchange.revision)?.from ?? `the ${kind}`}`;
     const before = `${exchange.question}
 
 ${reader}: `;
@@ -617,7 +656,7 @@ ${reader}: `;
   }
   function whoAnswers(kind, exchange) {
     const { firstWordMs } = exchange;
-    const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · this ${kind} only`;
+    const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
     const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1e3).toFixed(1)} s`;
     return `${who}${waited}`;
   }
@@ -645,7 +684,7 @@ ${reader}: `;
     const { kind, task } = reading2;
     const revision2 = (exchange ?? thread)?.revision;
     const quote = (exchange ?? thread)?.quote;
-    const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote)) : null;
+    const passage = quote ? quoteButton(quote, "", () => placeOfQuote(quote), revision2) : null;
     passage?.classList.toggle("gone", isGone(thread));
     return [
       h(
@@ -867,8 +906,8 @@ ${reader}: `;
       question.focus({ preventScroll: true });
     };
     part("who").hidden = replyTo !== "" || !reads && whom === "worker";
-    redraw(part("who"), [kind, task, whom, reads, checkout], () => [
-      choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+    redraw(part("who"), [kind, places, task, whom, reads, checkout], () => [
+      choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), seenIn(reading2.revision)?.only ?? `this ${kind} only`),
       reads && checkout && repositoryChoice(checkout, chooses("repository")),
       choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment")
     ]);
@@ -907,7 +946,10 @@ ${reader}: `;
     }
     if (reading2?.revision !== now?.revision) here.hidden = true;
     now = reading2 ?? now;
-    hasPlaces = !!document2?.copies.some((copy2) => copy2.places && copy2.revision === now?.revision);
+    copies = document2?.copies ?? [];
+    const kept3 = now && placesIn(now.revision);
+    places = now?.isLive ? null : kept3;
+    if (now && kept3) now = { ...now, reads: now.reads && !now.isLive && kept3 !== "audio", checkout: null };
     shell = desk;
     const isAbout = (one) => one.task === now?.task && one.artifact === now.artifact;
     asked = all.asked.filter(isAbout);
@@ -917,8 +959,16 @@ ${reader}: `;
     drawFrame();
     if (isPaneOpen()) drawStream();
   }
-  function send(text2, { task, artifact, revision: revision2 }) {
+  async function askAboutAPlace(text2, { task, artifact, revision: revision2 }) {
+    if (quoted && quotedIn !== revision2) return `This place is in revision ${quotedIn}. Open that revision to ask about it.`;
+    const given4 = await frameAt(quoted);
+    if (!given4) return "VEGA got no picture of it. Your question was not sent.";
+    return act({ op: "ask", scope: "artifact", task, artifact, revision: revision2, text: text2, ...given4 });
+  }
+  function send(text2, reading2) {
+    const { task, artifact, revision: revision2 } = reading2;
     if (replyTo) return act({ op: "reply", task, thread: replyTo, text: text2 });
+    if (places && whom !== "worker") return askAboutAPlace(text2, reading2);
     const about2 = { task, artifact, revision: revision2, quote: quoted, text: text2 };
     return whom === "worker" ? act({ op: "comment", exchange: null, ...about2, revision: wayTo(quoted) ? quotedIn : revision2 }) : act({ op: "ask", scope: scope(), ...about2 });
   }
@@ -1029,12 +1079,12 @@ ${reader}: `;
   new ResizeObserver(keepTheEnd).observe(stream);
   onKeys(question, () => void ask(), closePane);
   followSpots((anchor) => {
-    if (!now?.onPage || !hasPlaces) return;
+    if (!now?.onPage || !places) return;
     selected = anchor;
     const isWriting2 = question.value.trim() !== "" || replyTo !== "";
     if (isWriting2 || matchMedia(PANE_IS_A_TAB).matches) {
       const { left: left2, top: top2 } = part("page").getBoundingClientRect();
-      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER), ["worker"]);
+      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER), now.reads ? ["reader", "worker"] : ["worker"]);
     }
     turnTo("worker");
     openPane(anchor);
@@ -1403,7 +1453,7 @@ ${reader}: `;
     return pages[0] ? { kind: "page", artifact: pages[0] } : null;
   }
   function thingOf(one, state2) {
-    const pages = state2.artifacts.filter(({ task, copies, links }) => one.tasks.includes(task) && (copies.length > 0 || links.length > 0));
+    const pages = state2.artifacts.filter(({ task, copies: copies2, links }) => one.tasks.includes(task) && (copies2.length > 0 || links.length > 0));
     const made = wentWell(one) ? null : lookOf(one.made, pages);
     const look2 = made ?? lookOf(one, pages);
     return {
@@ -1489,8 +1539,8 @@ ${reader}: `;
     const isMarked = marked2 ? " marked" : "";
     if (!look2) return h("span", { class: `picture none${isMarked}` }, h("i", { class: "spark" }));
     if (look2.kind !== "page") return h("span", { class: `picture ${look2.kind}${isMarked}` }, h("b", {}, look2.name));
-    const { task, id, copies } = look2.artifact;
-    const copy2 = copies.at(-1);
+    const { task, id, copies: copies2 } = look2.artifact;
+    const copy2 = copies2.at(-1);
     if (copy2?.picture) {
       const image = h("img", { src: copy2.url, alt: "", loading: "lazy" });
       image.addEventListener("error", () => image.remove());
@@ -1618,8 +1668,8 @@ ${reader}: `;
     return place.dataset.key ?? place.innerText;
   }
   function focusOn(key) {
-    const places = part("crew").querySelectorAll("button, a, summary");
-    const again = [...places].find((one) => keyOf2(one) === key && one.checkVisibility()) ?? part("crew");
+    const places2 = part("crew").querySelectorAll("button, a, summary");
+    const again = [...places2].find((one) => keyOf2(one) === key && one.checkVisibility()) ?? part("crew");
     again.focus({ preventScroll: true });
   }
   function deedsFor({ mark, paused, hasSession, handed }) {
@@ -2069,8 +2119,8 @@ ${reader}: `;
   }
   function play(element, name4) {
     if (isStill2()) return;
-    const [frames, duration, easing] = MOTIONS[name4];
-    element.animate(frames.map((frame2) => ({ ...frame2, easing })), { id: name4, duration });
+    const [frames2, duration, easing] = MOTIONS[name4];
+    element.animate(frames2.map((frame2) => ({ ...frame2, easing })), { id: name4, duration });
   }
   function ghostOf(card) {
     const { left: left2, top: top2, width, height } = card.getBoundingClientRect();
@@ -2100,8 +2150,8 @@ ${reader}: `;
     card.style.transform = "";
     if (isStill2()) return;
     const ghost = ghostOf(card);
-    const frames = [{ transform: pulled(x, y) }, { transform: pulled(x * 3, y * 3), opacity: 0 }];
-    ghost.animate(frames, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
+    const frames2 = [{ transform: pulled(x, y) }, { transform: pulled(x * 3, y * 3), opacity: 0 }];
+    ghost.animate(frames2, { id: "toss", duration: 240, easing: "ease-out" }).onfinish = () => ghost.remove();
   }
   function flyTo(target, card, key) {
     if (!isStill2()) fly(ghostOf(card), key, target);
@@ -2347,9 +2397,9 @@ ${reader}: `;
     return button2;
   }
   function drawLoud(stars2, bodies, turn) {
-    const places = stars2.map((star2) => ({ body: bodies.get(star2.name), ...seen(star2, turn, true) }));
-    const buttons = places.map(({ body, x, y }) => {
-      const apart = places.map((other) => other.body === body ? TARGET : Math.hypot(other.x - x, other.y - y) * SCALE);
+    const places2 = stars2.map((star2) => ({ body: bodies.get(star2.name), ...seen(star2, turn, true) }));
+    const buttons = places2.map(({ body, x, y }) => {
+      const apart = places2.map((other) => other.body === body ? TARGET : Math.hypot(other.x - x, other.y - y) * SCALE);
       const button2 = buttonOf(body);
       button2.title = body.words;
       button2.setAttribute("aria-label", body.words);
@@ -2359,7 +2409,7 @@ ${reader}: `;
       button2.style.translate = `${(x * SCALE).toFixed(1)}px ${(y * SCALE).toFixed(1)}px`;
       return button2;
     });
-    for (const name4 of loud.keys()) if (!places.some(({ body }) => body.name === name4)) loud.delete(name4);
+    for (const name4 of loud.keys()) if (!places2.some(({ body }) => body.name === name4)) loud.delete(name4);
     const place = part("loud");
     if (buttons.some((button2, at2) => place.children[at2] !== button2) || place.children.length !== buttons.length) place.replaceChildren(...buttons);
   }
@@ -3744,6 +3794,7 @@ ${reader}: `;
       revision: revision2,
       kind: plan ? "plan" : "document",
       onPage: isLive || !copy2?.markdown,
+      isLive,
       reads: state2.reads && !!copy2,
       checkout: state2.repositories[artifact.task] ?? null,
       decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
