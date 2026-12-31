@@ -37,7 +37,17 @@ def until(found, what):
         if value:
             return value
         time.sleep(0.3)
+    keep_what_the_app_did(what)
     raise AssertionError(f"never seen: {what}\non screen: {texts()}")
+
+
+def keep_what_the_app_did(what):
+    if SHOTS:
+        stacks = adb("shell", f"su 0 debuggerd -j $(pidof {APP})", check=False)
+        activities = adb("shell", "dumpsys", "activity", "activities", check=False)
+        log = adb("logcat", "-d", check=False)
+        name = re.sub(r"\W+", "_", what)
+        Path(SHOTS, f"never_seen_{name}_{time.time_ns()}.txt").write_text(f"{stacks}\n{activities}\n{log}")
 
 
 def nodes():
