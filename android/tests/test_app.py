@@ -1,3 +1,4 @@
+import contextlib
 import http.server
 import os
 import re
@@ -37,7 +38,8 @@ def until(found, what):
         if value:
             return value
         time.sleep(0.3)
-    keep_what_the_app_did(what)
+    with contextlib.suppress(subprocess.SubprocessError, UnicodeDecodeError, OSError):
+        keep_what_the_app_did(what)
     raise AssertionError(f"never seen: {what}\non screen: {texts()}")
 
 
