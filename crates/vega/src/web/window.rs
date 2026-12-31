@@ -417,6 +417,7 @@ impl Desk {
     }
 
     fn framed(&self, exchange: Exchange, asked: &Asked<'_>, key_and_host: &str, reach: Reach) {
+        let reach = still_meant(asked, reach);
         let (view, _) = self.hub.now();
         let (key, seen) = key_and_host.rsplit_once('/').unwrap_or_default();
         let interface = view.interfaces.get(key);
@@ -426,7 +427,7 @@ impl Desk {
         let (Some((url, outside)), Some(pages)) = (outside, self.pages.get()) else {
             return not_found(exchange);
         };
-        match pages.frame(url, outside, still_meant(asked, reach)) {
+        match pages.frame(url, outside, reach) {
             Ok(framed) => {
                 let told = json!({"url": framed.url()}).to_string();
                 let _ = hold_open(exchange, asked, &told, &|| !framed.is_stopped());

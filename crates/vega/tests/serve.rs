@@ -894,8 +894,13 @@ fn a_yes_is_not_for_an_address_the_worker_put_in_its_place() {
     }
     let now = vega.hold("live-as-allowed/exporter/far/moved.example");
     assert_eq!(told_in(&mut now.expect("an answer")), "");
-    let stop = vega.hold("live-never/exporter/far/lanterns.example");
-    assert!(stop.is_some(), "a stop is never refused");
+    let stop = "live-never/exporter/far/lanterns.example";
+    assert!(vega.hold(stop).is_some(), "a stop is for the whole Task");
+    let back = vega.hold_with(stop, "Last-Event-ID: 1\r\n");
+    assert!(
+        back.is_none(),
+        "a browser that comes back asks for what it saw"
+    );
 }
 
 fn lanterns_at(listener: TcpListener, header: &'static str) {

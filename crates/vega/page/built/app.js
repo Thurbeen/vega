@@ -3266,7 +3266,7 @@ ${reader}: `;
       return;
     }
     if (location.hostname === "localhost") {
-      about2.replaceChildren(openedAtLocalhost());
+      about2.replaceChildren(openedAtLocalhost("An interface at another address shows only in a window at 127.0.0.1."));
       return;
     }
     let close = () => {
@@ -3299,14 +3299,14 @@ ${reader}: `;
   function framed(url, sandbox) {
     return h("iframe", { src: url, sandbox, allow: "fullscreen", referrerpolicy: "no-referrer", title: "The interface of a worker" });
   }
-  function openedAtLocalhost() {
+  function openedAtLocalhost(why) {
     const there = new URL(location.href);
     there.hostname = "127.0.0.1";
-    return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, "An interface shows only in a window at 127.0.0.1."), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
+    return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, why), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
   }
   function missing(artifact, found, url) {
     const { task, id } = artifact;
-    if (found === "forbids" && location.hostname === "localhost") return openedAtLocalhost();
+    if (found === "forbids" && location.hostname === "localhost") return openedAtLocalhost("The server of this interface allows only a window at 127.0.0.1.");
     const { title: title2, why, ask: ask3, message: message2 } = words2[found];
     const text2 = message2(url);
     const isAsked = `Asked ${task}. The interface comes here when it can be shown.`;
