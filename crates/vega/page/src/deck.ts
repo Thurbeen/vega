@@ -1,10 +1,10 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
 import { count, drafts, isStill, TIME_TO_SEE } from "./cards.ts";
 import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
-import { callOff, fallBack, flyToWorkers, growFromWorkers, play, pull, toss } from "./motion.ts";
+import { callOff, fallBack, flyTo, growFrom, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
-import { hasSessions, heavens } from "./sessions.ts";
+import { bodyOf, hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
 import type { State } from "./types.ts";
 
@@ -29,6 +29,7 @@ let top: string | null = null;
 let wanted: string[] = [];
 let returning: string | null = null;
 let at = 0;
+let cardBack: { card: HTMLElement; task: string } | null = null;
 let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
@@ -125,7 +126,8 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
 
 function sendOff(card: string): void {
   const shownCard = part("calls").querySelector<HTMLElement>(".call");
-  if (shownCard && top === card) flyToWorkers(shownCard, card);
+  const task = shown[at]?.task ?? "";
+  if (shownCard && top === card) flyTo(() => bodyOf(task), shownCard, card);
 }
 
 function others(by: number): string[] {
@@ -318,7 +320,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");
-  if (card && back && top === back && !wasHere) growFromWorkers(card);
+  if (card && back && top === back && !wasHere) cardBack = { card, task: call?.task ?? "" };
   else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
   if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();
@@ -345,6 +347,11 @@ function leaveRoomForChoices(card: HTMLElement): void {
   const over = card.scrollHeight - card.clientHeight;
   if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
   text.scrollTop = read;
+}
+
+export function growBack(): void {
+  if (cardBack) growFrom(bodyOf(cardBack.task), cardBack.card);
+  cardBack = null;
 }
 
 function markTall(): void {

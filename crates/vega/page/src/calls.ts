@@ -39,6 +39,7 @@ export interface Call {
   isVega: boolean;
   from: string;
   worker: string;
+  task: string;
   asks: string;
   question: string;
   context: string;
@@ -68,7 +69,7 @@ interface Given {
 const steps = new Map<string, number>();
 const given = new Map<string, Given[]>();
 
-const plain = { version: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
+const plain = { version: "", task: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
 
 function lettersOf(keys: string[]): string[] {
   const isLetter = (key: string) => key.length === 1 && LETTERS.includes(key);
@@ -107,9 +108,9 @@ function behind(state: State, task: string, change: string, shown: string, table
   ];
 }
 
-function ofWorker(one: Plan | Ended): Pick<Call, "key" | "holds" | "isVega" | "from" | "worker"> {
+function ofWorker(one: Plan | Ended): Pick<Call, "key" | "holds" | "isVega" | "from" | "worker" | "task"> {
   const worker = one.repository ? `${one.task} · ${one.repository}` : one.task;
-  return { key: one.key, holds: one.holds, isVega: false, from: one.request, worker };
+  return { key: one.key, holds: one.holds, isVega: false, from: one.request, worker, task: one.task };
 }
 
 function wholePlan(state: State, plan: Plan, table: Table): Call {

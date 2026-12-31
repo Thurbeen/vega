@@ -92,6 +92,7 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #calls:not([data-behind="0"]) .call .code { cursor: auto; user-select: text; -webkit-user-select: text; }
 .call.tall { touch-action: pan-y; }
 .name.flies { padding: 5px 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-size: 12px; background: var(--card); border: 1px solid var(--amber); border-radius: 999px; box-shadow: 0 0 40px var(--glow); }
+.leaves { position: fixed; z-index: 1; pointer-events: none; } .leaves .glyph { display: block; width: 100%; height: 100%; }
 .flies { position: fixed; z-index: 6; margin: 0; overflow: hidden; pointer-events: none; }
 .call[data-kind="stuck"] { --tab: var(--accent); }
 .call .who { display: flex; justify-content: space-between; gap: 10px; font-family: var(--display); font-size: 11.5px; letter-spacing: .01em; color: var(--muted); overflow-wrap: anywhere; }
