@@ -1,0 +1,539 @@
+{
+ "behind-sheet": {
+  "earlier": {
+   "#box": "390x844",
+   "#shelf button.link \"and 0 more\"": "390x844",
+   "#shelf button.tile \"Request 0: done. Request\"": "390x844",
+   "#to-earlier": "390x844"
+  },
+  "result": {
+   "#box": "390x844",
+   "#shelf button.link \"and 0 more\"": "390x844",
+   "#shelf button.tile \"Request 0: done. Request\"": "390x844",
+   "#to-earlier": "390x844"
+  },
+  "session": {
+   "#box": "390x844",
+   "#heavens button.star.work \"Request 0, s0-0: at work\"": "390x844",
+   "#heavens button.vega \"Workers: 0 at work\"": "390x844",
+   "#to-earlier": "390x844"
+  },
+  "worker": {
+   "#box": "390x844",
+   "#calls button.choice \"A label A\"": "390x844",
+   "#calls button.choice \"B label B\"": "390x844",
+   "#calls button.link \"In your own words · O\"": "390x844",
+   "#calls button.link \"Later · S\"": "390x844",
+   "#loud button.stuck \"Login, login: stuck\"": "390x844",
+   "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
+   "#to-earlier": "390x844",
+   "#workers": "390x844"
+  },
+  "workers": {
+   "#box": "390x844",
+   "#calls button.choice \"A label A\"": "390x844",
+   "#calls button.choice \"B label B\"": "390x844",
+   "#calls button.link \"In your own words · O\"": "390x844",
+   "#calls button.link \"Later · S\"": "390x844",
+   "#loud button.stuck \"Login, login: stuck\"": "390x844",
+   "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
+   "#to-earlier": "390x844",
+   "#workers": "390x844"
+  }
+ },
+ "cut": {
+  "card": {
+   "#calls button.choice \"B Drop it now\"": "360x640? 390x508 844x190 844x390",
+   "#calls button.choice.advised \"A Keep the old table for\"": "390x508 844x190 844x390"
+  },
+  "card-full": {
+   "#calls button.choice \"B Drop it now\"": "360x640 390x508 390x844 844x190 844x390",
+   "#calls button.choice.advised \"A Keep the old table for\"": "360x640 390x508 390x844 844x190 844x390"
+  },
+  "keys": {
+   "#calls button.choice \"A label A\"": "844x190 844x390",
+   "#calls button.choice \"B label B\"": "844x190 844x390"
+  },
+  "own-words": {
+   "#calls button.choice \"B Drop it now\"": "844x190 844x390",
+   "#calls button.choice.advised \"A Keep the old table for\"": "390x508 844x190 844x390"
+  },
+  "palette": {
+   "#calls button.choice \"A label A\"": "844x190 844x390",
+   "#calls button.choice \"B label B\"": "844x190 844x390"
+  },
+  "pane": {
+   "#question": "844x190"
+  },
+  "permission": {
+   "#calls button.choice \"A Allow it once\"": "844x190 844x390",
+   "#calls button.choice \"B Deny VEGA is told no a\"": "844x190 844x390"
+  },
+  "plan-page": {
+   "#page iframe": "844x190"
+  },
+  "stuck": {
+   "#calls button.choice \"A label A\"": "844x190 844x390",
+   "#calls button.choice \"B label B\"": "844x190 844x390"
+  },
+  "typing": {
+   "#box": "844x190 844x390",
+   "#calls button.choice \"B Drop it now\"": "360x640 390x508 390x844 844x190 844x390",
+   "#calls button.choice.advised \"A Keep the old table for\"": "360x640 390x508 390x844 844x190 844x390"
+  },
+  "worker": {
+   "#calls button.choice \"A label A\"": "844x190",
+   "#calls button.choice \"B label B\"": "844x190 844x390"
+  },
+  "workers": {
+   "#calls button.choice \"A label A\"": "844x190",
+   "#calls button.choice \"B label B\"": "844x190 844x390"
+  }
+ },
+ "input-zoom": {
+  "aside": {
+   "#box": "1180x820 390x844"
+  },
+  "card": {
+   "#box": "1180x820 390x844"
+  },
+  "card-full": {
+   "#box": "1180x820 390x844"
+  },
+  "earlier": {
+   "#box": "1180x820 390x844"
+  },
+  "keys": {
+   "#box": "1180x820 390x844"
+  },
+  "own-words": {
+   "#box": "1180x820 390x844",
+   "#calls input.own \"Your own answer\"": "1180x820 390x844"
+  },
+  "palette": {
+   "#box": "1180x820 390x844",
+   "#sheet input[role=combobox] \"Search what the window c\"": "1180x820 390x844"
+  },
+  "pane": {
+   "#box": "1180x820 390x844",
+   "#document input.own \"Your own answer\"": "1180x820",
+   "#question": "1180x820 390x844"
+  },
+  "pane-typing": {
+   "#box": "1180x820 390x844",
+   "#document input.own \"Your own answer\"": "1180x820",
+   "#question": "1180x820 390x844"
+  },
+  "permission": {
+   "#box": "1180x820 390x844"
+  },
+  "plan": {
+   "#box": "1180x820 390x844",
+   "#document input.own \"Your own answer\"": "1180x820 390x844"
+  },
+  "plan-page": {
+   "#box": "1180x820 390x844",
+   "#page input.own \"Your own answer\"": "1180x820 390x844"
+  },
+  "quiet": {
+   "#box": "1180x820 390x844"
+  },
+  "result": {
+   "#box": "1180x820 390x844"
+  },
+  "session": {
+   "#box": "1180x820 390x844",
+   "#crew input \"Ask or tell this worker \"": "1180x820 390x844"
+  },
+  "sky": {
+   "#box": "1180x820 390x844"
+  },
+  "slash": {
+   "#box": "1180x820 390x844"
+  },
+  "stuck": {
+   "#box": "1180x820 390x844"
+  },
+  "typing": {
+   "#box": "1180x820 390x844"
+  },
+  "worker": {
+   "#box": "1180x820 390x844",
+   "#crew input \"Ask or tell this worker \"": "1180x820 390x844"
+  },
+  "workers": {
+   "#box": "1180x820 390x844"
+  }
+ },
+ "key-only": {
+  "the window": {
+   "a new line in a message": "390x844",
+   "the keys": "390x844",
+   "the last message again": "390x844",
+   "the palette": "390x844"
+  }
+ },
+ "no-way": {
+  "pane-typing": {
+   "no way to press the question box": "844x190"
+  },
+  "session": {
+   "no way to press a session": "844x190 844x390"
+  }
+ },
+ "small": {
+  "aside": {
+   "#calls button.link \"Put aside: 0. S brings i\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "card": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "card-full": {
+   "#answer button.link \"Dismiss\"": "1180x820 390x844",
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#sent button.link \"Dismiss\"": "1180x820 390x844",
+   "#shelf button.link \"and 0 more\"": "1180x820 390x844",
+   "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
+   "#strip button.link \"Stop · Esc\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "earlier": {
+   "#earlier-cleaned summary \"Clean up\"": "1180x820 390x844",
+   "#earlier-close": "1180x820 390x844",
+   "#earlier-said summary \"What was said\"": "1180x820 390x844",
+   "#earlier-work button.past-line \"Hello world: done\"": "1180x820 390x844",
+   "#earlier-work button.tile \"Export faster: done. Exp\"": "1180x820 390x844",
+   "#earlier-work button.tile \"Request 0: done. Request\"": "1180x820 390x844",
+   "#shelf button.link \"and 0 more\"": "1180x820 390x844",
+   "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "keys": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "own-words": {
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#calls input.own \"Your own answer\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "palette": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#sheet input[role=combobox] \"Search what the window c\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "pane": {
+   "#document button.link.ask-decision \"Ask about this decision\"": "1180x820",
+   "#document button.opt \"A label A\"": "1180x820",
+   "#document button.opt \"B label B\"": "1180x820",
+   "#document button.pin.open \"Comment t-0, open\"": "1180x820",
+   "#document input.own \"Your own answer\"": "1180x820",
+   "#edge": "1180x820",
+   "#pane-top button.chip \"All\"": "1180x820 390x844",
+   "#pane-top button.chip \"Comments 0\"": "1180x820 390x844",
+   "#pane-top button.link \"Close the pane\"": "1180x820 390x844",
+   "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
+   "#steps button.link.close \"Close\"": "1180x820 390x844",
+   "#steps button.step.now \"0 · Size\"": "1180x820 390x844",
+   "#stream button.link \"Cost\"": "1180x820 390x844",
+   "#stream button.link \"Make it a comment to one\"": "1180x820 390x844",
+   "#stream button.link \"Use as my own words for \"": "1180x820 390x844",
+   "#stream button.link.drop \"Drop\"": "1180x820 390x844",
+   "#stream button.quote \"From the plan: for at mo\"": "1180x820 390x844",
+   "#stream button.quote \"wait in a table\"": "1180x820 390x844",
+   "#tab-pane": "390x844",
+   "#tab-text": "390x844",
+   "#who button \"Quick reader this plan o\"": "1180x820 390x844",
+   "#who button \"one a comment\"": "1180x820 390x844"
+  },
+  "pane-typing": {
+   "#document button.link.ask-decision \"Ask about this decision\"": "1180x820",
+   "#document button.opt \"A label A\"": "1180x820",
+   "#document button.opt \"B label B\"": "1180x820",
+   "#document button.pin.open \"Comment t-0, open\"": "1180x820",
+   "#document input.own \"Your own answer\"": "1180x820",
+   "#edge": "1180x820",
+   "#pane-top button.chip \"All\"": "1180x820 390x844",
+   "#pane-top button.chip \"Comments 0\"": "1180x820 390x844",
+   "#pane-top button.link \"Close the pane\"": "1180x820 390x844",
+   "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
+   "#steps button.link.close \"Close\"": "1180x820 390x844",
+   "#steps button.step.now \"0 · Size\"": "1180x820 390x844",
+   "#stream button.link \"Cost\"": "1180x820 390x844",
+   "#stream button.link \"Make it a comment to one\"": "1180x820 390x844",
+   "#stream button.link \"Use as my own words for \"": "1180x820 390x844",
+   "#stream button.link.drop \"Drop\"": "1180x820 390x844",
+   "#stream button.quote \"From the plan: for at mo\"": "1180x820 390x844",
+   "#stream button.quote \"wait in a table\"": "1180x820 390x844",
+   "#tab-pane": "390x844",
+   "#tab-text": "390x844",
+   "#who button \"Quick reader this plan o\"": "1180x820 390x844",
+   "#who button \"one a comment\"": "1180x820 390x844"
+  },
+  "permission": {
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "plan": {
+   "#document button.link.ask-decision \"Ask about this decision\"": "1180x820 390x844",
+   "#document button.opt \"A label A\"": "1180x820 390x844",
+   "#document button.opt \"B label B\"": "1180x820 390x844",
+   "#document input.own \"Your own answer\"": "1180x820 390x844",
+   "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
+   "#steps button.link.close \"Close\"": "1180x820 390x844",
+   "#steps button.step.now \"0 · Size\"": "1180x820 390x844"
+  },
+  "plan-page": {
+   "#page a \"Open in your browser\"": "1180x820 390x844",
+   "#page button.link.ask-decision \"Ask about this decision\"": "1180x820 390x844",
+   "#page button.opt \"A label A\"": "1180x820 390x844",
+   "#page button.opt \"B label B\"": "1180x820 390x844",
+   "#page input.own \"Your own answer\"": "1180x820 390x844",
+   "#steps button \"Decision 0, B0\"": "1180x820 390x844",
+   "#steps button \"Decision 0, C0\"": "1180x820 390x844",
+   "#steps button \"Decision 0, D0\"": "1180x820 390x844",
+   "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
+   "#steps button.link \"all 0\"": "1180x820 390x844",
+   "#steps button.link.close \"Close\"": "1180x820 390x844",
+   "#steps button.now \"Decision 0, A0\"": "1180x820 390x844",
+   "#steps button.step.now \"now 0 · A0\"": "1180x820 390x844"
+  },
+  "quiet": {
+   "#to-earlier": "1180x820 390x844"
+  },
+  "result": {
+   "#shelf button.link \"and 0 more\"": "1180x820 390x844",
+   "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
+   "#thing a.main \"Open the change (example\"": "1180x820 390x844",
+   "#thing button.link \"Close · Esc\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "session": {
+   "#crew button \"Open its session\"": "1180x820 390x844",
+   "#crew button \"Pause\"": "1180x820 390x844",
+   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
+   "#crew button.link \"‹ Workers\"": "1180x820 390x844",
+   "#crew input \"Ask or tell this worker \"": "1180x820 390x844",
+   "#heavens button.star.work \"Request 0, s0-0: at work\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "setup": {
+   "#setup button.copy \"Copy\"": "1180x820 390x844",
+   "#setup button.go-send \"Open Claude Code's sign-\"": "1180x820 390x844"
+  },
+  "setup-list": {
+   "#setup button.go-send \"Set up\"": "1180x820 390x844"
+  },
+  "sky": {
+   "#heavens button.star.work \"Request 0, s0-0: at work\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "slash": {
+   "#slash button \"/clear What clear does i\"": "1180x820 390x844",
+   "#slash button \"/compact What compact do\"": "1180x820 390x844",
+   "#slash button \"/help What help does in \"": "1180x820 390x844",
+   "#slash button \"/model What model does i\"": "1180x820 390x844",
+   "#slash button \"/plan What plan does in \"": "1180x820 390x844",
+   "#slash button \"/review What review does\"": "1180x820 390x844",
+   "#slash button \"/status What status does\"": "1180x820 390x844",
+   "#slash button.on \"/raw open this conversat\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "stuck": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#place button \"Next\"": "1180x820 390x844",
+   "#place button \"Previous\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "typing": {
+   "#answer button.link \"Dismiss\"": "1180x820 390x844",
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#strip button.link \"Stop · Esc\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "worker": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#crew button \"Open its session\"": "1180x820 390x844",
+   "#crew button \"Pause\"": "1180x820 390x844",
+   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
+   "#crew button.link \"‹ Workers\"": "1180x820 390x844",
+   "#crew input \"Ask or tell this worker \"": "1180x820 390x844",
+   "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
+   "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "workers": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
+   "#crew button.worker \"at work csv says so\"": "1180x820",
+   "#crew button.worker \"at work w0 says so\"": "1180x820",
+   "#crew button.worker \"stuck login says so\"": "1180x820",
+   "#crew button.worker \"waits for checks docs sa\"": "1180x820",
+   "#crew button.worker \"waits for you shop says \"": "1180x820",
+   "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
+   "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  }
+ },
+ "tiny-text": {
+  "aside": {
+   "#to-earlier": "1180x820 390x844"
+  },
+  "card": {
+   "#calls b": "1180x820 390x844",
+   "#calls em": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "card-full": {
+   "#calls b": "1180x820 390x844",
+   "#calls em": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#sent button.link": "1180x820 390x844",
+   "#sent span.unsent": "1180x820 390x844",
+   "#shelf b": "1180x820 390x844",
+   "#shelf span": "1180x820",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "earlier": {
+   "#earlier-work b": "1180x820 390x844",
+   "#earlier-work span": "1180x820 390x844",
+   "#shelf b": "1180x820 390x844",
+   "#shelf span": "1180x820",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "keys": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#sheet kbd": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "own-words": {
+   "#calls b": "1180x820 390x844",
+   "#calls em": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "palette": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#deed-0 kbd": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "pane": {
+   "#asking span": "1180x820 390x844",
+   "#document button.pin.open": "1180x820",
+   "#document span": "1180x820",
+   "#hint": "1180x820 390x844",
+   "#pane-top button.chip": "1180x820 390x844",
+   "#steps kbd": "1180x820 390x844",
+   "#stream small.who": "1180x820 390x844",
+   "#stream span.mark.open": "1180x820 390x844",
+   "#stream span.mark.private": "1180x820 390x844",
+   "#who b": "1180x820 390x844",
+   "#who button": "1180x820 390x844"
+  },
+  "pane-typing": {
+   "#asking span": "1180x820 390x844",
+   "#document button.pin.open": "1180x820",
+   "#document span": "1180x820",
+   "#hint": "1180x820 390x844",
+   "#pane-top button.chip": "1180x820 390x844",
+   "#steps kbd": "1180x820 390x844",
+   "#stream small.who": "1180x820 390x844",
+   "#stream span.mark.open": "1180x820 390x844",
+   "#stream span.mark.private": "1180x820 390x844",
+   "#who b": "1180x820 390x844",
+   "#who button": "1180x820 390x844"
+  },
+  "permission": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "plan": {
+   "#document span": "1180x820 390x844",
+   "#steps kbd": "1180x820 390x844"
+  },
+  "plan-page": {
+   "#page span": "1180x820 390x844",
+   "#steps kbd": "1180x820 390x844"
+  },
+  "quiet": {
+   "#to-earlier": "1180x820 390x844"
+  },
+  "result": {
+   "#shelf b": "1180x820 390x844",
+   "#shelf span": "1180x820",
+   "#thing small": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "session": {
+   "#crew dt": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "setup": {
+   "#setup button.copy": "1180x820 390x844"
+  },
+  "sky": {
+   "#to-earlier": "1180x820 390x844"
+  },
+  "slash": {
+   "#to-earlier": "1180x820 390x844"
+  },
+  "stuck": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "typing": {
+   "#calls b": "1180x820 390x844",
+   "#calls em": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "worker": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#crew dt": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "workers": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  }
+ }
+}
