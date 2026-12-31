@@ -577,6 +577,11 @@ fn one_numbered_line_is_a_choice_when_it_is_all_the_question_says() {
     let shown: Vec<String> = items.iter().map(offered).collect();
     assert_eq!(shown, ["A yes | B no > "]);
     assert!(plan::items_from_text("Done:\n1. Two hosts: A was fast, B was slow").is_empty());
+    let open =
+        "1. I compared two hosts: A was fast, B was slow. What should the new one be called?";
+    let items = plan::items_from_text(open);
+    assert_eq!(items[0].question, open.trim_start_matches("1. "));
+    assert_eq!(offered(&items[0]), " > ");
 }
 
 #[test]

@@ -495,9 +495,11 @@ fn lists(text: &str) -> Vec<Vec<Entry<'_>>> {
 fn read_list(list: &[Entry<'_>], nth: usize, is_all_said: bool) -> Option<Vec<QItem>> {
     let offers: Vec<Option<Offer>> = list.iter().map(|entry| offer(&entry.body)).collect();
     let is_plain = |offer: &Option<Offer>| offer.as_ref().is_some_and(|offer| offer.is_plain);
-    let all_offer = (list.len() > 1 || is_all_said) && offers.iter().all(Option::is_some);
+    let asks = list.iter().any(Entry::is_question);
+    let all_offer =
+        (list.len() > 1 || (is_all_said && !asks)) && offers.iter().all(Option::is_some);
     let some_offer = offers.iter().any(is_plain);
-    if !all_offer && !some_offer && !list.iter().any(Entry::is_question) {
+    if !all_offer && !some_offer && !asks {
         return None;
     }
     let items = list.iter().zip(offers).map(|(entry, offer)| {
