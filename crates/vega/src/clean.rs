@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::fleet::{Board, Client, Result, Task};
@@ -71,13 +71,16 @@ const SETTLED: &str = "settled";
 const BOARD: &str = "vega-cleaned";
 const A_YEAR_IN_SECONDS: u64 = 365 * 24 * 60 * 60;
 const LISTED: usize = 20;
+const LISTED_IN_WINDOW: usize = 50;
+pub const REMOVES_OUTPUT: bool = cfg!(target_os = "linux");
 const BETWEEN_PASSES: Duration = Duration::from_secs(60);
 const MINUTE: u64 = 60_000;
 const TIME_TO_ASK_FOR_A_PAUSE: u64 = 5 * MINUTE;
 const DAY: u64 = 24 * 60 * MINUTE;
 const GO_ON: &str = "VEGA was ending this session, which had finished, when new work reached it. Go on with the last message.";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
 pub enum Pace {
     #[default]
     On,
@@ -120,13 +123,35 @@ impl Pace {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Cleaned {
     pub task: String,
     pub what: String,
-    #[serde(skip)]
+    #[serde(skip_deserializing)]
     pub at: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cleaning {
+    pub ends_sessions: Option<bool>,
+    pub done: Option<Vec<Cleaned>>,
+}
+
+pub fn cleaning(client: &Client) -> Cleaning {
+    let in_plain_words = |one: Cleaned| Cleaned {
+        task: clean(&one.task),
+        what: clean(&one.what),
+        at: one.at,
+    };
+    let newest_first = |all: Vec<Cleaned>| {
+        let newest = all.into_iter().rev().take(LISTED_IN_WINDOW);
+        newest.map(in_plain_words).collect()
+    };
+    Cleaning {
+        ends_sessions: client.pauses_only_if_idle().ok(),
+        done: cleaned(client).ok().map(newest_first),
+    }
 }
 
 pub fn cleaned(client: &Client) -> Result<Vec<Cleaned>> {
@@ -200,15 +225,44 @@ enum AskedBy {
 pub struct Cleaner {
     client: Arc<Client>,
     parent: String,
-    pace: Pace,
+    pace: Pacing,
+    is_disk_nearly_full: fn(&Task) -> bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Pacing {
+    Fixed(Pace),
+    KeptIn(PathBuf),
+}
+
+impl From<Pace> for Pacing {
+    fn from(pace: Pace) -> Self {
+        Self::Fixed(pace)
+    }
 }
 
 impl Cleaner {
-    pub fn new(client: Arc<Client>, parent: &str, pace: Pace) -> Self {
+    pub fn new(client: Arc<Client>, parent: &str, pace: impl Into<Pacing>) -> Self {
         Self {
             client,
             parent: parent.to_owned(),
-            pace,
+            pace: pace.into(),
+            is_disk_nearly_full: output::disk_is_nearly_full,
+        }
+    }
+
+    #[must_use]
+    pub fn with_disk(self, is_nearly_full: fn(&Task) -> bool) -> Self {
+        Self {
+            is_disk_nearly_full: is_nearly_full,
+            ..self
+        }
+    }
+
+    fn pace(&self) -> Pace {
+        match &self.pace {
+            Pacing::Fixed(pace) => *pace,
+            Pacing::KeptIn(home) => home::pace(home),
         }
     }
 
@@ -222,10 +276,12 @@ impl Cleaner {
         let mut first_failure = Ok(());
         for task in self.crew()? {
             let is_due = |after| now >= last_heard(&task).saturating_add(after);
-            let is_due = self.pace.session_ends_after().is_some_and(is_due);
+            let is_due = self.pace().session_ends_after().is_some_and(is_due);
             first_failure = first_failure.and(self.step(&task, is_due, AskedBy::Nobody));
-            if self.build_output_is_due(&task, now) {
-                first_failure = first_failure.and(self.remove_build_output(&task).map(drop));
+            let is_due = |task: &Task| self.build_output_is_due(task, now);
+            if is_due(&task) {
+                let removed = self.remove_build_output(&task, is_due);
+                first_failure = first_failure.and(removed.map(drop));
             }
         }
         first_failure
@@ -243,7 +299,7 @@ impl Cleaner {
         }
         self.step(task, true, AskedBy::APerson)
             .map_err(|why| why.to_string())?;
-        let removed = self.remove_build_output(task);
+        let removed = self.remove_build_output(task, is_finished_and_asleep);
         let removed = removed.map_err(|why| why.to_string())?;
         let after = self.read_again(task).map_err(|why| why.to_string())?;
         let next = self.next(after.as_ref().unwrap_or(task), now());
@@ -302,19 +358,21 @@ impl Cleaner {
     }
 
     fn build_output_is_due(&self, task: &Task, now: u64) -> bool {
-        let Some(after) = self.pace.build_output_goes_after() else {
+        let Some(after) = self.pace().build_output_goes_after() else {
             return false;
         };
         let waited = now >= last_heard(task).saturating_add(after);
-        is_finished_and_asleep(task) && (waited || output::disk_is_nearly_full(task))
+        is_finished_and_asleep(task) && (waited || (self.is_disk_nearly_full)(task))
     }
 
-    fn remove_build_output(&self, task: &Task) -> Result<Vec<String>> {
+    fn remove_build_output(
+        &self,
+        task: &Task,
+        is_due: impl Fn(&Task) -> bool,
+    ) -> Result<Vec<String>> {
         let is_still_finished = || {
             let after = self.read_again(task).ok().flatten();
-            after.is_some_and(|after| {
-                is_finished_and_asleep(&after) && last_heard(&after) == last_heard(task)
-            })
+            after.is_some_and(|after| is_due(&after) && last_heard(&after) == last_heard(task))
         };
         let mut removed = Vec::new();
         let mut first_failure = Ok(());
@@ -403,7 +461,7 @@ impl Cleaner {
         if being_ended_since(task).is_some() {
             return "its session is ending. If a message for it arrives right now, VEGA tells it to go on".to_owned();
         }
-        let Some(after) = self.pace.session_ends_after() else {
+        let Some(after) = self.pace().session_ends_after() else {
             return "its session stays".to_owned();
         };
         if !self.client.can_pause_only_if_idle() {
@@ -420,7 +478,7 @@ impl Cleaner {
         if !is_finished_and_asleep(task) {
             return None;
         }
-        let after = self.pace.build_output_goes_after()?;
+        let after = self.pace().build_output_goes_after()?;
         let made = output::made_by_builds(task, all);
         let names: Vec<_> = made
             .iter()
@@ -438,7 +496,7 @@ impl Cleaner {
     }
 
     pub fn report(&self) -> Result<String> {
-        let mut lines = vec![match self.pace {
+        let mut lines = vec![match self.pace() {
             Pace::Off => "Clean up is off. `vega clean --pace on` turns it on.".to_owned(),
             pace => format!("Clean up is {}.", pace.name()),
         }];
@@ -485,8 +543,8 @@ fn span(milliseconds: u64) -> String {
 
 pub fn keep_cleaning(client: Arc<Client>, parent: String, home: PathBuf) {
     thread::spawn(move || {
+        let cleaner = Cleaner::new(client, &parent, Pacing::KeptIn(home));
         loop {
-            let cleaner = Cleaner::new(Arc::clone(&client), &parent, home::pace(&home));
             let _ = cleaner.pass(now());
             thread::sleep(BETWEEN_PASSES);
         }

@@ -1107,16 +1107,18 @@ impl Client {
         self.run(&["pause", task]).map(drop)
     }
 
-    pub fn can_pause_only_if_idle(&self) -> bool {
-        let is_one_release = |all: Versions| {
-            let manager = all.manager.filter(|manager| manager.held);
-            manager.is_some_and(|manager| manager.version == all.version)
-        };
-        if !self.versions().is_ok_and(is_one_release) {
-            return false;
+    pub fn pauses_only_if_idle(&self) -> Result<bool> {
+        let versions = self.versions()?;
+        let manager = versions.manager.filter(|manager| manager.held);
+        if manager.is_none_or(|manager| manager.version != versions.version) {
+            return Ok(false);
         }
-        let help = self.run(&["pause", "--help"]).unwrap_or_default();
-        String::from_utf8_lossy(&help).contains(ONLY_IF_IDLE)
+        let help = self.run(&["pause", "--help"])?;
+        Ok(String::from_utf8_lossy(&help).contains(ONLY_IF_IDLE))
+    }
+
+    pub fn can_pause_only_if_idle(&self) -> bool {
+        self.pauses_only_if_idle().unwrap_or(false)
     }
 
     pub fn pause_only_if_idle(&self, task: &str) -> Result<()> {

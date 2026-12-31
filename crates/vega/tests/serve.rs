@@ -556,6 +556,94 @@ fn vega_asks_fleet_nothing_while_nothing_changes() {
     assert_eq!(asked(), before);
 }
 
+#[cfg(unix)]
+#[test]
+fn an_answer_does_not_wait_for_a_slow_read_of_what_was_cleaned() {
+    use std::os::unix::fs::PermissionsExt;
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let [wrapper, reads, go] = ["slow-fleet", "reads", "go"].map(|name| scene.home(name));
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *'get board vega-cleaned'*) echo read >> '{}'\n\
+         read _ < '{}';; esac\nexec '{}' \"$@\"\n",
+        reads.display(),
+        go.display(),
+        std::path::Path::new(&fleet_bin()).display()
+    );
+    let made = Command::new("mkfifo").arg(&go).status();
+    assert!(made.expect("mkfifo runs").success());
+    fs::write(&wrapper, script).expect("a wrapper around fleet");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("the wrapper runs");
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", &wrapper);
+    });
+    let state = vega.until("the plan", |state| {
+        state["plans"][0]["items"][0]["id"] == "queue"
+    });
+    for _ in 0..3 {
+        vega.does(json!({"op": "cleaned"}));
+    }
+    soon("the read", || reads.exists().then_some(()));
+    let plan = &state["plans"][0];
+    let (key, version) = (&plan["key"], &plan["version"]);
+    vega.does(json!({"op": "pick", "plan": key, "version": version, "item": "queue", "key": "B"}));
+    vega.does(
+        json!({"op": "own", "plan": key, "version": version, "item": "name", "text": "jobs"}),
+    );
+    let answers = json!({"queue": "B", "name": "jobs"});
+    vega.does(json!({"op": "send", "plan": key, "version": version, "answers": answers}));
+    assert_eq!(
+        vega.state()["cleaning"]["read"],
+        false,
+        "the read still runs"
+    );
+    fs::write(&go, "go\n").expect("the read goes on");
+    vega.until("the list", |state| state["cleaning"]["read"] == true);
+    let read = fs::read_to_string(&reads).expect("the reads");
+    assert_eq!(read.lines().count(), 1, "one read at a time");
+    vega.does(json!({"op": "cleaned"}));
+    soon("a second read", || {
+        let read = fs::read_to_string(&reads).expect("the reads");
+        (read.lines().count() == 2).then_some(())
+    });
+    fs::write(&go, "go\n").expect("the next read goes on");
+}
+
+#[test]
+fn the_window_sets_the_pace_of_cleaning_and_lists_what_was_cleaned() {
+    let scene = scene();
+    let board = json!({"apiVersion": "fleet/v1alpha1", "kind": "Board",
+        "metadata": {"name": "vega-cleaned"}, "spec": {"retention": {"maxAgeSeconds": 3600}}});
+    scene.client.apply(&board).expect("a Board");
+    let cleaned = |key: &str, task: &str| {
+        let data = json!({"task": task, "what": "removed target/debug (2 MB)"});
+        let told = scene.client.publish("vega-cleaned", key, task, &data);
+        told.expect("an event");
+    };
+    cleaned("a", "docs");
+    cleaned("b", "site");
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["cleaning"]["read"], false);
+    vega.does(json!({"op": "cleaned"}));
+    let state = vega.until("the list", |state| state["cleaning"]["done"][1].is_object());
+    let cleaning = &state["cleaning"];
+    assert_eq!(cleaning["pace"], "on");
+    assert!(cleaning["endsSessions"].is_boolean());
+    assert_eq!(cleaning["removesOutput"], cfg!(target_os = "linux"));
+    assert_eq!(cleaning["done"][0]["task"], "site", "the newest is first");
+    assert_eq!(cleaning["done"][1]["what"], "removed target/debug (2 MB)");
+    assert!(cleaning["done"][0]["at"].as_u64().is_some_and(|at| at > 0));
+    vega.does(json!({"op": "clean", "pace": "off"}));
+    vega.until("the pace", |state| state["cleaning"]["pace"] == "off");
+    assert_eq!(vega::home::pace(&vega.home), vega::clean::Pace::Off);
+    let (status, _) = vega.act(json!({"op": "clean", "pace": "at once"}));
+    assert!((400..500).contains(&status), "{status}");
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
+    drop(vega);
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["cleaning"]["pace"], "off");
+}
+
 #[test]
 fn the_window_page_is_whole_and_takes_code_only_from_vega() {
     let scene = scene();

@@ -227,6 +227,10 @@ impl Runner {
                 }
                 drop(done.send(opened.map_err(super::conflict)));
             }
+            Effect::ReadCleaned => {
+                let (fleet, msgs) = (self.fleet.beside_the_others(), self.msgs.clone());
+                thread::spawn(move || drop(msgs.send(Msg::Cleaning(clean::cleaning(&fleet)))));
+            }
             Effect::EndSignIn => self.sign_in.end(),
             Effect::StartReader { id, options } => self.start_reader(id, options),
             Effect::EndReader(agent) => drop(thread::spawn(move || drop(agent))),

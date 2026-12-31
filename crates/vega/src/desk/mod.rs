@@ -20,10 +20,11 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::clean::{self, Cleaning, Pace};
 use crate::core::{self, Agent, Programs};
 use crate::fleet::{Board, Client, Role};
 use crate::follow::{Loaded, Shown};
-use crate::home::{Home, Look, Theme, Waiting};
+use crate::home::{self, Home, Look, Theme, Waiting};
 use crate::markdown::{self, Block};
 use crate::pages::{Copy, Interface};
 use crate::plan::{Outgoing, Review};
@@ -192,6 +193,10 @@ pub enum Action {
         calm: bool,
         theme: Theme,
     },
+    Clean {
+        pace: Pace,
+    },
+    Cleaned {},
     Ask {
         task: String,
         artifact: String,
@@ -235,6 +240,7 @@ pub enum Msg {
     Stop,
     Act(Action, Done),
     Board(Result<Loaded, String>),
+    Cleaning(Cleaning),
     AgentStarted(Box<dyn Agent>),
     AgentFailed(String),
     Agent(core::Event),
@@ -323,6 +329,7 @@ pub enum Effect {
         done: Done,
     },
     EndSignIn,
+    ReadCleaned,
     StartReader {
         id: u64,
         options: core::Options,
@@ -362,6 +369,9 @@ pub struct Desk {
     pane_width: Option<u16>,
     opened_on: Option<String>,
     look: Look,
+    pace: Pace,
+    cleaning: Option<Cleaning>,
+    reads_cleaned: bool,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
     handed: BTreeSet<String>,
@@ -409,6 +419,9 @@ impl Desk {
             pane_width: cfg.home.pane_width(),
             opened_on: cfg.home.opened_on(),
             look: cfg.home.look(),
+            pace: home::pace(&cfg.home.dir),
+            cleaning: None,
+            reads_cleaned: false,
             cfg,
             board: Board::default(),
             artifacts: Vec::new(),
@@ -474,6 +487,11 @@ impl Desk {
             Msg::Stop => self.quit(),
             Msg::Act(action, done) => self.act(action, done, now),
             Msg::Board(loaded) => self.on_board(loaded),
+            Msg::Cleaning(cleaning) => {
+                self.pace = home::pace(&self.cfg.home.dir);
+                self.cleaning = Some(cleaning);
+                self.reads_cleaned = false;
+            }
             Msg::AgentStarted(agent) => {
                 self.agent = Some(agent);
                 self.held_until = None;
@@ -582,6 +600,19 @@ impl Desk {
                 }
                 kept
             }
+            Action::Cleaned {} => {
+                if !std::mem::replace(&mut self.reads_cleaned, true) {
+                    self.out.push(Effect::ReadCleaned);
+                }
+                Ok(())
+            }
+            Action::Clean { pace } => {
+                let kept = self.cfg.home.keep_pace(pace).map_err(conflict);
+                if kept.is_ok() {
+                    self.pace = pace;
+                }
+                kept
+            }
             Action::Leave { task, artifact } => {
                 self.leave(&task, &artifact);
                 Ok(())
@@ -668,6 +699,13 @@ impl Desk {
                 "paneWidth": self.pane_width,
                 "opened": self.opened_on,
                 "look": self.look,
+                "cleaning": {
+                    "pace": self.pace,
+                    "read": self.cleaning.is_some(),
+                    "endsSessions": self.cleaning.as_ref().and_then(|one| one.ends_sessions),
+                    "removesOutput": clean::REMOVES_OUTPUT,
+                    "done": self.cleaning.as_ref().and_then(|one| one.done.as_ref()),
+                },
             }),
             plans: self.plans_whole(),
             documents: self.documents(),

@@ -457,7 +457,7 @@ under its own host alone.
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `tell`, `worker`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
@@ -730,7 +730,10 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   was changed by hand, so those stay.
 - Everything else in the checkout stays, and so does the Task.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
-  events.
+  events. In the window, `Clean up` at the end of Earlier lists the newest 50 and sets the
+  pace: `On`, `Slower` or `Off`, the same setting as `vega clean --pace`. VEGA reads the
+  list, and a pace that was set in a terminal, when you open `Clean up`. A new pace also
+  holds for a pass that runs.
 
 ## Remove VEGA
 
