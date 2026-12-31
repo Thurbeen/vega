@@ -281,6 +281,14 @@ fn an_empty_choice_in_a_pattern_hides_nothing() {
 }
 
 #[test]
+fn a_choice_written_as_for_plain_grep_is_a_choice() {
+    let checkout = Checkout::new();
+    let mut served = checkout.serve();
+    let (failed, found) = served.calls("search", json!({"pattern": "graphql\\|limit"}));
+    assert!(!failed && found.contains("1:const LIMIT"), "{found}");
+}
+
+#[test]
 fn a_broken_pattern_is_an_error_with_a_subject_too() {
     let checkout = Checkout::new();
     let mut served = checkout.serve();
@@ -296,6 +304,7 @@ fn a_common_subject_does_not_hide_a_rare_match() {
     let mut served = checkout.serve();
     let (_, found) = served.calls("search", json!({"pattern": "limit", "subject": "user"}));
     assert!(found.contains("const LIMIT"), "{found}");
+    assert!(!found.contains("Too many matches"), "{found}");
 }
 
 #[test]

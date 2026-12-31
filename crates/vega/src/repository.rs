@@ -191,7 +191,7 @@ impl Repository {
     }
 
     pub fn search(&self, pattern: &str, subject: &str, below: &str) -> Result<String, String> {
-        let pattern = without_empty_choices(pattern);
+        let pattern = without_empty_choices(&pattern.replace("\\|", "|"));
         if pattern.is_empty() {
             return Err("The pattern is empty.".to_owned());
         }
@@ -207,12 +207,14 @@ impl Repository {
             pattern.replace("\\ ", " ").replace(' ', BETWEEN_WORDS)
         };
         let any_subject = wanted.subject.join("|");
-        let mut said = vec![self.grep(&pattern, below)?];
-        if !any_subject.is_empty() {
-            said.push(self.grep(&any_subject, below)?);
-        }
+        let of_pattern = self.grep(&pattern, below)?;
+        let of_subject = if any_subject.is_empty() {
+            Said::default()
+        } else {
+            self.grep(&any_subject, below).unwrap_or_default()
+        };
         let mut files: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
-        for line in said.iter().flat_map(|said| said.text.lines()) {
+        for line in of_pattern.text.lines().chain(of_subject.text.lines()) {
             let mut parts = line.splitn(3, '\0');
             if let (Some(file), Some(Ok(line))) = (parts.next(), parts.next().map(str::parse)) {
                 files.entry(file).or_default().insert(line);
@@ -226,7 +228,7 @@ impl Repository {
             return Ok(NOTHING.to_owned());
         }
         let shown = self.best_places(&files, &wanted);
-        Ok(if said.iter().all(|said| said.is_whole) {
+        Ok(if of_pattern.is_whole {
             shown
         } else {
             format!("{CUT}\n\n{shown}")
@@ -448,7 +450,7 @@ fn defined_in(line: &str) -> &str {
 }
 
 fn without_empty_choices(pattern: &str) -> String {
-    if pattern.contains('[') || pattern.contains("\\|") {
+    if pattern.contains('[') {
         return pattern.to_owned();
     }
     let choices = pattern.split('|');
