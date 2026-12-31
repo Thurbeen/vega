@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orders</title>
+<style>
+body { margin: 0; background: #f4f1ec; color: #1d2320; font: 17px/1.5 system-ui, "Noto Sans", sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 40px 24px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+h1 { margin: 0; font-size: 30px; }
+button { border: 0; border-radius: 8px; padding: 12px 20px; background: #14573f; color: #fff; font: 600 17px/1.2 inherit; font-family: inherit; cursor: pointer; }
+table { width: 100%; margin-top: 24px; border-collapse: collapse; background: #fff; }
+th, td { padding: 12px 16px; border-bottom: 1px solid #dcd8d0; text-align: left; }
+td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+pre { margin: 24px 0 0; padding: 16px 20px; background: #14241d; color: #d9efe4; border-radius: 8px; font: 15px/1.6 "JetBrains Mono", ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Orders</h1><button type="button" id="export">Export as CSV</button></header>
+<table>
+<thead><tr><th>Order</th><th>Customer</th><th>Total</th></tr></thead>
+<tbody>
+<tr><td>1042</td><td>Ada Example</td><td>18.00</td></tr>
+<tr><td>1043</td><td>Bo Sample</td><td>42.50</td></tr>
+<tr><td>1044</td><td>Cy Placeholder</td><td>7.20</td></tr>
+</tbody>
+</table>
+<pre id="file" role="status" hidden></pre>
+</main>
+<script>
+document.getElementById("export").addEventListener("click", () => {
+  const lines = [...document.querySelectorAll("tr")].map((row) => [...row.cells].map((cell) => cell.innerText).join(","));
+  const file = document.getElementById("file");
+  file.textContent = `orders.csv\n\n${lines.join("\n")}`;
+  file.hidden = false;
+});
+</script>
+</body>
+</html>

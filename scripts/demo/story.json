@@ -1,0 +1,102 @@
+{
+  "order": "Let shops export their orders as CSV. And fix the login loop on phones.",
+  "answer": "Under way.",
+  "workers": [
+    {
+      "name": "export-plan",
+      "request": "CSV export for shops",
+      "brief": "Plan the CSV export of orders.",
+      "doing": "Measures how long a large export takes"
+    },
+    {
+      "name": "export-file",
+      "request": "CSV export for shops",
+      "brief": "Write the orders of a shop as a CSV file.",
+      "doing": "Writes the file, one order on each line"
+    },
+    {
+      "name": "export-page",
+      "request": "CSV export for shops",
+      "brief": "Build the page where a shop starts its export.",
+      "doing": "Builds the page with its button"
+    },
+    {
+      "name": "login-loop",
+      "request": "Login loop on phones",
+      "brief": "Find out why the login starts over on phones, and fix it.",
+      "said": "Found it: the login forgets which page you came from.",
+      "doing": "Runs the login tests on a small screen"
+    }
+  ],
+  "plan": {
+    "worker": "export-plan",
+    "title": "CSV export",
+    "file": "plan.md",
+    "question": "The plan is ready. Large shops and old files need a word from you."
+  },
+  "go": {
+    "worker": "login-loop",
+    "text": "The fix is small and its tests pass.",
+    "decision": {
+      "id": "merge-the-login-fix",
+      "question": "Merge the login fix?",
+      "options": [
+        { "key": "A", "label": "Merge it", "then": "Phones get the fix with the next release." },
+        { "key": "B", "label": "Not yet", "then": "The change stays open." }
+      ],
+      "recommend": "A",
+      "reason": "It changes two files, and 14 tests pass."
+    }
+  },
+  "results": {
+    "login-loop": "Merged: the login keeps the page you came from. 14 tests pass.",
+    "export-plan": "The plan is approved: a background job, and the old file stays until March.",
+    "export-file": "The export writes 50,000 orders in the background.",
+    "export-page": "Shops start their export on the orders page and get a CSV file."
+  },
+  "page": { "worker": "export-page", "title": "Orders, with the CSV export", "file": "orders.html" },
+  "scenes": [
+    {
+      "title": "The sign",
+      "shots": [{ "name": "sign", "seconds": 5, "caption": "VEGA runs your coding agents. You talk to one." }]
+    },
+    {
+      "title": "The order",
+      "shots": [{ "name": "order", "seconds": 10, "caption": "Say what you need, in plain words." }]
+    },
+    {
+      "title": "The sky",
+      "shots": [{ "name": "sky", "seconds": 9, "caption": "Each piece of work goes to a worker of its own." }]
+    },
+    {
+      "title": "One worker",
+      "shots": [{ "name": "worker", "seconds": 8, "caption": "Open a star to see what its worker does now." }]
+    },
+    {
+      "title": "The decision",
+      "shots": [
+        { "name": "card", "seconds": 5, "caption": "A worker needs a decision? You get one card." },
+        { "name": "plan", "seconds": 7, "caption": "Read the plan, and choose where the choice stands." },
+        { "name": "send", "seconds": 3, "caption": "One button sends all answers." }
+      ]
+    },
+    {
+      "title": "The go",
+      "shots": [{ "name": "go", "seconds": 8, "caption": "This worker asks before it merges." }]
+    },
+    {
+      "title": "The result",
+      "shots": [
+        { "name": "shelf", "seconds": 4, "caption": "Finished work waits on the shelf." },
+        { "name": "page", "seconds": 7, "caption": "Open it in place, and try it." }
+      ]
+    },
+    {
+      "title": "Quiet",
+      "shots": [
+        { "name": "quiet", "seconds": 3, "caption": "Nothing needs you." },
+        { "name": "end", "seconds": 6, "caption": "github.com/Thurbeen/vega" }
+      ]
+    }
+  ]
+}
