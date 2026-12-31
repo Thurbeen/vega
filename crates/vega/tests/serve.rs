@@ -1525,3 +1525,121 @@ fn said_at_the_start(scene: &Scene) -> String {
             .filter(|said| said.contains("VEGA runs here"))
     })
 }
+
+const MERGE_IN_PROSE: &str = "Merge pull request 7 into main at head 4bd5a83? It makes every address a link.\nA: merge it. B: leave it open, and say what to change.\nRecommend A: CI is green and it is up to date with main.\nKnow before you answer:\n1. Two older tests now allow a link.\n2. CI passed on its second run. The cause is not known.\n3. Not checked: Safari, Firefox and a real phone.";
+const RELEASE_IN_PROSE: &str = "May I release the stuck exports now, one at a time?\n\nSteps for each export:\n1. I wait until it is at rest.\n2. I send a notice: old messages will arrive now.\n3. When the queue is empty, I send a test message.\n\nRisk:\n- Each message costs a turn.\n\nA. Release all of them this way (recommended).\nB. Release three and leave the last one, because it has a successor. It could still not report.\nC. Wait for the next version.";
+const DESIGN_IN_PROSE: &str = "The design is ready, and nothing is built.\n\n1. The design: one page for small screens, built after the open changes are merged. A approve, B revise (say what), C drop. Recommend A.\n2. WebKit in CI for the phone tests (adds a browser download to CI). A add it, B Chromium only. Recommend A.\n3. Installing it on the home screen. A leave it out for now, B include it. Recommend A: it needs the outside address first.\n\nNot tested: any real phone.";
+const OPEN_ENDED: &str =
+    "What should the export be called? I looked at:\n1. the old name\n2. the name on the site";
+const BOTH_AT_ONCE: &str = "First:\n1. Rename it? A yes, B no\n\nAnd merge it?\nA: merge\nB: hold";
+
+fn asks_in_prose(scene: &Scene) -> (Vega, Value) {
+    asks_about_its_plan(scene);
+    for (id, text) in [
+        ("merge", MERGE_IN_PROSE),
+        ("release", RELEASE_IN_PROSE),
+        ("design", DESIGN_IN_PROSE),
+        ("open", OPEN_ENDED),
+        ("both", BOTH_AT_ONCE),
+    ] {
+        let question = json!({"kind": "Question", "id": id, "text": text});
+        let declared = scene.client.declare("exporter", &question);
+        declared.expect("declared");
+    }
+    let vega = start(scene, |_| {});
+    let state = vega.until("the questions", |state| {
+        state["plans"].as_array().is_some_and(|all| all.len() >= 6)
+    });
+    (vega, state["plans"].clone())
+}
+
+fn asked<'a>(plans: &'a Value, question: &str) -> &'a Value {
+    let mut plans = plans.as_array().expect("plans").iter();
+    plans
+        .find(|plan| plan["question"] == question)
+        .expect("the question")
+}
+
+fn offers(plan: &Value) -> Vec<(String, Vec<String>, String)> {
+    let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let items = plan["items"].as_array().expect("decisions").iter();
+    items
+        .map(|item| {
+            let options = item["options"].as_array().expect("options").iter();
+            let labels = options.map(|o| format!("{} {}", word(&o["key"]), word(&o["label"])));
+            (
+                word(&item["id"]),
+                labels.collect(),
+                word(&item["recommend"]),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_choice_written_as_prose_is_shown_as_options() {
+    let scene = scene();
+    let (_vega, plans) = asks_in_prose(&scene);
+    let one = |id: &str, options: &[&str], advised: &str| {
+        let options = options.iter().map(|&o| o.to_owned()).collect();
+        (id.to_owned(), options, advised.to_owned())
+    };
+    assert_eq!(
+        offers(asked(&plans, "merge")),
+        [one(
+            "answer",
+            &["A merge it", "B leave it open, and say what to change"],
+            "A"
+        )]
+    );
+    assert_eq!(
+        offers(asked(&plans, "release")),
+        [one(
+            "answer",
+            &[
+                "A Release all of them this way",
+                "B Release three and leave the last one, because it has a successor",
+                "C Wait for the next version"
+            ],
+            "A"
+        )]
+    );
+    assert_eq!(
+        offers(asked(&plans, "design")),
+        [
+            one("1", &["A approve", "B revise (say what)", "C drop"], "A"),
+            one("2", &["A add it", "B Chromium only"], "A"),
+            one("3", &["A leave it out for now", "B include it"], "A"),
+        ]
+    );
+    let merge = asked(&plans, "merge")["items"][0]["question"].to_string();
+    assert!(merge.contains("The cause is not known."), "{merge}");
+    for unclear in ["open", "both"] {
+        assert_eq!(offers(asked(&plans, unclear)), [one("answer", &[], "")]);
+    }
+}
+
+#[test]
+fn a_choice_written_as_prose_is_answered_with_its_letter_or_in_own_words() {
+    let scene = scene();
+    let (vega, plans) = asks_in_prose(&scene);
+    let answers = |question: &str, how: Value, said: &str| {
+        let plan = asked(&plans, question);
+        let (key, version) = (&plan["key"], &plan["version"]);
+        let mut act = json!({"plan": key, "version": version, "item": "answer"});
+        for (field, value) in how.as_object().into_iter().flatten() {
+            act[field] = value.clone();
+        }
+        vega.does(act);
+        vega.does(
+            json!({"op": "send", "plan": key, "version": version, "answers": {"answer": said}}),
+        );
+        assert_eq!(told_exporter(&scene), said);
+    };
+    answers("merge", json!({"op": "pick", "key": "B"}), "B");
+    answers(
+        "release",
+        json!({"op": "own", "text": "only the first"}),
+        "only the first",
+    );
+}

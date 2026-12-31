@@ -100,6 +100,7 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 .call h2 { margin: 0; font-family: var(--display); font-size: 21px; line-height: 1.28; font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .call p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call p.note { color: var(--text); }
+.call:has(.choice) h2 + p { overflow-y: auto; touch-action: pan-y; }
 .call .code { margin: 0; max-height: 180px; overflow-y: auto; }
 .choice { display: flex; gap: 14px; align-items: center; width: 100%; min-height: 54px; text-align: left; color: var(--text); background: var(--key); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; cursor: pointer; }
 .choice + .choice { margin-top: -3px; }

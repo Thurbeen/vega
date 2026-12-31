@@ -58,7 +58,10 @@ A reader that cannot read a block, because the JSON is wrong or an `id` is used
 twice, still asks it: it shows the text of the block, and the person answers in
 their own words. VEGA names such an answer `unreadable-2`, for the second block
 of the document. A `decisions` list it cannot read is shown as it stands, with
-the Question.
+the Question. VEGA also reads a `decision` block in the text of a Question, and
+a `decisions` block that holds one object instead of a list. With several
+blocks, the decisions of each are asked, a repeated one once, and a block it
+cannot use stays in the text.
 
 Do not write whether a decision is answered: Fleet records that.
 
@@ -81,9 +84,23 @@ A Question still works without it. VEGA looks for the decisions in this order:
 1. a `decisions` block in the text of the Question;
 2. the `decision` blocks of the Markdown file, for the first Question that the
    Artifact names;
-3. numbered lines, such as `1. Queue: A one table, B a stream. Recommend A: less to run.`;
-4. the whole text as one decision, answered in the person's own words. That
+3. a numbered list, such as `1. Queue: A one table, B a stream. Recommend A: less to run.`,
+   when one of its items plainly offers options, all of them do, or one ends
+   with a question mark. The items of a second such list are named
+   `list-2-item-1` and so on;
+4. one choice in the whole text, such as `Merge it? A: yes. B: hold.`. That
+   answer is the letter alone, or the person's own words;
+5. the whole text as one decision, answered in the person's own words. That
    answer is sent as written, without an `id`.
+
+In prose, options are a run of capital letters from `A`, with none left out, on
+one line or on lines of their own: `A: x`, `A. x`, `A) x`, `(A) x`, `A - x` or
+`A x`. The last form needs a question mark before it or a recommendation. The
+recommended one is marked `(recommended)`, or named by a line or sentence that
+opens with `Recommend A` or `I recommend A`. Where the letters could mean
+something else, as with two runs in one text, VEGA offers no option and takes
+the person's own words. Everything else in the text stays on the card, notes and
+steps in a numbered list included.
 
 VEGA offers `Approve` and `Revise` for that decision when the Artifact names the
 Question first, has no `type` or is a `plan` or `design`, and VEGA could read its

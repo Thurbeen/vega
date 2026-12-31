@@ -2452,6 +2452,7 @@ A quick reader answered from the ${kind}: `;
   }
 
   // src/deck.ts
+  var LEAST_TEXT = 63;
   var SWIPE = 50;
   var SLACK = 4;
   var order = [];
@@ -2737,8 +2738,18 @@ A quick reader answered from the ${kind}: `;
     redraw(part("sent"), [state2.held, state2.unsent], () => drawSent(state2, shell3));
     return shown;
   }
+  function leaveRoomForChoices(card) {
+    const text = card.querySelector("h2 + p");
+    if (!text || !card.querySelector(".choice")) return;
+    const read3 = text.scrollTop;
+    text.style.maxHeight = "";
+    const over = card.scrollHeight - card.clientHeight;
+    if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
+    text.scrollTop = read3;
+  }
   function markTall() {
     const card = part("calls").querySelector(".call");
+    if (card) leaveRoomForChoices(card);
     card?.classList.toggle("tall", card.scrollHeight > card.clientHeight + 1);
   }
   function isTyping() {

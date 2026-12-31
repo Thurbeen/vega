@@ -281,40 +281,303 @@ fn a_plain_text_question_still_gives_options() {
     assert_eq!(got[1].recommend, "");
 }
 
+fn offered(item: &QItem) -> String {
+    let options = item.options.iter().map(|o| {
+        let then = if o.then.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", o.then)
+        };
+        format!("{} {}{then}", o.key, o.label)
+    });
+    let options: Vec<String> = options.collect();
+    format!("{} > {}", options.join(" | "), item.recommend)
+}
+
 #[test]
-fn odd_plain_text_questions_are_read_like_the_reference_does() {
-    let got = plan::items_from_text(
-        "  2) Rollout: A staged; B all at once\n3. Storage: Recommended B: cheaper.\nx. no number\n4.no space\n5 no mark\n6. Mode: BETA B fast, Cx no, D\n7. Bare title\n8. Depth: A shallow. We recommend a\tfor now",
-    );
-    let ids: Vec<&str> = got.iter().map(|it| it.id.as_str()).collect();
-    assert_eq!(ids, ["2", "3", "6", "7", "8"]);
+fn a_choice_in_prose_is_read_in_the_forms_people_write() {
+    for (text, wanted) in [
+        (
+            "Merge 7?\nA: merge it. B: leave it open, and say why.\nRecommend A: CI is green.",
+            "A merge it | B leave it open, and say why > A",
+        ),
+        (
+            "Merge 7?\n\nA. Merge it (recommended).\nB. Hold. It waits for the next version.",
+            "A Merge it | B Hold [It waits for the next version.] > A",
+        ),
+        (
+            "Merge 7?\n- **A**: merge\n- **B**: hold\n\nI recommend option B.",
+            "A merge | B hold > B",
+        ),
+        (
+            "Merge 7?\n- **A:** merge\n- **B:** hold",
+            "A merge | B hold > ",
+        ),
+        ("Merge 7? (A) merge or (B) hold", "A merge | B hold > "),
+        (
+            "Merge 7?\nA) merge\n   and tell the others\nB) hold\n   until Monday\nCI is green.",
+            "A merge [and tell the others] | B hold [until Monday] > ",
+        ),
+        (
+            "Merge 7?\nOption A - merge\nOption B - hold",
+            "A merge | B hold > ",
+        ),
+        (
+            "Merge 7? A merge, B hold. Recommendation: A",
+            "A merge | B hold > A",
+        ),
+        (
+            "Merge 7?\nA (recommended): merge\nB: hold",
+            "A merge | B hold > A",
+        ),
+        (
+            "Merge 7?\nRecommended: A. CI is green.\nA: merge\nB: hold",
+            "A merge | B hold > A",
+        ),
+        (
+            "Merge 7?\nA: merge\nB: hold\nI do not recommend B.",
+            "A merge | B hold > ",
+        ),
+        (
+            "Merge 7?\nA: merge\nB: hold\nRecommend A or B.",
+            "A merge | B hold > ",
+        ),
+        (
+            "Merge 7?\nA: merge (recommended)\nB: hold\nRecommend B.",
+            "A merge (recommended) | B hold > ",
+        ),
+        (
+            "Merge 7?\nA: merge\nB: hold\nI recommend a short wait.",
+            "A merge | B hold > ",
+        ),
+    ] {
+        let item = plan::choice_from_text(text).unwrap_or_else(|| panic!("no choice in {text:?}"));
+        assert_eq!(offered(&item), wanted, "{text:?}");
+        assert!(item.question.starts_with("Merge 7?"), "{:?}", item.question);
+    }
+}
+
+#[test]
+fn a_recommendation_is_taken_only_where_the_worker_plainly_makes_it() {
+    for line in [
+        "Recommend C, since the release is frozen.",
+        "I can\u{2019}t recommend B.",
+        "I can't recommend B.",
+        "I no longer recommend B, it breaks the login.",
+        "Never recommended: B, says the vendor.",
+        "If CI is red, I recommend B. CI is green today.",
+        "The reviewer recommends B; I disagree and want A.",
+        "My earlier note said \"recommend B\" but tests now pass.",
+        "```\nbot: x\nrecommend B\n```",
+        "The reviewer said: recommend B. I disagree.",
+        "Reviewer: Recommend B\nMe: no, the release waits for this.",
+        "Recommend A? No: production is frozen.",
+    ] {
+        let text = format!("Merge 7?\nA: merge\nB: hold\n{line}");
+        let item = plan::choice_from_text(&text).expect("a choice");
+        assert_eq!(offered(&item), "A merge | B hold > ", "{line:?}");
+        assert!(item.question.contains(line), "{:?}", item.question);
+    }
+    let text = "Merge 7?\nA: merge (recommended)\nB: hold\nRecommend B: production is frozen.";
+    let item = plan::choice_from_text(text).expect("a choice");
+    assert_eq!(offered(&item), "A merge (recommended) | B hold > ");
+    assert!(item.question.contains("Recommend B: production is frozen."));
+    let text = "Merge 7?\nA: merge\nB: hold\nRecommend A. It is green. Warning: this deletes the old table.";
+    let item = plan::choice_from_text(text).expect("a choice");
     assert_eq!(
-        got[0].options,
-        [choice("A", "staged"), choice("B", "all at once")]
+        (item.recommend.as_str(), item.reason.as_str()),
+        ("A", "It is green")
+    );
+    assert!(
+        item.question
+            .contains("Warning: this deletes the old table.")
+    );
+}
+
+#[test]
+fn a_report_in_a_list_is_no_decision_and_hides_none() {
+    let report = "Tests are done:\n1. Browsers: A passed, B failed.\n2. Phones: nothing to report\n\nMerge 7?\nA: merge\nB: hold\nRecommend B.";
+    assert!(plan::items_from_text(report).is_empty());
+    let item = plan::choice_from_text(report).expect("the real choice");
+    assert_eq!(offered(&item), "A merge | B hold > B");
+    assert!(item.question.contains("1. Browsers: A passed, B failed."));
+}
+
+#[test]
+fn options_under_a_numbered_question_may_stand_apart() {
+    let spread = "1. Which queue?\n\nA: table\nB: stream\n\nRecommend A: simple.\n\n2. When?\n\nA: now\nB: later";
+    let items = plan::items_from_text(spread);
+    let shown: Vec<String> = items.iter().map(offered).collect();
+    assert_eq!(shown, ["A table | B stream > A", "A now | B later > "]);
+    let checked = "I checked:\n1. Is it green?\n2. Is it fast?\n\nA: merge\nB: hold";
+    let items = plan::items_from_text(checked);
+    assert!(items.iter().all(|item| item.options.is_empty()));
+}
+
+#[test]
+fn a_second_list_names_its_decisions_apart() {
+    let text = "Now:\n1. Merge? A yes, B no\n\nThen:\n1. Release? A yes, B no";
+    let ids: Vec<String> = plan::items_from_text(text)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(ids, ["1", "list-2-item-1"]);
+}
+
+#[test]
+fn a_text_that_repeats_itself_is_read_at_once() {
+    let started = std::time::Instant::now();
+    for text in [
+        "Recommend A. ".repeat(4000),
+        "Recommend A.\n".repeat(4000),
+        "1. Go?\n\n".repeat(4000),
+    ] {
+        plan::choice_from_text(&text);
+        plan::items_from_text(&text);
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn what_is_not_plainly_a_choice_gives_no_options() {
+    for text in [
+        "What should it be called?",
+        "Which plan, A or B?",
+        "Vitamins: A, B, C?",
+        "Is it done? A person looked at it, and B. Smith agreed.",
+        "A person must look. B is the name of the branch.",
+        "Which one?\nA: merge\nC: hold",
+        "What should I call it? I tested two hosts: A was fast, B was slow.",
+        "The plan is ready. I tested two hosts: A was fast, B was slow.",
+        "I tested two hosts.\nA: 5 ms\nB: 9 ms\nWhat should I call the export?",
+        "Which one?\nB: merge\nC: hold",
+        "Which one?\nA: only this",
+        "First?\nA: yes\nB: no\nSecond?\nA: red\nB: blue",
+        "The log says:\n```\nA: one\nB: two\n```\nWhat now?",
+        "```decisions\n[{\"id\": \"x\", \"question\": \"Go? A: yes. B: no.\",}]\n```",
+        "",
+    ] {
+        assert_eq!(plan::choice_from_text(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn nothing_a_question_says_beside_its_choice_is_lost() {
+    let item = plan::choice_from_text(
+        "Merge 7? It makes links.\nA: merge it. B: hold. Both keep the branch.\nRecommend A: green.\nNot checked:\n1. Safari\n2. Firefox",
+    )
+    .expect("a choice");
+    assert_eq!(
+        item.question,
+        "Merge 7? It makes links.\n\nBoth keep the branch.\n\nNot checked:\n1. Safari\n2. Firefox"
+    );
+    assert_eq!(item.reason, "green");
+}
+
+#[test]
+fn numbered_lines_are_decisions_only_when_one_of_them_asks() {
+    let read = |text: &str| -> Vec<String> {
+        let items = plan::items_from_text(text);
+        items
+            .iter()
+            .map(|item| format!("{}. {} > {}", item.id, item.question, offered(item)))
+            .collect()
+    };
+    assert_eq!(
+        read("Done:\n1. copied 40 tables\n2. deleted the old ones"),
+        [] as [&str; 0]
     );
     assert_eq!(
-        (got[1].question.as_str(), got[1].options.len()),
-        ("Storage", 0)
+        read("1. Which name?\n2. Which region?"),
+        ["1. Which name? >  > ", "2. Which region? >  > "]
     );
     assert_eq!(
-        (got[1].recommend.as_str(), got[1].reason.as_str()),
-        ("B", "cheaper")
-    );
-    assert_eq!(got[2].options, [choice("B", "fast")]);
-    assert_eq!(
-        (got[3].question.as_str(), got[3].options.len()),
-        ("Bare title", 0)
-    );
-    assert_eq!(got[4].options, [choice("A", "shallow")]);
-    assert_eq!(
-        (got[4].recommend.as_str(), got[4].reason.as_str()),
-        ("a", "for now")
+        read(
+            "Done:\n1. copied\n2. checked\n\nDecide:\n1. Old table? A keep, B drop.\n2. The name of the new one"
+        ),
+        [
+            "1. Old table? > A keep | B drop > ",
+            "2. The name of the new one >  > "
+        ]
     );
     assert_eq!(
-        plan::items_from_text("We recommend Alpha\n1. T: recommend AB").len(),
-        1
+        read(
+            "1. Which queue?\n   A: a table\n   B: a stream\n   Recommend A.\n\n2. When?\nA. now\nB. later\nNot tested: Safari."
+        ),
+        [
+            "1. Which queue? > A a table | B a stream > A",
+            "2. When? > A now | B later > "
+        ]
     );
-    assert_eq!(plan::items_from_text("1. T: recommend AB")[0].recommend, "");
+    assert_eq!(
+        read("Steps:\n1. I copy\n2. I check\nA: go\nB: stop"),
+        [] as [&str; 0]
+    );
+    assert_eq!(
+        read(
+            "1. Storage: Recommended B: cheaper.\n2. Mode: BETA B fast, Cx no, D\n3. Depth: A shallow"
+        ),
+        [] as [&str; 0]
+    );
+}
+
+#[test]
+fn a_block_that_holds_one_decision_or_is_named_so_is_read_in_a_question_too() {
+    let one = |id: &str| format!("{{\"id\": \"{id}\", \"question\": \"Go?\"}}");
+    let ids = |text: &str| -> Option<Vec<String>> {
+        let items = plan::decisions(text)?;
+        Some(items.into_iter().map(|item| item.id).collect())
+    };
+    let (a, b) = (one("a"), one("b"));
+    let several = format!("Two.\n```decision\n{a}\n```\nThen:\n```decision\n{b}\n```");
+    assert_eq!(ids(&several), Some(vec!["a".to_owned(), "b".to_owned()]));
+    let items = plan::decisions(&several).expect("decisions");
+    assert_eq!(
+        plan::around(&several, &items, plan::Source::List),
+        "Two.\nThen:"
+    );
+    assert_eq!(
+        ids(&format!("```decisions\n{a}\n```")),
+        Some(vec!["a".to_owned()])
+    );
+    for repeated in ["decision", "decisions"] {
+        let twice = format!("```decisions\n[{a}]\n```\n```{repeated}\n{a}\n```");
+        let items = plan::decisions(&twice).expect("decisions");
+        assert_eq!(ids(&twice), Some(vec!["a".to_owned()]));
+        assert_eq!(plan::around(&twice, &items, plan::Source::List), "");
+    }
+}
+
+#[test]
+fn every_block_of_a_question_is_asked_or_stays_in_sight() {
+    let good = "```decisions\n[{\"id\": \"x\", \"question\": \"Go?\"}]\n```";
+    let more = "```decision\n{\"id\": \"y\", \"question\": \"Delete the backups?\"}\n```";
+    let both = format!("{good}\n{more}");
+    let ids: Vec<String> = plan::decisions(&both)
+        .expect("decisions")
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(ids, ["x", "y"]);
+    for unread in [
+        "```decision\n{\"id\": \"y\",}\n```",
+        "```decision\n{\"id\": \"x\", \"question\": \"Delete the backups?\"}\n```",
+    ] {
+        let text = format!("Two.\n{good}\n{unread}");
+        let items = plan::decisions(&text).expect("decisions");
+        assert_eq!(items.len(), 1);
+        let said = plan::around(&text, &items, plan::Source::List);
+        assert_eq!(said, format!("Two.\n{unread}"));
+    }
+}
+
+#[test]
+fn a_plain_item_makes_no_choice_of_the_report_beside_it() {
+    let items = plan::items_from_text(
+        "1. Merge it? A yes, B no.\n2. Tested: A passed, B failed.\n3. Wrote the report.",
+    );
+    let shown: Vec<String> = items.iter().map(offered).collect();
+    assert_eq!(shown, ["A yes | B no > ", " > ", " > "]);
 }
 
 #[cfg(unix)]
@@ -445,7 +708,7 @@ fn a_draft_of_another_revision_or_a_torn_one_is_ignored() {
 #[test]
 fn a_question_whose_options_change_is_another_version() {
     let asked = |keep: &str, drop: &str| {
-        let text = format!("1. Old table: A {keep}, B {drop}");
+        let text = format!("1. Old table? A {keep}, B {drop}");
         let items = plan::items_from_text(&text);
         let state = State {
             items,
