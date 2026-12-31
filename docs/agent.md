@@ -583,8 +583,14 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   files and routes. An address it does not have gives its `index.html` when it is
   opened, and a 404 when a script asks for it. What it stored goes with its
   address: the next opening starts empty.
-- A file on its own opens too: video, sound, pictures and PDF in the viewer of
-  the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
+- A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
+  it, or click in a picture: a pin stands there, and your comment to the worker starts
+  with the place, such as `at 0:42, spot 31% · 40%`. `Comment on this moment` takes the
+  time alone. A click on that place in the comment goes back to it.
+- The viewer gives the window numbers only: a time and a place. The window writes the
+  text, so a page of a worker can put no words of its own into a comment. The readers do
+  not see the film, the sound or the picture yet.
+- A PDF opens in the viewer of the web view, a `.glb` model in a viewer that comes with VEGA (three.js).
 - A page reaches only its own folder: not the network, not another page, not the
   window, not VEGA's address. It cannot open a window or a dialog (`alert`,
   `confirm`, `print`), or leave its frame.

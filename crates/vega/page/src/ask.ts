@@ -1,3 +1,4 @@
+import { followSpots, wayTo } from "./spots.ts";
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
@@ -9,6 +10,8 @@ import type { Checkout, Exchange, Scope, Source, Thread } from "./types.ts";
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
 const NARROWEST = 320;
+const ROOM_FOR_THE_OFFER = 44;
+const PANE_IS_A_TAB = "(max-width: 899px)";
 const WIDEST_SHARE = 0.45;
 const NEAR_THE_END = 60;
 const KEY_STEP = 20;
@@ -203,7 +206,13 @@ function placeOfQuote(quote: string): HTMLElement | null {
 
 function quoteButton(text: string, before: string, find: () => HTMLElement | null): HTMLElement {
   const shown = `${before}${short(text)}`;
-  return now?.onPage ? h("div", { class: "quote" }, ...linked(shown)) : button("quote", () => goTo(find()), shown);
+  if (!now?.onPage) return button("quote", () => goTo(find()), shown);
+  const showSpot = wayTo(text);
+  const lead = () => {
+    showText();
+    showSpot?.();
+  };
+  return showSpot ? button("quote", lead, shown) : h("div", { class: "quote" }, ...linked(shown));
 }
 
 function placeOf({ part, quote, decision }: Source): HTMLElement | null {
@@ -642,15 +651,20 @@ function offerToAsk(): void {
   here.hidden = !found;
   if (!found) return;
   if (isNew) prepareReader();
+  offer(found.box);
+}
+
+function offer(box: DOMRect): void {
+  here.hidden = false;
   const open = (wanted: Answerer) => () => {
     turnTo(wanted);
     openPane(selected);
   };
   redraw(here, now?.reads, () => [now?.reads && button("", open("reader"), "Ask"), button("", open("worker"), "Comment")]);
   const frame = part("review").getBoundingClientRect();
-  const above = found.box.top - frame.top - here.offsetHeight - 6;
+  const above = box.top - frame.top - here.offsetHeight - 6;
   here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
-  here.style.left = `${Math.min(Math.max(8, found.box.left - frame.left), frame.width - here.offsetWidth - 8)}px`;
+  here.style.left = `${Math.min(Math.max(8, box.left - frame.left), frame.width - here.offsetWidth - 8)}px`;
 }
 
 export function askByKey(event: KeyboardEvent): boolean {
@@ -716,6 +730,16 @@ stream.addEventListener("scroll", () => {
 });
 new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
+followSpots((anchor) => {
+  if (!now?.onPage) return;
+  selected = anchor;
+  if (matchMedia(PANE_IS_A_TAB).matches) {
+    const { left, top } = part("page").getBoundingClientRect();
+    return offer(new DOMRect(left, top + ROOM_FOR_THE_OFFER));
+  }
+  turnTo("worker");
+  openPane(anchor);
+});
 part("tab-text").addEventListener("click", () => showTab("text"));
 part("tab-pane").addEventListener("click", () => showTab("pane"));
 part("document").addEventListener("mouseup", () => setTimeout(offerToAsk));

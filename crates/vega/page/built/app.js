@@ -130,6 +130,53 @@
     return isSkyInSight() && document.querySelector("#heavens .vega, .sign .star path") || part("workers");
   }
 
+  // src/spots.ts
+  var ANCHOR = /^(?:at (?:(\d+):)?(\d+):(\d\d))?(?:, )?(?:spot (\d+)% · (\d+)%)?$/;
+  var LONGEST = 100 * 3600;
+  function isWithin(value, most) {
+    return typeof value === "number" && value >= 0 && value <= most;
+  }
+  function clock(seconds) {
+    const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60];
+    const two = (value) => String(value).padStart(2, "0");
+    return hours ? `${hours}:${two(minutes)}:${two(rest)}` : `${minutes}:${two(rest)}`;
+  }
+  function anchorOf(told3) {
+    if (typeof told3 !== "object" || told3 === null) return "";
+    const { vega: vega2, at: at2, x, y } = told3;
+    if (vega2 !== "spot") return "";
+    const hasMoment = at2 !== void 0;
+    const hasSpot = x !== void 0 || y !== void 0;
+    if (hasMoment && !isWithin(at2, LONGEST)) return "";
+    if (hasSpot && !(isWithin(x, 1) && isWithin(y, 1))) return "";
+    const share = (value) => Math.round(Number(value) * 100);
+    return [hasMoment && `at ${clock(Number(at2))}`, hasSpot && `spot ${share(x)}% · ${share(y)}%`].filter(Boolean).join(", ");
+  }
+  function spotOf(anchor) {
+    const [found, hours, minutes, seconds, x, y] = ANCHOR.exec(anchor) ?? [];
+    if (!found) return null;
+    return {
+      ...minutes === void 0 ? {} : { at: Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(seconds) },
+      ...x === void 0 ? {} : { x: Number(x) / 100, y: Number(y) / 100 }
+    };
+  }
+  function frame() {
+    return part("page").querySelector("iframe");
+  }
+  function wayTo(anchor) {
+    const spot = frame() && spotOf(anchor);
+    return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
+  }
+  function followSpots(chosen2) {
+    addEventListener("message", ({ source, data }) => {
+      const held2 = frame();
+      const isPageInIt = !!held2?.contentWindow && source === held2.contentWindow[0];
+      const wasUsed = !!held2 && document.activeElement === held2;
+      const anchor = isPageInIt && wasUsed ? anchorOf(data) : "";
+      if (anchor) chosen2(anchor);
+    });
+  }
+
   // src/links.ts
   var ADDRESS = /\bhttps?:\/\/(?:(?!\]\()[^\s<>"'`“”‘’‹›…|\\])+/gi;
   var ENDS_A_SENTENCE = ".,;:!?*_~";
@@ -353,6 +400,8 @@
   var LONGEST_QUOTE = 600;
   var SHOWN_QUOTE = 160;
   var NARROWEST = 320;
+  var ROOM_FOR_THE_OFFER = 44;
+  var PANE_IS_A_TAB = "(max-width: 899px)";
   var WIDEST_SHARE = 0.45;
   var NEAR_THE_END = 60;
   var KEY_STEP = 20;
@@ -490,7 +539,13 @@
   }
   function quoteButton(text2, before, find) {
     const shown3 = `${before}${short(text2)}`;
-    return now?.onPage ? h("div", { class: "quote" }, ...linked(shown3)) : button("quote", () => goTo(find()), shown3);
+    if (!now?.onPage) return button("quote", () => goTo(find()), shown3);
+    const showSpot = wayTo(text2);
+    const lead = () => {
+      showText();
+      showSpot?.();
+    };
+    return showSpot ? button("quote", lead, shown3) : h("div", { class: "quote" }, ...linked(shown3));
   }
   function placeOf({ part: part2, quote, decision }) {
     return part2 === "artifact" ? blockWith(quote) ?? cardOf(decision) : cardOf(decision) ?? blockWith(quote);
@@ -886,15 +941,19 @@ ${reader}: `;
     here.hidden = !found;
     if (!found) return;
     if (isNew) prepareReader();
+    offer(found.box);
+  }
+  function offer(box2) {
+    here.hidden = false;
     const open5 = (wanted2) => () => {
       turnTo(wanted2);
       openPane(selected);
     };
     redraw(here, now?.reads, () => [now?.reads && button("", open5("reader"), "Ask"), button("", open5("worker"), "Comment")]);
-    const frame = part("review").getBoundingClientRect();
-    const above = found.box.top - frame.top - here.offsetHeight - 6;
+    const frame2 = part("review").getBoundingClientRect();
+    const above = box2.top - frame2.top - here.offsetHeight - 6;
     here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
-    here.style.left = `${Math.min(Math.max(8, found.box.left - frame.left), frame.width - here.offsetWidth - 8)}px`;
+    here.style.left = `${Math.min(Math.max(8, box2.left - frame2.left), frame2.width - here.offsetWidth - 8)}px`;
   }
   function askByKey(event) {
     if (event.key !== "?" || event.ctrlKey || event.metaKey || event.altKey || isField(event.target) || !now) return false;
@@ -952,6 +1011,16 @@ ${reader}: `;
   });
   new ResizeObserver(keepTheEnd).observe(stream);
   onKeys(question, () => void ask(), closePane);
+  followSpots((anchor) => {
+    if (!now?.onPage) return;
+    selected = anchor;
+    if (matchMedia(PANE_IS_A_TAB).matches) {
+      const { left: left2, top: top2 } = part("page").getBoundingClientRect();
+      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER));
+    }
+    turnTo("worker");
+    openPane(anchor);
+  });
   part("tab-text").addEventListener("click", () => showTab("text"));
   part("tab-pane").addEventListener("click", () => showTab("pane"));
   part("document").addEventListener("mouseup", () => setTimeout(offerToAsk));
@@ -1363,9 +1432,9 @@ ${reader}: `;
     );
   }
   var last = Promise.resolve();
-  function load(frame, key) {
+  function load(frame2, key) {
     return new Promise((loaded) => {
-      if (!frame.isConnected) return loaded();
+      if (!frame2.isConnected) return loaded();
       const end = () => {
         clearTimeout(late);
         clearInterval(watch);
@@ -1373,27 +1442,27 @@ ${reader}: `;
         loaded();
       };
       const late = setTimeout(end, LOADS_WITHIN);
-      const watch = setInterval(() => frame.isConnected || end(), LOOKS_EVERY);
+      const watch = setInterval(() => frame2.isConnected || end(), LOOKS_EVERY);
       const close = openPage(
         key,
         "page-small",
         ({ url }) => {
-          if (frame.src) return;
+          if (frame2.src) return;
           const settled2 = () => {
-            frame.classList.add("loaded");
+            frame2.classList.add("loaded");
             end();
           };
-          frame.addEventListener("load", () => setTimeout(settled2, SETTLES_WITHIN), { once: true });
-          frame.src = url;
+          frame2.addEventListener("load", () => setTimeout(settled2, SETTLES_WITHIN), { once: true });
+          frame2.src = url;
         },
         end
       );
     });
   }
   function livePage(key) {
-    const frame = h("iframe", { inert: true, tabindex: "-1", "aria-hidden": "true", referrerpolicy: "no-referrer", "data-page": key });
-    last = last.then(() => load(frame, key));
-    return frame;
+    const frame2 = h("iframe", { inert: true, tabindex: "-1", "aria-hidden": "true", referrerpolicy: "no-referrer", "data-page": key });
+    last = last.then(() => load(frame2, key));
+    return frame2;
   }
   function sketch() {
     return h("i", { class: "sketch" }, h("i"), h("i"), h("i"), h("i"));
@@ -1983,7 +2052,7 @@ ${reader}: `;
   function play(element, name4) {
     if (isStill2()) return;
     const [frames, duration, easing] = MOTIONS[name4];
-    element.animate(frames.map((frame) => ({ ...frame, easing })), { id: name4, duration });
+    element.animate(frames.map((frame2) => ({ ...frame2, easing })), { id: name4, duration });
   }
   function ghostOf(card) {
     const { left: left2, top: top2, width, height } = card.getBoundingClientRect();
@@ -2035,11 +2104,11 @@ ${reader}: `;
       ghost.remove();
       play(end, "flare");
     };
-    const wayTo = (to) => {
+    const wayTo2 = (to) => {
       const { x: x2, y: y2 } = centreOf(to);
       return [x2 - from.x, y2 - from.y];
     };
-    const [x, y] = wayTo(end);
+    const [x, y] = wayTo2(end);
     let flight = ghost.animate(
       [
         { transform: "none", opacity: 1 },
@@ -2055,7 +2124,7 @@ ${reader}: `;
       const { transform, opacity } = getComputedStyle(ghost);
       const duration = Math.max(SHORTEST_FLIGHT, WHOLE_FLIGHT - Number(flight.currentTime));
       flight.cancel();
-      flight = ghost.animate([{ transform, opacity }, landing(...wayTo(end))], { ...FLIGHT, duration });
+      flight = ghost.animate([{ transform, opacity }, landing(...wayTo2(end))], { ...FLIGHT, duration });
       flight.onfinish = land2;
     };
     const callOff2 = () => {
@@ -3396,8 +3465,8 @@ ${reader}: `;
         place.scrollTop = slot.offsetTop - above;
       }
     }
-    const frame = part("page").querySelector("iframe");
-    if (frame?.src && plan.items.some((item) => item.id === id)) frame.src = `${frame.src.split("#")[0]}#${id}`;
+    const frame2 = part("page").querySelector("iframe");
+    if (frame2?.src && plan.items.some((item) => item.id === id)) frame2.src = `${frame2.src.split("#")[0]}#${id}`;
   }
   function nowStep(plan, now2, jump) {
     const labels = plan.items.map((item, at2) => `now ${at2 + 1} · ${name(item)}`);
@@ -3557,25 +3626,25 @@ ${reader}: `;
     if (place.querySelector("iframe")?.dataset.copy !== copy2.url) {
       const asking = h("div", { class: "about asks" });
       const about2 = h("div", { class: "about" });
-      const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
+      const frame2 = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
       const open5 = (reach) => {
         closePage();
         const mine = latest = Symbol(reach);
         closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened) => {
           if (mine !== latest) return;
-          frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
+          frame2.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
           about2.replaceChildren(...aboutPage(opened, copy2, open5));
         }, () => {
           if (mine !== latest) return;
-          const wasShown2 = frame.hasAttribute("src");
-          frame.hidden = !wasShown2;
+          const wasShown2 = frame2.hasAttribute("src");
+          frame2.hidden = !wasShown2;
           about2.replaceChildren();
           asking.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2));
         });
       };
       open5("page");
-      place.replaceChildren(asking, frame, h("div", { class: "over" }), about2);
+      place.replaceChildren(asking, frame2, h("div", { class: "over" }), about2);
     }
     const over = place.querySelector(".over");
     if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf2(plan, item), shell3, asksAbout(item, canAsk))] : []);
