@@ -63,7 +63,7 @@ impl Default for Limits {
 pub(crate) struct Asked<'a> {
     pub(crate) request: &'a Request,
     pub(crate) path: &'a str,
-    pub(crate) hosts: &'a [String; 2],
+    pub(crate) origins: &'a [String],
     pub(crate) closed: &'a AtomicBool,
 }
 
@@ -74,7 +74,7 @@ pub(crate) trait Site: Send + Sync + 'static {
 
 struct Shared<S> {
     site: S,
-    hosts: [String; 2],
+    origins: Vec<String>,
     closed: AtomicBool,
     limits: Limits,
     live: AtomicUsize,
@@ -121,9 +121,20 @@ impl<S: Site> Listener<S> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let addr = listener.local_addr()?;
         let hosts = names.map(|name| format!("{name}:{}", addr.port()));
+        let origins = hosts.iter().map(|host| format!("http://{host}")).collect();
+        Self::on(limits, listener, origins, site(&hosts))
+    }
+
+    pub(crate) fn behind(limits: Limits, port: u16, origin: String, site: S) -> Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        Self::on(limits, listener, vec![origin], site)
+    }
+
+    fn on(limits: Limits, listener: TcpListener, origins: Vec<String>, site: S) -> Result<Self> {
+        let addr = listener.local_addr()?;
         let shared = Arc::new(Shared {
-            site: site(&hosts),
-            hosts,
+            site,
+            origins,
             closed: AtomicBool::new(false),
             limits,
             live: AtomicUsize::new(0),
@@ -193,7 +204,13 @@ fn serve<S: Site>(shared: &Shared<S>, mut exchange: Exchange) {
         Err(None) => return,
     };
     let host = request.only("Host");
-    if !host.is_some_and(|host| shared.hosts.iter().any(|ours| ours == host)) {
+    let hosts = || {
+        shared
+            .origins
+            .iter()
+            .filter_map(|origin| origin.split_once("://"))
+    };
+    if !host.is_some_and(|host| hosts().any(|(_, ours)| ours == host)) {
         return refuse(exchange, 403, "not this machine");
     }
     let Some(path) = path_of(&request.target) else {
@@ -204,7 +221,7 @@ fn serve<S: Site>(shared: &Shared<S>, mut exchange: Exchange) {
         &Asked {
             request: &request,
             path: path.strip_prefix('/').unwrap_or(&path),
-            hosts: &shared.hosts,
+            origins: &shared.origins,
             closed: &shared.closed,
         },
     );

@@ -2,7 +2,7 @@ mod support;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -1349,4 +1349,122 @@ fn a_sign_in_done_in_a_terminal_is_seen_without_another_press() {
     vega.until("the terminal", |state| state["signing"] == "terminal");
     fs::write(&sign_in, "renewed").expect("a new sign-in");
     goes_on(&vega);
+}
+
+const OUTSIDE: &str = "https://vega.example.net:8445";
+const OUTSIDE_HOST: &str = "vega.example.net:8445";
+
+fn free_port() -> u16 {
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    taken.local_addr().expect("its number").port()
+}
+
+fn set_address(scene: &Scene, words: &[&str]) -> String {
+    let ran = Command::new(env!("CARGO_BIN_EXE_vega"))
+        .args(["set", "address"])
+        .args(words)
+        .env("FLEET_CONFIG", scene.client.config())
+        .env("VEGA_HOME", scene.home("home"))
+        .env_remove("FLEET_TASK")
+        .env_remove("VEGA_TASK")
+        .output()
+        .expect("vega runs");
+    let said = if ran.status.success() {
+        ran.stdout
+    } else {
+        ran.stderr
+    };
+    String::from_utf8_lossy(&said).into_owned()
+}
+
+fn at_port(port: u16, request: &str, headers: &[(&str, &str)]) -> u16 {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
+    stream
+        .set_read_timeout(Some(PATIENCE))
+        .expect("a read timeout");
+    let body = r#"{"op":"look","calm":true,"theme":"dark"}"#;
+    let mut sent = format!("{request} HTTP/1.1\r\n");
+    for (name, value) in headers {
+        sent.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if request.starts_with("POST") {
+        sent.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+    } else {
+        sent.push_str("\r\n");
+    }
+    stream.write_all(sent.as_bytes()).expect("it is sent");
+    let mut status = String::new();
+    let mut answer = BufReader::new(stream);
+    answer.read_line(&mut status).expect("an answer");
+    let status = status.split(' ').nth(1).expect("a status");
+    status.parse().expect("a number")
+}
+
+#[test]
+fn the_page_opens_under_the_one_address_you_set_and_under_no_other() {
+    let scene = scene();
+    let port = free_port();
+    let said = set_address(&scene, &[OUTSIDE, "--port", &port.to_string()]);
+    assert!(said.contains(OUTSIDE), "{said}");
+    let vega = start(&scene, |_| {});
+    let local = vega.url();
+    let ours = ("Host", OUTSIDE_HOST);
+    for route in ["/", "/app.js", "/style.css", "/state", "/events"] {
+        assert_eq!(
+            at_port(port, &format!("GET {route}"), &[ours]),
+            200,
+            "{route}"
+        );
+    }
+    assert_eq!(
+        at_port(port, "POST /act", &[ours, ("Origin", OUTSIDE)]),
+        204
+    );
+    vega.until("the dark look", |state| state["look"]["theme"] == "dark");
+
+    let this_machine = format!("127.0.0.1:{port}");
+    for host in ["evil.test", "vega.example.net", &this_machine] {
+        assert_eq!(at_port(port, "GET /", &[("Host", host)]), 403, "{host}");
+    }
+    let local_origin = local.split("/s/").next().expect("an origin");
+    for origin in [
+        "https://evil.test",
+        "https://vega.example.net",
+        "null",
+        local_origin,
+    ] {
+        let headers = [ours, ("Origin", origin)];
+        assert_eq!(at_port(port, "POST /act", &headers), 403, "{origin}");
+    }
+    assert_eq!(at_port(port, "POST /act", &[ours]), 403);
+    for from in ["cross-site", "same-site"] {
+        let headers = [ours, ("Sec-Fetch-Site", from)];
+        assert_eq!(at_port(port, "GET /", &headers), 200, "a link from {from}");
+        assert_eq!(at_port(port, "GET /state", &headers), 403, "{from}");
+    }
+}
+
+#[test]
+fn no_address_is_open_until_you_set_one() {
+    let scene = scene();
+    let port = free_port();
+    set_address(&scene, &[OUTSIDE, "--port", &port.to_string()]);
+    let said = set_address(&scene, &["off"]);
+    assert!(said.contains("off"), "{said}");
+    let vega = start(&scene, |_| {});
+    vega.state();
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+    for wrong in [
+        "vega.example.net",
+        "ftp://a.test",
+        "https://a.test/path",
+        "https://",
+    ] {
+        let said = set_address(&scene, &[wrong]);
+        assert!(said.contains("https://"), "{wrong}: {said}");
+    }
+    assert!(!vega.home.join("address").exists());
 }

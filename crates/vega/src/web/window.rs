@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Rules, Site, TICK};
 use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
 use super::{http, not_found, random_hex};
+use crate::address::Address;
 use crate::desk::{Action, Entry, View};
 use crate::markdown;
 use crate::pages::{FRAMES, Reach, Server};
@@ -92,28 +93,36 @@ impl Hub {
 }
 
 struct Desk {
-    token: String,
     hub: Arc<Hub>,
     act: Act,
     pages: OnceLock<Arc<Server>>,
 }
 
+struct Local {
+    token: String,
+    desk: Arc<Desk>,
+}
+
+struct Outside(Arc<Desk>);
+
 #[derive(Debug)]
 pub struct Window {
-    listener: Listener<Desk>,
+    listener: Listener<Local>,
+    outside: Option<Listener<Outside>>,
     file: Option<PathBuf>,
 }
 
 pub fn open(hub: Arc<Hub>, act: Act, limits: Limits) -> Result<Window> {
     let token = random_hex(16)?;
-    let listener = Listener::open(limits, LOOPBACK, |_| Desk {
-        token,
+    let desk = Arc::new(Desk {
         hub,
         act,
         pages: OnceLock::new(),
-    })?;
+    });
+    let listener = Listener::open(limits, LOOPBACK, |_| Local { token, desk })?;
     Ok(Window {
         listener,
+        outside: None,
         file: None,
     })
 }
@@ -128,7 +137,14 @@ impl Window {
     }
 
     pub fn show_pages_of(&self, pages: Arc<Server>) {
-        let _ = self.listener.site().pages.set(pages);
+        let _ = self.listener.site().desk.pages.set(pages);
+    }
+
+    pub fn open_at(&mut self, address: Address) -> Result<()> {
+        let site = Outside(Arc::clone(&self.listener.site().desk));
+        let Address { origin, port } = address;
+        self.outside = Some(Listener::behind(Limits::default(), port, origin, site)?);
+        Ok(())
     }
 
     pub fn publish(&mut self, file: &Path) -> io::Result<()> {
@@ -219,7 +235,7 @@ fn frame(out: &mut dyn Write, chunked: bool, payload: &str) -> io::Result<()> {
     out.flush()
 }
 
-impl Site for Desk {
+impl Site for Local {
     fn rules(&self) -> Rules {
         Rules::new()
     }
@@ -233,6 +249,27 @@ impl Site for Desk {
         if !same(token, &self.token) {
             return not_found(exchange);
         }
+        self.desk.answer(exchange, asked, route);
+    }
+}
+
+impl Site for Outside {
+    fn rules(&self) -> Rules {
+        Rules::new()
+    }
+
+    fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
+        let from = asked.request.only("Sec-Fetch-Site");
+        let from_another_site = from.is_some_and(|from| from != "same-origin");
+        if from_another_site && !asked.path.is_empty() {
+            return refuse(exchange, 403, "not asked by VEGA's own page");
+        }
+        self.0.answer(exchange, asked, asked.path);
+    }
+}
+
+impl Desk {
+    fn answer(&self, exchange: Exchange, asked: &Asked<'_>, route: &str) {
         match (route, asked.request.method.as_str()) {
             ("", "GET") => self.asset(exchange, "text/html; charset=utf-8", INDEX),
             ("style.css", "GET") => self.asset(exchange, "text/css; charset=utf-8", STYLE),
@@ -357,11 +394,7 @@ impl Desk {
     }
 
     fn act(&self, mut exchange: Exchange, asked: &Asked<'_>) {
-        let ours = |origin: &str| {
-            origin
-                .strip_prefix("http://")
-                .is_some_and(|host| asked.hosts.iter().any(|ours| ours == host))
-        };
+        let ours = |origin: &str| asked.origins.iter().any(|ours| ours == origin);
         if !asked.request.only("Origin").is_some_and(ours) {
             return refuse(exchange, 403, "wrong origin");
         }

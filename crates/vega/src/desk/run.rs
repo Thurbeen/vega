@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use super::terminal::{Terminal, note};
 use super::{Config, Desk, Effect, Msg, Signal, raw, reader};
+use crate::address::Address;
 use crate::clean;
 use crate::fleet::{Client, OPENED_LABEL, Role};
 use crate::follow::{self, Reader};
@@ -335,6 +336,12 @@ pub fn serve(config: Config) -> Result<String, String> {
     let store = pages::Store::new(kept);
     store.sweep();
     window.show_pages_of(Arc::clone(&pages));
+    if let Some(address) = Address::kept(&config.home.dir) {
+        let at = format!("{} (port {})", address.origin, address.port);
+        if let Err(why) = window.open_at(address) {
+            note(&format!("The page does not open at {at}: {why}"));
+        }
+    }
     let reader = Reader {
         client: Arc::clone(&config.fleet),
         parent: config.parent.clone(),

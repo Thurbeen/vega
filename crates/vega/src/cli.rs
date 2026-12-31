@@ -12,7 +12,7 @@ use crate::pages::Store;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{demo, first, inbox, look, pack, paths, plan_mode, plans_with, version, web};
+use crate::{address, demo, first, inbox, look, pack, paths, plan_mode, plans_with, version, web};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
@@ -29,6 +29,7 @@ struct Asked {
     json: bool,
     for_window: bool,
     repository: Option<String>,
+    port: Option<u16>,
     only: Option<BTreeSet<String>>,
     pace: Option<Pace>,
     end: Option<BTreeSet<u32>>,
@@ -76,6 +77,10 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             "resume" => asked.resume = value()?,
             "task" => asked.task = Some(value()?),
             "repository" => asked.repository = Some(value()?),
+            "port" => {
+                let port = value()?.parse().ok().filter(|port| *port > 0);
+                asked.port = Some(port.ok_or("--port takes a number from 1 to 65535")?);
+            }
             "pace" => {
                 let pace = Pace::named(&value()?);
                 asked.pace = Some(pace.ok_or("--pace takes on, slower or off")?);
@@ -130,6 +135,10 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
             "remove takes only --yes: it removes this VEGA's folder, with every Task that runs from it. To take out one Task and keep the folder, run `./install.sh --uninstall --name NAME` there. Nothing was removed.".to_owned(),
         ),
         Some("remove") => remove(asked.yes, args),
+        Some("set") if asked.words.get(1).is_some_and(|word| word == "address") => {
+            let home = home(&task()?)?;
+            address::set(&home.dir, &asked.words[2..], asked.port)
+        }
         Some("set") => plans_with::set(
             &client()?,
             &task()?,

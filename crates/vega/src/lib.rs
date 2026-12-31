@@ -1,3 +1,4 @@
+pub mod address;
 pub mod checks;
 pub mod clean;
 pub mod cli;
