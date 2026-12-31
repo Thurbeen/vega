@@ -272,7 +272,7 @@ class MissionControl(unittest.TestCase):
             self.assertIn('decisions block', words)
         self.assertIn('Only when the user asks for a hosted page', ' '.join(text(PAGES).split()))
         address = next(one for one in text(PAGES).split('\n\n') if 'THURSTACK_ARTIFACT_HOST' in one)
-        for part in ['`env`', 'the user has set', 'on this machine', 'Never set or choose one yourself']:
+        for part in ['`env` of each new Task on this machine', 'the user has set', 'Never set or choose one yourself']:
             self.assertIn(part, ' '.join(address.split()))
         self.assertIn('on no hosted page', text(PLANS))
         self.assertIn('pages.md', text(INTERFACES))
