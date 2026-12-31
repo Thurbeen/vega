@@ -63,6 +63,7 @@ const LINES_READ: usize = 120;
 const BETWEEN_WORDS: &str = "[ _-]*";
 const NOTHING: &str = "Nothing found.";
 const CUT: &str = "Too many matches: this is only a part of them. Search for something narrower.";
+const MATCHES_NO_TEXT: &str = "The pattern also matches no text at all, so it finds nothing. Leave out what makes all of it optional.";
 const TOO_LARGE: &str = "This file is too large to read here.";
 const NO_SUCH_PLACE: &str = "The repository has no such folder or file to search in.";
 const NO_SUCH_FILE: &str = "The repository has no such file.";
@@ -78,6 +79,7 @@ pub struct Repository {
 #[derive(Debug, Default)]
 struct Said {
     text: String,
+    has_succeeded: bool,
     is_whole: bool,
 }
 
@@ -152,6 +154,7 @@ impl Repository {
         }
         Ok(Said {
             text: String::from_utf8_lossy(&said).into_owned(),
+            has_succeeded: status.success(),
             is_whole,
         })
     }
@@ -188,43 +191,28 @@ impl Repository {
     }
 
     pub fn search(&self, pattern: &str, subject: &str, below: &str) -> Result<String, String> {
+        let pattern = without_empty_choices(pattern);
         if pattern.is_empty() {
             return Err("The pattern is empty.".to_owned());
         }
         let subject = words_of(subject);
-        let mut words = words_of(pattern);
+        let mut words = words_of(&pattern);
         words.extend(subject.iter().cloned());
         words.sort_unstable();
         words.dedup();
         let wanted = Wanted { words, subject };
         let pattern = if pattern.contains('[') {
-            pattern.to_owned()
+            pattern
         } else {
             pattern.replace("\\ ", " ").replace(' ', BETWEEN_WORDS)
         };
-        let mut either = vec![pattern.as_str()];
-        either.extend(wanted.subject.iter().map(String::as_str));
-        let pattern = either.join("|");
-        let mut find = vec![
-            "grep",
-            "--untracked",
-            "--no-recurse-submodules",
-            "--no-color",
-            "--no-column",
-            "-I",
-            "-i",
-            "-E",
-            "-n",
-            "-o",
-            "-z",
-            "-e",
-            &pattern,
-            "--",
-        ];
-        find.extend(Some(below).filter(|below| !below.is_empty()));
-        let found = self.git(&find)?;
+        let any_subject = wanted.subject.join("|");
+        let mut said = vec![self.grep(&pattern, below)?];
+        if !any_subject.is_empty() {
+            said.push(self.grep(&any_subject, below)?);
+        }
         let mut files: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
-        for line in found.text.lines() {
+        for line in said.iter().flat_map(|said| said.text.lines()) {
             let mut parts = line.splitn(3, '\0');
             if let (Some(file), Some(Ok(line))) = (parts.next(), parts.next().map(str::parse)) {
                 files.entry(file).or_default().insert(line);
@@ -238,11 +226,36 @@ impl Repository {
             return Ok(NOTHING.to_owned());
         }
         let shown = self.best_places(&files, &wanted);
-        Ok(if found.is_whole {
+        Ok(if said.iter().all(|said| said.is_whole) {
             shown
         } else {
             format!("{CUT}\n\n{shown}")
         })
+    }
+
+    fn grep(&self, pattern: &str, below: &str) -> Result<Said, String> {
+        let mut find = vec![
+            "grep",
+            "--untracked",
+            "--no-recurse-submodules",
+            "--no-color",
+            "--no-column",
+            "-I",
+            "-i",
+            "-E",
+            "-n",
+            "-o",
+            "-z",
+            "-e",
+            pattern,
+            "--",
+        ];
+        find.extend(Some(below).filter(|below| !below.is_empty()));
+        let said = self.git(&find)?;
+        if said.has_succeeded && said.text.is_empty() {
+            return Err(MATCHES_NO_TEXT.to_owned());
+        }
+        Ok(said)
     }
 
     fn best_places(&self, files: &BTreeMap<&str, BTreeSet<usize>>, wanted: &Wanted) -> String {
@@ -270,12 +283,16 @@ impl Repository {
             .filter(|file| !named.contains(file))
             .collect();
         if !others.is_empty() {
-            let some = others.iter().take(FILES_NAMED).copied();
-            let some = some.collect::<Vec<_>>().join(", ");
-            shown.push_str(&format!(
-                "Also found in {} other files, such as {some}",
-                others.len()
-            ));
+            shown.push_str(&format!("Also found in {} other files", others.len()));
+            let mut before = ", such as ";
+            for file in others.iter().take(FILES_NAMED) {
+                if shown.len() + before.len() + file.len() > LONGEST_REPLY {
+                    break;
+                }
+                shown.push_str(before);
+                shown.push_str(file);
+                before = ", ";
+            }
         }
         cut(shown.trim_end(), LONGEST_REPLY)
     }
@@ -428,6 +445,15 @@ fn defined_in(line: &str) -> &str {
         .any(|word| DEFINES.contains(&word));
     let mut names = names.filter(|name| !DEFINES.contains(name));
     names.next().filter(|_| is_a_definition).unwrap_or_default()
+}
+
+fn without_empty_choices(pattern: &str) -> String {
+    if pattern.contains('[') || pattern.contains("\\|") {
+        return pattern.to_owned();
+    }
+    let choices = pattern.split('|');
+    let choices: Vec<&str> = choices.filter(|one| !one.trim().is_empty()).collect();
+    choices.join("|")
 }
 
 fn words_of(pattern: &str) -> Vec<String> {

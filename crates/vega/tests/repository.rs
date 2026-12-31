@@ -219,7 +219,7 @@ fn a_generated_line_that_holds_every_word_does_not_come_first() {
 }
 
 #[test]
-fn what_defines_a_thing_comes_before_what_only_mentions_it() {
+fn a_name_that_holds_the_subject_comes_before_lines_that_only_mention_the_subject() {
     let checkout = Checkout::new();
     for name in "abcdefghijklmnopqrst".chars() {
         let mentions = "the parcel is late\n\n\n\n\n\n".repeat(4);
@@ -245,17 +245,57 @@ fn what_defines_a_thing_comes_before_what_only_mentions_it() {
 }
 
 #[test]
-fn what_has_no_room_is_named() {
+fn what_has_no_room_is_named_in_full() {
     let checkout = Checkout::new();
-    let long = format!("parcel {}\n", "word ".repeat(60)).repeat(5);
-    for name in "abcdefghijklmn".chars() {
-        checkout.write(&format!("{name}.txt"), &long);
+    let long = format!("parcel {}\n\n\n\n\n\n", "word ".repeat(60)).repeat(3);
+    let deep = "a-long-name-".repeat(9);
+    for at in 10..50 {
+        checkout.write(&format!("{deep}{at}.txt"), &long);
     }
     let mut served = checkout.serve();
     let (_, found) = served.calls("search", json!({"pattern": "parcel"}));
-    for name in "abcdefghijklmn".chars() {
-        assert!(found.contains(&format!("{name}.txt")), "{name}: {found}");
+    let (_, named) = found.split_once("Also found in ").expect(&found);
+    let (_, names) = named.split_once("such as ").expect(named);
+    let names: Vec<&str> = names.split(", ").collect();
+    assert!(names.len() > 1, "{found}");
+    for name in names {
+        assert!(name.starts_with(&deep) && name.ends_with(".txt"), "{name}");
     }
+}
+
+#[test]
+fn an_empty_choice_in_a_pattern_hides_nothing() {
+    let checkout = Checkout::new();
+    let mut served = checkout.serve();
+    for pattern in ["limit|", "|limit", "graphql||limit", "graphql| |limit"] {
+        let (failed, found) = served.calls("search", json!({"pattern": pattern}));
+        assert!(
+            !failed && found.contains("1:const LIMIT"),
+            "{pattern}: {found}"
+        );
+    }
+    for pattern in ["|", "(graphql)?"] {
+        let (failed, found) = served.calls("search", json!({"pattern": pattern}));
+        assert!(failed, "{pattern}: {found}");
+    }
+}
+
+#[test]
+fn a_broken_pattern_is_an_error_with_a_subject_too() {
+    let checkout = Checkout::new();
+    let mut served = checkout.serve();
+    let asked = json!({"pattern": "limit\\", "subject": "queue"});
+    let (failed, found) = served.calls("search", asked);
+    assert!(failed, "{found}");
+}
+
+#[test]
+fn a_common_subject_does_not_hide_a_rare_match() {
+    let checkout = Checkout::new();
+    checkout.write("a-users.csv", &"user,user,user\n".repeat(250_000));
+    let mut served = checkout.serve();
+    let (_, found) = served.calls("search", json!({"pattern": "limit", "subject": "user"}));
+    assert!(found.contains("const LIMIT"), "{found}");
 }
 
 #[test]
