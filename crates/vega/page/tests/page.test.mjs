@@ -3357,7 +3357,23 @@ test("a page that cannot be opened says so", async (t) => {
   await page.getByText("Close it and open it again.").waitFor();
 });
 
+test("a page that was shown stays when VEGA lets go of it, and says how to go on", async (t) => {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const served = { ...htmlPlan, links: ["https://pages.example/plan/"] };
+  const { page, dropPages } = await vega(t, { plans: [asked], artifacts: [served] }, { opens: 1 });
+  await page.getByRole("button", { name: OPEN }).click();
+  const inner = page.frameLocator("#page iframe").locator("#b1");
+  await inner.waitFor();
+  await page.getByRole("link", { name: "Open in your browser" }).waitFor();
+  dropPages();
+  await page.locator("#page").getByText("Close it and open it again").waitFor();
+  assert.equal(await inner.isVisible(), true);
+  assert.equal(await page.locator("#page .missing").count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Open in your browser" }).count(), 0);
+});
+
 const keptHere = "http://127.0.0.1:9/plan.html";
+const HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
 const ownAddress = "https://pages.example/plan/";
 const pagesOf = (links, more = {}) => ({ ...htmlPlan, links, copies: [{ ...htmlPlan.copies[0], url: keptHere }], ...more });
 
@@ -3373,8 +3389,9 @@ async function openWhatCannotBeShown(t, artifact, host, how = {}) {
 }
 
 test("a page that cannot be shown on another device offers its own address that opens there", async (t) => {
-  const local = ["http://127.0.0.1:4000/plan/", "http://localhost:4000/plan/", "http://[::1]:4000/plan/", "http://plan.localhost:4000/"];
-  const { page, links, words } = await openWhatCannotBeShown(t, pagesOf([...local, ownAddress]), "vega.localhost");
+  const local = ["http://127.0.0.1:4000/plan/", "http://localhost:4000/plan/", "http://[::1]:4000/plan/", "http://plan.localhost:4000/", "http://0.0.0.0:4000/", "http://[::]:4000/", "http://[::ffff:127.0.0.1]:4000/", "http://localhost.:4000/"];
+  const broken = ["http://localhost:PORT/", "https://<host>/", "http://"];
+  const { page, links, words } = await openWhatCannotBeShown(t, pagesOf([...local, ...broken, ownAddress]), "vega.localhost");
   assert.deepEqual(links, [ownAddress]);
   assert.match(words, /opens in your browser/);
   assert.doesNotMatch(words, /vega set address/);
@@ -3385,9 +3402,8 @@ test("a page that cannot be shown on another device offers its own address that 
 
 test("a page that cannot be shown on another device says what is missing when no address of its own opens there", async (t) => {
   const { links, words } = await openWhatCannotBeShown(t, pagesOf(["http://127.0.0.1:4000/plan/"]), "vega.localhost");
-  assert.deepEqual(links, []);
-  assert.match(words, /has no address for pages of workers/);
-  assert.match(words, /vega set address .*--pages/);
+  assert.deepEqual(links, [HOW_TO_SET_IT]);
+  assert.match(words, /your vega set address command again with --pages/);
 });
 
 test("why a page cannot be shown stands clear of the decision, also on a phone", async (t) => {
@@ -3408,8 +3424,8 @@ test("a page that cannot be shown on VEGA's own machine offers its address too",
 test("an older revision that cannot be shown does not offer the address of the newest", async (t) => {
   const newer = pagesOf([ownAddress], { revision: 2 });
   const { links, words } = await openWhatCannotBeShown(t, newer, "vega.localhost");
-  assert.deepEqual(links, []);
-  assert.match(words, /has no address for pages of workers/);
+  assert.deepEqual(links, [HOW_TO_SET_IT]);
+  assert.match(words, /need an address of their own/);
 });
 
 const lanterns = {

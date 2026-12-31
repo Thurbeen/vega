@@ -263,16 +263,17 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
 }
 
 const HERE = "127.0.0.1";
-const NAMES_OF_THIS_MACHINE = /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/;
+const NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
+const HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
 
 const isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
-const opensFromHere = (href: string) => !isElsewhere() || !NAMES_OF_THIS_MACHINE.test(new URL(href).hostname);
+const opensFromHere = (href: string) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
 
 function notShown(artifact: Artifact | undefined, copy: Copy): HTMLElement {
   const links = copy.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
   if (links.length) return h("div", { class: "missing" }, h("h2", {}, "This page opens in your browser"), h("p", {}, "VEGA cannot show its copy here. The worker serves the page itself:"), ...links.map(inBrowser));
   if (isElsewhere() && new URL(copy.url).hostname === HERE) {
-    return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "VEGA has no address for pages of workers. On the machine VEGA runs on, set one with ", h("b", {}, "vega set address ORIGIN --pages ORIGIN"), " and start VEGA again. On that machine the page shows already."));
+    return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "Pages of workers need an address of their own, and VEGA has none in use. On the machine VEGA runs on, give your ", h("b", {}, "vega set address"), " command again with ", h("b", {}, "--pages"), ", then start VEGA again. ", h("a", { href: HOW_TO_SET_IT, target: "_blank", rel: "noreferrer noopener" }, "How to set it")));
   }
   return h("div", { class: "missing" }, h("h2", {}, "VEGA cannot open this page"), h("p", {}, "Close it and open it again."));
 }
@@ -292,14 +293,15 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
       const mine = (latest = Symbol(reach));
       closePage = openPage(keyOf(task, artifact?.id ?? "", copy.revision), reach, (opened) => {
         if (mine !== latest) return;
-        frame.hidden = false;
         frame.src = current ? `${opened.url}#${current}` : opened.url;
         asking.replaceChildren(...askedBy(opened, open));
         about.replaceChildren(...aboutPage(opened, copy, open));
       }, () => {
         if (mine !== latest) return;
-        frame.hidden = true;
-        asking.replaceChildren(notShown(artifact, copy));
+        const wasShown = frame.hasAttribute("src");
+        frame.hidden = !wasShown;
+        about.replaceChildren();
+        asking.replaceChildren(wasShown ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy));
       });
     };
     open("page");

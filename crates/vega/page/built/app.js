@@ -3466,14 +3466,15 @@ A quick reader answered from the ${kind}: `;
     ];
   }
   var HERE = "127.0.0.1";
-  var NAMES_OF_THIS_MACHINE = /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/;
+  var NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
+  var HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
   var isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
-  var opensFromHere = (href) => !isElsewhere() || !NAMES_OF_THIS_MACHINE.test(new URL(href).hostname);
+  var opensFromHere = (href) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
   function notShown(artifact, copy2) {
     const links = copy2.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
     if (links.length) return h("div", { class: "missing" }, h("h2", {}, "This page opens in your browser"), h("p", {}, "VEGA cannot show its copy here. The worker serves the page itself:"), ...links.map(inBrowser2));
     if (isElsewhere() && new URL(copy2.url).hostname === HERE) {
-      return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "VEGA has no address for pages of workers. On the machine VEGA runs on, set one with ", h("b", {}, "vega set address ORIGIN --pages ORIGIN"), " and start VEGA again. On that machine the page shows already."));
+      return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "Pages of workers need an address of their own, and VEGA has none in use. On the machine VEGA runs on, give your ", h("b", {}, "vega set address"), " command again with ", h("b", {}, "--pages"), ", then start VEGA again. ", h("a", { href: HOW_TO_SET_IT, target: "_blank", rel: "noreferrer noopener" }, "How to set it")));
     }
     return h("div", { class: "missing" }, h("h2", {}, "VEGA cannot open this page"), h("p", {}, "Close it and open it again."));
   }
@@ -3492,14 +3493,15 @@ A quick reader answered from the ${kind}: `;
         const mine = latest = Symbol(reach);
         closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened) => {
           if (mine !== latest) return;
-          frame.hidden = false;
           frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
           about2.replaceChildren(...aboutPage(opened, copy2, open5));
         }, () => {
           if (mine !== latest) return;
-          frame.hidden = true;
-          asking.replaceChildren(notShown(artifact, copy2));
+          const wasShown2 = frame.hasAttribute("src");
+          frame.hidden = !wasShown2;
+          about2.replaceChildren();
+          asking.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2));
         });
       };
       open5("page");
