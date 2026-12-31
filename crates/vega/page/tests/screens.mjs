@@ -27,6 +27,10 @@ const then = async (opening, ...steps) => {
 };
 export class NoWay extends Error {}
 const pressOn = (what, where) => (page) => press(page, where(page)).catch((cause) => Promise.reject(new NoWay(`no way to press ${what}`, { cause })));
+const foldWhereItFolds = async (page) => {
+  const fold = page.locator("#page .over .fold");
+  if (await fold.isVisible()) await pressOn("the fold of the decision", () => fold)(page);
+};
 const type = (text) => (page) => page.keyboard.insertText(text);
 const key = (name) => (page) => page.keyboard.press(name);
 const box = (page) => page.locator("#box");
@@ -54,6 +58,7 @@ export const SCREENS = {
   pane: (t, on) => then(reviewing(t, asked, { ...long, ...on }), pressOn("Ask", askButton)),
   "pane-typing": (t, on) => then(reviewing(t, asked, { ...long, ...on }), pressOn("Ask", askButton), pressOn("the question box", (page) => page.locator("#question")), type("And how long does the table keep the rows?")),
   "plan-page": (t, on) => then(vega(t, { plans: [plan("one", four, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] }, on), pressOn("Open the plan", (page) => page.getByRole("button", { name: OPEN })), (page) => page.locator("#page iframe").waitFor({ state: "attached" })),
+  "plan-page-folded": (t, on) => then(vega(t, { plans: [plan("one", four, { artifact: "plan", revision: 1 })], artifacts: [htmlPlan] }, on), pressOn("Open the plan", (page) => page.getByRole("button", { name: OPEN })), (page) => page.locator("#page iframe").waitFor({ state: "attached" }), foldWhereItFolds),
   setup: (t, on) => then(vega(t, setup("person", { part: login }), on)),
   "setup-list": (t, on) => then(vega(t, setup("ask"), on)),
   keys: (t, on) => then(vega(t, { plans: three }, on), key("?")),

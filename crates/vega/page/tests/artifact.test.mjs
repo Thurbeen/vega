@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, vega } from "./support.mjs";
+import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, said, vega } from "./support.mjs";
 
 const NARROW = [[360, 740], [390, 844], [768, 1024]];
 const WIDE = [[1280, 800], [1920, 1080]];
@@ -92,6 +92,22 @@ describe("the choices of a page take room beside or under it and never lie over 
       assert.equal(await card(page).locator("input.own").isVisible(), true);
     });
   }
+
+  test("a reply that moves the bar under the page lets no press through until the bar is still", async (t) => {
+    const { page, acts, show, told, until, settled } = await onPage(t, NARROW[0], true);
+    await page.waitForTimeout(TIME_TO_SEE);
+    const before = await rects(page);
+    show({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: [said("Two workers started, and both of them write to the same table for now.")] }] });
+    await until("the bar to move", async () => (await rects(page)).card.top !== before.card.top);
+    await card(page).locator(".opt").nth(1).tap();
+    const after = await rects(page);
+    assert.ok(!meet(after.card, after.frame), JSON.stringify(after));
+    await settled();
+    assert.deepEqual(acts, []);
+    await page.waitForTimeout(TIME_TO_SEE);
+    await card(page).locator(".opt").nth(1).tap();
+    assert.equal((await told("pick")).key, "B");
+  });
 
   for (const size of WIDE) {
     test(`beside the page at ${size.join("x")}: the frame ends where the card begins and keeps most of the width`, async (t) => {

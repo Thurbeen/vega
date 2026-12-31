@@ -417,8 +417,27 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page > .about span:first-child { flex: 1 1 260px; }
 #page > .asks p { color: var(--text); font-size: 13px; border: 0; border-bottom: 1px solid var(--line); }
 #page > .about b { overflow-wrap: anywhere; }
-#page > .over { scroll-padding-bottom: 34px; position: absolute; right: 16px; top: var(--top, 16px); width: min(420px, calc(100% - 32px)); max-height: calc(100% - var(--top, 16px) - 16px); overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); border-radius: 10px; }
-#page:has(.missing) > .over { position: static; flex: none; align-self: flex-end; max-height: 60%; margin: 0 16px 16px; }
+#page > .over { scroll-padding: 48px 0 34px; flex: 0 9999 auto; max-height: max(50%, 132px); overflow-y: auto; background: var(--card); border-top: 1px solid var(--line); }
+#page > .over:empty { display: none; }
+#page:has(> .over:not(:empty)) > iframe { flex: 1 1 min(50%, max(0px, 100% - 190px)); }
+#page > .over > .dec { border-width: 0 0 0 4px; border-radius: 0; }
+#page > .over .who { display: none; }
+#page > .over.folded > .dec { display: none; }
+.fold { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--card); color: var(--text); font-family: var(--display); font-size: 12px; text-align: left; cursor: pointer; }
+.fold::after { content: ""; flex: none; width: 7px; height: 7px; margin-bottom: 4px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; }
+.fold[aria-expanded="false"] { border-bottom: 0; }
+.fold[aria-expanded="false"]::after { margin: 4px 0 0; rotate: 225deg; }
+@media (min-width: 900px) {
+  #page:has(> .over:not(:empty)) { display: grid; grid-template: "asks asks" auto "frame over" minmax(0, 1fr) "about about" auto / minmax(0, 1fr) min(452px, 45%); }
+  #page > .asks { grid-area: asks; }
+  #page > .asks:has(.missing) { grid-area: frame; }
+  #page > iframe { grid-area: frame; height: 100%; }
+  #page > .over ~ .about { grid-area: about; }
+  #page > .over { grid-area: over; max-height: none; padding: 16px; background: none; border-top: 0; border-left: 1px solid var(--line); }
+  #page > .over > .dec, #page > .over.folded > .dec { display: flex; border-width: 1px 1px 1px 4px; border-radius: 10px; }
+  #page > .over .who { display: flex; }
+  .fold { display: none; }
+}
 [data-pressed] iframe { pointer-events: none; }
 
 #sheet { width: min(600px, calc(100% - 24px)); max-width: none; max-height: calc(100% - min(90px, 12vh) - 12px); margin: min(90px, 12vh) auto auto; padding: 0; overflow-y: auto; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow); }
