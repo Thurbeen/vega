@@ -56,6 +56,7 @@ fn state() -> String {
         "workers": [], "ended": [], "held": null, "unsent": [], "commands": [], "requests": [],
         "queued": [], "plans": [], "artifacts": [], "reads": false, "asked": [], "threads": [],
         "paneWidth": null, "opened": null, "look": {"calm": true, "theme": "dark"},
+        "cleaning": {"pace": "on", "read": true, "endsSessions": true, "removesOutput": true, "done": []},
     })
     .to_string()
 }
@@ -152,10 +153,10 @@ fn places(route: &str) -> Vec<(i16, i16)> {
 
 fn settled(told: &Receiver<String>) -> Vec<(i16, i16)> {
     let mut before = Vec::new();
+    let start = Instant::now();
     loop {
-        let route = told
-            .recv_timeout(PATIENCE)
-            .expect("the page shows the reply");
+        assert!(start.elapsed() < PATIENCE, "no links in place: {before:?}");
+        let route = told.recv_timeout(PATIENCE).expect("the page tells");
         let now = places(&route);
         if !now.is_empty() && now == before {
             return now;
