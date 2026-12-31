@@ -30,18 +30,19 @@ with any browser.
 ## Install
 
 1. On the computer, [give VEGA an address](agent.md#on-another-device) that your phone reaches.
-2. On the phone, open the [newest release](https://github.com/Thurbeen/vega/releases) and
-   download `VEGA.apk`. No account is needed.
+2. On the phone, open the [releases](https://github.com/Thurbeen/vega/releases) and
+   download `VEGA.apk` from the newest one named VEGA. No account is needed.
 3. Open the file. Android asks once whether your browser may install apps: allow it.
 4. Open VEGA and type the address.
 
 To update, install the newer `VEGA.apk` over it: the address stays. The app does not look
 for updates by itself.
 
-From January 2027 on, Google extends its check of app makers to more countries, step by step.
-VEGA is not registered there, since that needs an account. Where the check applies, install
-the app with Android's advanced flow for such apps, or from a computer with
-`adb install VEGA.apk`.
+Google checks app makers in some countries, and extends this to more from 2027 on. VEGA is not
+registered there, since that needs an account. Where the check applies, set up Android's
+[advanced flow](https://developer.android.com/developer-verification/guides/faq) once: turn
+on developer mode, confirm, and wait one day before you can install. Without the wait,
+install from a computer with `adb install VEGA.apk`.
 
 Each release is signed with VEGA's own key. The SHA-256 of its certificate is in
 `android/certificate.sha256`, and `apksigner verify --print-certs VEGA.apk` shows the one of

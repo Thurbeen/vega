@@ -75,6 +75,7 @@ jobs:
               - 'android/**'
               - 'scripts/ci/android-on-emulator.sh'
               - 'scripts/ci/sign-apk.sh'
+              - 'scripts/ci/check-apk-certificate.sh'
               - '.github/workflows/ci.yml'
             gate:
               - 'scripts/ci/pack.sh'
@@ -276,9 +277,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build and lint
         working-directory: android
-        run: ./gradlew --no-daemon --console=plain lintRelease assembleDebug assembleRelease
+        run: VEGA_RELEASE_VERSION=1.2.3 ./gradlew --no-daemon --console=plain lintRelease assembleDebug assembleRelease
       - name: What the released app holds
-        run: python3 -m unittest discover -s android/tests -p test_apk.py -v
+        run: VEGA_RELEASE_VERSION=1.2.3 python3 -m unittest discover -s android/tests -p test_apk.py -v
       - name: Signing, with a key made for this run
         run: |
           export VEGA_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"

@@ -16,10 +16,6 @@ unset VEGA_KEYSTORE_BASE64
 "$tools/zipalign" -f -P 16 4 "$unsigned" "$private/aligned.apk"
 "$tools/apksigner" sign --ks "$private/key.p12" --ks-type PKCS12 --ks-key-alias vega \
   --ks-pass env:VEGA_KEYSTORE_PASSWORD --out "$private/signed.apk" "$private/aligned.apk"
-found=$("$tools/apksigner" verify --print-certs "$private/signed.apk" | sed -n 's/^.*certificate SHA-256 digest: //p')
-if [ "$found" != "$certificate" ]; then
-  echo "signed by $found, and phones expect $certificate" >&2
-  exit 1
-fi
+"$(dirname "$0")/check-apk-certificate.sh" "$private/signed.apk" "$certificate"
 mkdir -p "$(dirname "$signed")"
 mv "$private/signed.apk" "$signed"

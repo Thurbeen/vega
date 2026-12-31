@@ -9,6 +9,7 @@ APK = Path(os.environ.get("VEGA_APK", ROOT / "build/outputs/apk/release/vega-rel
 TOOLS = Path(os.environ["ANDROID_HOME"], "build-tools", "37.0.0")
 OURS = "Lio/github/thurbeen/vega/"
 SMALL = 200_000
+VERSION = os.environ.get("VEGA_RELEASE_VERSION", "0.0.0")
 
 
 def tool(name, *args):
@@ -35,6 +36,11 @@ class ReleasedApk(unittest.TestCase):
     def test_it_is_small_and_cannot_be_debugged(self):
         self.assertLess(APK.stat().st_size, SMALL)
         self.assertNotIn("application-debuggable", tool("aapt2", "dump", "badging", APK))
+
+    def test_it_carries_the_version_of_the_release(self):
+        major, minor, patch = map(int, VERSION.split("."))
+        code = major * 1_000_000 + minor * 1_000 + patch + 1
+        self.assertIn(f"versionCode='{code}' versionName='{VERSION}'", tool("aapt2", "dump", "badging", APK))
 
 
 if __name__ == "__main__":

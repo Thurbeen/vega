@@ -109,7 +109,9 @@ jobs:
           VERSION: ${{ needs.check-release.outputs.version }}
         run: VEGA_RELEASE_VERSION="${VERSION#v}" ./gradlew --no-daemon --console=plain assembleRelease
       - name: What the app holds
-        run: python3 -m unittest discover -s android/tests -p test_apk.py -v
+        env:
+          VERSION: ${{ needs.check-release.outputs.version }}
+        run: VEGA_RELEASE_VERSION="${VERSION#v}" python3 -m unittest discover -s android/tests -p test_apk.py -v
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-android
@@ -154,6 +156,8 @@ jobs:
           path: dist
           pattern: vega-*
           merge-multiple: true
+      - name: The app is signed with VEGA's own key
+        run: scripts/ci/check-apk-certificate.sh dist/VEGA.apk "$(cat android/certificate.sha256)"
       - name: Checksums
         env:
           VERSION: ${{ needs.check-release.outputs.version }}
