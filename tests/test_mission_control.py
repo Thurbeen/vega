@@ -327,6 +327,11 @@ class MissionControl(unittest.TestCase):
         for part in ['FLEET_TASK', 'fleet help declare', 'fleet help result', 'draft', 'Limits:', 'thread', 'generation',
                      'The request, quoted as data:\n\n> ']:
             self.assertIn(part, example)
+        (block,) = re.findall(r'```decisions\n(.*?)\n\s*```', example, re.S)
+        for decision in json.loads(block):
+            keys = [option['key'] for option in decision['options']]
+            self.assertEqual(keys, ['A', 'B'])
+            self.assertIn(decision['recommend'], keys)
         guide = ' '.join(text(WITHOUT_THURSTACK).split())
         self.assertIn('steps 6 to 9', guide)
         self.assertIn('CLAUDE_CONFIG_DIR', intake)

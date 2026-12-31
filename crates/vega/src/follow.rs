@@ -104,13 +104,11 @@ fn decisions(question: &Decl, in_plan: Vec<QItem>) -> (Vec<QItem>, Source) {
     if let Some(listed) = plan::decisions(&question.text) {
         return (listed, Source::List);
     }
-    let found = [
-        (in_plan, Source::Elsewhere),
-        (question.items.clone(), Source::Elsewhere),
-        (plan::items_from_text(&question.text), Source::Lines),
-    ];
-    let first = found.into_iter().find(|(items, _)| !items.is_empty());
-    first.unwrap_or_else(|| (vec![whole()], Source::Whole))
+    let found = [in_plan, question.items.clone()];
+    if let Some(items) = found.into_iter().find(|items| !items.is_empty()) {
+        return (items, Source::Elsewhere);
+    }
+    plan::asked_in(&clean_typed(&question.text)).unwrap_or_else(|| (vec![whole()], Source::Whole))
 }
 
 impl Reader {
@@ -234,8 +232,10 @@ impl Reader {
         if question.unread.is_some() && source == Source::Whole && asked.trim().is_empty() {
             items[0].question = NOT_READ.to_owned();
         }
-        state.approves =
-            is_a_plan_read && source == Source::Whole && !plan::holds_decisions(&asked);
+        state.approves = is_a_plan_read
+            && source == Source::Whole
+            && items[0].options.is_empty()
+            && !plan::holds_decisions(&asked);
         if state.approves {
             items[0].options = vec![Choice {
                 key: "A".to_owned(),

@@ -1005,6 +1005,36 @@ test("the palette offers no deck when there is none to turn, and a press beside 
   assert.equal(await sheet(page).count(), 0);
 });
 
+test("a long question keeps its options in sight, and only its text scrolls", async (t) => {
+  const withBars = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium", args: ["--no-sandbox"], ignoreDefaultArgs: ["--hide-scrollbars"] });
+  t.after(() => withBars.close());
+  const steps = Array.from({ length: 60 }, (_, n) => `${n + 1}. a step of the work`).join("\n");
+  const asked = { ...decision("answer", ["A", "B", "C"].map((key) => option(key))), question: `${"Release all of the exports that wait ".repeat(4)}now?\n\n${steps}`, recommend: "A", reason: "it is green" };
+  const { page, until } = await vega(t, { plans: [plan("long", [asked]), plan("next", [decision("name")])] }, { on: withBars, how: { viewport: { width: 1200, height: 860 } } });
+  await until("the choices", async () => (await page.locator(".call .choice").count()) === 3);
+  const seen = () => page.locator(".call").evaluate((one) => {
+    const { top, bottom } = one.getBoundingClientRect();
+    return [...one.querySelectorAll(".choice")].every((choice) => choice.getBoundingClientRect().top >= top && choice.getBoundingClientRect().bottom <= bottom);
+  });
+  assert.ok(await seen(), "an option is out of sight");
+  const text = page.locator(".call h2 + p");
+  const bar = await text.evaluate((one) => {
+    const { right, top } = one.getBoundingClientRect();
+    return { x: right - (one.offsetWidth - one.clientWidth) / 2, y: top + 22, width: one.offsetWidth - one.clientWidth };
+  });
+  assert.ok(bar.width > 5, `the scrollbar is ${bar.width} wide`);
+  await page.waitForTimeout(200);
+  await page.mouse.move(bar.x, bar.y);
+  await page.mouse.down();
+  await page.mouse.move(bar.x - 40, bar.y + 60, { steps: 4 });
+  await until("the scroll", () => text.evaluate((one) => one.scrollTop > 0));
+  await page.mouse.up();
+  const still = await page.locator(".call").boundingBox();
+  await page.mouse.move(bar.x - 240, bar.y + 60, { steps: 4 });
+  assert.deepEqual(await page.locator(".call").boundingBox(), still, "the card follows the mouse");
+  assert.match(await asks(page), /^Release all/);
+});
+
 test("a mouse on the scrollbar of a tall card scrolls it and does not put it aside", async (t) => {
   const withBars = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium", args: ["--no-sandbox"], ignoreDefaultArgs: ["--hide-scrollbars"] });
   t.after(() => withBars.close());

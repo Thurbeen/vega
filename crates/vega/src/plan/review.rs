@@ -247,13 +247,11 @@ impl Review {
         let alone = self.state.items.len() == 1;
         let line = |item: &QItem| {
             let answer = answers.get(&item.id)?;
-            Some(
-                if alone && item.id == WHOLE_QUESTION && item.options.is_empty() {
-                    answer.clone()
-                } else {
-                    format!("{}: {answer}", item.id)
-                },
-            )
+            Some(if alone && item.id == WHOLE_QUESTION {
+                answer.clone()
+            } else {
+                format!("{}: {answer}", item.id)
+            })
         };
         let lines: Vec<String> = self.state.items.iter().filter_map(line).collect();
         lines.join("\n")

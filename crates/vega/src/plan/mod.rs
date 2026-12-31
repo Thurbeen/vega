@@ -6,8 +6,10 @@ use serde_json::value::RawValue;
 use crate::markdown::{self, Block};
 use crate::text::clean;
 
+mod prose;
 mod review;
 
+pub use prose::{asked_in, choice_from_text, items_from_text};
 pub use review::{APPROVE, Outgoing, Refused, Review, State, WHOLE_QUESTION};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -53,117 +55,6 @@ pub fn clean_items(items: &mut [QItem]) {
     }
 }
 
-fn is_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')
-}
-
-fn is_word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
-
-fn numbered(line: &str) -> Option<(&str, &str)> {
-    let line = line.trim_start_matches(is_space);
-    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let (id, rest) = line.split_at(digits);
-    let rest = rest.strip_prefix(['.', ')'])?;
-    let body = rest.trim_start_matches(is_space);
-    (digits > 0 && body.len() < rest.len()).then_some((id, body))
-}
-
-fn recommendation(body: &str) -> Option<(usize, &str, &str)> {
-    const WORD: &str = "recommend";
-    body.char_indices().find_map(|(at, _)| {
-        let word = body.get(at..at + WORD.len())?;
-        if !word.eq_ignore_ascii_case(WORD) {
-            return None;
-        }
-        let rest = &body[at + WORD.len()..];
-        let rest = match rest.get(..2) {
-            Some(ed) if ed.eq_ignore_ascii_case("ed") => &rest[2..],
-            _ => rest,
-        };
-        let after = rest.trim_start_matches(is_space);
-        if after.len() == rest.len() {
-            return None;
-        }
-        let key = after.get(..1)?;
-        if !matches!(key, "A" | "B" | "C" | "D" | "a" | "b" | "c" | "d") {
-            return None;
-        }
-        let reason = &after[1..];
-        if reason.starts_with(is_word) {
-            return None;
-        }
-        Some((
-            at,
-            key,
-            reason.trim_start_matches(|c: char| c == ':' || is_space(c)),
-        ))
-    })
-}
-
-fn choice_at(rest: &str, at: usize) -> Option<(char, usize, usize)> {
-    let stops = |c: char| matches!(c, ',' | '.' | ';');
-    let key = rest[at..]
-        .chars()
-        .next()
-        .filter(|c| matches!(c, 'A'..='D'))?;
-    if rest[..at].chars().next_back().is_some_and(is_word) {
-        return None;
-    }
-    let after = &rest[at + 1..];
-    let label = after.trim_start_matches(is_space);
-    let from = at + 1 + after.len() - label.len();
-    match from - at - 1 {
-        0 => None,
-        spaces if label.is_empty() || label.starts_with(stops) => {
-            (spaces > 1).then_some((key, from - 1, from))
-        }
-        _ => Some((key, from, from + label.find(stops).unwrap_or(label.len()))),
-    }
-}
-
-fn choices(rest: &str) -> Vec<Choice> {
-    let mut found = Vec::new();
-    let mut at = 0;
-    while let Some(c) = rest[at..].chars().next() {
-        match choice_at(rest, at) {
-            Some((key, from, to)) => {
-                found.push(Choice {
-                    key: key.to_string(),
-                    label: rest[from..to].trim().to_owned(),
-                    then: String::new(),
-                });
-                at = to;
-            }
-            None => at += c.len_utf8(),
-        }
-    }
-    found
-}
-
-pub fn items_from_text(text: &str) -> Vec<QItem> {
-    text.split('\n')
-        .filter_map(numbered)
-        .map(|(id, body)| {
-            let mut item = QItem {
-                id: id.to_owned(),
-                ..QItem::default()
-            };
-            let mut body = body;
-            if let Some((at, key, reason)) = recommendation(body) {
-                item.recommend = key.to_owned();
-                item.reason = reason.strip_suffix('.').unwrap_or(reason).trim().to_owned();
-                body = body[..at].trim();
-            }
-            let (title, rest) = body.split_once(':').unwrap_or((body, ""));
-            item.question = title.trim().to_owned();
-            item.options = choices(rest);
-            item
-        })
-        .collect()
-}
-
 fn usable(item: &QItem) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
     let keys: BTreeSet<&str> = item.options.iter().map(|o| o.key.as_str()).collect();
@@ -181,24 +72,43 @@ pub fn decision(json: &str) -> Option<QItem> {
     usable(&item).then_some(item)
 }
 
-pub fn decisions(text: &str) -> Option<Vec<QItem>> {
-    let blocks = markdown::parse(text).blocks;
-    let list = blocks.iter().find_map(|block| match block {
-        Block::Code { lang, text } if lang == "decisions" => Some(text),
-        _ => None,
-    })?;
-    let mut items: Vec<QItem> = serde_json::from_str(list).ok()?;
+fn is_decisions(lang: &str) -> bool {
+    ["decision", "decisions"].contains(&lang)
+}
+
+fn listed(json: &str) -> Option<Vec<QItem>> {
+    let one = || Some(vec![serde_json::from_str(json).ok()?]);
+    let mut items: Vec<QItem> = serde_json::from_str(json).ok().or_else(one)?;
     clean_items(&mut items);
     let ids: BTreeSet<&str> = items.iter().map(|item| item.id.as_str()).collect();
     let whole = !items.is_empty() && ids.len() == items.len() && items.iter().all(usable);
     whole.then_some(items)
 }
 
+pub fn decisions(text: &str) -> Option<Vec<QItem>> {
+    let blocks = markdown::parse(text).blocks;
+    let mut asked: Vec<QItem> = Vec::new();
+    for block in &blocks {
+        let Block::Code { lang, text } = block else {
+            continue;
+        };
+        let Some(mut items) = listed(text).filter(|_| is_decisions(lang)) else {
+            continue;
+        };
+        items.retain(|item| !asked.contains(item));
+        let is_clash = |item: &QItem| asked.iter().any(|one| one.id == item.id);
+        if !items.iter().any(is_clash) {
+            asked.append(&mut items);
+        }
+    }
+    (!asked.is_empty()).then_some(asked)
+}
+
 pub fn holds_decisions(text: &str) -> bool {
     let blocks = markdown::parse(text).blocks;
-    blocks.iter().any(|block| {
-        matches!(block, Block::Code { lang, .. } if ["decision", "decisions"].contains(&lang.as_str()))
-    })
+    blocks
+        .iter()
+        .any(|block| matches!(block, Block::Code { lang, .. } if is_decisions(lang)))
 }
 
 pub fn as_written(text: &str) -> Vec<(String, String)> {
@@ -237,25 +147,37 @@ pub fn around(text: &str, asked: &[QItem], source: Source) -> String {
                 .is_some_and(|rest| rest.starts_with([')', ',']))
         })
     };
-    let decides = |line: &str| {
-        numbered(line).is_some_and(|(_, body)| source == Source::Lines || repeats(body))
-    };
-    if source == Source::Whole {
-        return String::new();
+    match source {
+        Source::Whole => return String::new(),
+        Source::Lines => return prose::around_items(text),
+        Source::List | Source::Elsewhere => {}
     }
-    let mut in_list = false;
+    let is_asked = |block: &[&str]| {
+        let json = block.get(1..block.len().saturating_sub(1));
+        let read = json.and_then(|json| listed(&json.join("\n")));
+        read.is_some_and(|items| items.iter().all(|item| asked.contains(item)))
+    };
+    let mut block = Vec::new();
     let mut said = Vec::new();
     for line in text.lines() {
         let fence = line.trim().starts_with("```");
-        let opens = source == Source::List && line.trim().trim_start_matches('`') == "decisions";
-        if in_list {
-            in_list = !fence;
+        let opens =
+            source == Source::List && is_decisions(line.trim().trim_start_matches('`').trim());
+        if !block.is_empty() {
+            block.push(line);
+            if fence {
+                if !is_asked(&block) {
+                    said.append(&mut block);
+                }
+                block.clear();
+            }
         } else if fence && opens {
-            in_list = true;
-        } else if !decides(line) {
+            block.push(line);
+        } else if !prose::is_numbered_as(line, repeats) {
             said.push(line);
         }
     }
+    said.append(&mut block);
     said.join("\n").trim().to_owned()
 }
 

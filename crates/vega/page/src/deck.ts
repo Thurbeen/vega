@@ -8,6 +8,7 @@ import { hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
 import type { State } from "./types.ts";
 
+const LEAST_TEXT = 63;
 const SWIPE = 50;
 const SLACK = 4;
 
@@ -336,8 +337,19 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   return shown;
 }
 
+function leaveRoomForChoices(card: HTMLElement): void {
+  const text = card.querySelector<HTMLElement>("h2 + p");
+  if (!text || !card.querySelector(".choice")) return;
+  const read = text.scrollTop;
+  text.style.maxHeight = "";
+  const over = card.scrollHeight - card.clientHeight;
+  if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
+  text.scrollTop = read;
+}
+
 function markTall(): void {
-  const card = part("calls").querySelector(".call");
+  const card = part("calls").querySelector<HTMLElement>(".call");
+  if (card) leaveRoomForChoices(card);
   card?.classList.toggle("tall", card.scrollHeight > card.clientHeight + 1);
 }
 
