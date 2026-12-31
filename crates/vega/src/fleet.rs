@@ -404,6 +404,13 @@ pub struct Task {
     pub altered: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Change {
+    pub url: String,
+    pub state: String,
+    pub head: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Board {
     pub brief: String,
@@ -1003,13 +1010,27 @@ impl Client {
         Ok(tasks)
     }
 
-    pub fn pending_checks(&self) -> Result<BTreeSet<String>> {
+    fn change_requests(&self) -> Result<Vec<Value>> {
         let raw = self.run(&["list", "changerequest", "--json"])?;
         let all: Value = Self::parse("list", &raw)?;
         let all = all.get("items").unwrap_or(&all).as_array().cloned();
+        Ok(all.unwrap_or_default())
+    }
+
+    pub fn changes(&self) -> Result<Vec<Change>> {
+        let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        let read = |one: Value| Change {
+            url: word(&one["spec"]["url"]),
+            state: word(&one["status"]["state"]["value"]),
+            head: word(&one["status"]["head"]["id"]),
+        };
+        Ok(self.change_requests()?.into_iter().map(read).collect())
+    }
+
+    pub fn pending_checks(&self) -> Result<BTreeSet<String>> {
         let is_pending = |one: &Value| one["status"]["head"]["checks"] == "pending";
         let name = |one: Value| one["metadata"]["name"].as_str().map(str::to_owned);
-        let changes = all.unwrap_or_default().into_iter();
+        let changes = self.change_requests()?.into_iter();
         Ok(changes.filter(is_pending).filter_map(name).collect())
     }
 

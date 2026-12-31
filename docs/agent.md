@@ -729,6 +729,12 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
 - The next build makes it again. Nothing says when a file in `node_modules` or `.venv`
   was changed by hand, so those stay.
 - Everything else in the checkout stays, and so does the Task.
+- For each finished worker, `vega clean` also says what would be lost with it, on Linux:
+  files that are not committed, commits on no remote, ignored files that are not proven to
+  be a build, an open change, and other Tasks that still need it. What VEGA cannot read
+  counts as a loss. Commits count as saved when the merged change ends at exactly that
+  commit, or when a remote branch has them, as the checkout last saw it. VEGA only says
+  this; it removes no Task and no checkout.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
   events. In the window, `Clean up` at the end of Earlier lists the newest 50 and sets the
   pace: `On`, `Slower` or `Off`, the same setting as `vega clean --pace`. VEGA reads the

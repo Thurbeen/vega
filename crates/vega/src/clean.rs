@@ -12,9 +12,19 @@ use crate::home;
 use crate::text::clean;
 
 #[cfg(target_os = "linux")]
+mod loss;
+#[cfg(target_os = "linux")]
 mod output;
 #[cfg(target_os = "linux")]
 mod programs;
+#[cfg(not(target_os = "linux"))]
+mod loss {
+    use crate::fleet::{Change, Client, Task};
+
+    pub fn held_by(_: &Client, _: &Task, _: &[Task], _: &[Change]) -> Vec<String> {
+        vec!["VEGA looks into a checkout only on Linux".to_owned()]
+    }
+}
 #[cfg(not(target_os = "linux"))]
 mod output {
     use std::io;
@@ -503,12 +513,15 @@ impl Cleaner {
         let now = now();
         let all = self.client.tasks()?;
         let crew = self.crew()?;
+        let changes = self.client.changes().unwrap_or_default();
         let finished = crew.iter().filter(|task| task.outcome().is_some());
         lines.extend(finished.map(|task| {
             let output = self
                 .next_for_build_output(task, &all, now)
                 .unwrap_or_default();
-            format!("{}: {}{output}", task.name(), self.next(task, now))
+            let held = loss::held_by(&self.client, task, &all, &changes);
+            let next = self.next(task, now);
+            format!("{}: {next}{output}. {}", task.name(), in_a_sentence(&held))
         }));
         let cleaned = match cleaned(&self.client) {
             Ok(cleaned) => cleaned,
@@ -525,6 +538,14 @@ impl Cleaner {
             clean(&format!("{ago} ago: {} {}", one.task, one.what))
         }));
         Ok(lines.join("\n"))
+    }
+}
+
+fn in_a_sentence(held: &[String]) -> String {
+    if held.is_empty() {
+        "Nothing found that would be lost with it".to_owned()
+    } else {
+        format!("Not safe to remove: {}", held.join("; "))
     }
 }
 
