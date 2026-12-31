@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vega::pages::{FRAMES, SANDBOX};
 use x11rb::connection::Connection;
@@ -22,6 +22,7 @@ use x11rb::rust_connection::RustConnection;
 const PATIENCE: Duration = Duration::from_secs(120);
 const INTERFACE: &str = include_str!("rich/interface.html");
 const FIELD: (i16, i16) = (300, 150);
+const SHIFT: u32 = 0xffe1;
 const BETWEEN_KEYS: Duration = Duration::from_millis(40);
 
 struct Window(Child);
@@ -89,7 +90,7 @@ impl Person {
         self.does(BUTTON_RELEASE_EVENT, 1, at);
     }
 
-    fn types(&self, word: &str) {
+    fn strikes(&self, sign: u32) {
         let setup = self.screen.setup();
         let (first, last) = (setup.min_keycode, setup.max_keycode);
         let keys = self
@@ -99,12 +100,22 @@ impl Person {
             .reply()
             .expect("the keys");
         let width = usize::from(keys.keysyms_per_keycode);
-        for letter in word.bytes() {
-            let mut rows = keys.keysyms.chunks(width);
-            let at = rows.position(|row| row.first() == Some(&u32::from(letter)));
-            let key = first + u8::try_from(at.expect("a key")).expect("a keycode");
-            self.does(KEY_PRESS_EVENT, key, (0, 0));
-            self.does(KEY_RELEASE_EVENT, key, (0, 0));
+        let mut rows = keys.keysyms.chunks(width);
+        let at = rows.position(|row| row.first() == Some(&sign));
+        let key = first + u8::try_from(at.expect("a key")).expect("a keycode");
+        self.does(KEY_PRESS_EVENT, key, (0, 0));
+        self.does(KEY_RELEASE_EVENT, key, (0, 0));
+    }
+
+    fn types(&self, word: &str) {
+        word.bytes().for_each(|letter| self.strikes(letter.into()));
+    }
+
+    fn waits_until_keys_are_heard(&self, told: &Receiver<String>) {
+        let start = Instant::now();
+        while told.recv_timeout(Duration::from_secs(1)).is_err() {
+            assert!(start.elapsed() < PATIENCE, "the field never heard a key");
+            self.strikes(SHIFT);
         }
     }
 }
@@ -258,6 +269,7 @@ fn an_interface_works_in_the_window_as_in_a_browser_and_keeps_what_was_typed() {
     assert_eq!(first, expected, "a line with “got” is a way out");
 
     person.presses(FIELD);
+    person.waits_until_keys_are_heard(&told);
     person.types("violet");
     hears(&told, "saved violet");
 
