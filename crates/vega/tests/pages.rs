@@ -477,12 +477,18 @@ fn an_interface_is_in_use_until_you_are_done_with_its_last_revision() {
     assert!(store.is_in_use(&first), "VEGA cannot tell");
     let page = json!([{"kind": "Artifact", "id": "plan", "revision": 1}]);
     assert!(!store.is_in_use(&serving(&page)));
-    let elsewhere = json!([interface(
-        1,
-        &json!({"renders": [{"renderer": "live", "url": "https://lanterns.example/"}]})
-    )]);
+    let at = |url: &str| {
+        let renders = json!({"renders": [{"renderer": "live", "url": url}]});
+        serving(&json!([interface(1, &renders)]))
+    };
+    fs::remove_file(&file).expect("nothing done");
+    let outside = at("https://lanterns.example/");
+    assert!(store.is_in_use(&outside), "it may be open in a browser");
+    store.finish(&outside, "review", 1).expect("kept");
+    assert!(!store.is_in_use(&outside));
+    let link = at("https://192.0.2.7/");
     assert!(
-        !store.is_in_use(&serving(&elsewhere)),
+        !store.is_in_use(&link),
         "it is a link, with nothing to be done with"
     );
     let unread = json!([{"kind": "Artifact", "id": "plan", "revision": 1, "renders": "live"}]);

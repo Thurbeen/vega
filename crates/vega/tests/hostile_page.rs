@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use support::{PACE, Scene, plan_folder, scene, soon, write_settled};
 use vega::address::Place;
-use vega::pages::{self, FRAMES, Opened, Outside, Reach, Server, Store};
+use vega::fleet::Task;
+use vega::pages::{self, FRAMES, Interface, Opened, Outside, Reach, Server, Store};
 use vega::web::Limits;
 
 const CHROMIUMS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
@@ -337,6 +338,55 @@ fn framed_in(trap: Trap) {
 
     let _bare = chromium(&format!("{origin}/control"), &scene.home("control"));
     gets_out(&record, &GETS_OUT);
+}
+
+#[test]
+fn a_browser_reaches_an_interface_at_an_outside_address_only_after_a_yes() {
+    let trap = trap();
+    let url = format!("https://{}/map#cinder", trap.address_of("allowed"));
+    let worker: Task = serde_json::from_value(json!({
+        "metadata": {"name": "lanterns", "uid": "u1"},
+        "status": {"declared": [{"kind": "Artifact", "id": "review", "revision": 1,
+            "renders": [{"renderer": "live", "url": url}]}]},
+    }))
+    .expect("a Task");
+    let interface = Interface::of(&worker, worker.artifacts()[0]).expect("an interface");
+    let outside = interface.outside().expect("an outside address");
+    let framed = |reach| {
+        let framed = trap.server.frame(interface.url(), outside, reach);
+        framed.expect("an answer")
+    };
+    assert_eq!(framed(Reach::AsAllowed).url(), "", "nobody said yes");
+    let once = framed(Reach::Once);
+    let policy = format!("Content-Security-Policy: frame-src {FRAMES}\r\n");
+    let direct = html(&policy, &framing(&url));
+    let through_vega = html(&policy, &framing(once.url()));
+    let Trap {
+        scene,
+        origin,
+        listener,
+        ..
+    } = &trap;
+    let listener = listener.try_clone().expect("the same port");
+    let record = window(
+        move |path| match path {
+            "/direct" => Some(direct.clone()),
+            "/window" => Some(through_vega.clone()),
+            _ => None,
+        },
+        listener,
+    );
+    let asked = || record.lock().expect("the record").clone();
+    let reached = || asked().contains(&"/tls/allowed".to_owned());
+    let page = chromium(&format!("{origin}/direct"), &scene.home("direct"));
+    soon("the window", || {
+        asked().contains(&"/direct".to_owned()).then_some(())
+    });
+    thread::sleep(TIME_TO_ESCAPE);
+    drop(page);
+    assert!(!reached(), "the window itself frames no other address");
+    let _page = chromium(&format!("{origin}/window"), &scene.home("window"));
+    soon("the interface asked for", || reached().then_some(()));
 }
 
 fn alone_in(browse: fn(&str, &Path) -> Browser, trap: Trap) {
