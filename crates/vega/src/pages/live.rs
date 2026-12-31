@@ -114,6 +114,10 @@ impl Interface {
         })
     }
 
+    pub fn is_named_in(fact: &Decl) -> bool {
+        fact.renders.iter().any(|view| view.renderer == LIVE)
+    }
+
     pub fn of(task: &Task, artifact: &Decl) -> Option<Self> {
         let mut views = artifact.renders.iter();
         let live = views.find(|view| view.renderer == LIVE)?;

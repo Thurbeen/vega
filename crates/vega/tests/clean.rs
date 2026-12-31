@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use support::{ADAPTER, Scene, fleet_bin, scene, soon, stand_in_named};
 use vega::clean::{Cleaner, Pace, cleaned};
 use vega::fleet::Client;
+use vega::pages::Store;
 
 const MINUTE: u64 = 60_000;
 
@@ -81,7 +82,8 @@ fn at(scene: &Scene, task: &str, minutes: u64) -> u64 {
 }
 
 fn cleaner(client: &Arc<Client>, pace: Pace) -> Cleaner {
-    Cleaner::new(Arc::clone(client), "vega", pace)
+    let pages = Store::new(client.config().with_file_name("pages"));
+    Cleaner::new(Arc::clone(client), "vega", pace, pages)
 }
 
 fn pass(scene: &Scene, pace: Pace, now: u64) {
@@ -519,6 +521,25 @@ mod leftovers {
     }
 
     #[test]
+    fn a_program_that_can_serve_an_interface_in_use_is_named_as_such() {
+        let (scene, mut left) = asleep_with(|docs| Left::of(docs, "exec sleep 300"));
+        let may_serve = "can serve an interface you may still use";
+        let listed = told(&scene);
+        assert!(!listed.contains(may_serve), "{listed}");
+        let running = format!("still running: sleep ({})", left.0.id());
+        assert!(listed.contains(&running), "{listed}");
+        let live = json!({"kind": "Artifact", "id": "review", "title": "Review", "revision": 1,
+            "renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/"}]});
+        scene.client.declare("docs", &live).expect("an interface");
+        let listed = told(&scene);
+        assert!(listed.contains(may_serve), "{listed}");
+        let ended = end(&scene, &left);
+        assert!(ended.status.success() && left.has_ended(), "{ended:?}");
+        let said = String::from_utf8_lossy(&ended.stdout).into_owned();
+        assert!(said.contains("Ask its worker"), "{said}");
+    }
+
+    #[test]
     fn a_program_that_carries_another_task_stays_and_so_does_a_newer_one() {
         let (scene, mut server) =
             asleep_with(|docs| Left::of(docs, "FLEET_TASK_UID=u-of-another sleep 300 & wait"));
@@ -527,7 +548,39 @@ mod leftovers {
         for left in [&mut server, &mut newer] {
             assert!(!end(&scene, left).status.success());
             assert!(!left.has_ended());
+            let listed = told(&scene);
+            let held = listed.split("still running: ").nth(1);
+            let named = held.is_some_and(|held| held.contains(&format!("({})", left.0.id())));
+            assert!(named, "{listed}");
         }
+    }
+
+    #[test]
+    fn a_program_of_a_worker_whose_session_is_open_holds_it_too() {
+        let scene = finished("docs");
+        let left = Left::of(&uid(&scene, "docs"), "exec sleep 300");
+        let running = format!("sleep ({})", left.0.id());
+        let listed = told(&scene);
+        assert!(is_awake(&scene, "docs"));
+        assert!(
+            listed.contains("Not safe to remove") && listed.contains(&running),
+            "{listed}"
+        );
+    }
+
+    #[test]
+    fn a_program_whose_name_linux_cut_in_the_middle_of_a_letter_is_seen() {
+        let scene = finished("docs");
+        let server = scene.dir.path().join("aaaaaaaaaaaaaaé");
+        std::fs::copy("/bin/sh", &server).expect("a copy");
+        let serve = format!("exec '{}' -c 'while :; do sleep 1; done'", server.display());
+        let left = Left::of(&uid(&scene, "docs"), &serve);
+        soon("its own name", || {
+            let name = std::fs::read(format!("/proc/{}/comm", left.0.id())).ok()?;
+            name.starts_with(b"aaaaaaaaaaaaaa").then_some(())
+        });
+        let listed = told(&scene);
+        assert!(listed.contains(&format!("({})", left.0.id())), "{listed}");
     }
 
     #[test]
@@ -561,7 +614,7 @@ mod leftovers {
     }
 
     #[test]
-    fn vega_does_not_name_itself() {
+    fn vega_does_not_offer_to_end_the_shell_it_runs_in() {
         let folder = tempfile::tempdir().expect("a folder");
         let go = folder.path().join("go");
         let wait = format!(
@@ -582,7 +635,8 @@ mod leftovers {
         std::fs::rename(folder.path().join("part"), &go).expect("it starts");
         let listed = soon("vega clean answers", || std::fs::read_to_string(&out).ok());
         assert!(listed.contains("docs: its session has ended"), "{listed}");
-        assert!(!listed.contains(&format!("({})", shell.0.id())), "{listed}");
+        assert!(!listed.contains("--end PID"), "{listed}");
+        assert!(listed.contains(&format!("({})", shell.0.id())), "{listed}");
     }
 }
 

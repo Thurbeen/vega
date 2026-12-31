@@ -24,7 +24,8 @@ pub struct Program {
 
 impl Program {
     fn read(pid: u32) -> Option<Self> {
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
+        let stat = String::from_utf8_lossy(&stat);
         let (before, after_name) = stat.rsplit_once(')')?;
         let (_, name) = before.split_once('(')?;
         let fields: Vec<&str> = after_name.split_whitespace().collect();
@@ -83,6 +84,17 @@ fn milliseconds_since_boot() -> Option<u64> {
     let uptime = fs::read_to_string("/proc/uptime").ok()?;
     let seconds: f64 = uptime.split_whitespace().next()?.parse().ok()?;
     Some((seconds * 1000.0) as u64)
+}
+
+pub fn still_run_by(task: &Task) -> Option<Vec<Program>> {
+    let uid = &task.metadata.uid;
+    let programs = all();
+    let this = std::process::id();
+    if uid.is_empty() || !programs.contains_key(&this) {
+        return None;
+    }
+    let of_it = |program: &Program| program.task.as_ref() == Some(uid) && program.pid != this;
+    Some(programs.into_values().filter(of_it).collect())
 }
 
 pub fn left_by(client: &Client, task: &Task) -> Result<Vec<Program>> {

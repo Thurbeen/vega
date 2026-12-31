@@ -383,6 +383,7 @@ pub fn serve(config: Config) -> Result<String, String> {
         Arc::new(config.fleet.beside_the_others()),
         config.parent.clone(),
         config.home.dir.clone(),
+        pages::Store::new(config.home.pages()),
     );
     let stops = msgs.clone();
     ctrlc::set_handler(move || drop(stops.send(Msg::Stop))).map_err(|why| plain(&why))?;
