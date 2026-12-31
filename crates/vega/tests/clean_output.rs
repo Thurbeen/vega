@@ -611,6 +611,17 @@ impl Work {
         line.expect("the finished worker").to_owned()
     }
 
+    fn leave_commits(&self, count: usize) -> String {
+        git(&self.checkout, &["checkout", "-q", "--detach"]);
+        for _ in 0..count {
+            let more = ["commit", "-q", "--allow-empty", "-m", "Aside"];
+            git(&self.checkout, &more);
+        }
+        let left = self.head();
+        git(&self.checkout, &["checkout", "-q", "-"]);
+        left
+    }
+
     fn head(&self) -> String {
         git(&self.checkout, &["rev-parse", "HEAD"])
     }
@@ -647,7 +658,7 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
     type Change = fn(&Work);
-    let cases: [(&str, Change); 22] = [
+    let cases: [(&str, Change); 25] = [
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
         }),
@@ -662,6 +673,16 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
                 &work.checkout,
                 &["commit", "-q", "--allow-empty", "-m", "More"],
             );
+        }),
+        ("commits no branch holds: 2", |work| {
+            work.leave_commits(2);
+        }),
+        ("a checkout cannot be read", |work| {
+            fs::remove_file(work.checkout.join(".git/logs/HEAD")).expect("removed");
+        }),
+        ("a checkout cannot be read", |work| {
+            let args = ["reflog", "expire", "--expire=now", "--all"];
+            git(&work.checkout, &args);
         }),
         (
             "ignored by git and not proven to be a build: vendor",
@@ -867,6 +888,36 @@ fn what_you_entered_is_in_doubt_when_vega_cannot_find_it() {
         assert!(told.contains(doubt), "{live} {doubt}: {told}");
         assert!(!told.contains('\u{1b}'), "{told}");
     }
+}
+
+#[test]
+fn a_commit_left_aside_is_saved_once_a_branch_or_a_merged_change_has_it() {
+    let work = Work::all_saved();
+    let first = work.leave_commits(1);
+    assert!(work.told().contains("commits no branch holds: 1"));
+    git(&work.checkout, &["branch", "kept", &first]);
+    let told = work.told();
+    assert!(told.contains(NOTHING_FOUND), "{told}");
+    git(&work.checkout, &["branch", "-q", "-D", "kept"]);
+    let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
+    work.change(|task| task["status"]["declared"] = json!([fact]));
+    let merged = cleaner(work.fleet_that_follows("merged", &first), Pace::Off).report();
+    let merged = merged.expect("a report");
+    assert!(merged.contains(NOTHING_FOUND), "{merged}");
+}
+
+#[test]
+fn a_commit_that_was_written_again_on_its_branch_is_not_left_aside() {
+    let work = Work::all_saved();
+    let again = ["commit", "-q", "--amend", "--allow-empty", "-m", "Again"];
+    git(&work.checkout, &again);
+    git(&work.checkout, &["checkout", "-q", "-b", "other"]);
+    git(&work.checkout, &["checkout", "-q", "-"]);
+    git(&work.checkout, &again);
+    git(&work.checkout, &["branch", "-q", "-D", "other"]);
+    git(&work.checkout, &["reset", "-q", "--hard", "origin/work"]);
+    let told = work.told();
+    assert!(told.contains(NOTHING_FOUND), "{told}");
 }
 
 #[test]

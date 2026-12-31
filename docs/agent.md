@@ -867,8 +867,11 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   in doubt and holds it too. So does a worker without a folder that VEGA knows.
   Other branches and stashes are not looked at: they stay in Fleet's copy of the
   repository. Commits count as saved when the merged change ends at exactly that
-  commit, or when a remote branch has them, as the checkout last saw it. VEGA only says
-  this; it removes no Task and no checkout.
+  commit, or when a remote branch has them, as the checkout last saw it. Commits made
+  on no branch, which the worker then left, count as lost until a branch, a tag or a
+  merged change has them. VEGA finds them in the log git keeps of `HEAD`. It does not
+  count what a worker dropped itself, with `reset`, `rebase`, `commit --amend` or
+  `branch -D`. VEGA only says this; it removes no Task and no checkout.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
   events. In the window, `Clean up` at the end of Earlier lists the newest 50 and sets the
   pace: `On`, `Slower` or `Off`, the same setting as `vega clean --pace`. VEGA reads the

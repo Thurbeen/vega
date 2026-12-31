@@ -101,13 +101,44 @@ fn commits_on_no_remote(checkout: &Path) -> Option<u64> {
     String::from_utf8(counted).ok()?.trim().parse().ok()
 }
 
+fn is_merged(commit: &str, changes: &[Change]) -> bool {
+    let mut changes = changes.iter();
+    changes.any(|change| change.state == "merged" && change.head == commit)
+}
+
+fn is_a_commit(name: &str) -> bool {
+    [40, 64].contains(&name.len()) && name.bytes().all(|one| one.is_ascii_hexdigit())
+}
+
+fn commits_no_branch_holds(checkout: &Path, changes: &[Change]) -> Option<u64> {
+    ask(checkout, &["reflog", "exists", "HEAD"])?;
+    let steps = ask(checkout, &["log", "-g", "--format=%gs", "HEAD"])?;
+    let steps = String::from_utf8_lossy(&steps);
+    if steps.trim().is_empty() {
+        return None;
+    }
+    let left = steps.lines().filter_map(|step| {
+        let from = step.strip_prefix("checkout: moving from ")?;
+        from.split(' ').next().filter(|name| is_a_commit(name))
+    });
+    let left: BTreeSet<&str> = left.filter(|commit| !is_merged(commit, changes)).collect();
+    if left.is_empty() {
+        return Some(0);
+    }
+    let mut words = vec!["rev-list", "--count"];
+    words.extend(left);
+    words.extend(["--not", "--all", "HEAD"]);
+    String::from_utf8(ask(checkout, &words)?)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
 fn is_merged_as_it_is(checkout: &Path, changes: &[Change]) -> bool {
     let head = ask(checkout, &["rev-parse", "--verify", "HEAD"]);
     let head = head.and_then(|head| String::from_utf8(head).ok());
-    head.is_some_and(|head| {
-        let mut changes = changes.iter();
-        changes.any(|change| change.state == "merged" && change.head == head.trim())
-    })
+    head.is_some_and(|head| is_merged(head.trim(), changes))
 }
 
 fn lost_with_checkout(checkout: &Path, changes: &[Change]) -> Option<Vec<String>> {
@@ -123,6 +154,10 @@ fn lost_with_checkout(checkout: &Path, changes: &[Change]) -> Option<Vec<String>
     let commits = commits_on_no_remote(checkout)?;
     if commits > 0 && !is_merged_as_it_is(checkout, changes) {
         lost.push(format!("commits on no remote: {commits}"));
+    }
+    let left = commits_no_branch_holds(checkout, changes)?;
+    if left > 0 {
+        lost.push(format!("commits no branch holds: {left}"));
     }
     let tracked = ask(checkout, &["ls-files", "-s", "-z"])?;
     let mut tracked = tracked.split(|byte| *byte == 0);
