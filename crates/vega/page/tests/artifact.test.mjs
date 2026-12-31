@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, said, vega } from "./support.mjs";
+import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, root, said, vega } from "./support.mjs";
 
 const NARROW = [[360, 740], [390, 844], [768, 1024]];
 const WIDE = [[1280, 800], [1920, 1080]];
@@ -23,6 +24,30 @@ async function onPage(t, [width, height], isTouch) {
   await card(page).locator(".opt").first().waitFor();
   await opened.settled();
   return opened;
+}
+
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="800"><rect width="1600" height="800" fill="#345"/></svg>';
+const HOLDER = '<!DOCTYPE html><meta name="viewport" content="width=device-width"><body style="margin:0"><iframe src="shown" style="display:block;width:100vw;height:100vh;border:0"></iframe>';
+const SHOWN = { film: ["video", "demo.mp4"], picture: ["img", "shot.png"] };
+
+async function onViewer(t, what, [width, height], isTouch) {
+  const [tag, path] = SHOWN[what];
+  const viewer = (await readFile(new URL("media.html", root), "utf8")).replaceAll("KIND", tag);
+  const shown = { ...htmlPlan, title: "Demo", path, copies: [{ ...htmlPlan.copies[0], places: true }] };
+  const before = (page) => page.route("**/worker/**", (route) => {
+    const request = route.request();
+    if (request.resourceType() !== "document") return route.fulfill({ contentType: "image/svg+xml", body: PICTURE });
+    return route.fulfill({ contentType: "text/html", body: request.url().endsWith("/shown") ? viewer : HOLDER });
+  });
+  const how = { viewport: { width, height }, ...(isTouch ? { hasTouch: true, isMobile: true } : {}) };
+  const opened = await vega(t, { plans: [asked], artifacts: [shown], reads: true }, { before, how });
+  const open = opened.page.getByRole("button", { name: OPEN });
+  await (isTouch ? open.tap() : open.click());
+  const inViewer = opened.page.frameLocator("#page iframe").frameLocator("iframe");
+  await inViewer.locator("#over").waitFor({ state: "attached" });
+  await card(opened.page).locator(".opt").first().waitFor();
+  await opened.settled();
+  return { ...opened, inViewer };
 }
 
 const rects = (page) => page.evaluate(() => {
@@ -123,6 +148,29 @@ describe("the choices of a page take room beside or under it and never lie over 
       assert.equal((await told("pick")).key, "A");
     });
   }
+
+  for (const what of Object.keys(SHOWN)) {
+    for (const [size, isTouch] of [[NARROW[1], true], [WIDE[0], false]]) {
+      test(`a ${what} in VEGA's viewer ends where the card begins at ${size.join("x")}`, async (t) => {
+        const { page } = await onViewer(t, what, size, isTouch);
+        const { card: over, frame, view } = await rects(page);
+        assert.ok(!meet(over, frame), JSON.stringify({ over, frame }));
+        assert.ok(isTouch ? frame.height >= view.height * 0.45 : frame.width >= view.width * 0.55, JSON.stringify({ frame, view }));
+      });
+    }
+  }
+
+  test("the offer to comment on a spot of a picture is not under the card on a phone", async (t) => {
+    const { page, inViewer } = await onViewer(t, "picture", NARROW[1], true);
+    await inViewer.locator("#over").tap();
+    const offer = page.locator(".ask-here");
+    await offer.getByRole("button", { name: "Comment" }).waitFor();
+    const [{ x, y, width, height }, { card: over, frame }] = [await offer.boundingBox(), await rects(page)];
+    const offered = { left: x, top: y, right: x + width, bottom: y + height };
+    assert.ok(!meet(offered, over), JSON.stringify({ offered, over }));
+    assert.ok(!meet(over, frame), JSON.stringify({ over, frame }));
+    assert.equal(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".ask-here"), { x: x + 4, y: y + 4 }), true);
+  });
 
   for (const [size, isTouch] of [...NARROW.map((size) => [size, true]), ...WIDE.map((size) => [size, false])]) {
     test(`the end of the page can be read at ${size.join("x")}`, async (t) => {
