@@ -89,6 +89,12 @@ export async function vega(t, more, { refuses = () => "", documents = {}, asks =
       const said = live();
       return typeof said === "string" ? response.writeHead(403).end(said) : response.end(JSON.stringify(said));
     }
+    if (/^\/live-/.test(request.url)) {
+      held.push(request.url);
+      response.on("close", () => held.splice(held.indexOf(request.url), 1));
+      const url = /^\/live-(once|for-task)/.test(request.url) ? `http://${request.headers.host}/worker${request.url}/` : "";
+      return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: ${JSON.stringify({ url })}\n\n`);
+    }
     if (request.url.startsWith("/page/") && (pagesLeft -= 1) < 0) return response.writeHead(404).end();
     if (/^\/page(-once|-for-task|-never|-small)?\//.test(request.url)) {
       const may = /^\/page-(once|for-task)/.test(request.url);

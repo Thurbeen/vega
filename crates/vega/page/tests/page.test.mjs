@@ -3477,6 +3477,89 @@ test("the interface a worker serves is in the window, at its deep link, and what
   assert.deepEqual(acts.filter(({ op }) => op !== "read"), []);
 });
 
+const farAway = "https://lanterns.example/#cinder";
+let answersAt = farAway;
+const outside = (how = {}) => {
+  answersAt = farAway;
+  return { live: () => ({ found: "outside", url: answersAt }), ...how };
+};
+
+test("an interface at another address waits for a yes, and what it got can be taken back", async (t) => {
+  const { page, held, until, acts, told } = await interfaceOf(t, { live: farAway }, {}, outside());
+  const contacted = [];
+  page.on("request", (request) => new URL(request.url()).host === "lanterns.example" && contacted.push(request.url()));
+  await openInterface(page);
+  const card = page.locator("#page .missing");
+  await card.getByText("VEGA has not contacted lanterns.example.").waitFor();
+  assert.deepEqual(held, ["/live-as-allowed/lanterns/review/lanterns.example"]);
+  assert.equal(await page.locator("#page iframe").count(), 0);
+  assert.equal(await card.getByRole("link", { name: "Open in your browser" }).getAttribute("href"), farAway);
+  await card.getByRole("button", { name: "Show it once" }).click();
+  const inner = page.frameLocator("#page iframe").locator("#b1");
+  await inner.waitFor();
+  assert.deepEqual(held, ["/live-once/lanterns/review/lanterns.example"]);
+  assert.match(await page.locator("#page .about").innerText(), /served at lanterns\.example\./);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await card.waitFor();
+  assert.equal(await page.locator("#page iframe").count(), 0);
+  await card.getByRole("button", { name: "For this Task" }).click();
+  await inner.waitFor();
+  assert.deepEqual(held, ["/live-for-task/lanterns/review/lanterns.example"]);
+  await page.getByRole("button", { name: "Close" }).click();
+  await until("the interface to be let go", () => held.length === 0);
+  assert.deepEqual(contacted, []);
+  assert.deepEqual(acts.filter(({ op }) => !["read", "leave"].includes(op)), []);
+  await openInterface(page);
+  await card.getByRole("button", { name: "Done with it" }).click();
+  await told("finish");
+});
+
+test("a yes is for the address on the card, which cannot be pressed as it appears", async (t) => {
+  const { page, held, show, until } = await interfaceOf(t, { live: farAway }, {}, outside());
+  await openInterface(page);
+  const once = page.getByRole("button", { name: "Show it once" });
+  await once.waitFor();
+  const moved = "https://moved.example:8443/";
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (!document.querySelector("#page .missing")?.textContent.includes("moved.example")) return;
+      for (const press of document.querySelectorAll("#page .missing button.main")) document.body.dataset.pressable = `${document.body.dataset.pressable ?? ""}${!press.disabled}`;
+    }).observe(document.querySelector("#page"), { childList: true, subtree: true });
+  });
+  answersAt = moved;
+  show({ artifacts: [{ ...lanterns, live: moved, revision: 2 }] });
+  await page.getByText("VEGA has not contacted moved.example:8443.").waitFor();
+  assert.match(await page.evaluate(() => document.body.dataset.pressable), /^(false)+$/);
+  await once.click();
+  await until("the yes for what is shown", () => held.includes("/live-once/lanterns/review/moved.example:8443"));
+});
+
+test("an interface at another address is not offered in a window open at localhost", async (t) => {
+  const { page, held } = await interfaceOf(t, { live: farAway }, {}, outside());
+  await page.goto(page.url().replace("127.0.0.1", "localhost"));
+  await openInterface(page);
+  await page.getByRole("heading", { name: "This window is open at localhost" }).waitFor();
+  assert.deepEqual(held, []);
+});
+
+test("the window that shows no other address gives the link and asks nothing", async (t) => {
+  const how = { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" };
+  const { page, held } = await interfaceOf(t, { live: farAway }, {}, outside({ how }));
+  await openInterface(page);
+  const card = page.locator("#page .missing");
+  await card.getByText("This window shows nothing from lanterns.example.").waitFor();
+  assert.equal(await card.getByRole("link", { name: "Open in your browser" }).getAttribute("href"), farAway);
+  assert.equal(await card.getByRole("button", { name: "Show it once" }).count(), 0);
+  assert.deepEqual(held, []);
+});
+
+test("on another device an interface you are done with is not started again", async (t) => {
+  const { page } = await interfaceOf(t, { done: true }, {}, { host: "vega.localhost" });
+  await openInterface(page);
+  await page.getByText("You are done with it").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Open it again" }).count(), 0);
+});
+
 const ESCAPES = `<button>go</button><script>
   const window_ = location.hash.slice(1);
   const got = (what) => { document.body.dataset.got = [document.body.dataset.got, what].filter(Boolean).join(" "); };

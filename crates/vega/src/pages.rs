@@ -10,6 +10,7 @@ use crate::home::make_private;
 use crate::markdown;
 use crate::web;
 
+mod frame;
 mod kinds;
 mod live;
 mod outside;

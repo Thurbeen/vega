@@ -5,6 +5,7 @@ import { answer, answerInWords, count, decisionCard, type Desk, isReview, markCh
 import { button, h, isField, isInSight, keepTyping, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
 import { drawInterface, isInterface } from "./live.ts";
+import { HERE, isElsewhere } from "./place.ts";
 import { blocks, keyOf, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
@@ -262,11 +263,9 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
   ];
 }
 
-const HERE = "127.0.0.1";
 const NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
 const HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
 
-const isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
 const opensFromHere = (href: string) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
 
 function notShown(artifact: Artifact | undefined, copy: Copy): HTMLElement {
@@ -449,7 +448,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   const place = part("document");
   place.hidden = !!copy || !!live;
   if (live) {
-    keepTyping(part("page"), () => drawInterface(live, leavePage));
+    keepTyping(part("page"), () => drawInterface(live, leavePage, (close) => { closePage = close; }));
     drawMarks(null);
     return true;
   }

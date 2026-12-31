@@ -64,7 +64,7 @@ export async function blocks(route: string): Promise<Block[] | null> {
 
 export type Interface =
   | { found: "shows"; url: string; sandbox: string }
-  | { found: "silent" | "forbids" | "leaves"; url: string }
+  | { found: "silent" | "forbids" | "leaves" | "outside"; url: string }
   | { found: "refused"; why: string };
 
 export async function openInterface(key: string): Promise<Interface> {
@@ -76,6 +76,8 @@ export async function openInterface(key: string): Promise<Interface> {
   }
 }
 
+export type Yes = "live-as-allowed" | "live-once" | "live-for-task" | "live-never";
+
 export type Reach = "page" | "page-once" | "page-for-task" | "page-never" | "page-small";
 
 export interface Opened {
@@ -86,8 +88,16 @@ export interface Opened {
 }
 
 export function openPage(key: string, reach: Reach, shown: (opened: Opened) => void, refused: () => void): () => void {
-  const held = new EventSource(`${reach}/${key}`);
-  held.onmessage = (event: MessageEvent<string>) => shown(JSON.parse(event.data) as Opened);
+  return hold(`${reach}/${key}`, shown, refused);
+}
+
+export function openOutside(key: string, host: string, yes: Yes, shown: (opened: { url: string }) => void, refused: () => void): () => void {
+  return hold(`${yes}/${key}/${host}`, shown, refused);
+}
+
+function hold<T>(route: string, shown: (opened: T) => void, refused: () => void): () => void {
+  const held = new EventSource(route);
+  held.onmessage = (event: MessageEvent<string>) => shown(JSON.parse(event.data) as T);
   held.onerror = () => {
     if (held.readyState === EventSource.CLOSED) refused();
   };

@@ -364,17 +364,29 @@ fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
 }
 
 #[test]
-fn only_an_address_of_this_machine_is_an_interface() {
+fn an_interface_is_at_this_machine_or_at_an_https_name() {
     let at = |url: &str| Interface::at(url).map(|shown| shown.url().to_owned());
     for (declared, shown) in [
         ("http://127.0.0.1:18744/#a", "http://127.0.0.1:18744/#a"),
         ("http://localhost:18744?b=1", "http://127.0.0.1:18744/?b=1"),
         ("http://localhost", "http://127.0.0.1:80/"),
+        ("https://Lanterns.example/#a", "https://Lanterns.example/#a"),
+        ("https://lanterns.lan:8443", "https://lanterns.lan:8443"),
     ] {
         assert_eq!(at(declared).as_deref(), Some(shown), "{declared}");
     }
     for other in [
         "https://127.0.0.1:18744/",
+        "https://localhost/",
+        "https://vega.localhost/",
+        "https://lanterns/",
+        "https://me@lanterns.example/",
+        "https://lanterns.example:443@evil.example/",
+        "https://lanterns.example\\@evil.example/",
+        "https://lanterns.example;script-src/",
+        "https://*.example/",
+        "https://[::1]/",
+        "https://lanterns.example:0/",
         "http://lanterns.example/",
         "http://127.0.0.1.lanterns.example/",
         "http://127.0.0.1@lanterns.example/",
@@ -392,6 +404,20 @@ fn only_an_address_of_this_machine_is_an_interface() {
         "",
     ] {
         assert_eq!(at(other), None, "{other}");
+    }
+}
+
+#[test]
+fn an_outside_address_is_named_as_a_browser_names_it() {
+    for (declared, host) in [
+        ("https://Lanterns.example:443/#a", "lanterns.example"),
+        ("https://lanterns.example?b=1", "lanterns.example"),
+        ("https://lanterns.example:08443/", "lanterns.example:8443"),
+    ] {
+        let interface = Interface::at(declared).expect("an interface");
+        let outside = interface.outside().expect("an outside address");
+        assert!(outside.is_at(host), "{declared}");
+        assert!(!outside.is_at("example"), "{declared}");
     }
 }
 
@@ -465,12 +491,18 @@ fn an_interface_is_in_use_until_you_are_done_with_its_last_revision() {
     assert!(store.is_in_use(&first), "VEGA cannot tell");
     let page = json!([{"kind": "Artifact", "id": "plan", "revision": 1}]);
     assert!(!store.is_in_use(&serving(&page)));
-    let elsewhere = json!([interface(
-        1,
-        &json!({"renders": [{"renderer": "live", "url": "https://lanterns.example/"}]})
-    )]);
+    let at = |url: &str| {
+        let renders = json!({"renders": [{"renderer": "live", "url": url}]});
+        serving(&json!([interface(1, &renders)]))
+    };
+    fs::remove_file(&file).expect("nothing done");
+    let outside = at("https://lanterns.example/");
+    assert!(store.is_in_use(&outside), "it may be open in a browser");
+    store.finish(&outside, "review", 1).expect("kept");
+    assert!(!store.is_in_use(&outside));
+    let link = at("https://192.0.2.7/");
     assert!(
-        !store.is_in_use(&serving(&elsewhere)),
+        !store.is_in_use(&link),
         "it is a link, with nothing to be done with"
     );
     let unread = json!([{"kind": "Artifact", "id": "plan", "revision": 1, "renders": "live"}]);
