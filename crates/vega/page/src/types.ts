@@ -113,6 +113,7 @@ export interface Artifact {
   questions: string[];
   links: string[];
   live?: string;
+  done?: boolean;
   copies: Copy[];
   missing?: string;
 }

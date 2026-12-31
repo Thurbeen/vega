@@ -546,7 +546,7 @@ under its own host alone.
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
@@ -568,8 +568,8 @@ the worker has it, and for no page on a hosted service unless you ask for one.
 - The store holds copies of what a declaration names. You can delete it: at its
   next start or the next change in Fleet, VEGA makes the copy of the current
   revision again while the worker's file is there. Older revisions, your quick
-  questions with their answers, and the hosts you allowed `For this Task` do not
-  come back.
+  questions with their answers, the hosts you allowed `For this Task`, and that you
+  were done with an interface do not come back.
 - VEGA copies a file once nothing has written to it for two seconds. A file that
   is not there yet when it is declared is looked for again until the worker ends.
 - `vega pages prune` removes the pages of Tasks that Fleet no longer knows,
@@ -634,9 +634,19 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   - VEGA asks the address before it shows it. A server that does not answer in three
     seconds, forbids the frame or redirects to another address is a card with the
     reason, a link for your browser and `Ask its worker`: one comment on the
-    Artifact, sent when you press. VEGA starts no program. The card looks again and gives way to the interface.
+    Artifact, sent when you press. VEGA starts no program. The card looks again and
+    gives way to the interface.
     VEGA asks with `GET`, more than once and without cookies, so the address must be
     safe to load again: no link that works only once.
+  - `Done with it`, also on the card of a stopped server, tells the worker to stop
+    its server and to keep the saved files. Then the interface rests:
+    `pages/<task>.<uid>/<artifact>/done` holds the revision. `Open it again` tells
+    the worker to keep the server or to start it, and takes it back, as a new
+    revision does. Until you are done VEGA counts the interface as in
+    use.
+  - `"live": {"saved": ["review/saved.json"]}` beside `renders` names the files that
+    hold what you entered, as paths from the root of the workspace. VEGA does not read them.
+    `fleet delete` copies nothing: a file git ignores is lost with the checkout.
   - Its cookies and web storage stay between openings. `vega-window` on Linux forgets
     the web storage when VEGA starts again, so entries belong on the server.
     A service worker of an interface stays in a browser too, and would answer for a

@@ -912,6 +912,50 @@ fn an_interface_that_does_not_show_says_why_and_comes_back() {
 }
 
 #[test]
+fn an_interface_you_are_done_with_rests_until_you_or_a_new_revision_opens_it() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    declares_an_interface(&scene, "review", "http://127.0.0.1:18744/");
+    let vega = start(&scene, |_| {});
+    let is_done = |state: &Value, done: bool| {
+        let mut all = state["artifacts"].as_array().into_iter().flatten();
+        all.any(|one| one["id"] == "review" && one["done"] == done)
+    };
+    vega.until("the interface", |state| is_done(state, false));
+    let deed = |op: &str, artifact: &str| {
+        let mut deed = json!({"op": op, "task": "exporter", "artifact": artifact});
+        if op == "finish" {
+            deed["revision"] = json!(1);
+        }
+        vega.act(deed).0
+    };
+    assert_eq!(deed("finish", "nothing"), 409);
+    assert_eq!(deed("finish", "review"), 204);
+    vega.until("its rest", |state| is_done(state, true));
+    let worker: Value =
+        serde_json::from_str(&scene.fleet(&["get", "task", "exporter"])).expect("JSON");
+    let uid = worker["metadata"]["uid"].as_str().expect("a uid");
+    let file = format!("pages/exporter.{uid}/review/done");
+    let done = fs::read_to_string(vega.home.join(&file)).expect("the revision");
+    assert_eq!(done.trim(), "1");
+    assert_eq!(deed("resume", "review"), 204);
+    vega.until("it is open again", |state| is_done(state, false));
+    assert!(!vega.home.join(&file).exists());
+    assert_eq!(deed("finish", "review"), 204);
+    let next = json!({"kind": "Artifact", "id": "review", "title": "review", "revision": 2,
+        "renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/"}]});
+    let told = scene.client.declare("exporter", &next);
+    told.expect("the next revision is declared");
+    vega.until("the next revision", |state| is_done(state, false));
+    assert_eq!(deed("finish", "review"), 204, "a press that was on its way");
+    let (_, state) = vega.ask("GET", "state", "").expect("the state");
+    let state = serde_json::from_str(&state).expect("JSON");
+    assert!(is_done(&state, false), "nobody saw the next revision");
+    let unseen = json!({"op": "finish", "task": "exporter", "artifact": "review", "revision": 3});
+    assert_eq!(vega.act(unseen).0, 409);
+}
+
+#[test]
 fn no_port_of_vega_is_shown_as_an_interface() {
     let scene = scene();
     asks_about_its_plan(&scene);

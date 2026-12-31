@@ -431,6 +431,81 @@ fn the_interface_of_a_worker_on_another_host_stays_a_link() {
     );
 }
 
+fn serving(facts: &Value) -> Task {
+    serde_json::from_value(json!({
+        "metadata": {"name": "lanterns", "uid": "u1"}, "status": {"declared": facts},
+    }))
+    .expect("a Task")
+}
+
+fn interface(revision: u64, more: &Value) -> Value {
+    let mut fact = json!({"kind": "Artifact", "id": "review", "revision": revision,
+        "renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/"}]});
+    let fields = fact.as_object_mut().expect("an object");
+    fields.extend(more.as_object().expect("an object").clone());
+    fact
+}
+
+#[test]
+fn an_interface_is_in_use_until_you_are_done_with_its_last_revision() {
+    let home = tempfile::tempdir().expect("a folder");
+    let store = Store::new(home.path().join("pages"));
+    let first = serving(&json!([interface(1, &json!({}))]));
+    let second = serving(&json!([interface(1, &json!({})), interface(2, &json!({}))]));
+    assert!(store.is_in_use(&first));
+    store.finish(&first, "review", 1).expect("kept");
+    let file = home.path().join("pages/lanterns.u1/review/done");
+    assert_eq!(fs::read_to_string(&file).expect("the file").trim(), "1");
+    assert!(!store.is_in_use(&first));
+    assert!(store.is_in_use(&second), "a new revision is served again");
+    store.resume(&first, "review").expect("taken back");
+    store.resume(&first, "review").expect("twice is once");
+    assert!(store.is_in_use(&first));
+    fs::write(&file, "soon").expect("written");
+    assert!(store.is_in_use(&first), "VEGA cannot tell");
+    let page = json!([{"kind": "Artifact", "id": "plan", "revision": 1}]);
+    assert!(!store.is_in_use(&serving(&page)));
+    let elsewhere = json!([interface(
+        1,
+        &json!({"renders": [{"renderer": "live", "url": "https://lanterns.example/"}]})
+    )]);
+    assert!(
+        !store.is_in_use(&serving(&elsewhere)),
+        "it is a link, with nothing to be done with"
+    );
+    let unread = json!([{"kind": "Artifact", "id": "plan", "revision": 1, "renders": "live"}]);
+    assert!(store.is_in_use(&serving(&unread)), "VEGA cannot tell");
+}
+
+#[test]
+fn the_files_an_interface_saved_are_all_named_or_none_is() {
+    let saved = |facts: &Value| pages::saved_files(&serving(facts), "review");
+    let names = |named: &[&str]| named.iter().map(PathBuf::from).collect::<BTreeSet<_>>();
+    assert_eq!(
+        saved(&json!([interface(1, &json!({}))])).expect("none"),
+        names(&[])
+    );
+    let moved = json!([
+        interface(1, &json!({"live": {"saved": ["review/saved.json"]}})),
+        interface(2, &json!({"live": {"saved": ["review/new.json"]}})),
+    ]);
+    assert_eq!(
+        saved(&moved).expect("both"),
+        names(&["review/saved.json", "review/new.json"])
+    );
+    for wrong in [
+        json!({"saved": "review/saved.json"}),
+        json!({"saved": ["/etc/hosts"]}),
+        json!({"saved": ["../saved.json"]}),
+        json!({"saved": [""]}),
+        json!("review/saved.json"),
+        json!({"save": ["review/saved.json"]}),
+    ] {
+        let facts = json!([interface(1, &json!({"live": wrong}))]);
+        assert!(saved(&facts).is_err(), "{facts}");
+    }
+}
+
 #[test]
 fn a_page_cannot_ask_for_this_machine_its_network_or_every_host() {
     let folder = tempfile::tempdir().expect("a folder");

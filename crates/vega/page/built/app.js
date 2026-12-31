@@ -1553,7 +1553,7 @@ ${reader}: `;
   }
   function field({ name: name4 }, shell3) {
     const key = `crew/${name4}`;
-    const tell2 = () => {
+    const tell3 = () => {
       const text2 = input.value.trim();
       if (!text2) return;
       const forget2 = () => {
@@ -1570,16 +1570,16 @@ ${reader}: `;
       keydown: (event) => {
         if (!(event instanceof KeyboardEvent) || event.key !== "Enter" || event.isComposing) return;
         event.preventDefault();
-        tell2();
+        tell3();
       }
     });
     input.value = drafts.get(key) ?? "";
     return input;
   }
-  function linksOf(worker, { plans, artifacts, finished }, shell3) {
+  function linksOf(worker, { plans, artifacts, finished: finished2 }, shell3) {
     const plan = plans.find(({ task, artifact }) => task === worker.name && artifact);
     const pages = artifacts.filter(({ task, id }) => task === worker.name && id !== plan?.artifact);
-    const result = finished.find(({ tasks }) => tasks.includes(worker.name));
+    const result = finished2.find(({ tasks }) => tasks.includes(worker.name));
     return [
       plan && button("link", () => shell3.show({ what: "plan", key: plan.key }), "The plan"),
       ...pages.map((page) => pageButton("link", page, page.title, shell3)),
@@ -1811,7 +1811,7 @@ ${reader}: `;
     const ask3 = request2.asks[at2];
     const mine = all[at2];
     if (!ask3 || !mine) return null;
-    const finish = (said2) => {
+    const finish2 = (said2) => {
       if (!isReady(mine)) return table.tell("Pick at least one, or write your own.");
       steps.delete(request2.id);
       if (!all.every(isReady)) return table.redraw();
@@ -1821,7 +1821,7 @@ ${reader}: `;
     const pick = (label, name4) => () => {
       if (!ask3.several) {
         Object.assign(mine, { picked: [label], typed: "" });
-        return finish(quoted2(name4));
+        return finish2(quoted2(name4));
       }
       steps.set(request2.id, at2);
       mine.picked = mine.picked.includes(label) ? mine.picked.filter((one) => one !== label) : [...mine.picked, label];
@@ -1848,14 +1848,14 @@ ${reader}: `;
         on: mine.picked.includes(option2.label),
         take: pick(option2.label, option2.name)
       })).toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
-      go: ask3.several ? { label: "Answer", then: "pick one or more", act: () => finish(quoted2(names().join(", "))) } : null,
+      go: ask3.several ? { label: "Answer", then: "pick one or more", act: () => finish2(quoted2(names().join(", "))) } : null,
       own: {
         draft: `${request2.id}/${at2}`,
         hint: "Your answer, then Enter",
         take: (text2) => {
           mine.typed = text2;
           if (!ask3.several) mine.picked = [];
-          finish(quoted2([...names(), text2].join(", ")));
+          finish2(quoted2([...names(), text2].join(", ")));
         }
       },
       links: [
@@ -3057,9 +3057,9 @@ ${reader}: `;
     if (!done.length) return h("p", {}, "Nothing was cleaned yet.");
     return h("ul", {}, ...done.map(({ task, what, at: at2 }) => h("li", {}, `${task}: ${what} `, h("small", {}, time(at2)))));
   }
-  function chips(chosen2, tell2) {
+  function chips(chosen2, tell3) {
     return PACES.map(([pace, name4]) => {
-      const chip = button("chip", () => void act({ op: "clean", pace }).then(tell2), name4);
+      const chip = button("chip", () => void act({ op: "clean", pace }).then(tell3), name4);
       chip.setAttribute("aria-pressed", String(pace === chosen2));
       return chip;
     });
@@ -3076,10 +3076,10 @@ ${reader}: `;
     if (refused) wasShown = false;
   }
   part("earlier-cleaned").addEventListener("toggle", readWhenShown);
-  function drawCleaned({ cleaning }, tell2) {
+  function drawCleaned({ cleaning }, tell3) {
     const paces = part("paces");
     const at2 = [...paces.children].findIndex((chip) => chip === document.activeElement);
-    const isNew = redraw(paces, cleaning.pace, () => chips(cleaning.pace, tell2));
+    const isNew = redraw(paces, cleaning.pace, () => chips(cleaning.pace, tell3));
     const again = paces.children[at2];
     if (isNew && again instanceof HTMLElement) again.focus({ preventScroll: true });
     redraw(part("pace-means"), about(cleaning), () => [about(cleaning)]);
@@ -3215,9 +3215,27 @@ ${reader}: `;
   function inBrowser(url) {
     return h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
   }
-  function whose({ task }, url) {
+  function tell({ task, id }, text2) {
+    return act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text: text2 });
+  }
+  async function finish(artifact, url) {
+    const text2 = `I am done with your interface at ${url}. Stop its server, and keep the files it saved.`;
+    const revision2 = current?.revision ?? 0;
+    return await tell(artifact, text2) || act({ op: "finish", task: artifact.task, artifact: artifact.id, revision: revision2 });
+  }
+  function doneWithIt(artifact, url) {
+    const refusal = h("span", { class: "refusal", role: "status" });
+    const press2 = button("link", async () => {
+      press2.disabled = true;
+      refusal.textContent = await finish(artifact, url);
+      press2.disabled = false;
+    }, "Done with it");
+    return [refusal, press2];
+  }
+  function whose(artifact, url) {
+    const { task } = artifact;
     const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
-    return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), inBrowser(url));
+    return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), ...doneWithIt(artifact, url), inBrowser(url));
   }
   function framed(url, sandbox) {
     return h("iframe", { src: url, sandbox, allow: "fullscreen", referrerpolicy: "no-referrer", title: "The interface of a worker" });
@@ -3227,7 +3245,8 @@ ${reader}: `;
     there.hostname = "127.0.0.1";
     return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, "The server of this interface allows only a window at 127.0.0.1."), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
   }
-  function missing({ task, id }, found, url) {
+  function missing(artifact, found, url) {
+    const { task, id } = artifact;
     if (found === "forbids" && location.hostname === "localhost") return openedAtLocalhost();
     const { title: title2, why, ask: ask3, message: message2 } = words2[found];
     const text2 = message2(url);
@@ -3238,7 +3257,7 @@ ${reader}: `;
     const press2 = button("main", async ({ detail }) => {
       if (detail > 1) return;
       press2.disabled = true;
-      const refused = await act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text: text2 });
+      const refused = await tell(artifact, text2);
       press2.disabled = false;
       if (!refused) {
         asked2.set(key, text2);
@@ -3246,7 +3265,7 @@ ${reader}: `;
       }
       note2.textContent = refused || isAsked;
     }, wasAsked ? AGAIN : ask3);
-    return h("div", { class: "missing", "data-found": found }, h("h2", {}, title2), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press2, inBrowser(url)), note2);
+    return h("div", { class: "missing", "data-found": found }, h("h2", {}, title2), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press2, inBrowser(url), ...doneWithIt(artifact, url)), note2);
   }
   function drawAnswer2(place, artifact, answer2) {
     if (answer2.found === "refused") {
@@ -3259,15 +3278,33 @@ ${reader}: `;
       place.replaceChildren(missing(artifact, answer2.found, answer2.url));
     }
   }
+  async function resume(artifact) {
+    const text2 = `I opened your interface at ${artifact.live} again. Keep its server running, or start it again at this address, detached from your session.`;
+    return await tell(artifact, text2) || act({ op: "resume", task: artifact.task, artifact: artifact.id });
+  }
+  function finished(artifact) {
+    const { task } = artifact;
+    const note2 = h("p", { class: "note", role: "status" });
+    const open5 = button("main", async () => {
+      open5.disabled = true;
+      note2.textContent = await resume(artifact);
+      open5.disabled = false;
+    }, "Open it again");
+    return h("div", { class: "missing" }, h("h2", {}, "You are done with it"), h("p", {}, `${task} was told to stop its server. The files it saved stay.`), h("div", { class: "ways" }, open5), note2);
+  }
   function drawInterface(artifact, leavePage2) {
     current = artifact;
     const place = part("page");
     const key = keyOf(artifact.task, artifact.id);
-    const shown3 = `${key} ${artifact.live}`;
+    const shown3 = `${key} ${artifact.live} ${!!artifact.done}`;
     if (place.querySelector(".live")?.dataset.shown === shown3) return;
     leavePage2();
     const about2 = h("div", { class: "about live", "data-shown": shown3 });
     place.replaceChildren(about2);
+    if (artifact.done) {
+      about2.replaceChildren(finished(artifact));
+      return;
+    }
     const look2 = async () => {
       const answer2 = await openInterface(key);
       if (!about2.isConnected) return;
@@ -3724,8 +3761,8 @@ ${reader}: `;
   }
   function press(label, op = "install", kind = "go-send") {
     return button(kind, () => {
-      tell("");
-      void act({ op }).then(tell);
+      tell2("");
+      void act({ op }).then(tell2);
     }, label);
   }
   function signIn(signing, command) {
@@ -3755,9 +3792,9 @@ ${reader}: `;
     ];
   }
   function lost() {
-    tell(NO_ANSWER);
+    tell2(NO_ANSWER);
   }
-  function tell(why) {
+  function tell2(why) {
     told = why;
     part("setup-notice").replaceChildren(...linked(why));
   }
@@ -3816,7 +3853,7 @@ ${reader}: `;
     document.body.dataset.mode = "setup";
     if (setup.next && VEGA_ON_THIS_MACHINE.test(setup.next)) return location.replace(setup.next);
     const now2 = `${setup.step} ${setup.part?.part ?? ""}`;
-    if (told && (told === NO_ANSWER || now2 !== toldOn)) tell("");
+    if (told && (told === NO_ANSWER || now2 !== toldOn)) tell2("");
     toldOn = now2;
     redraw(part("setup"), setup, () => [h("div", {}, ...shown2(setup), h("p", { id: "setup-notice", role: "status" }, ...linked(told)))]);
   }
@@ -3835,9 +3872,9 @@ ${reader}: `;
     const shownWhen = { system: DARK, dark: "all", light: "not all" }[look2.theme];
     for (const { media } of darkRules) if (media.mediaText !== shownWhen) media.mediaText = shownWhen;
   }
-  function lookDeeds(current3, tell2) {
+  function lookDeeds(current3, tell3) {
     const look2 = current3();
-    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current3(), ...change }).then(tell2) });
+    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current3(), ...change }).then(tell3) });
     return [
       isDark(look2) ? choose("Light colours", { theme: "light" }) : choose("Dark colours", { theme: "dark" }),
       ...look2.theme === "system" ? [] : [choose("Dark or light as the system says", { theme: "system" })],
@@ -4274,15 +4311,15 @@ ${at2}`;
     atWork = new Set(unfinished.map(({ name: name4 }) => name4));
     hasOrdered ||= !!now2.asking;
   }
-  function isFinished({ finished }, request2) {
-    return finished.some((one) => one.request === request2);
+  function isFinished({ finished: finished2 }, request2) {
+    return finished2.some((one) => one.request === request2);
   }
   var looked = "";
-  function tellWhatYouSee({ finished, news }) {
+  function tellWhatYouSee({ finished: finished2, news }) {
     if (document.hidden) return;
     const earlier = open4.what === "earlier";
     const isSeen2 = (one) => open4.what === "thing" ? one.request === open4.request : earlier && !one.marked;
-    const seen2 = finished.filter((one) => !one.opened && isSeen2(one)).map(({ request: request2, at: at2, limits }) => ({ request: request2, at: at2, limits }));
+    const seen2 = finished2.filter((one) => !one.opened && isSeen2(one)).map(({ request: request2, at: at2, limits }) => ({ request: request2, at: at2, limits }));
     const now2 = seen2.length || earlier && news ? JSON.stringify([seen2, earlier, news]) : "";
     if (now2 === looked) return;
     looked = now2;

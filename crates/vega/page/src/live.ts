@@ -41,9 +41,30 @@ function inBrowser(url: string): HTMLElement {
   return h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
 }
 
-function whose({ task }: Artifact, url: string): Node {
+function tell({ task, id }: Artifact, text: string): Promise<string> {
+  return act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text });
+}
+
+async function finish(artifact: Artifact, url: string): Promise<string> {
+  const text = `I am done with your interface at ${url}. Stop its server, and keep the files it saved.`;
+  const revision = current?.revision ?? 0;
+  return (await tell(artifact, text)) || act({ op: "finish", task: artifact.task, artifact: artifact.id, revision });
+}
+
+function doneWithIt(artifact: Artifact, url: string): Node[] {
+  const refusal = h("span", { class: "refusal", role: "status" });
+  const press = button("link", async () => {
+    press.disabled = true;
+    refusal.textContent = await finish(artifact, url);
+    press.disabled = false;
+  }, "Done with it");
+  return [refusal, press];
+}
+
+function whose(artifact: Artifact, url: string): Node {
+  const { task } = artifact;
   const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
-  return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), inBrowser(url));
+  return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), ...doneWithIt(artifact, url), inBrowser(url));
 }
 
 function framed(url: string, sandbox: string): HTMLElement {
@@ -56,7 +77,8 @@ function openedAtLocalhost(): HTMLElement {
   return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, "The server of this interface allows only a window at 127.0.0.1."), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
 }
 
-function missing({ task, id }: Artifact, found: Missing, url: string): HTMLElement {
+function missing(artifact: Artifact, found: Missing, url: string): HTMLElement {
+  const { task, id } = artifact;
   if (found === "forbids" && location.hostname === "localhost") return openedAtLocalhost();
   const { title, why, ask, message } = words[found];
   const text = message(url);
@@ -67,7 +89,7 @@ function missing({ task, id }: Artifact, found: Missing, url: string): HTMLEleme
   const press = button("main", async ({ detail }) => {
     if (detail > 1) return;
     press.disabled = true;
-    const refused = await act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text });
+    const refused = await tell(artifact, text);
     press.disabled = false;
     if (!refused) {
       asked.set(key, text);
@@ -75,7 +97,7 @@ function missing({ task, id }: Artifact, found: Missing, url: string): HTMLEleme
     }
     note.textContent = refused || isAsked;
   }, wasAsked ? AGAIN : ask);
-  return h("div", { class: "missing", "data-found": found }, h("h2", {}, title), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press, inBrowser(url)), note);
+  return h("div", { class: "missing", "data-found": found }, h("h2", {}, title), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press, inBrowser(url), ...doneWithIt(artifact, url)), note);
 }
 
 function drawAnswer(place: HTMLElement, artifact: Live, answer: Interface): void {
@@ -90,15 +112,35 @@ function drawAnswer(place: HTMLElement, artifact: Live, answer: Interface): void
   }
 }
 
+async function resume(artifact: Live): Promise<string> {
+  const text = `I opened your interface at ${artifact.live} again. Keep its server running, or start it again at this address, detached from your session.`;
+  return (await tell(artifact, text)) || act({ op: "resume", task: artifact.task, artifact: artifact.id });
+}
+
+function finished(artifact: Live): HTMLElement {
+  const { task } = artifact;
+  const note = h("p", { class: "note", role: "status" });
+  const open = button("main", async () => {
+    open.disabled = true;
+    note.textContent = await resume(artifact);
+    open.disabled = false;
+  }, "Open it again");
+  return h("div", { class: "missing" }, h("h2", {}, "You are done with it"), h("p", {}, `${task} was told to stop its server. The files it saved stay.`), h("div", { class: "ways" }, open), note);
+}
+
 export function drawInterface(artifact: Live, leavePage: () => void): void {
   current = artifact;
   const place = part("page");
   const key = keyOf(artifact.task, artifact.id);
-  const shown = `${key} ${artifact.live}`;
+  const shown = `${key} ${artifact.live} ${!!artifact.done}`;
   if (place.querySelector<HTMLElement>(".live")?.dataset.shown === shown) return;
   leavePage();
   const about = h("div", { class: "about live", "data-shown": shown });
   place.replaceChildren(about);
+  if (artifact.done) {
+    about.replaceChildren(finished(artifact));
+    return;
+  }
   const look = async () => {
     const answer = await openInterface(key);
     if (!about.isConnected) return;
