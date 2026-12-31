@@ -53,6 +53,7 @@ you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet
 | `tasks/vega.json` | The Task the installer applies, once it sets the agent, workspace and config |
 | `workspace/AGENTS.md` | VEGA's rules |
 | `crates/vega` | VEGA's own program, in Rust like Fleet and thurbox; `./install.sh --harness vega` runs it as the Task, see [agent.md](agent.md) |
+| `android` | The Android app that opens a running VEGA, see [android.md](android.md) |
 | `workspace/prompts/mission-control.md` | Start-up, each turn, replies and re-hydration |
 | `workspace/.agents/skills/task-intake/SKILL.md` | Create and dispatch a worker Task |
 | `workspace/.agents/skills/task-status/SKILL.md` | One Task's state, steering, result checks, Artifacts and feedback threads |

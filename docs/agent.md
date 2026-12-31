@@ -405,6 +405,7 @@ phone ──▶ https://vega.example.net:8445, your proxy ──▶ 127.0.0.1:87
 - HTML pages of workers, films and pictures show there once you set
   [a second address](#pages-of-workers-on-another-device). Interfaces that workers serve do
   not show on another device yet.
+- On Android, [the app](android.md) remembers the address and says why it cannot be reached.
 - `vega set address off` ends it at the next start of VEGA. When the port is taken, VEGA
   starts without it and says so in its session.
 

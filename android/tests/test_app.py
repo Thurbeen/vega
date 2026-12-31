@@ -1,0 +1,228 @@
+import http.server
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APK = Path(os.environ.get("VEGA_APK", ROOT / "build/outputs/apk/debug/vega-debug.apk"))
+ADB = os.environ.get("ADB", "adb")
+APP = "io.github.thurbeen.vega"
+PATIENCE = 60
+SHOTS = os.environ.get("VEGA_SHOTS")
+PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width">
+<body style="margin:0"><a id="out" href="http://localhost:9/elsewhere" style="display:block;height:100vh">out</a>
+<script>fetch("/shown?" + innerWidth + "x" + innerHeight)</script>"""
+
+
+def adb(*args, check=True, typed=None):
+    ran = subprocess.run([ADB, *args], input=typed, capture_output=True, text=True, timeout=120)
+    if check and ran.returncode:
+        raise AssertionError(f"adb {args}: {ran.stdout}{ran.stderr}")
+    return ran.stdout
+
+
+def until(found, what):
+    end = time.monotonic() + PATIENCE
+    while time.monotonic() < end:
+        value = found()
+        if value:
+            return value
+        time.sleep(0.3)
+    raise AssertionError(f"never seen: {what}\non screen: {texts()}")
+
+
+def nodes():
+    raw = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+    match = re.search(r"<\?xml.*</hierarchy>", raw, re.S)
+    return [node.attrib for node in ET.fromstring(match.group(0)).iter("node")] if match else []
+
+
+def texts():
+    return [node.get("text") for node in nodes() if node.get("text")]
+
+
+def by_id(name):
+    return next((n for n in nodes() if n.get("resource-id") == f"{APP}:id/{name}"), None)
+
+
+def picture(name):
+    if SHOTS:
+        shot = subprocess.run([ADB, "exec-out", "screencap", "-p"], capture_output=True, check=True, timeout=60)
+        Path(SHOTS, f"{name}.png").write_bytes(shot.stdout)
+
+
+def tap(node):
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def says(words):
+    return until(lambda: any(words in text for text in texts()), words)
+
+
+class FakeVega:
+    def __init__(self, port=0, tls=None):
+        self.asked = []
+        self.status = 200
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                fake.asked.append(self.path)
+                self.send_response(fake.status)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(PAGE)
+
+            def log_message(self, *_):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.port = self.server.server_address[1]
+        self.address = f"{'https' if tls else 'http'}://localhost:{self.port}"
+        if tls:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(tls)
+            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        adb("reverse", f"tcp:{self.port}", f"tcp:{self.port}")
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def shown(self):
+        return [path for path in self.asked if path.startswith("/shown")]
+
+
+class App(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        adb("install", "-r", str(APK))
+        adb("shell", "settings", "put", "global", "window_animation_scale", "0")
+
+    def setUp(self):
+        adb("shell", "pm", "clear", APP)
+        adb("logcat", "-c")
+        self.vega = FakeVega()
+        self.addCleanup(self.vega.stop)
+
+    def tearDown(self):
+        picture(self.id().rsplit(".", 1)[-1])
+
+    def start(self):
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+
+    def type(self, address):
+        tap(until(lambda: by_id("address"), "the field for the address"))
+
+        def is_typed():
+            adb("shell", "input", "keycombination", "113", "29")
+            adb("shell", "input", "text", address)
+            field = by_id("address")
+            return field and field["text"] == address
+
+        until(is_typed, f"{address} in the field")
+        adb("shell", "input", "keyevent", "66")
+
+    def start_with(self, address):
+        kept = f"<map><string name='address'>{address}</string></map>"
+        adb("shell", f"run-as {APP} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/MainActivity.xml'", typed=kept)
+        self.start()
+
+    def open_vega(self):
+        self.start_with(self.vega.address)
+        until(self.vega.shown, "the page")
+
+    def test_the_address_is_asked_once_and_remembered(self):
+        self.start()
+        self.type(self.vega.address)
+        until(self.vega.shown, "the page")
+        adb("shell", "am", "force-stop", APP)
+        self.vega.asked.clear()
+        self.start()
+        until(self.vega.shown, "the page after a new start")
+        self.assertIsNone(by_id("address"))
+
+    def test_an_address_without_https_is_refused(self):
+        self.start()
+        until(lambda: by_id("address"), "the field for the address")
+        picture("first_start")
+        self.type("http://vega.example.net")
+        says("https")
+        self.assertIsNotNone(by_id("address"))
+
+    def test_only_the_place_of_an_address_is_kept(self):
+        self.start()
+        self.type(f"{self.vega.address}/s/secret")
+        until(self.vega.shown, "the page")
+        self.assertFalse([path for path in self.vega.asked if "secret" in path])
+
+    def test_a_computer_that_is_gone_is_named_and_tried_again(self):
+        port = self.vega.port
+        self.vega.stop()
+        self.start_with(self.vega.address)
+        says("cannot be reached")
+        self.vega = FakeVega(port)
+        tap(until(lambda: by_id("main"), "Try again"))
+        until(self.vega.shown, "the page once the computer is back")
+
+    def test_a_proxy_without_vega_behind_it_is_told_apart(self):
+        self.vega.status = 502
+        self.start_with(self.vega.address)
+        says("VEGA does not run")
+
+    def test_something_that_is_not_vega_is_told_apart(self):
+        self.vega.status = 404
+        self.start_with(self.vega.address)
+        says("not VEGA")
+
+    def test_a_certificate_that_is_not_valid_is_refused(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        both = Path(folder, "both.pem")
+        made = subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+             "-subj", "/CN=localhost", "-keyout", "-", "-out", "-"],
+            capture_output=True, check=True)
+        both.write_bytes(made.stdout)
+        other = FakeVega(tls=both)
+        self.addCleanup(other.stop)
+        self.start_with(other.address)
+        says("certificate")
+        self.assertEqual(other.asked, [])
+
+    def test_a_link_to_another_place_leaves_the_app(self):
+        self.open_vega()
+        width, height = map(int, re.findall(r"\d+", adb("shell", "wm", "size"))[:2])
+        adb("shell", "input", "tap", str(width // 2), str(height // 2))
+        asked = re.compile(r"START .*android.intent.action.VIEW.*dat=http://localhost")
+        until(lambda: asked.search(adb("logcat", "-d", "-s", "ActivityTaskManager")), "the link given to the phone")
+
+    def test_back_shows_the_address_and_then_leaves(self):
+        self.open_vega()
+        adb("shell", "input", "keyevent", "4")
+        field = until(lambda: by_id("address"), "the address after Back")
+        self.assertIn(str(self.vega.port), field.get("text"))
+        for _ in range(2):
+            adb("shell", "input", "keyevent", "4")
+        until(lambda: APP not in adb("shell", "dumpsys activity activities | grep -i topResumedActivity"), "the app left")
+
+    def test_the_page_stays_clear_of_the_bars(self):
+        self.open_vega()
+        width, height = map(int, re.findall(r"\d+", adb("shell", "wm", "size"))[:2])
+        density = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+        page = int(self.vega.shown()[0].split("x")[1])
+        self.assertLess(page, height / density - 20)
+
+
+if __name__ == "__main__":
+    unittest.main()

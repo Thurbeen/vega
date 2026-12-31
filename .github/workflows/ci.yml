@@ -26,6 +26,7 @@ jobs:
       rust: ${{ steps.filter.outputs.rust }}
       window: ${{ steps.filter.outputs.window }}
       package: ${{ steps.filter.outputs.package }}
+      android: ${{ steps.filter.outputs.android }}
       gate: ${{ steps.filter.outputs.gate }}
       docs: ${{ steps.filter.outputs.docs }}
     steps:
@@ -70,6 +71,10 @@ jobs:
               - 'LICENSE'
               - '.github/workflows/ci.yml'
               - '.github/workflows/cd.yml'
+            android:
+              - 'android/**'
+              - 'scripts/ci/android-on-emulator.sh'
+              - '.github/workflows/ci.yml'
             gate:
               - 'scripts/ci/pack.sh'
               - 'scripts/ci/checksums.sh'
@@ -82,6 +87,7 @@ jobs:
               - 'brand/**'
               - 'README.md'
               - 'window/icons/**'
+              - 'android/src/main/res/**'
               - 'workspace/**'
               - 'crates/vega/harness/**'
               - 'scripts/ci/install-fleet.sh'
@@ -253,6 +259,29 @@ jobs:
           test "$("./$name/$binary" version | tr -d '\r')" = "vega 0.0.0-ci"
           test "$(ls "$name" | LC_ALL=C sort | tr '\n' ' ')" = "LICENSE crates install.ps1 install.sh release.sums tasks $binary vega.toml workspace "
 
+  android:
+    name: Android app, on an emulator
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build and lint
+        working-directory: android
+        run: ./gradlew --no-daemon --console=plain lintRelease assembleDebug assembleRelease
+      - name: What the released app holds
+        run: python3 -m unittest discover -s android/tests -p test_apk.py -v
+      - name: The app against a fake VEGA
+        run: scripts/ci/android-on-emulator.sh "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android
+          path: |
+            ${{ runner.temp }}/shots/*
+            android/build/outputs/apk/debug/*.apk
+            android/build/reports/lint-results-*.txt
+
   gate:
     name: Repository gate
     needs: changes
@@ -284,7 +313,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [changes, rust-fmt, rust-test, rust-deny, window, window-on-windows, package, gate, docs]
+    needs: [changes, rust-fmt, rust-test, rust-deny, window, window-on-windows, package, android, gate, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped

@@ -8,7 +8,8 @@ The one exception is VEGA's own agent: `crates/vega` is the Rust program
 `vega`, which runs as the Fleet Task in place of a coding agent. It follows
 thurbox's conventions (pinned toolchain, `cargo fmt`, `cargo clippy -- -D
 warnings`, `cargo nextest run`, `cargo deny check`), has no code comments, no
-`unsafe` and no `unwrap` outside tests.
+`unsafe` and no `unwrap` outside tests. `android` is a small app in Java that opens
+VEGA's page on a phone: no library in it, and no code comments.
 
 Check every Fleet claim against Fleet v3's code and docs (`docs/fleet/` in
 Thurbeen/thurbox). A place is `<runtime>/<place>`. `install.sh` and

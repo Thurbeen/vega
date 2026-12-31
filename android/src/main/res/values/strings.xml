@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">VEGA</string>
+    <string name="where">Where does your VEGA run?</string>
+    <string name="where_more">The address you gave to “vega set address”. Your phone must reach it, for example over your private network.</string>
+    <string name="example" translatable="false">vega.example.net:8445</string>
+    <string name="not_an_address">Please give an https address, such as vega.example.net:8445.</string>
+    <string name="open">Open</string>
+    <string name="again">Try again</string>
+    <string name="change">Change the address</string>
+    <string name="no_browser">No browser on this phone can open this link.</string>
+    <string name="gone">Your computer cannot be reached</string>
+    <string name="gone_more">Is the private network on, on this phone? Is the computer awake and online?\n\n%s</string>
+    <string name="stopped">Your computer answers, but VEGA does not run</string>
+    <string name="stopped_more">Please start VEGA on the computer.\n\n%s</string>
+    <string name="stranger">Something answers there, but it is not VEGA</string>
+    <string name="stranger_more">Is this the address you gave to “vega set address”?\n\n%s</string>
+    <string name="certificate">The certificate of this address is not valid</string>
+    <string name="certificate_more">VEGA opens only over a connection your phone can trust.\n\n%s</string>
+</resources>
