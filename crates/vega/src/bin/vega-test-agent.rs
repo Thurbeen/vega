@@ -60,6 +60,7 @@ fn keep_line(path: &Path, line: &str) -> io::Result<()> {
 struct Wire<'a> {
     lines: Lines<StdinLock<'a>>,
     reads_an_artifact: bool,
+    has_a_repository: bool,
 }
 
 impl Wire<'_> {
@@ -110,7 +111,20 @@ impl Wire<'_> {
             }
             return Ok(());
         }
-        let answer = if question.contains("who pays") {
+        if self.has_a_repository {
+            text("agent_message_chunk", "Let me look.")?;
+            let used = if question.contains("with its own tool") {
+                "Read"
+            } else {
+                "mcp__vega__search"
+            };
+            tool(used, "search", json!({"pattern": "limit"}))?;
+        }
+        let answer = if question.contains("how many rows") {
+            "At most 50,000.\nSOURCE: src/queue.rs const LIMIT: usize = 50_000;"
+        } else if question.contains("the token") {
+            "It is there.\nSOURCE: .env TOKEN is HELIOTROPE 88"
+        } else if question.contains("who pays") {
             "NOT THERE"
         } else if question.contains("make it up") {
             "It is blue.\nSOURCE: the sky over the queue is blue"
@@ -300,6 +314,7 @@ fn serve() -> io::Result<()> {
     let mut wire = Wire {
         lines: io::stdin().lock().lines(),
         reads_an_artifact: false,
+        has_a_repository: false,
     };
     while let Some(message) = wire.next()? {
         match message["method"].as_str().unwrap_or_default() {
@@ -331,6 +346,7 @@ fn serve() -> io::Result<()> {
             "session/new" => {
                 wire.reads_an_artifact =
                     message["params"]["_meta"]["claudeCode"]["options"]["tools"] == json!([]);
+                wire.has_a_repository = message["params"]["mcpServers"] != json!([]);
                 reply(&message, opened())?;
                 update(
                     json!({"sessionUpdate": "available_commands_update", "availableCommands": [

@@ -16,7 +16,7 @@ export const PAGE = '<p style="height:3000px">page</p><p id="b1">the second</p>'
 export const today = () => new Date().toLocaleDateString("sv");
 export const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
-  workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
+  workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], repositories: {}, threads: [], paneWidth: null,
   look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
 };
 

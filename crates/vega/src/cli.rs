@@ -9,6 +9,7 @@ use crate::desk::{self, Config};
 use crate::fleet::{Client, Role};
 use crate::home::{self, Home};
 use crate::pages::Store;
+use crate::repository::Repository;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
@@ -163,6 +164,10 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
             [worker] => look::look(&client()?, worker),
             _ => Err("look takes the name of a Task".to_owned()),
         },
+        Some("repository") => match &asked.words[1..] {
+            [folder] => serve_repository(Path::new(folder)),
+            _ => Err("repository takes one folder".to_owned()),
+        },
         Some("clean") => clean_up(&task()?, &asked),
         Some("pages") if asked.words[1..] == ["prune"] => prune(&client()?, &task()?),
         Some("pages") => Err("pages takes `prune`".to_owned()),
@@ -191,6 +196,14 @@ fn plan_in_plan_mode(words: &[String]) -> Result<String, String> {
         }
         _ => Err("plan-mode takes `on HARNESS` or `off HARNESS`".to_owned()),
     }
+}
+
+fn serve_repository(folder: &Path) -> Result<String, String> {
+    let repository = Repository::open(folder).ok_or("this folder is no git repository")?;
+    repository
+        .serve(std::io::stdin().lock(), std::io::stdout().lock())
+        .map_err(|why| why.to_string())?;
+    Ok(String::new())
 }
 
 fn post(words: &[String]) -> Result<String, String> {

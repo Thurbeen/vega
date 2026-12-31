@@ -6,11 +6,12 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Desk, Effect, conflict};
-use crate::core::{self, Agent, CLAUDE, Event, Options, Usage, Verdict};
+use crate::core::{self, Agent, CLAUDE, Event, Options, OwnTools, Usage, Verdict};
 use crate::fleet::Task;
 use crate::follow::Shown;
 use crate::plan::QItem;
-use crate::reader::{self, Exchange, Given, Material, Stage};
+use crate::reader::{self, Exchange, Given, Material, Scope, Stage};
+use crate::repository::{self, Repository};
 use crate::text::{clean, cut, tidy_line};
 use crate::web::Refusal;
 
@@ -32,10 +33,41 @@ struct Page {
     asked: Vec<Exchange>,
 }
 
+#[derive(Debug, Serialize)]
+struct Checkout {
+    name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    elsewhere: String,
+    #[serde(skip)]
+    repository: Option<Repository>,
+}
+
+impl Checkout {
+    fn of(task: &Task) -> Option<Self> {
+        if task.runs_elsewhere() && task.has_workspace() {
+            return Some(Self {
+                name: task.repository(),
+                elsewhere: clean(task.place().unwrap_or_default()),
+                repository: None,
+            });
+        }
+        let made = task.status.workspace.as_ref()?;
+        let repository = made.dirs.iter().find_map(|dir| Repository::open(dir))?;
+        let name = repository.folder().file_name().unwrap_or_default();
+        Some(Self {
+            name: clean(&name.to_string_lossy()),
+            elsewhere: String::new(),
+            repository: Some(repository),
+        })
+    }
+}
+
 #[derive(Debug)]
 struct Session {
     id: u64,
     read: Read,
+    scope: Scope,
+    own_tools: Option<OwnTools>,
     agent: Option<Box<dyn Agent>>,
     material: Material,
     opened: bool,
@@ -48,10 +80,21 @@ struct Session {
 
 #[derive(Debug, Default)]
 pub(super) struct Readers {
+    program: Option<PathBuf>,
+    checkouts: BTreeMap<String, Checkout>,
     pages: BTreeMap<Read, Page>,
     session: Option<Session>,
     sessions: u64,
     asked_at: BTreeMap<String, Instant>,
+}
+
+impl Readers {
+    pub(super) fn new() -> Self {
+        Self {
+            program: std::env::current_exe().ok(),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -85,7 +128,19 @@ impl Desk {
         json!(told)
     }
 
+    pub(super) fn checkouts_view(&self) -> Value {
+        json!(self.readers.checkouts)
+    }
+
+    fn find_checkouts(&mut self) {
+        let shown = |task: &&Task| self.artifacts.iter().any(|one| one.task == task.name());
+        let workers = self.board.workers.iter().filter(shown);
+        let found = workers.filter_map(|task| Some((task.name().to_owned(), Checkout::of(task)?)));
+        self.readers.checkouts = found.collect();
+    }
+
     pub(super) fn find_what_was_asked(&mut self) {
+        self.find_checkouts();
         let mut before = std::mem::take(&mut self.readers.pages);
         for shown in &self.artifacts {
             for copy in &shown.copies {
@@ -141,7 +196,18 @@ impl Desk {
         self.leave(task, artifact);
     }
 
-    fn given(&self, read: &Read) -> Result<Material, String> {
+    fn repository(&self, read: &Read, scope: Scope) -> Result<Option<Repository>, String> {
+        if scope == Scope::Artifact {
+            return Ok(None);
+        }
+        let checkout = self.readers.checkouts.get(&read.task);
+        let found = checkout.and_then(|checkout| checkout.repository.clone());
+        found
+            .map(Some)
+            .ok_or_else(|| format!("VEGA cannot read the repository of {} here", read.task))
+    }
+
+    fn given(&self, read: &Read, scope: Scope) -> Result<Material, String> {
         let shown = self
             .shown(&read.task, &read.artifact)
             .ok_or("this artifact is gone")?;
@@ -166,6 +232,7 @@ impl Desk {
             items,
             brief: worker.map_or("", |task| task.spec.brief.as_str()),
             earlier: earlier.map_or(&[], |page| page.asked.as_slice()),
+            repository: self.repository(read, scope)?,
         })
     }
 
@@ -179,15 +246,22 @@ impl Desk {
         Ok(())
     }
 
-    fn open_reader(&mut self, read: &Read, now: Instant) -> Result<(), Refusal> {
+    fn open_reader(&mut self, read: &Read, scope: Scope, now: Instant) -> Result<(), Refusal> {
+        let is_answering = self.is_answering();
+        let own_tools = self.own_tools(read, scope).map_err(conflict)?;
         let current = self.readers.session.as_mut();
         if let Some(session) = current.filter(|session| session.read == *read) {
-            session.since = now;
-            return Ok(());
+            if session.scope == scope && session.own_tools == own_tools {
+                session.since = now;
+                return Ok(());
+            }
+            if is_answering {
+                return Ok(());
+            }
         }
-        let material = self.given(read).map_err(conflict)?;
+        let material = self.given(read, scope).map_err(conflict)?;
         self.end_reader("The reader went on to another document or revision. Ask again.");
-        self.start_reader(read.clone(), material, now)
+        self.start_reader(read.clone(), scope, material, now)
             .map_err(conflict)
     }
 
@@ -197,19 +271,23 @@ impl Desk {
         page.is_some_and(|page| page.asked.iter().any(|one| one.stage == Stage::Waiting))
     }
 
-    pub(super) fn prepare(&mut self, read: Read, now: Instant) -> Result<(), Refusal> {
+    pub(super) fn prepare(
+        &mut self,
+        read: Read,
+        scope: Scope,
+        now: Instant,
+    ) -> Result<(), Refusal> {
         self.may_read(&read)?;
         if self.is_answering() {
             return Ok(());
         }
-        self.open_reader(&read, now)
+        self.open_reader(&read, scope, now)
     }
 
     pub(super) fn ask(
         &mut self,
-        read: Read,
-        quote: &str,
-        text: &str,
+        (read, scope): (Read, Scope),
+        (quote, text): (&str, &str),
         now: Instant,
     ) -> Result<(), Refusal> {
         self.may_read(&read)?;
@@ -217,7 +295,8 @@ impl Desk {
         if question.is_empty() {
             return Err(conflict("the question is empty"));
         }
-        self.open_reader(&read, now)?;
+        self.repository(&read, scope).map_err(conflict)?;
+        self.open_reader(&read, scope, now)?;
         let id = crate::web::random_hex(6).map_err(conflict)?;
         self.readers.asked_at.insert(id.clone(), now);
         if let Some(page) = self.readers.pages.get_mut(&read) {
@@ -226,6 +305,7 @@ impl Desk {
                 asked: now_in_micros(),
                 quote: cut(&tidy_line(quote), LONGEST_QUESTION),
                 question: cut(&question, LONGEST_QUESTION),
+                scope,
                 ..Exchange::default()
             });
         }
@@ -233,8 +313,30 @@ impl Desk {
         Ok(())
     }
 
-    fn start_reader(&mut self, read: Read, material: Material, now: Instant) -> Result<(), String> {
+    fn own_tools(&self, read: &Read, scope: Scope) -> Result<Option<OwnTools>, String> {
+        let Some(repository) = self.repository(read, scope)? else {
+            return Ok(None);
+        };
+        let program = self.readers.program.clone();
+        Ok(Some(OwnTools {
+            program: program.ok_or("VEGA does not know its own program")?,
+            args: vec![
+                "repository".to_owned(),
+                repository.folder().to_string_lossy().into_owned(),
+            ],
+            names: &repository::TOOLS,
+        }))
+    }
+
+    fn start_reader(
+        &mut self,
+        read: Read,
+        scope: Scope,
+        material: Material,
+        now: Instant,
+    ) -> Result<(), String> {
         let folder = self.cfg.home.empty_folder();
+        let own_tools = self.own_tools(&read, scope)?;
         self.readers.sessions += 1;
         let id = self.readers.sessions;
         self.out.push(Effect::StartReader {
@@ -243,8 +345,9 @@ impl Desk {
                 dir: folder.map_err(|why| why.to_string())?,
                 model: self.cfg.ask_model.clone(),
                 mode: "default".to_owned(),
-                system: reader::SYSTEM.to_owned(),
+                system: scope.system().to_owned(),
                 sealed: true,
+                own_tools: own_tools.clone(),
                 programs: self.cfg.programs.clone(),
                 ..Options::default()
             },
@@ -252,6 +355,8 @@ impl Desk {
         self.readers.session = Some(Session {
             id,
             read,
+            scope,
+            own_tools,
             agent: None,
             material,
             opened: false,
@@ -288,7 +393,8 @@ impl Desk {
     fn refresh_what_is_given(&mut self) {
         let unread = |session: &&Session| !session.opened && session.agent.is_some();
         let read = self.readers.session.as_ref().filter(unread);
-        let Some(material) = read.and_then(|session| self.given(&session.read).ok()) else {
+        let Some(material) = read.and_then(|session| self.given(&session.read, session.scope).ok())
+        else {
             return;
         };
         if let Some(session) = &mut self.readers.session {
@@ -309,6 +415,10 @@ impl Desk {
         let Some(next) = page.and_then(|page| page.asked.iter().find(waits)) else {
             return;
         };
+        if next.scope != session.scope {
+            self.replace_reader(now);
+            return;
+        }
         let opening = if session.opened {
             String::new()
         } else {
@@ -372,6 +482,7 @@ impl Desk {
                 }
                 self.end_reader(BROKE_ITS_RULE);
             }
+            Event::Tool { tool, .. } if may_use(session, &tool) => self.forget_what_arrived(),
             Event::Tool { .. } | Event::Question { .. } => self.end_reader(BROKE_ITS_RULE),
             Event::Unready { why } | Event::Closed { why } | Event::Failed { text: why, .. } => {
                 self.on_reader_failed(id, &why);
@@ -387,6 +498,21 @@ impl Desk {
         }
     }
 
+    fn forget_what_arrived(&mut self) {
+        let Some(session) = &mut self.readers.session else {
+            return;
+        };
+        session.said.clear();
+        let page = self.readers.pages.get_mut(&session.read);
+        let answered = session.answering.as_ref();
+        let found =
+            page.and_then(|page| page.asked.iter_mut().find(|one| Some(&one.id) == answered));
+        if let Some(exchange) = found {
+            exchange.answer.clear();
+            exchange.first_word_ms = None;
+        }
+    }
+
     fn show_what_arrives(&mut self, now: Instant) {
         let Some(session) = &self.readers.session else {
             return;
@@ -398,7 +524,7 @@ impl Desk {
             page.and_then(|page| page.asked.iter_mut().find(|one| Some(&one.id) == answered));
         if let Some(exchange) = found {
             if !words.is_empty() {
-                note_first_word(exchange, &mut self.readers.asked_at, now);
+                note_first_word(exchange, &self.readers.asked_at, now);
             }
             exchange.answer = words;
         }
@@ -419,7 +545,8 @@ impl Desk {
                 .iter_mut()
                 .find(|one| Some(&one.id) == answered.as_ref());
             if let Some(exchange) = found {
-                note_first_word(exchange, &mut self.readers.asked_at, now);
+                note_first_word(exchange, &self.readers.asked_at, now);
+                self.readers.asked_at.remove(&exchange.id);
                 session.material.settle(exchange, &session.said);
                 exchange.usage = usage;
                 let _ = reader::save(&page.file, &page.asked);
@@ -468,11 +595,12 @@ impl Desk {
         };
         self.out.extend(session.agent.map(Effect::EndReader));
         let page = self.readers.pages.get(&session.read);
-        let waits = |one: &Exchange| one.stage == Stage::Waiting;
-        if page.is_some_and(|page| page.asked.iter().any(waits))
+        let waits = |one: &&Exchange| one.stage == Stage::Waiting;
+        let next = page.and_then(|page| page.asked.iter().find(waits));
+        if let Some(scope) = next.map(|one| one.scope)
             && let Err(why) = self
-                .given(&session.read)
-                .and_then(|material| self.start_reader(session.read.clone(), material, now))
+                .given(&session.read, scope)
+                .and_then(|material| self.start_reader(session.read.clone(), scope, material, now))
         {
             self.fail_waiting(&session.read, &why);
         }
@@ -506,13 +634,15 @@ impl Desk {
     }
 }
 
-fn note_first_word(
-    exchange: &mut Exchange,
-    asked_at: &mut BTreeMap<String, Instant>,
-    now: Instant,
-) {
-    if let Some(asked) = asked_at.remove(&exchange.id) {
-        let waited = now.saturating_duration_since(asked).as_millis();
+fn may_use(session: &Session, tool: &str) -> bool {
+    let own = session.own_tools.as_ref();
+    own.is_some_and(|own| own.holds(tool))
+}
+
+fn note_first_word(exchange: &mut Exchange, asked_at: &BTreeMap<String, Instant>, now: Instant) {
+    let asked = asked_at.get(&exchange.id);
+    if let Some(asked) = asked.filter(|_| exchange.first_word_ms.is_none()) {
+        let waited = now.saturating_duration_since(*asked).as_millis();
         exchange.first_word_ms = u64::try_from(waited).ok();
     }
 }

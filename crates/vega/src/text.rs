@@ -24,6 +24,13 @@ pub fn clean_typed(s: &str) -> String {
         .collect()
 }
 
+pub fn letters(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 pub fn tidy(s: &str) -> String {
     let lines: Vec<String> = clean_lines(s).lines().map(tidy_line).collect();
     let first = lines.iter().position(|line| !line.is_empty());

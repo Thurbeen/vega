@@ -28,6 +28,7 @@ use crate::home::{self, Home, Look, Theme, Waiting};
 use crate::markdown::{self, Block};
 use crate::pages::{Copy, Interface};
 use crate::plan::{Outgoing, Review};
+use crate::reader::Scope;
 use crate::sign_in::Signing;
 use crate::text::clean_lines;
 use crate::web::Refusal;
@@ -182,6 +183,8 @@ pub enum Action {
         task: String,
         artifact: String,
         revision: u64,
+        #[serde(default)]
+        scope: Scope,
     },
     Pane {
         width: u16,
@@ -203,6 +206,8 @@ pub enum Action {
         revision: u64,
         quote: String,
         text: String,
+        #[serde(default)]
+        scope: Scope,
     },
     Leave {
         task: String,
@@ -428,7 +433,7 @@ impl Desk {
             fleet_error: String::new(),
             unread_told: BTreeMap::new(),
             reviews: BTreeMap::new(),
-            readers: reader::Readers::default(),
+            readers: reader::Readers::new(),
             comments_on_their_way: BTreeSet::new(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
@@ -567,25 +572,27 @@ impl Desk {
                 revision,
                 quote,
                 text,
+                scope,
             } => {
                 let read = Read {
                     task,
                     artifact,
                     revision,
                 };
-                self.ask(read, &quote, &text, now)
+                self.ask((read, scope), (&quote, &text), now)
             }
             Action::Read {
                 task,
                 artifact,
                 revision,
+                scope,
             } => {
                 let read = Read {
                     task,
                     artifact,
                     revision,
                 };
-                self.prepare(read, now)
+                self.prepare(read, scope, now)
             }
             Action::Pane { width } => {
                 self.pane_width = Some(width);
@@ -695,6 +702,7 @@ impl Desk {
                 "artifacts": self.artifacts,
                 "reads": self.has_a_reader(),
                 "asked": self.asked_view(),
+                "repositories": self.checkouts_view(),
                 "threads": self.threads_view(),
                 "paneWidth": self.pane_width,
                 "opened": self.opened_on,

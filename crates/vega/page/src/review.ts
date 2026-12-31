@@ -321,6 +321,7 @@ function reading(state: State, plan: Plan | undefined, artifact: Artifact | unde
     kind: plan ? "plan" : "document",
     onPage: isLive || !copy?.markdown,
     reads: state.reads && !!copy,
+    checkout: state.repositories[artifact.task] ?? null,
     decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
     next: item?.id ?? null,
     propose: (id, text) => {

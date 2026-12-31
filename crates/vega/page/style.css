@@ -480,6 +480,7 @@ body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }
 #who { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 #who button { flex: 1; border: 0; background: none; font-size: 11.5px; line-height: 1.25; padding: 4px; color: var(--muted); cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #who button + button { border-left: 1px solid var(--line); }
+#who button:disabled { cursor: default; opacity: .6; }
 #who button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .quote.gone { text-decoration: line-through; }
 #beside { flex: 1; min-height: 0; display: flex; }

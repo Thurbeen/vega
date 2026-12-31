@@ -163,6 +163,27 @@ pub trait Agent: Send + std::fmt::Debug {
     fn close(&mut self);
 }
 
+const OWN_SERVER: &str = "vega";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnTools {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub names: &'static [&'static str],
+}
+
+impl OwnTools {
+    fn full_names(&self) -> impl Iterator<Item = String> {
+        self.names
+            .iter()
+            .map(|name| format!("mcp__{OWN_SERVER}__{name}"))
+    }
+
+    pub fn holds(&self, tool: &str) -> bool {
+        self.full_names().any(|name| name == tool)
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     pub dir: PathBuf,
@@ -173,6 +194,7 @@ pub struct Options {
     pub env: Vec<(String, String)>,
     pub tools: Vec<String>,
     pub sealed: bool,
+    pub own_tools: Option<OwnTools>,
     pub programs: Programs,
 }
 

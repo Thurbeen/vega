@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 
 use crate::fleet::Task;
+use crate::repository::GIT_LOCATION;
 
 pub(super) const MARK_OF_A_FLEET_WORKSPACE: &str = ".fleet-workspace.json";
 const TAG: &str = "CACHEDIR.TAG";
@@ -32,18 +33,6 @@ const MEDIA: [&str; 34] = [
     "png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "tif", "tiff", "bmp", "svg", "pdf", "mp4",
     "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "ogg", "flac", "aac", "m4a", "glb", "gltf",
     "fbx", "blend", "psd", "exr", "obj", "stl", "kra", "xcf",
-];
-const GIT_LOCATION: [&str; 10] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
-    "GIT_PREFIX",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS",
 ];
 
 pub(super) fn is_plain_folder(path: &Path) -> bool {
