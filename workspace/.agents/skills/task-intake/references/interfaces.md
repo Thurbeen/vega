@@ -6,11 +6,11 @@ that interface in its window. This is for a worker on this machine: leave `host`
 out.
 
 An interface that already runs at an `https` address with a name can be declared
-by a worker on any host. VEGA shows it only after the user says yes, and its
+by a worker at any place. VEGA shows it only after the user says yes, and its
 server must allow `http://127.0.0.1:*` and `http://*.localhost:*` when it sends
 `frame-ancestors`. In the brief below, put that address in place of
-`http://127.0.0.1:PORT`, also in `url`, and name both in `frame-ancestors`. Keep
-the rest.
+`http://127.0.0.1:PORT`, also in `url`, name both in `frame-ancestors`, and leave
+out the free port and the start. Keep the rest.
 
 A page that only has to be read or decided on is not an interface: see
 [pages.md](pages.md). Use the view named `live` only when the user enters or
