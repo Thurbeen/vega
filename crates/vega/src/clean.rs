@@ -9,8 +9,10 @@ use serde_json::json;
 
 use crate::fleet::{Board, Client, Result, Task};
 use crate::home;
+use crate::pages::Store;
 use crate::text::clean;
 
+mod entered;
 #[cfg(target_os = "linux")]
 mod loss;
 #[cfg(target_os = "linux")]
@@ -236,6 +238,7 @@ pub struct Cleaner {
     client: Arc<Client>,
     parent: String,
     pace: Pacing,
+    pages: Store,
     is_disk_nearly_full: fn(&Task) -> bool,
 }
 
@@ -252,11 +255,12 @@ impl From<Pace> for Pacing {
 }
 
 impl Cleaner {
-    pub fn new(client: Arc<Client>, parent: &str, pace: impl Into<Pacing>) -> Self {
+    pub fn new(client: Arc<Client>, parent: &str, pace: impl Into<Pacing>, pages: Store) -> Self {
         Self {
             client,
             parent: parent.to_owned(),
             pace: pace.into(),
+            pages,
             is_disk_nearly_full: output::disk_is_nearly_full,
         }
     }
@@ -437,7 +441,12 @@ impl Cleaner {
         let key = format!("programs/{}/{}", task.metadata.uid, now());
         self.tell(task, &key, &what)
             .map_err(|why| why.to_string())?;
-        Ok(format!("{name}: ended {}", named(&asked)))
+        let after = if self.pages.is_in_use(task) {
+            ". You may still use its interface. If that stopped, VEGA shows `Ask its worker` in its place"
+        } else {
+            ""
+        };
+        Ok(format!("{name}: ended {}{after}", named(&asked)))
     }
 
     fn tell(&self, task: &Task, key: &str, what: &str) -> Result<()> {
@@ -461,11 +470,18 @@ impl Cleaner {
                     format!("its session has ended. What it left running is unknown: {why}")
                 }
                 Ok(left) if left.is_empty() => "its session has ended".to_owned(),
-                Ok(left) => format!(
-                    "its session has ended. It started {}, which still runs. If nothing else uses it, `vega clean {} --end PID` ends it",
-                    named(&left),
-                    task.name()
-                ),
+                Ok(left) => {
+                    let may_serve = if self.pages.is_in_use(task) {
+                        " and can serve an interface you may still use"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "its session has ended. It started {}, which still runs{may_serve}. If nothing else uses it, `vega clean {} --end PID` ends it",
+                        named(&left),
+                        task.name()
+                    )
+                }
             };
         }
         if being_ended_since(task).is_some() {
@@ -519,7 +535,13 @@ impl Cleaner {
             let output = self
                 .next_for_build_output(task, &all, now)
                 .unwrap_or_default();
-            let held = loss::held_by(&self.client, task, &all, &changes);
+            let mut held = entered::held_by(&self.client, &self.pages, task);
+            match programs::left_by(&self.client, task) {
+                Ok(left) if left.is_empty() => {}
+                Ok(_) => held.push("programs it started still run".to_owned()),
+                Err(_) => held.push("what it left running is unknown".to_owned()),
+            }
+            held.extend(loss::held_by(&self.client, task, &all, &changes));
             let next = self.next(task, now);
             format!("{}: {next}{output}. {}", task.name(), in_a_sentence(&held))
         }));
@@ -562,9 +584,9 @@ fn span(milliseconds: u64) -> String {
     }
 }
 
-pub fn keep_cleaning(client: Arc<Client>, parent: String, home: PathBuf) {
+pub fn keep_cleaning(client: Arc<Client>, parent: String, home: PathBuf, pages: Store) {
     thread::spawn(move || {
-        let cleaner = Cleaner::new(client, &parent, Pacing::KeptIn(home));
+        let cleaner = Cleaner::new(client, &parent, Pacing::KeptIn(home), pages);
         loop {
             let _ = cleaner.pass(now());
             thread::sleep(BETWEEN_PASSES);

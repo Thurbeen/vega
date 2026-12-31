@@ -236,7 +236,12 @@ fn clean_up(task: &str, asked: &Asked) -> Result<String, String> {
         home.keep_pace(pace).map_err(|why| why.to_string())?;
         return Ok(format!("Clean up is {} now.", pace.name()));
     }
-    let cleaner = Cleaner::new(Arc::new(client()?), task, home::pace(&home.dir));
+    let cleaner = Cleaner::new(
+        Arc::new(client()?),
+        task,
+        home::pace(&home.dir),
+        Store::new(home.pages()),
+    );
     match (&asked.words[1..], &asked.end) {
         ([worker], Some(pids)) => cleaner.end_programs(worker, pids),
         (_, Some(_)) => Err("--end takes the name of one worker too".to_owned()),

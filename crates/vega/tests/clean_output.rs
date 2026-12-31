@@ -11,10 +11,20 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use support::{Scene, scene};
 use vega::clean::{Cleaner, Pace, Pacing, cleaned};
-use vega::fleet::Client;
+use vega::fleet::{Client, Task};
+use vega::pages::Store;
 
 const MINUTE: u64 = 60_000;
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
+
+fn pages(client: &Client) -> Store {
+    Store::new(client.config().with_file_name("pages"))
+}
+
+fn cleaner(client: Arc<Client>, pace: impl Into<Pacing>) -> Cleaner {
+    let pages = pages(&client);
+    Cleaner::new(client, "vega", pace, pages)
+}
 
 struct Work {
     scene: Scene,
@@ -169,7 +179,7 @@ impl Work {
 
     fn look(&self, pace: Pace, now: u64) {
         let client = Arc::clone(&self.scene.client);
-        Cleaner::new(client, "vega", pace)
+        cleaner(client, pace)
             .with_disk(|_| false)
             .pass(now)
             .expect("a pass");
@@ -192,7 +202,7 @@ fn a_nearly_full_disk_takes_cargo_output_at_once_but_only_of_a_finished_worker()
     let work = Work::new();
     let on_a_full_disk = |pace| {
         let client = Arc::clone(&work.scene.client);
-        let cleaner = Cleaner::new(client, "vega", pace).with_disk(|_| true);
+        let cleaner = cleaner(client, pace).with_disk(|_| true);
         cleaner.pass(work.after(1)).expect("a pass");
     };
     let mut result = Value::Null;
@@ -409,7 +419,7 @@ fn when_vega_looks(work: &Work, time: u8, happens: &str) -> (Arc<vega::fleet::Cl
 fn a_message_that_arrives_just_before_the_removal_stops_it() {
     let work = Work::new();
     let (client, looks) = when_vega_looks(&work, 2, "FLEET send docs More. >/dev/null");
-    Cleaner::new(client, "vega", Pace::On)
+    cleaner(client, Pace::On)
         .with_disk(|_| false)
         .pass(work.after(60))
         .expect("a pass");
@@ -427,8 +437,7 @@ fn a_new_pace_holds_for_a_pass_that_runs_but_not_for_a_person() {
         let kept = home.join("cleaning");
         let happens = format!("echo {} > '{}'", pace.name(), kept.display());
         let (client, _) = when_vega_looks(&work, 3, &happens);
-        let cleaner =
-            Cleaner::new(client, "vega", Pacing::KeptIn(home.clone())).with_disk(|_| false);
+        let cleaner = cleaner(client, Pacing::KeptIn(home.clone())).with_disk(|_| false);
         cleaner.pass(work.after(60)).expect("a pass");
         assert_eq!(vega::home::pace(&home), pace, "it was set in the middle");
         assert!(work.has("target/debug/site"), "{pace:?}");
@@ -458,7 +467,7 @@ fn a_removal_that_was_cut_short_goes_on_and_one_that_fails_stops_no_other() {
     let allow = |mode| fs::set_permissions(&closed, fs::Permissions::from_mode(mode));
     allow(0o555).expect("closed");
     let client = Arc::clone(&work.scene.client);
-    let looked = Cleaner::new(client, "vega", Pace::On)
+    let looked = cleaner(client, Pace::On)
         .with_disk(|_| false)
         .pass(work.after(60));
     assert!(looked.is_err(), "the failure is told");
@@ -505,7 +514,7 @@ fn a_program_is_seen_when_the_path_of_the_checkout_holds_a_link() {
 fn clean_names_the_build_output_and_removes_it_when_asked() {
     let work = Work::new();
     let client = Arc::clone(&work.scene.client);
-    let cleaner = Cleaner::new(client, "vega", Pace::On).with_disk(|_| false);
+    let cleaner = cleaner(client, Pace::On).with_disk(|_| false);
     let told = cleaner.report().expect("a report");
     assert!(
         told.contains("Its build output (target/debug, 1 MB) goes in"),
@@ -596,7 +605,7 @@ impl Work {
     }
 
     fn told(&self) -> String {
-        let cleaner = Cleaner::new(Arc::clone(&self.scene.client), "vega", Pace::Off);
+        let cleaner = cleaner(Arc::clone(&self.scene.client), Pace::Off);
         let report = cleaner.report().expect("a report");
         let line = report.lines().find(|line| line.starts_with("docs: "));
         line.expect("the finished worker").to_owned()
@@ -745,6 +754,76 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
     }
 }
 
+const ENTERED: &str = "review/saved.json";
+
+impl Work {
+    fn with_an_interface(live: &Value) -> Self {
+        let work = Self::all_saved();
+        let fact = json!({"kind": "Artifact", "id": "review", "title": "Review", "revision": 1,
+            "renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/"}], "live": live});
+        work.change(|task| task["status"]["declared"] = json!([fact]));
+        work
+    }
+
+    fn docs(&self) -> Task {
+        let tasks = self.scene.client.tasks().expect("Tasks");
+        let docs = tasks.into_iter().find(|task| task.name() == "docs");
+        docs.expect("docs")
+    }
+}
+
+#[test]
+fn an_interface_holds_its_worker_until_you_are_done_and_what_you_entered_does_after() {
+    let work = Work::with_an_interface(&json!({"saved": [ENTERED]}));
+    write(&work.checkout.join(ENTERED), "mine");
+    git(&work.checkout, &["add", "-A"]);
+    git(&work.checkout, &["commit", "-q", "-m", "Entries"]);
+    git(&work.checkout, &["push", "-q", "origin", "HEAD:work"]);
+    let in_use = "you may still use its interface";
+    let entered = format!("what you entered in review: {ENTERED}");
+    let told = work.told();
+    assert!(told.contains(in_use) && told.contains(&entered), "{told}");
+    let store = pages(&work.scene.client);
+    store.finish(&work.docs(), "review", 1).expect("kept");
+    let told = work.told();
+    assert!(!told.contains(in_use), "{told}");
+    assert!(told.contains(&entered), "{told}");
+}
+
+#[test]
+fn what_you_entered_is_in_doubt_when_vega_cannot_find_it() {
+    let cannot_be_read = format!("what you entered in review cannot be read: {ENTERED}");
+    let named = json!({"saved": [ENTERED]});
+    type Change = fn(&Work);
+    let cases: [(Value, &str, Change); 5] = [
+        (json!({}), "review does not say which files", |_| {}),
+        (
+            json!({"savd": []}),
+            "review does not say which files",
+            |_| {},
+        ),
+        (named.clone(), &cannot_be_read, |_| {}),
+        (named.clone(), &cannot_be_read, |work| {
+            fs::create_dir_all(work.checkout.join(ENTERED)).expect("a folder");
+        }),
+        (named, &cannot_be_read, |work| {
+            let away = work.scene.dir.path().join("away.json");
+            write(&away, "mine");
+            let link = work.checkout.join(ENTERED);
+            fs::create_dir_all(link.parent().expect("a folder")).expect("folders");
+            std::os::unix::fs::symlink(&away, link).expect("a link");
+        }),
+    ];
+    for (live, doubt, change) in cases {
+        let work = Work::with_an_interface(&live);
+        change(&work);
+        let store = pages(&work.scene.client);
+        store.finish(&work.docs(), "review", 1).expect("kept");
+        let told = work.told();
+        assert!(told.contains(doubt), "{live} {doubt}: {told}");
+    }
+}
+
 #[test]
 fn a_folder_that_cannot_be_opened_is_not_taken_for_an_empty_one() {
     let work = Work::all_saved();
@@ -779,7 +858,7 @@ fn commits_of_a_squashed_change_are_saved_only_when_exactly_they_were_merged() {
     work.change(|task| task["status"]["declared"] = json!([fact]));
     let told = |state: &str, head: &str| {
         let client = work.fleet_that_follows(state, head);
-        let report = Cleaner::new(client, "vega", Pace::Off).report();
+        let report = cleaner(client, Pace::Off).report();
         report.expect("a report")
     };
     let merged = told("merged", &work.head());

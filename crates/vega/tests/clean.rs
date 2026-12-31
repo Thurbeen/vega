@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use support::{ADAPTER, Scene, fleet_bin, scene, soon, stand_in_named};
 use vega::clean::{Cleaner, Pace, cleaned};
 use vega::fleet::Client;
+use vega::pages::Store;
 
 const MINUTE: u64 = 60_000;
 
@@ -81,7 +82,8 @@ fn at(scene: &Scene, task: &str, minutes: u64) -> u64 {
 }
 
 fn cleaner(client: &Arc<Client>, pace: Pace) -> Cleaner {
-    Cleaner::new(Arc::clone(client), "vega", pace)
+    let pages = Store::new(client.config().with_file_name("pages"));
+    Cleaner::new(Arc::clone(client), "vega", pace, pages)
 }
 
 fn pass(scene: &Scene, pace: Pace, now: u64) {
@@ -516,6 +518,24 @@ mod leftovers {
         assert!(stubborn.has_ended());
         assert!(!end(&scene, &foreign).status.success() && !foreign.has_ended());
         assert!(told(&scene).contains(&format!("docs left sleep ({}) running", left.0.id())));
+    }
+
+    #[test]
+    fn a_program_that_can_serve_an_interface_in_use_is_named_as_such() {
+        let (scene, mut left) = asleep_with(|docs| Left::of(docs, "exec sleep 300"));
+        let may_serve = "can serve an interface you may still use";
+        let listed = told(&scene);
+        assert!(!listed.contains(may_serve), "{listed}");
+        assert!(listed.contains("programs it started still run"), "{listed}");
+        let live = json!({"kind": "Artifact", "id": "review", "title": "Review", "revision": 1,
+            "renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/"}]});
+        scene.client.declare("docs", &live).expect("an interface");
+        let listed = told(&scene);
+        assert!(listed.contains(may_serve), "{listed}");
+        let ended = end(&scene, &left);
+        assert!(ended.status.success() && left.has_ended(), "{ended:?}");
+        let said = String::from_utf8_lossy(&ended.stdout).into_owned();
+        assert!(said.contains("Ask its worker"), "{said}");
     }
 
     #[test]

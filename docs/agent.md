@@ -836,7 +836,8 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
 - On Linux, `vega clean` names the programs a worker started that outlived its session.
   VEGA never ends them by itself: a worker can have started a program that you or
   another worker use now. `vega clean NAME --end PID` ends the ones you name. It asks
-  them to stop, and kills them 3 seconds later.
+  them to stop, and kills them 3 seconds later. Both say so when a program can be the
+  server of an interface you are not done with.
 - On Linux, build output of Cargo goes 1 hour after the same moment, or 7 days with
   `slower`, once the session sleeps. When less than 5% or 2 GB of the disk is free, it
   goes as soon as the session sleeps.
@@ -857,6 +858,10 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   files that are not committed or lie beside the checkout, commits of the checked-out
   branch that are on no remote, ignored files that are not proven to be a build, an open
   change, and other Tasks that still need it. What VEGA cannot read counts as a loss.
+  An interface you are not done with holds its worker, and so do programs that worker
+  left running. The files its interface names under `live.saved` hold it also after
+  `Done with it`. An interface that names none, or names one VEGA cannot find in the
+  workspace, is in doubt and holds it too.
   Other branches and stashes are not looked at: they stay in Fleet's copy of the
   repository. Commits count as saved when the merged change ends at exactly that
   commit, or when a remote branch has them, as the checkout last saw it. VEGA only says
