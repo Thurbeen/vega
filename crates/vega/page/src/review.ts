@@ -231,9 +231,11 @@ function around(state: State, task: string, copy: Copy | undefined, shell: Shell
   };
 }
 
+const inBrowser = (href: string) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href));
+
 function nothingToDraw(artifact: Artifact | undefined): Node[] {
   if (!artifact) return [];
-  const links = artifact.links.map((href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href)));
+  const links = artifact.links.map(inBrowser);
   const nodes: Node[] = [h("h1", {}, artifact.title)];
   if (artifact.missing) nodes.push(h("p", { class: "dim" }, `VEGA has no copy of it: ${artifact.missing}.`));
   if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
@@ -261,11 +263,18 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
 }
 
 const HERE = "127.0.0.1";
+const NAMES_OF_THIS_MACHINE = /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/;
 
-function whyNotOpened(copy: Copy): string {
-  const isElsewhere = ![HERE, "localhost"].includes(location.hostname);
-  if (isElsewhere && new URL(copy.url).hostname === HERE) return "This page shows only on the machine VEGA runs on.";
-  return "VEGA cannot open this page. Close it and open it again.";
+const isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
+const opensFromHere = (href: string) => !isElsewhere() || !NAMES_OF_THIS_MACHINE.test(new URL(href).hostname);
+
+function notShown(artifact: Artifact | undefined, copy: Copy): HTMLElement {
+  const links = copy.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
+  if (links.length) return h("div", { class: "missing" }, h("h2", {}, "This page opens in your browser"), h("p", {}, "VEGA cannot show its copy here. The worker serves the page itself:"), ...links.map(inBrowser));
+  if (isElsewhere() && new URL(copy.url).hostname === HERE) {
+    return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "VEGA has no address for pages of workers. On the machine VEGA runs on, set one with ", h("b", {}, "vega set address ORIGIN --pages ORIGIN"), " and start VEGA again. On that machine the page shows already."));
+  }
+  return h("div", { class: "missing" }, h("h2", {}, "VEGA cannot open this page"), h("p", {}, "Close it and open it again."));
 }
 
 function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, shell: Shell): void {
@@ -283,10 +292,15 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
       const mine = (latest = Symbol(reach));
       closePage = openPage(keyOf(task, artifact?.id ?? "", copy.revision), reach, (opened) => {
         if (mine !== latest) return;
+        frame.hidden = false;
         frame.src = current ? `${opened.url}#${current}` : opened.url;
         asking.replaceChildren(...askedBy(opened, open));
         about.replaceChildren(...aboutPage(opened, copy, open));
-      }, () => shell.tell(whyNotOpened(copy)));
+      }, () => {
+        if (mine !== latest) return;
+        frame.hidden = true;
+        asking.replaceChildren(notShown(artifact, copy));
+      });
     };
     open("page");
     place.replaceChildren(asking, frame, h("div", { class: "over" }), about);

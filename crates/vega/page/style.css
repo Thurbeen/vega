@@ -383,10 +383,11 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page > .about { flex: none; }
 #page > .about p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
 #page > .live p { border: 0; border-bottom: 1px solid var(--line); }
-.live:has(.missing) { flex: 1; overflow-y: auto; }
+#page > .about:has(.missing) { flex: 1; overflow-y: auto; }
+#page iframe[hidden] { display: none; }
 #page .missing { max-width: 34em; margin: 0 auto; padding: 12vh 24px 24px; color: var(--text); }
 .missing h2 { margin: 0 0 8px; font-size: 20px; }
-#page > .live .missing p { display: block; padding: 0; border: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+#page > .about .missing p { display: block; padding: 0; border: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .missing .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0; }
 .missing .main { padding: 7px 14px; border: 1px solid var(--text); border-radius: 8px; background: none; color: var(--text); cursor: pointer; }
 .missing .main:disabled { opacity: .5; cursor: default; }
@@ -394,6 +395,7 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page > .asks p { color: var(--text); font-size: 13px; border: 0; border-bottom: 1px solid var(--line); }
 #page > .about b { overflow-wrap: anywhere; }
 #page > .over { scroll-padding-bottom: 34px; position: absolute; right: 16px; top: var(--top, 16px); width: min(420px, calc(100% - 32px)); max-height: calc(100% - var(--top, 16px) - 16px); overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); border-radius: 10px; }
+#page:has(.missing) > .over { position: static; flex: none; align-self: flex-end; max-height: 60%; margin: 0 16px 16px; }
 [data-pressed] iframe { pointer-events: none; }
 
 #sheet { width: min(600px, calc(100% - 24px)); max-width: none; max-height: calc(100% - min(90px, 12vh) - 12px); margin: min(90px, 12vh) auto auto; padding: 0; overflow-y: auto; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--card-shadow); }
