@@ -96,9 +96,52 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-android:
+    name: Build the app for Android
+    needs: check-release
+    if: needs.check-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build
+        working-directory: android
+        env:
+          VERSION: ${{ needs.check-release.outputs.version }}
+        run: VEGA_RELEASE_VERSION="${VERSION#v}" ./gradlew --no-daemon --console=plain assembleRelease
+      - name: What the app holds
+        run: python3 -m unittest discover -s android/tests -p test_apk.py -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-android
+          path: android/build/outputs/apk/release/vega-release-unsigned.apk
+          if-no-files-found: error
+
+  sign-android:
+    name: Sign the app for Android
+    needs: build-android
+    runs-on: ubuntu-latest
+    environment: android-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-android
+      - name: Sign
+        env:
+          VEGA_KEYSTORE_BASE64: ${{ secrets.VEGA_KEYSTORE_BASE64 }}
+          VEGA_KEYSTORE_PASSWORD: ${{ secrets.VEGA_KEYSTORE_PASSWORD }}
+        run: scripts/ci/sign-apk.sh vega-release-unsigned.apk dist/VEGA.apk "$(cat android/certificate.sha256)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vega-android
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish the release
-    needs: [check-release, build, build-window]
+    needs: [check-release, build, build-window, sign-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,6 +152,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
+          pattern: vega-*
           merge-multiple: true
       - name: Checksums
         env:

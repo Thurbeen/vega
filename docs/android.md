@@ -27,6 +27,26 @@ Android 11 or newer is needed.
 There is no login yet: whoever reaches the address can steer your agents, with this app or
 with any browser.
 
+## Install
+
+1. On the computer, [give VEGA an address](agent.md#on-another-device) that your phone reaches.
+2. On the phone, open the [newest release](https://github.com/Thurbeen/vega/releases) and
+   download `VEGA.apk`. No account is needed.
+3. Open the file. Android asks once whether your browser may install apps: allow it.
+4. Open VEGA and type the address.
+
+To update, install the newer `VEGA.apk` over it: the address stays. The app does not look
+for updates by itself.
+
+From January 2027 on, Google extends its check of app makers to more countries, step by step.
+VEGA is not registered there, since that needs an account. Where the check applies, install
+the app with Android's advanced flow for such apps, or from a computer with
+`adb install VEGA.apk`.
+
+Each release is signed with VEGA's own key. The SHA-256 of its certificate is in
+`android/certificate.sha256`, and `apksigner verify --print-certs VEGA.apk` shows the one of
+a file. Android refuses an update that another key signed.
+
 ## What is inside
 
 The app is MIT, as VEGA. It has no library: neither Google Play services nor AndroidX. The

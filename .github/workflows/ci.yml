@@ -74,6 +74,7 @@ jobs:
             android:
               - 'android/**'
               - 'scripts/ci/android-on-emulator.sh'
+              - 'scripts/ci/sign-apk.sh'
               - '.github/workflows/ci.yml'
             gate:
               - 'scripts/ci/pack.sh'
@@ -277,6 +278,19 @@ jobs:
         run: ./gradlew --no-daemon --console=plain lintRelease assembleDebug assembleRelease
       - name: What the released app holds
         run: python3 -m unittest discover -s android/tests -p test_apk.py -v
+      - name: Signing, with a key made for this run
+        run: |
+          export VEGA_KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/try.p12" -storetype PKCS12 -alias vega -keyalg RSA -keysize 4096 \
+            -validity 2 -dname CN=try -storepass:env VEGA_KEYSTORE_PASSWORD
+          export VEGA_KEYSTORE_BASE64="$(base64 --wrap 0 "$RUNNER_TEMP/try.p12")"
+          certificate=$(keytool -exportcert -keystore "$RUNNER_TEMP/try.p12" -alias vega -storepass:env VEGA_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+          unsigned=android/build/outputs/apk/release/vega-release-unsigned.apk
+          scripts/ci/sign-apk.sh "$unsigned" "$RUNNER_TEMP/VEGA.apk" "$certificate"
+          if scripts/ci/sign-apk.sh "$unsigned" "$RUNNER_TEMP/other.apk" "$(cat android/certificate.sha256)"; then
+            echo "a key that phones do not expect was accepted"; exit 1
+          fi
+          test ! -e "$RUNNER_TEMP/other.apk"
       - name: The app against a fake VEGA
         env:
           IMAGE: ${{ matrix.image }}
