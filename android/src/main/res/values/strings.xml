@@ -6,6 +6,11 @@
     <string name="example" translatable="false">vega.example.net:8445</string>
     <string name="not_an_address">Please give an https address, such as vega.example.net:8445.</string>
     <string name="open">Open</string>
+    <string name="opening">Opening your VEGA…</string>
+    <string name="opening_more">If this takes long: is the private network on, on this phone?\n\n%s</string>
+    <string name="back">Back to VEGA</string>
+    <string name="broken">The page of VEGA broke off</string>
+    <string name="broken_more">Your workers go on. Try again opens the page anew.\n\n%s</string>
     <string name="again">Try again</string>
     <string name="change">Change the address</string>
     <string name="no_browser">No browser on this phone can open this link.</string>

@@ -260,9 +260,15 @@ jobs:
           test "$(ls "$name" | LC_ALL=C sort | tr '\n' ' ')" = "LICENSE crates install.ps1 install.sh release.sums tasks $binary vega.toml workspace "
 
   android:
-    name: Android app, on an emulator
+    name: Android app, on Android ${{ matrix.android }}
     needs: changes
     if: needs.changes.outputs.android == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: 14, image: "system-images;android-34;default;x86_64" }
+          - { android: 17, image: "system-images;android-37.0;google_apis;x86_64" }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -272,11 +278,13 @@ jobs:
       - name: What the released app holds
         run: python3 -m unittest discover -s android/tests -p test_apk.py -v
       - name: The app against a fake VEGA
-        run: scripts/ci/android-on-emulator.sh "$RUNNER_TEMP/shots"
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: scripts/ci/android-on-emulator.sh "$IMAGE" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: android
+          name: android-${{ matrix.android }}
           path: |
             ${{ runner.temp }}/shots/*
             android/build/outputs/apk/debug/*.apk

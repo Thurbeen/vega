@@ -1,8 +1,5 @@
 package io.github.thurbeen.vega;
 
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
-import android.net.Uri;
 import android.net.http.SslError;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
@@ -21,50 +18,48 @@ final class Page extends WebViewClient {
 
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        if (!request.isForMainFrame() || app.address().holds(request.getUrl().toString())) {
+        if (!request.isForMainFrame() || app.isAt(request.getUrl().toString())) {
             return false;
         }
-        openInTheBrowser(request.getUrl());
+        app.leadsElsewhere(request.getUrl(), request.hasGesture());
         return true;
     }
 
-    private void openInTheBrowser(Uri link) {
-        if (!"https".equals(link.getScheme()) && !"http".equals(link.getScheme())) {
-            return;
-        }
-        try {
-            app.startActivity(new Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE));
-        } catch (ActivityNotFoundException noBrowser) {
-            app.sayNoBrowser();
+    @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        if (app.isAt(url)) {
+            app.opened();
         }
     }
 
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-        if (request.isForMainFrame()) {
-            app.show(Trouble.ofError(error.getErrorCode()));
-        }
+        meet(request, Trouble.ofError(error.getErrorCode()));
     }
 
     @Override
     public void onReceivedHttpError(
             WebView view, WebResourceRequest request, WebResourceResponse response) {
-        if (request.isForMainFrame()) {
-            app.show(Trouble.ofStatus(response.getStatusCode()));
+        meet(request, Trouble.ofStatus(response.getStatusCode()));
+    }
+
+    private void meet(WebResourceRequest request, Trouble trouble) {
+        if (request.isForMainFrame() && app.isAt(request.getUrl().toString())) {
+            app.meet(trouble);
         }
     }
 
     @Override
     public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
         handler.cancel();
-        if (app.address().holds(error.getUrl())) {
-            app.show(Trouble.CERTIFICATE);
+        if (app.isAt(error.getUrl())) {
+            app.meet(Trouble.CERTIFICATE);
         }
     }
 
     @Override
     public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        app.recreate();
+        app.lostThePage(detail.didCrash());
         return true;
     }
 }

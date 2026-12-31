@@ -13,10 +13,13 @@ Android 11 or newer is needed.
 
 - **The address** is typed or pasted once. `https://` is added when you leave it out, and
   another scheme is refused. Only the place is kept, never a path or a password in it. It
-  stays on the phone, outside Android's backup. Back shows it again, to change it.
+  stays on the phone, outside Android's backup. Back shows it again: `Open` loads the page
+  anew, `Back to VEGA` returns to it as it was.
 - **When nothing shows**, the app says which it is: the computer cannot be reached, it
-  answers but VEGA does not run, what answers is not VEGA, or the certificate is not valid.
-  A certificate that is not valid has no way on.
+  answers but VEGA does not run, the address refuses or leads elsewhere, or the certificate
+  is not valid. A page of something else that answers as VEGA would is shown as it is.
+- **A certificate** that is not valid has no way on. One from an authority that you added to
+  the phone yourself counts as not valid too, as Android has it for apps.
 - **Links** to another place open in the browser of the phone.
 - **It may use the network**, and nothing else of the phone. The scripts of the page get no
   way into the app.
@@ -43,4 +46,6 @@ python3 -m unittest discover -s tests -p test_app.py -v
 
 `test_app.py` drives the app on the phone or emulator that `adb` finds, against a fake VEGA
 on this computer. It clears the app's own data there. Only the debug build opens
-`http://localhost`, for these tests. CI does the same on an emulator with Android 14.
+`http://localhost`, for these tests. CI does the same on emulators with
+Android 14 and 17. The app targets Android 16: from 17 on, Android asks for one more
+permission before an app may reach an address in the home network.

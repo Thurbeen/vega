@@ -7,6 +7,7 @@ import java.util.Locale;
 
 final class Address {
     private static final int USUAL_PORT = 443;
+    private static final int LAST_PORT = 65535;
 
     private final String origin;
 
@@ -18,7 +19,7 @@ final class Address {
         String text = typed.trim();
         try {
             URI uri = new URI(text.contains("://") ? text : "https://" + text);
-            if (uri.getHost() == null || uri.getUserInfo() != null) {
+            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getPort() > LAST_PORT) {
                 return null;
             }
             String scheme = uri.getScheme().toLowerCase(Locale.ROOT);

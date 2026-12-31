@@ -72,12 +72,18 @@ class FakeVega:
     def __init__(self, port=0, tls=None):
         self.asked = []
         self.status = 200
+        self.leads_to = None
+        self.answers = threading.Event()
+        self.answers.set()
         fake = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 fake.asked.append(self.path)
-                self.send_response(fake.status)
+                fake.answers.wait(PATIENCE)
+                self.send_response(302 if fake.leads_to else fake.status)
+                if fake.leads_to:
+                    self.send_header("Location", fake.leads_to)
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
                 self.wfile.write(PAGE)
@@ -96,6 +102,7 @@ class FakeVega:
         adb("reverse", f"tcp:{self.port}", f"tcp:{self.port}")
 
     def stop(self):
+        self.answers.set()
         self.server.shutdown()
         self.server.server_close()
 
@@ -150,14 +157,14 @@ class App(unittest.TestCase):
         self.vega.asked.clear()
         self.start()
         until(self.vega.shown, "the page after a new start")
-        self.assertIsNone(by_id("address"))
+        until(lambda: "out" in texts() and not by_id("address"), "the page alone")
 
     def test_an_address_without_https_is_refused(self):
         self.start()
         until(lambda: by_id("address"), "the field for the address")
         picture("first_start")
         self.type("http://vega.example.net")
-        says("https")
+        says("Please give an https address")
         self.assertIsNotNone(by_id("address"))
 
     def test_only_the_place_of_an_address_is_kept(self):
@@ -171,9 +178,10 @@ class App(unittest.TestCase):
         self.vega.stop()
         self.start_with(self.vega.address)
         says("cannot be reached")
-        self.vega = FakeVega(port)
+        back = FakeVega(port)
+        self.addCleanup(back.stop)
         tap(until(lambda: by_id("main"), "Try again"))
-        until(self.vega.shown, "the page once the computer is back")
+        until(back.shown, "the page once the computer is back")
 
     def test_a_proxy_without_vega_behind_it_is_told_apart(self):
         self.vega.status = 502
@@ -202,10 +210,62 @@ class App(unittest.TestCase):
 
     def test_a_link_to_another_place_leaves_the_app(self):
         self.open_vega()
-        width, height = map(int, re.findall(r"\d+", adb("shell", "wm", "size"))[:2])
-        adb("shell", "input", "tap", str(width // 2), str(height // 2))
+        link = until(lambda: next((n for n in nodes() if n.get("text") == "out"), None), "the link")
+        tap(link)
         asked = re.compile(r"START .*android.intent.action.VIEW.*dat=http://localhost")
         until(lambda: asked.search(adb("logcat", "-d", "-s", "ActivityTaskManager")), "the link given to the phone")
+
+    def test_an_address_that_leads_elsewhere_is_told_apart(self):
+        self.vega.leads_to = "http://localhost:9/login"
+        self.start_with(self.vega.address)
+        says("not VEGA")
+
+    def test_a_late_answer_does_not_take_the_address_away_while_it_is_typed(self):
+        self.vega.status = 502
+        self.vega.answers.clear()
+        self.start_with(self.vega.address)
+        says("Opening")
+        until(lambda: self.vega.asked, "the request")
+        tap(until(lambda: by_id("change"), "Change the address"))
+        until(lambda: by_id("address"), "the field for the address")
+        self.vega.answers.set()
+        time.sleep(3)
+        self.assertIsNotNone(until(nodes, "the screen") and by_id("address"))
+
+    def test_the_page_before_is_covered_while_another_address_opens(self):
+        self.open_vega()
+        until(lambda: "out" in texts(), "the first page")
+        slow = FakeVega()
+        self.addCleanup(slow.stop)
+        slow.answers.clear()
+        adb("shell", "input", "keyevent", "4")
+        self.type(slow.address)
+        says("Opening")
+        self.assertNotIn("out", texts())
+        slow.answers.set()
+        until(slow.shown, "the second page")
+
+    def test_open_loads_the_page_again_and_the_way_back_does_not(self):
+        self.open_vega()
+        until(lambda: "out" in texts(), "the page")
+        self.vega.asked.clear()
+        adb("shell", "input", "keyevent", "4")
+        tap(until(lambda: by_id("change"), "Back to VEGA"))
+        until(lambda: "out" in texts(), "the page as it was")
+        self.assertEqual(self.vega.asked, [])
+        adb("shell", "input", "keyevent", "4")
+        tap(until(lambda: by_id("main"), "Open"))
+        until(self.vega.shown, "the page loaded again")
+
+    def test_a_change_to_the_night_keeps_the_page(self):
+        self.open_vega()
+        until(lambda: "out" in texts(), "the page")
+        self.vega.asked.clear()
+        self.addCleanup(adb, "shell", "cmd", "uimode", "night", "no")
+        adb("shell", "cmd", "uimode", "night", "yes")
+        time.sleep(3)
+        until(lambda: "out" in texts(), "the page at night")
+        self.assertEqual(self.vega.asked, [])
 
     def test_back_shows_the_address_and_then_leaves(self):
         self.open_vega()

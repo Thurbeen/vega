@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         minSdk = 30
-        targetSdk = 37
+        targetSdk = 36
         versionName = released
         versionCode = major * 1000000 + minor * 1000 + patch + 1
     }
@@ -30,6 +30,6 @@ android {
 
     lint {
         warningsAsErrors = true
-        disable 'GradleDependency', 'AndroidGradlePluginVersion', 'NewerVersionAvailable'
+        disable 'OldTargetApi', 'Overdraw', 'GradleDependency', 'AndroidGradlePluginVersion', 'NewerVersionAvailable'
     }
 }

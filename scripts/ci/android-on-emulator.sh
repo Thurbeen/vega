@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage="usage: android-on-emulator.sh <directory for the pictures>"
-export VEGA_SHOTS="${1:?$usage}"
-image="system-images;android-34;default;x86_64"
+usage="usage: android-on-emulator.sh <system image> <directory for the pictures>"
+image="${1:?$usage}"
+export VEGA_SHOTS="${2:?$usage}"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 export ADB="$ANDROID_HOME/platform-tools/adb"
