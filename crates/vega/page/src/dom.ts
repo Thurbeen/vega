@@ -41,7 +41,7 @@ export function part<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
-export function isInSight(element: HTMLElement): boolean {
+export function isInSight(element: Element): boolean {
   return !document.hidden && element.getClientRects().length > 0;
 }
 
@@ -130,4 +130,32 @@ export function keepTyping(place: HTMLElement, draw: () => void): void {
     again?.focus({ preventScroll: true });
     if (at !== null) again?.setSelectionRange(at, at);
   }
+}
+
+interface Spot {
+  x: number;
+  y: number;
+}
+
+export const STAR = "M8 .5L9.6 6.4L15.5 8L9.6 9.6L8 15.5L6.4 9.6L.5 8L6.4 6.4Z";
+const SVG = "http://www.w3.org/2000/svg";
+
+export function svg(kind: string, traits: Record<string, string | number>, ...children: Element[]): SVGElement {
+  const made = document.createElementNS(SVG, kind);
+  for (const [name, value] of Object.entries(traits)) made.setAttribute(name, String(value));
+  made.append(...children);
+  return made;
+}
+
+export function line([from, to]: [Spot, Spot], traits: Record<string, string | number>): SVGElement {
+  const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((part) => part.toFixed(1)) as [string, string, string, string];
+  return svg("line", { x1, y1, x2, y2, ...traits });
+}
+
+export function isSkyInSight(): boolean {
+  return document.body.classList.contains("in-sky");
+}
+
+export function starOfVega(): Element {
+  return (isSkyInSight() && document.querySelector("#heavens .vega, .sign .star path")) || part("workers");
 }

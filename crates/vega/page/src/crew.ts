@@ -11,7 +11,7 @@ const RING = "M8 5A3 3 0 1 0 8 11A3 3 0 1 0 8 5Z";
 const SHAPES: Record<Mark, string> = { you: DIAMOND, stuck: DIAMOND, work: STAR, waits: DIAMOND, done: TICK, replaced: RING, asleep: RING };
 const WORDS: Record<Mark, string> = { you: "waits for you", stuck: "stuck", work: "at work", waits: "waits", done: "done", replaced: "replaced", asleep: "asleep" };
 const MOST_PRESSING_FIRST: Mark[] = ["you", "stuck", "work", "waits", "done", "replaced", "asleep"];
-const ON_THE_DOT: [Mark, string, string][] = [
+const IN_THE_SKY: [Mark, string, string][] = [
   ["work", "at work", "at work"],
   ["stuck", "stuck", "stuck"],
   ["you", "waits for you", "wait for you"],
@@ -51,18 +51,17 @@ function byPressure(one: Worker, other: Worker): number {
   return MOST_PRESSING_FIRST.indexOf(one.mark) - MOST_PRESSING_FIRST.indexOf(other.mark);
 }
 
-export function drawDot(workers: Worker[]): void {
+export function countInWords(workers: Worker[]): string {
   const front = workers.filter(isInFront);
-  const red = front.some((worker) => isStuck(worker) && !worker.lead);
-  const green = front.some(({ mark }) => mark === "work" || mark === "waits");
-  const words = ON_THE_DOT.flatMap(([mark, one, several]) => {
+  const counts = IN_THE_SKY.flatMap(([mark, one, several]) => {
     const n = front.filter((worker) => worker.mark === mark).length;
     return n ? [`${n} ${n === 1 ? one : several}`] : [];
-  }).join(", ");
-  const dot = part("workers");
-  dot.className = red ? "stuck" : green ? "" : "absent";
-  dot.title = words;
-  dot.setAttribute("aria-label", `Workers: ${words}`);
+  });
+  return counts.join(", ") || "none runs";
+}
+
+export function needsStart(worker: Worker): boolean {
+  return isStuck(worker) && !worker.lead;
 }
 
 export function markOf({ mark }: Worker): SVGSVGElement {

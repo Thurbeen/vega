@@ -98,8 +98,8 @@ a plan            it fills the window, each decision at its place in the text;
 your order        a strip above the input while VEGA works on it, then one answer
 the shelf         above the input: what was made since you looked, four at most
 Earlier           a word beside the input, or N: everything that is finished
-the dot           top right, or W: the workers. Absent when nothing runs, a green
-                  star at work, a red diamond when one is stuck
+the corner        top right beside a card: the same sky in small. It opens the workers,
+                  as W and the star of VEGA do
 ```
 
 With several cards, pull the top one with the mouse or a finger: sideways for the next
@@ -184,7 +184,7 @@ What VEGA's agent reads and does stays out of the window:
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
 | Put it at the back | `S` | Later | swipe up |
 | Write to VEGA | `/` | the message box | the message box |
-| See the workers | `W` | the dot | the dot |
+| See the workers | `W` | the star of VEGA, or the corner | the same |
 | Open one session, when nothing needs you | Tab, the arrows, Enter | its star | its star |
 
 ```text
@@ -216,12 +216,12 @@ answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agen
   and have not sent are kept in `drafts` in VEGA's home until Fleet has them, or
   until the question changes.
 
-### The dot and the workers
+### The sky and the workers
 
 ```text
-W, or the dot ──▶ the workers, under the request they serve ──▶ one worker
-                  a mark, a state in words, one plain line      its request, what it did
-                  finished and sleeping ones are folded         last, what comes next, links
+W, the star of VEGA ──▶ the workers, under the request they serve ──▶ one worker
+or the corner           a mark, a state in words, one plain line      its request, what it did
+                        finished and sleeping ones are folded         last, what comes next, links
 ```
 
 | Mark | State | From Fleet |
@@ -234,10 +234,14 @@ W, or the dot ──▶ the workers, under the request they serve ──▶ one 
 | ring | `replaced` | its result is `stuck` or `failed`, and a later worker replaced it, as for a finished request. It has no card. A worker that another worker started stays `stuck` |
 | ring | `asleep` | its session is paused |
 
-- The dot is red while a worker that VEGA started is stuck, until you start it again or
-  set its card aside. It beats three times when it turns red, or once you see it again
-  if something covered it. It does not beat when the window opens on it. A worker that
-  waits for you does not colour the dot. Its tooltip has the numbers.
+- When a worker that VEGA started gets stuck, its red diamond beats three times, or once
+  you see it again if something covered it. A worker that gets stuck again beats again.
+  Nothing beats when the window opens on it. A worker you set aside leaves the sky. The
+  star of VEGA has the numbers in its tooltip.
+- The corner is one button for all workers. What waits for you or is stuck is larger
+  there and opens by itself, unless two of them stand too close together: then they open
+  the list. The corner stands still. By key, `W` reaches every worker.
+- With no session the sign of VEGA is no button. `W` still opens the list.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
   finished, the replaced and those you set aside. Lines join the sessions of one
   request. A green star works, an amber diamond waits for you, a red one is stuck, a
@@ -249,8 +253,8 @@ W, or the dot ──▶ the workers, under the request they serve ──▶ one 
   it or the window is not in front, and always in Calm and with reduced motion.
 - Point at a star, or reach it by key, to read its request and state under the sky; a
   click or Enter opens the worker, and `Esc` goes back to a star opened by Enter. The
-  sky is one stop for Tab, and the arrows, Home and End walk it. A low window has no
-  room for it and shows the words alone.
+  sessions are one stop for Tab, and the arrows, Home and End walk them. A low window has no
+  room for it and shows the words, with the corner.
 - Workers that a worker started stand under the same request. Their plans and pages are
   not in the window: VEGA copies those of its own workers.
 - The line is the result, else why its session has a problem, else the open Question, else what Fleet says the worker does
