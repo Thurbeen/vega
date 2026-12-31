@@ -85,9 +85,9 @@ A Question still works without it. VEGA looks for the decisions in this order:
 2. the `decision` blocks of the Markdown file, for the first Question that the
    Artifact names;
 3. a numbered list, such as `1. Queue: A one table, B a stream. Recommend A: less to run.`,
-   when one of its items plainly offers options, all of them do, or one ends
-   with a question mark. The items of a second such list are named
-   `list-2-item-1` and so on;
+   when one of its items plainly offers options, all of two or more hold
+   options, the list is all the Question says, or one ends with a question mark.
+   The items of a second such list are named `list-2-item-1` and so on;
 4. one choice in the whole text, such as `Merge it? A: yes. B: hold.`. That
    answer is the letter alone, or the person's own words;
 5. the whole text as one decision, answered in the person's own words. That

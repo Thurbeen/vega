@@ -572,6 +572,14 @@ fn every_block_of_a_question_is_asked_or_stays_in_sight() {
 }
 
 #[test]
+fn one_numbered_line_is_a_choice_when_it_is_all_the_question_says() {
+    let items = plan::items_from_text("1. Go on: A yes, B no\n");
+    let shown: Vec<String> = items.iter().map(offered).collect();
+    assert_eq!(shown, ["A yes | B no > "]);
+    assert!(plan::items_from_text("Done:\n1. Two hosts: A was fast, B was slow").is_empty());
+}
+
+#[test]
 fn a_plain_item_makes_no_choice_of_the_report_beside_it() {
     let items = plan::items_from_text(
         "1. Merge it? A yes, B no.\n2. Tested: A passed, B failed.\n3. Wrote the report.",
