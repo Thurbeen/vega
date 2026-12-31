@@ -121,8 +121,8 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(() => document.body.dataset.mode);
   if (await page.locator("#calls .call").count()) await page.waitForTimeout(TIME_TO_SEE);
-  const until = async (what, seen) => {
-    for (let tries = 0; tries < 60; tries += 1) {
+  const until = async (what, seen, within = 3000) => {
+    for (let tries = 0; tries < within / 50; tries += 1) {
       const found = await seen();
       if (found) return found;
       await page.waitForTimeout(50);
@@ -3466,7 +3466,7 @@ async function interfaceOf(t, artifact = {}, state = {}, how = {}) {
   t.after(() => (server.closeAllConnections(), server.close()));
   const url = `http://127.0.0.1:${server.address().port}/#cinder`;
   const one = { ...lanterns, live: url, ...artifact };
-  const opened = await vega(t, { artifacts: [one], workers: [member("lanterns", "work")], ...state }, { live: () => ({ url, sandbox: "allow-scripts allow-same-origin allow-forms" }), ...how });
+  const opened = await vega(t, { artifacts: [one], workers: [member("lanterns", "work")], ...state }, { live: () => ({ found: "shows", url, sandbox: "allow-scripts allow-same-origin allow-forms" }), ...how });
   return { ...opened, entries, url };
 }
 
@@ -3523,7 +3523,7 @@ async function hostileInterface(t, sandbox) {
   const address = `http://127.0.0.1:${server.address().port}/`;
   const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src http://*.localhost:* http://127.0.0.1:*; frame-ancestors 'none'";
   let origin = "";
-  const opened = await vega(t, { artifacts: [{ ...lanterns, live: address }], workers: [member("lanterns", "work")], plans: three }, { policy, live: () => ({ url: `${address}#${origin}`, sandbox }) });
+  const opened = await vega(t, { artifacts: [{ ...lanterns, live: address }], workers: [member("lanterns", "work")], plans: three }, { policy, live: () => ({ found: "shows", url: `${address}#${origin}`, sandbox }) });
   const { page } = opened;
   origin = new URL(page.url()).origin;
   page.on("dialog", (dialog) => dialog.accept());
@@ -3575,6 +3575,159 @@ test("an interface VEGA refuses to show says why, and is not framed", async (t) 
   await openInterface(page);
   await page.locator("#page").getByText(why).waitFor();
   assert.equal(await page.locator("#page iframe").count(), 0);
+});
+
+const AT = { url: "http://127.0.0.1:18744/#cinder" };
+
+test("an interface whose server is silent is a card, its worker is asked on a press, and it comes when the server does", async (t) => {
+  let answer = { found: "silent", ...AT };
+  const { page, acts, told, until, settled, url } = await interfaceOf(t, {}, {}, { live: () => answer });
+  await openInterface(page);
+  await page.getByRole("heading", { name: "Its server does not answer" }).waitFor();
+  assert.equal(await page.locator("#page iframe").count(), 0, "no grey frame");
+  assert.equal(await page.locator("#page").getByRole("link", { name: "Open in your browser" }).getAttribute("href"), AT.url);
+  await settled();
+  assert.deepEqual(acts.filter(({ op }) => op === "comment"), [], "nothing is sent without a press");
+  await page.getByRole("button", { name: "Ask its worker" }).click();
+  const sent = await told("comment");
+  assert.deepEqual({ ...sent, text: "" }, { op: "comment", task: "lanterns", artifact: "review", revision: 1, exchange: null, quote: "", text: "" });
+  assert.match(sent.text, /http:\/\/127\.0\.0\.1:18744\/#cinder does not answer/);
+  await page.getByText("Asked lanterns.").waitFor();
+  await page.getByRole("button", { name: "Close" }).click();
+  await openInterface(page);
+  await page.getByText("Asked lanterns.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Ask its worker" }).count(), 0, "it was asked already");
+  await page.getByRole("button", { name: "Ask again" }).dblclick();
+  await told("comment", 2);
+  await settled();
+  assert.equal(acts.filter(({ op }) => op === "comment").length, 2, "a double press asks once");
+  answer = { found: "shows", url, sandbox: "allow-scripts allow-same-origin allow-forms" };
+  await until("the interface", async () => (await page.locator("#page iframe").count()) === 1, 10_000);
+  await page.frameLocator("#page iframe").getByRole("heading", { name: "cinder" }).waitFor();
+  assert.equal(await page.locator("#page .missing").count(), 0);
+});
+
+test("a server that forbids a frame says what to allow, and a refused message can be sent again", async (t) => {
+  let isRefused = true;
+  const refuses = ({ op }) => (op === "comment" && isRefused ? "Fleet did not take the comment: full" : "");
+  const { page, told } = await vega(t, { artifacts: [lanterns], workers: [member("lanterns", "work")] }, { refuses, live: () => ({ found: "forbids", ...AT }) });
+  await openInterface(page);
+  await page.getByRole("heading", { name: "Its server forbids a frame" }).waitFor();
+  await page.getByText("its server allows http://127.0.0.1:* in frame-ancestors").waitFor();
+  assert.equal(await page.locator("#page iframe").count(), 0);
+  const press = page.getByRole("button", { name: "Ask its worker to allow it" });
+  await press.click();
+  await page.getByText("Fleet did not take the comment: full").waitFor();
+  isRefused = false;
+  await press.click();
+  assert.match((await told("comment", 2)).text, /Allow http:\/\/127\.0\.0\.1:\*/);
+  await page.getByText("Asked lanterns.").waitFor();
+});
+
+test("words you were typing in an interface go nowhere when it moves to another address", async (t) => {
+  const { page, acts, show, settled, url } = await interfaceOf(t);
+  await openInterface(page);
+  await page.frameLocator("#page iframe").locator("input").fill("why");
+  show({ artifacts: [{ ...lanterns, revision: 2, live: url.replace("cinder", "ember") }] });
+  await page.frameLocator("#page iframe").getByRole("heading", { name: "cinder" }).waitFor();
+  await settled();
+  const before = acts.length;
+  for (const words of ["? too dark", "/ in the window"]) {
+    await page.keyboard.type(words);
+    await page.keyboard.press("Enter");
+  }
+  await settled();
+  assert.deepEqual(acts.slice(before), []);
+  assert.equal(await page.locator("#question").isVisible(), false);
+  assert.equal(await page.locator("#box").inputValue(), "");
+  await page.waitForTimeout(1600);
+  await page.keyboard.press("?");
+  await page.locator("#question").waitFor();
+});
+
+test("a window open at localhost leads to the address where interfaces are shown", async (t) => {
+  const { page } = await vega(t, { artifacts: [lanterns], workers: [member("lanterns", "work")] }, { live: () => ({ found: "forbids", ...AT }) });
+  const there = page.url();
+  await page.goto(there.replace("127.0.0.1", "localhost"));
+  await openInterface(page);
+  await page.getByRole("heading", { name: "This window is open at localhost" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Open it at 127.0.0.1" }).getAttribute("href"), there);
+  assert.equal(await page.getByRole("button", { name: "Ask its worker" }).count(), 0, "its worker can change nothing");
+});
+
+test("an arrow and Enter typed in an interface that goes away send no answers", async (t) => {
+  const { page, show, settled, acts } = await interfaceOf(t, {}, { plans: [plan("one", [decision("size")], { picks: { size: "A" } })] });
+  await openInterface(page);
+  await page.frameLocator("#page iframe").locator("input").fill("why");
+  show({ artifacts: [] });
+  await page.locator("#page iframe").waitFor({ state: "detached" });
+  await settled();
+  const before = acts.length;
+  for (const key of ["a", "ArrowLeft", "b", "ArrowRight", "c", "Enter"]) {
+    await page.waitForTimeout(200);
+    await page.keyboard.press(key);
+  }
+  await settled();
+  assert.deepEqual(acts.slice(before), []);
+  await page.waitForTimeout(1600);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await settled();
+  assert.notDeepEqual(acts.slice(before), [], "after a pause Enter sends them");
+});
+
+test("the fields of a form that goes away while you fill it in lead to no permission", async (t) => {
+  const { page, show, settled, acts } = await interfaceOf(t, {}, { requests: [permission] });
+  await openInterface(page);
+  await page.frameLocator("#page iframe").locator("input").fill("why");
+  show({ artifacts: [] });
+  await page.locator("#page iframe").waitFor({ state: "detached" });
+  await settled();
+  await page.waitForTimeout(500);
+  const before = acts.length;
+  for (let field = 0; field < 12; field += 1) {
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("too dark");
+  }
+  await page.keyboard.press("Enter");
+  await settled();
+  assert.deepEqual(acts.slice(before), []);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "BODY", "Escape gives the keys back");
+});
+
+test("a sign typed with AltGr goes nowhere when its interface is gone", async (t) => {
+  const { page, show, settled } = await interfaceOf(t);
+  await openInterface(page);
+  await page.frameLocator("#page iframe").locator("input").fill("why");
+  show({ artifacts: [] });
+  await page.locator("#page iframe").waitFor({ state: "detached" });
+  await settled();
+  const altGr = { key: "/", ctrlKey: true, altKey: true, modifierAltGraph: true, bubbles: true, cancelable: true };
+  await page.evaluate((how) => document.body.dispatchEvent(new KeyboardEvent("keydown", how)), altGr);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "");
+});
+
+test("a press in the window ends the wait for a pause in typing", async (t) => {
+  const { page, show, settled, url } = await interfaceOf(t);
+  await openInterface(page);
+  await page.frameLocator("#page iframe").locator("input").fill("why");
+  show({ artifacts: [{ ...lanterns, revision: 2, live: url.replace("cinder", "ember") }] });
+  await page.frameLocator("#page iframe").getByRole("heading", { name: "cinder" }).waitFor();
+  await settled();
+  await page.locator("#steps .group").first().click();
+  await page.keyboard.press("?");
+  await page.locator("#question").waitFor();
+});
+
+test("an interface that leads elsewhere says so", async (t) => {
+  const { page, told } = await vega(t, { artifacts: [lanterns], workers: [member("lanterns", "work")] }, { live: () => ({ found: "leaves", ...AT }) });
+  await openInterface(page);
+  await page.getByRole("heading", { name: "Its server leads to another address" }).waitFor();
+  await page.getByRole("button", { name: "Ask its worker to stay there" }).click();
+  assert.match((await told("comment")).text, /Redirect to a path alone/);
 });
 
 test("a plan with an interface keeps its text and its card, and leads to the interface and back", async (t) => {

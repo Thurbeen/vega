@@ -208,9 +208,9 @@
   async function openInterface(key) {
     try {
       const answer2 = await fetch(`live/${key}`);
-      return answer2.ok ? await answer2.json() : { why: (await answer2.text()).trim() };
+      return answer2.ok ? await answer2.json() : { found: "refused", why: (await answer2.text()).trim() };
     } catch {
-      return { why: "VEGA does not answer." };
+      return { found: "refused", why: "VEGA does not answer." };
     }
   }
   function openPage(key, reach, shown3, refused) {
@@ -1174,8 +1174,8 @@ A quick reader answered from the ${kind}: `;
     return [...own, ...offered2.filter((command) => !own.some((ours) => ours.name === command.name))];
   }
   function matching(all, typed) {
-    const asked3 = /^\/(\S*)$/.exec(typed);
-    return asked3 ? all.filter((command) => command.name.startsWith(asked3[1] ?? "")) : [];
+    const asked4 = /^\/(\S*)$/.exec(typed);
+    return asked4 ? all.filter((command) => command.name.startsWith(asked4[1] ?? "")) : [];
   }
   function ownCommand(own, typed) {
     const [, name4, said2 = ""] = /^\/(\S+)\s+(.*)$/s.exec(typed) ?? [];
@@ -1304,10 +1304,10 @@ A quick reader answered from the ${kind}: `;
     return h("span", { class: `picture page${isMarked}` }, sketch(), page);
   }
   function tile(thing, isLive, shell3) {
-    const words2 = inWords(thing);
+    const words3 = inWords(thing);
     const made = button("tile", () => shell3.show({ what: "thing", request: thing.request }), picture2(thing, isLive), h("span", {}, thing.title));
-    made.title = words2;
-    made.setAttribute("aria-label", words2);
+    made.title = words3;
+    made.setAttribute("aria-label", words3);
     return made;
   }
   function time(at2) {
@@ -1315,11 +1315,11 @@ A quick reader answered from the ${kind}: `;
     const isToday = when.toDateString() === (/* @__PURE__ */ new Date()).toDateString();
     return isToday ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : when.toLocaleDateString([], { day: "numeric", month: "short" });
   }
-  function outside(kind, href, words2) {
-    return h("a", { class: kind, href, target: "_blank", rel: "noreferrer noopener" }, words2);
+  function outside(kind, href, words3) {
+    return h("a", { class: kind, href, target: "_blank", rel: "noreferrer noopener" }, words3);
   }
-  function pageButton(kind, { task, id }, words2, shell3) {
-    return button(kind, () => shell3.show({ what: "artifact", task, id }), words2);
+  function pageButton(kind, { task, id }, words3, shell3) {
+    return button(kind, () => shell3.show({ what: "artifact", task, id }), words3);
   }
 
   // src/crew.ts
@@ -1377,8 +1377,8 @@ A quick reader answered from the ${kind}: `;
     made.dataset.key = worker.name;
     return made;
   }
-  function fold(key, words2, lines) {
-    const made = h("details", { open: unfolded.has(key) }, h("summary", { "data-key": key }, words2), ...lines());
+  function fold(key, words3, lines) {
+    const made = h("details", { open: unfolded.has(key) }, h("summary", { "data-key": key }, words3), ...lines());
     made.addEventListener("toggle", () => made.open ? unfolded.add(key) : unfolded.delete(key));
     return made;
   }
@@ -1476,8 +1476,8 @@ A quick reader answered from the ${kind}: `;
       result && button("link", () => shell3.show({ what: "thing", request: result.request }), "The result")
     ].filter(Boolean);
   }
-  function fact(title2, words2) {
-    return !!words2 && h("div", {}, h("dt", {}, title2), h("dd", {}, words2));
+  function fact(title2, words3) {
+    return !!words3 && h("div", {}, h("dt", {}, title2), h("dd", {}, words3));
   }
   function sheet(worker, state2, crew, shell3) {
     const { name: name4, order: order2, additions } = worker;
@@ -2359,10 +2359,10 @@ A quick reader answered from the ${kind}: `;
     const all = stops();
     stopAt(all.find((one) => one.tabIndex === 0) ?? all[0]);
     name2(named?.isConnected ? named : null);
-    const words2 = countInWords(workers);
+    const words3 = countInWords(workers);
     for (const star2 of [vega, part("workers")]) {
-      star2.title = words2;
-      star2.setAttribute("aria-label", `Workers: ${words2}`);
+      star2.title = words3;
+      star2.setAttribute("aria-label", `Workers: ${words3}`);
     }
     const bodies = [...sessions.values()].map(({ worker, button: button2 }) => {
       const { name: name4, mark } = worker;
@@ -2486,8 +2486,8 @@ A quick reader answered from the ${kind}: `;
     for (const [card, how] of leaving) if (how === "taken" || state2.held?.card === card) leaving.delete(card);
   }
   function giveBack(card) {
-    const words2 = given3.get(card);
-    if (words2 && !drafts.has(words2.draft)) drafts.set(words2.draft, words2.text);
+    const words3 = given3.get(card);
+    if (words3 && !drafts.has(words3.draft)) drafts.set(words3.draft, words3.text);
     given3.delete(card);
   }
   function hearNoKeys() {
@@ -2675,8 +2675,8 @@ A quick reader answered from the ${kind}: `;
     ];
   }
   function nothing(shell3) {
-    const words2 = `Put aside: ${aside.size}. S brings ${aside.size === 1 ? "it" : "them"} back.`;
-    const last2 = aside.size ? button("link", () => bringBack(shell3), words2) : h("span", {}, "Nothing needs you.");
+    const words3 = `Put aside: ${aside.size}. S brings ${aside.size === 1 ? "it" : "them"} back.`;
+    const last2 = aside.size ? button("link", () => bringBack(shell3), words3) : h("span", {}, "Nothing needs you.");
     return [h("div", { class: "nothing" }, ...hasSessions() ? heavens() : [sign()], last2)];
   }
   function isKnown(state2) {
@@ -2686,7 +2686,7 @@ A quick reader answered from the ${kind}: `;
     const isFirst = !known;
     heardFrom(state2);
     const open5 = calls(state2, shell3);
-    for (const [key, asked4] of aside) if (!open5.some((call2) => call2.key === key && askedBy(call2) === asked4)) aside.delete(key);
+    for (const [key, asked5] of aside) if (!open5.some((call2) => call2.key === key && askedBy(call2) === asked5)) aside.delete(key);
     const next3 = wanted.find((key) => open5.some((call2) => call2.key === key));
     if (next3) aside.delete(next3);
     top = next3 ?? top;
@@ -2713,9 +2713,9 @@ A quick reader answered from the ${kind}: `;
     if (call) endOpening();
     else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !aside.size && !isKnown(state2));
     place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
-    const asked3 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
-    if (asked3 !== question2 && isInSight(place)) {
-      question2 = asked3;
+    const asked4 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
+    if (asked4 !== question2 && isInSight(place)) {
+      question2 = asked4;
       changedAt2 = performance.now();
     }
     const card = place.querySelector(".call");
@@ -2858,8 +2858,8 @@ A quick reader answered from the ${kind}: `;
     return h("li", { "data-who": entry.who }, isWhole ? line3 : h("details", {}, h("summary", {}, line3), ...whole2(entry)));
   }
   function line2(thing, shell3) {
-    const words2 = h("span", {}, `${thing.title}: ${thing.ended}`);
-    return button("past-line", () => shell3.show({ what: "thing", request: thing.request }), words2, thing.at > 0 && h("small", {}, time(thing.at)));
+    const words3 = h("span", {}, `${thing.title}: ${thing.ended}`);
+    return button("past-line", () => shell3.show({ what: "thing", request: thing.request }), words3, thing.at > 0 && h("small", {}, time(thing.at)));
   }
   function fold2(title2, lines) {
     return lines.length > 0 && h("details", {}, h("summary", {}, title2), ...lines);
@@ -2903,7 +2903,7 @@ A quick reader answered from the ${kind}: `;
     return look2.artifact.copies.length || look2.artifact.live || !link2 ? pageButton("main", look2.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
   }
   function list2(title2, lines) {
-    return fold2(`${title2} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words2) => h("li", {}, words2)))] : []);
+    return fold2(`${title2} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words3) => h("li", {}, words3)))] : []);
   }
   function sheet2(thing, shell3) {
     const workers = thing.tasks.length > 1 ? `${thing.tasks.length} workers, one request` : "1 worker";
@@ -2933,19 +2933,82 @@ A quick reader answered from the ${kind}: `;
   }
 
   // src/live.ts
+  var LOOKS_AGAIN = { silent: 3e3, forbids: 15e3, leaves: 15e3, refused: 3e3 };
+  var words2 = {
+    silent: {
+      title: "Its server does not answer",
+      why: (host) => `VEGA asked ${host} and got nothing.`,
+      ask: "Ask its worker",
+      message: (url) => `VEGA cannot show your interface: ${url} does not answer. Start its server again at this address, detached from your session, and keep what I entered.`
+    },
+    forbids: {
+      title: "Its server forbids a frame",
+      why: () => "It opens in your browser as it is. To show it here, its server allows http://127.0.0.1:* in frame-ancestors and sends no X-Frame-Options.",
+      ask: "Ask its worker to allow it",
+      message: (url) => `VEGA cannot show your interface: ${url} forbids to be framed. Allow http://127.0.0.1:* in frame-ancestors and send no X-Frame-Options.`
+    },
+    leaves: {
+      title: "Its server leads to another address",
+      why: (host) => `VEGA shows only ${host}, and its server redirects to somewhere else.`,
+      ask: "Ask its worker to stay there",
+      message: (url) => `VEGA cannot show your interface: ${url} redirects to another address. Redirect to a path alone, such as /app, and never to localhost.`
+    }
+  };
+  var AGAIN = "Ask again";
+  var asked2 = /* @__PURE__ */ new Map();
+  var current = null;
   function isInterface(artifact) {
     return !!artifact?.live;
   }
-  function whose({ task }, url) {
-    const { host } = new URL(url);
-    const outside2 = h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
-    const words2 = `, served at ${host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
-    return [h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), words2), outside2)];
+  function inBrowser(url) {
+    return h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
   }
-  function framed({ url, sandbox }) {
+  function whose({ task }, url) {
+    const rest = `, served at ${new URL(url).host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
+    return h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), rest), inBrowser(url));
+  }
+  function framed(url, sandbox) {
     return h("iframe", { src: url, sandbox, allow: "fullscreen", referrerpolicy: "no-referrer", title: "The interface of a worker" });
   }
+  function openedAtLocalhost() {
+    const there = new URL(location.href);
+    there.hostname = "127.0.0.1";
+    return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, "The server of this interface allows only a window at 127.0.0.1."), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
+  }
+  function missing({ task, id }, found, url) {
+    if (found === "forbids" && location.hostname === "localhost") return openedAtLocalhost();
+    const { title: title2, why, ask: ask3, message: message2 } = words2[found];
+    const text = message2(url);
+    const isAsked = `Asked ${task}. The interface comes here when it can be shown.`;
+    const key = `${task}/${id}`;
+    const wasAsked = asked2.get(key) === text;
+    const note2 = h("p", { class: "note", role: "status" }, wasAsked && isAsked);
+    const press2 = button("main", async ({ detail }) => {
+      if (detail > 1) return;
+      press2.disabled = true;
+      const refused = await act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text });
+      press2.disabled = false;
+      if (!refused) {
+        asked2.set(key, text);
+        press2.textContent = AGAIN;
+      }
+      note2.textContent = refused || isAsked;
+    }, wasAsked ? AGAIN : ask3);
+    return h("div", { class: "missing", "data-found": found }, h("h2", {}, title2), h("p", {}, why(new URL(url).host)), h("div", { class: "ways" }, press2, inBrowser(url)), note2);
+  }
+  function drawAnswer2(place, artifact, answer2) {
+    if (answer2.found === "refused") {
+      place.replaceChildren(h("p", {}, h("span", {}, answer2.why)));
+    } else if (answer2.found === "shows") {
+      asked2.delete(`${artifact.task}/${artifact.id}`);
+      place.replaceChildren(whose(artifact, answer2.url));
+      place.after(framed(answer2.url, answer2.sandbox));
+    } else if (place.querySelector(".missing")?.dataset.found !== answer2.found) {
+      place.replaceChildren(missing(artifact, answer2.found, answer2.url));
+    }
+  }
   function drawInterface(artifact, leavePage2) {
+    current = artifact;
     const place = part("page");
     const key = `${artifact.task}/${artifact.id}`;
     const shown3 = `${key} ${artifact.live}`;
@@ -2953,22 +3016,11 @@ A quick reader answered from the ${kind}: `;
     leavePage2();
     const about = h("div", { class: "about live", "data-shown": shown3 });
     place.replaceChildren(about);
-    const again = () => {
-      const press2 = button("link", () => {
-        press2.disabled = true;
-        void look2();
-      }, "Try again");
-      return press2;
-    };
     const look2 = async () => {
       const answer2 = await openInterface(key);
       if (!about.isConnected) return;
-      if ("url" in answer2) {
-        about.replaceChildren(...whose(artifact, answer2.url));
-        about.after(framed(answer2));
-      } else {
-        about.replaceChildren(h("p", {}, h("span", {}, answer2.why), again()));
-      }
+      drawAnswer2(about, artifact, answer2);
+      if (answer2.found !== "shows") setTimeout(() => about.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
     };
     void look2();
   }
@@ -2980,9 +3032,9 @@ A quick reader answered from the ${kind}: `;
   var ROOM_BELOW = 75;
   var BROWSER_STARTS_WITHIN = 3e4;
   var read2 = /* @__PURE__ */ new Map();
-  var current = null;
+  var current2 = null;
   var revision = null;
-  var asked2 = null;
+  var asked3 = null;
   var closePage = () => {
   };
   var latest = /* @__PURE__ */ Symbol("none");
@@ -2994,7 +3046,7 @@ A quick reader answered from the ${kind}: `;
   var answeredFrom = null;
   var answered = null;
   function forget() {
-    current = null;
+    current2 = null;
     onCard = null;
     revision = null;
     answered = null;
@@ -3007,7 +3059,7 @@ A quick reader answered from the ${kind}: `;
     return plan.items.find((item) => answer(plan, item) === null);
   }
   function stayAt(id) {
-    current = id;
+    current2 = id;
     answered = null;
     answeredFrom = document.activeElement;
   }
@@ -3043,7 +3095,7 @@ A quick reader answered from the ${kind}: `;
     }, true);
   }
   function goTo2(plan, id) {
-    current = id;
+    current2 = id;
     answered = null;
     const place = part("document");
     const slot = place.querySelector(`[data-slot="${CSS.escape(id)}"]`);
@@ -3144,10 +3196,10 @@ A quick reader answered from the ${kind}: `;
     const isOffered = (copy2) => !copy2.markdown || offersLive && copy2.revision === artifact.revision;
     const pages = artifact.copies.filter(isOffered);
     if (pages.every((copy2) => copy2 === now2) && !(offersLive && pages.length)) return [];
-    const step3 = (isNow, wanted2, words2) => button(`step ${isNow ? "now" : ""}`, () => {
+    const step3 = (isNow, wanted2, words3) => button(`step ${isNow ? "now" : ""}`, () => {
       revision = wanted2;
       shell3.redraw();
-    }, words2);
+    }, words3);
     const shown3 = now2?.revision ?? artifact.revision;
     return [
       ...pages.map((copy2) => step3(!isLive && copy2.revision === shown3, copy2.revision, `r${copy2.revision}`)),
@@ -3208,7 +3260,7 @@ A quick reader answered from the ${kind}: `;
         const mine = latest = Symbol(reach);
         closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, reach, (opened) => {
           if (mine !== latest) return;
-          frame.src = current ? `${opened.url}#${current}` : opened.url;
+          frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
           about.replaceChildren(...aboutPage(opened, copy2, open5));
         }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
@@ -3235,7 +3287,7 @@ A quick reader answered from the ${kind}: `;
     const revision2 = page?.revision ?? plan?.revision ?? artifact?.revision;
     const copy2 = artifact?.copies.find((one) => one.revision === revision2);
     if (!artifact || !revision2) return null;
-    const item = plan && (next2(plan) ?? plan.items.find((one) => one.id === current) ?? plan.items[0]);
+    const item = plan && (next2(plan) ?? plan.items.find((one) => one.id === current2) ?? plan.items[0]);
     return {
       task: artifact.task,
       artifact: artifact.id,
@@ -3257,10 +3309,10 @@ A quick reader answered from the ${kind}: `;
     };
   }
   function fetchBlocks(key, route, shell3) {
-    if (!read2.has(key) && asked2 !== key) {
-      asked2 = key;
+    if (!read2.has(key) && asked3 !== key) {
+      asked3 = key;
       void blocks(route).then((found) => {
-        asked2 = null;
+        asked3 = null;
         read2.clear();
         read2.set(key, found);
         shell3.redraw();
@@ -3269,8 +3321,8 @@ A quick reader answered from the ${kind}: `;
     return read2.get(key);
   }
   function isCutOff(over) {
-    const [words2, state2] = ["input.own", ".state"].map((one) => over.querySelector(one)?.getBoundingClientRect());
-    return !!words2 && !!state2 && words2.bottom > Math.min(state2.top, over.getBoundingClientRect().bottom);
+    const [words3, state2] = ["input.own", ".state"].map((one) => over.querySelector(one)?.getBoundingClientRect());
+    return !!words3 && !!state2 && words3.bottom > Math.min(state2.top, over.getBoundingClientRect().bottom);
   }
   function pinCard() {
     const page = part("page");
@@ -3318,7 +3370,7 @@ A quick reader answered from the ${kind}: `;
     const task = plan?.task ?? artifact?.task ?? "";
     const live = !plan && revision === null && isInterface(artifact) ? artifact : null;
     const copy2 = live ? void 0 : pageCopy(artifact, plan);
-    const item = plan?.items.find((one) => one.id === current) ?? (plan && (next2(plan) ?? plan.items.find((one) => one.id === onCard)));
+    const item = plan?.items.find((one) => one.id === current2) ?? (plan && (next2(plan) ?? plan.items.find((one) => one.id === onCard)));
     onCard = item?.id ?? null;
     if (plan) markWhatIsNew(plan, copy2 ? item : void 0);
     const from = plan ? void 0 : state2.plans.find((one) => one.task === task && (isInterface(artifact) || one.artifact !== artifact?.id) && isReview(one));
@@ -3327,9 +3379,9 @@ A quick reader answered from the ${kind}: `;
       goTo2(plan, id);
       shell3.redraw();
     };
-    const asked3 = reading(state2, plan, artifact, copy2, !!live, shell3);
-    drawAsked(artifact, asked3, state2, state2.paneWidth, shell3);
-    redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question4 }) => [key2, question4]), copy2?.revision, revision, !!live, from?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
+    const asked4 = reading(state2, plan, artifact, copy2, !!live, shell3);
+    drawAsked(artifact, asked4, state2, state2.paneWidth, shell3);
+    redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question4 }) => [key2, question4]), copy2?.revision, revision, !!live, from?.key, asked4?.reads, !!asked4, isPaneOpen()], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
       ...artifact ? revisions(artifact, copy2, !plan && isInterface(artifact), shell3) : [],
       plan && h("span", { class: "group" }, ...steps3(plan, shell3, jump)),
@@ -3347,7 +3399,7 @@ A quick reader answered from the ${kind}: `;
       drawMarks(null);
       return true;
     }
-    keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked3, shell3));
+    keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked4, shell3));
     if (copy2) {
       drawMarks(null);
       return true;
@@ -3369,7 +3421,7 @@ A quick reader answered from the ${kind}: `;
       shownIn = where;
       for (const one of plan?.items ?? []) {
         const slot = place.querySelector(`[data-slot="${CSS.escape(one.id)}"]`);
-        if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf2(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), nextOpen(plan, one)?.id, !!asked3], () => [decisionCard(plan, one, placeOf2(plan, one), shell3, asksAbout(one, !!asked3))]);
+        if (slot && plan) redraw(slot, [plan.sending, plan.changing, placeOf2(plan, one), timesSettled(plan, one), one, pickOf(plan, one), ownWordsOf(plan, one), nextOpen(plan, one)?.id, !!asked4], () => [decisionCard(plan, one, placeOf2(plan, one), shell3, asksAbout(one, !!asked4))]);
       }
     };
     keepTyping(place, () => {
@@ -3437,8 +3489,8 @@ A quick reader answered from the ${kind}: `;
     part("setup-notice").textContent = why;
   }
   function list3(setup) {
-    const missing = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
-    return h("ul", {}, ...missing.map((one, at2) => row2(one, setup, missing.slice(0, at2).some((before) => before.command === one.command))));
+    const missing2 = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
+    return h("ul", {}, ...missing2.map((one, at2) => row2(one, setup, missing2.slice(0, at2).some((before) => before.command === one.command))));
   }
   function row2(one, { step: step3, doing }, said2) {
     const now2 = doing?.part === one.part;
@@ -3510,9 +3562,9 @@ A quick reader answered from the ${kind}: `;
     const shownWhen = { system: DARK, dark: "all", light: "not all" }[look2.theme];
     for (const { media } of darkRules) if (media.mediaText !== shownWhen) media.mediaText = shownWhen;
   }
-  function lookDeeds(current2, tell2) {
-    const look2 = current2();
-    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current2(), ...change }).then(tell2) });
+  function lookDeeds(current3, tell2) {
+    const look2 = current3();
+    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current3(), ...change }).then(tell2) });
     return [
       isDark(look2) ? choose("Light colours", { theme: "light" }) : choose("Dark colours", { theme: "dark" }),
       ...look2.theme === "system" ? [] : [choose("Dark or light as the system says", { theme: "system" })],
@@ -3699,9 +3751,11 @@ ${at2}`;
 
   // src/app.ts
   var LONG_PASTE = 600;
+  var PAUSE_IN_TYPING = 1500;
   var EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
   var box = part("box");
   var told2 = "";
+  var lastKeyForPage = -PAUSE_IN_TYPING;
   var state = null;
   var open4 = { what: "nothing" };
   var pasted = [];
@@ -3849,8 +3903,22 @@ ${at2}`;
     const after2 = placesOfAnswers();
     if (before.some((place, at2) => place && after2[at2] && place !== after2[at2])) markMoved();
   }
+  function actInWindow() {
+    hearKeys();
+    lastKeyForPage = -PAUSE_IN_TYPING;
+  }
+  function isMeantForLostPage(event) {
+    if (event.key === "Escape") lastKeyForPage = -PAUSE_IN_TYPING;
+    const isShortcut = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState("AltGraph");
+    const writes = event.key.length === 1 || ["Enter", "Tab"].includes(event.key) || event.key.startsWith("Arrow");
+    const isWriting2 = writes && !isShortcut && !isField(event.target);
+    const isMeant = isWriting2 && performance.now() - lastKeyForPage < PAUSE_IN_TYPING;
+    if (isMeant) lastKeyForPage = performance.now();
+    return isMeant;
+  }
   function render() {
     if (isSheetOpen() || isPressing()) return;
+    const wasInPage = document.activeElement instanceof HTMLIFrameElement;
     const wasTyping = mayBeTyping();
     minding(() => {
       keepingTheStar(draw2);
@@ -3858,6 +3926,7 @@ ${at2}`;
       fitNotice();
     });
     if (wasTyping && !mayBeTyping()) hearNoKeys();
+    if (wasInPage && !mayBeTyping()) lastKeyForPage = performance.now();
     const plan = planOpen();
     if (plan) focusWayOn(plan);
   }
@@ -3937,7 +4006,7 @@ ${at2}`;
   }
   function drawStrip(now2) {
     const { asking, queued, busy, stopping } = now2;
-    const line3 = (words2, how) => h("div", {}, h("q", {}, words2), h("span", {}, how));
+    const line3 = (words3, how) => h("div", {}, h("q", {}, words3), h("span", {}, how));
     redraw(part("strip"), [asking, queued, busy, stopping], () => [
       asking && line3(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
       ...queued.map(({ text }) => line3(text, "comes next")),
@@ -3950,8 +4019,8 @@ ${at2}`;
       part("answer"),
       shown3,
       () => shown3.toReversed().map(({ id, who, text, blocks: blocks2 }) => {
-        const words2 = blocks2?.length ? draw(blocks2, {}) : [h("p", {}, text)];
-        return h("div", {}, h("div", { class: `said ${who}` }, ...words2), button("link", () => dismiss(id), "Dismiss"));
+        const words3 = blocks2?.length ? draw(blocks2, {}) : [h("p", {}, text)];
+        return h("div", {}, h("div", { class: `said ${who}` }, ...words3), button("link", () => dismiss(id), "Dismiss"));
       })
     );
     part("answer").hidden = !shown3.length;
@@ -4070,6 +4139,7 @@ ${at2}`;
   keepFocusFromPictures();
   document.addEventListener("keydown", (event) => {
     if (isSheetOpen()) return;
+    if (isMeantForLostPage(event)) return event.preventDefault();
     const isReady2 = !!state && document.body.dataset.mode !== "setup";
     if (isPaletteKey(event) && isReady2) {
       event.preventDefault();
@@ -4110,7 +4180,7 @@ ${at2}`;
   );
   part("to-earlier").addEventListener("click", showEarlier);
   part("earlier-close").addEventListener("click", shell2.close);
-  document.addEventListener("pointerdown", hearKeys, true);
+  document.addEventListener("pointerdown", actInWindow, true);
   followPulls(shell2);
   whenSheetCloses(render);
   scatterStars();

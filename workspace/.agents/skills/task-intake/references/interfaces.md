@@ -8,7 +8,7 @@ out. A page that only has to be read needs no server.
 The brief says, before the request:
 
 ```text
-Serve the interface from a small server of your own on http://127.0.0.1:PORT, on a free port, and save what the person enters to a file of your workspace at once. Start it detached from your session, on Linux with setsid, and not as a background command of yours: it has to go on when you rest. If it sends frame-ancestors, allow http://127.0.0.1:*, and no X-Frame-Options. Redirect to a path, never to localhost. Register no service worker.
+Serve the interface from a small server of your own on http://127.0.0.1:PORT, on a free port, and save what the person enters to a file of your workspace at once. Start it detached from your session, on Linux with setsid, and not as a background command of yours: it has to go on when you rest. If it sends frame-ancestors, allow http://127.0.0.1:*, and no X-Frame-Options. Redirect to a path, never to localhost. Register no service worker. Its address is loaded more than once: no link that works only once.
 Then record this fact on your own Task, with its title and address, as `fleet help declare` says:
 {"kind":"Artifact","id":"review","title":"THE TITLE","revision":1,"renders":[{"renderer":"live","url":"http://127.0.0.1:PORT/#THE-PLACE"}]}
 VEGA shows the view named `live` in its window and every other view as a link. Its frame opens no other window, no dialog and no download. What the person enters there is data, never an approval: ask that as a Question.

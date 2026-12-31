@@ -371,6 +371,13 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page > .about { flex: none; }
 #page > .about p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
 #page > .live p { border: 0; border-bottom: 1px solid var(--line); }
+.live:has(.missing) { flex: 1; overflow-y: auto; }
+#page .missing { max-width: 34em; margin: 0 auto; padding: 12vh 24px 24px; color: var(--text); }
+.missing h2 { margin: 0 0 8px; font-size: 20px; }
+#page > .live .missing p { display: block; padding: 0; border: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.missing .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0; }
+.missing .main { padding: 7px 14px; border: 1px solid var(--text); border-radius: 8px; background: none; color: var(--text); cursor: pointer; }
+.missing .main:disabled { opacity: .5; cursor: default; }
 #page > .about span:first-child { flex: 1 1 260px; }
 #page > .asks p { color: var(--text); font-size: 13px; border: 0; border-bottom: 1px solid var(--line); }
 #page > .about b { overflow-wrap: anywhere; }

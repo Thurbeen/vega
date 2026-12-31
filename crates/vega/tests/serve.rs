@@ -695,7 +695,9 @@ fn declares_an_interface(scene: &Scene, id: &str, url: &str) {
 fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
     let scene = scene();
     asks_about_its_plan(&scene);
-    declares_an_interface(&scene, "review", "http://localhost:18744/map?x=1#cinder");
+    let port = lanterns_with("");
+    let declared = format!("http://localhost:{port}/map?x=1#cinder");
+    declares_an_interface(&scene, "review", &declared);
     declares_an_interface(&scene, "far", "https://lanterns.example/#cinder");
     let vega = start(&scene, |_| {});
     let live = |state: &Value, id: &str| {
@@ -703,7 +705,7 @@ fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
         let mut named = all.filter(|one| one["id"] == id);
         named.next().map(|one| one["live"].clone())
     };
-    let here = "http://127.0.0.1:18744/map?x=1#cinder";
+    let here = format!("http://127.0.0.1:{port}/map?x=1#cinder");
     let state = vega.until("the interface", |state| {
         live(state, "review") == Some(json!(here))
     });
@@ -712,10 +714,109 @@ fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
     assert_eq!(status, 200, "{told}");
     let told: Value = serde_json::from_str(&told).expect("JSON");
     let sandbox = "allow-scripts allow-same-origin allow-forms";
-    assert_eq!(told, json!({"url": here, "sandbox": sandbox}));
+    assert_eq!(
+        told,
+        json!({"found": "shows", "url": here, "sandbox": sandbox})
+    );
     for none in ["live/exporter/far", "live/exporter/plan", "live/review"] {
         assert_eq!(vega.ask("GET", none, "").expect("an answer").0, 404);
     }
+}
+
+fn lanterns_at(listener: TcpListener, header: &'static str) {
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            let status = if line.starts_with("GET /map?x=1 ") {
+                "200 OK"
+            } else {
+                "404 Not Found"
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\n{header}\r\n<p>lanterns");
+        }
+    });
+}
+
+fn lanterns_with(header: &'static str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    lanterns_at(listener, header);
+    port
+}
+
+fn answers_as(answer: fn(&str) -> &'static str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = listener.local_addr().expect("an address").port();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            let path = line.split(' ').nth(1).unwrap_or_default();
+            let _ = stream.write_all(answer(path).as_bytes());
+        }
+    });
+    port
+}
+
+const DENIES: &str = "HTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\n\r\n";
+
+#[test]
+fn an_interface_that_does_not_show_says_why_and_comes_back() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let gone = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let at = gone.local_addr().expect("an address");
+    let hangs = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let hanging = hangs.local_addr().expect("an address");
+    let refuses = lanterns_with("X-Frame-Options: DENY\r\n");
+    let elsewhere =
+        lanterns_with("Content-Security-Policy: frame-ancestors http://127.0.0.1:1\r\n");
+    let anywhere = lanterns_with("Content-Security-Policy: frame-ancestors http://127.0.0.1:*\r\n");
+    let leads_on = answers_as(|path| match path {
+        "/" => "HTTP/1.1 302 Found\r\nLocation: /in/\r\n\r\n",
+        "/in/" => "HTTP/1.1 302 Found\r\nLocation: map?x=1#cinder\r\n\r\n",
+        "/in/map?x=1" => DENIES,
+        _ => "HTTP/1.1 200 OK\r\n\r\n",
+    });
+    let leads_in = answers_as(|path| match path {
+        "/" => "HTTP/1.1 302 Found\r\nX-Frame-Options: DENY\r\nLocation: /map\r\n\r\n",
+        _ => "HTTP/1.1 200 OK\r\n\r\n",
+    });
+    let hints = answers_as(
+        |_| "HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\n\r\n",
+    );
+    let in_circles = answers_as(|_| "HTTP/1.1 302 Found\r\nLocation: /\r\n\r\n");
+    let leaves = answers_as(|_| "HTTP/1.1 302\r\nLocation: http://localhost:18744/app\r\n\r\n");
+    let by_hand = answers_as(|_| "HTTP/1.0 200 OK\nServer: mine\n\n<p>lanterns");
+    drop(gone);
+    let all = [
+        ("gone", at.port(), "silent"),
+        ("hangs", hanging.port(), "silent"),
+        ("refuses", refuses, "forbids"),
+        ("elsewhere", elsewhere, "forbids"),
+        ("anywhere", anywhere, "shows"),
+        ("leads-on", leads_on, "forbids"),
+        ("leads-in", leads_in, "shows"),
+        ("hints", hints, "forbids"),
+        ("in-circles", in_circles, "silent"),
+        ("leaves", leaves, "leaves"),
+        ("by-hand", by_hand, "shows"),
+    ];
+    for (id, port, _) in all {
+        declares_an_interface(&scene, id, &format!("http://127.0.0.1:{port}/"));
+    }
+    let vega = start(&scene, |_| {});
+    let found = |id: &str| {
+        let (status, told) = vega.ask("GET", &format!("live/exporter/{id}"), "")?;
+        let told = (status == 200).then(|| serde_json::from_str::<Value>(&told).expect("JSON"))?;
+        Some(told["found"].as_str().expect("a word").to_owned())
+    };
+    for (id, _, expected) in all {
+        assert_eq!(soon("an answer", || found(id)), expected, "{id}");
+    }
+    lanterns_at(TcpListener::bind(at).expect("the same port"), "");
+    assert_eq!(found("gone").as_deref(), Some("shows"));
 }
 
 #[test]
@@ -1499,6 +1600,32 @@ fn a_page_of_a_worker_is_neither_opened_nor_allowed_from_the_outside_address() {
     }
     let mut page = vega.hold("page/exporter/map/1").expect("an answer");
     assert_eq!(told(&mut page)["reaches"], json!([]));
+}
+
+#[test]
+fn an_interface_shows_only_on_its_own_computer_and_never_the_port_you_set() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let port = free_port();
+    set_address(&scene, &[OUTSIDE, "--port", &port.to_string()]);
+    let lanterns = format!("http://127.0.0.1:{}/map?x=1", lanterns_with(""));
+    declares_an_interface(&scene, "review", &lanterns);
+    declares_an_interface(&scene, "vega", &format!("http://127.0.0.1:{port}/"));
+    let vega = start(&scene, |_| {});
+    let asks = |id: &str| {
+        let route = format!("live/exporter/{id}");
+        soon("an answer about it", || {
+            vega.ask("GET", &route, "")
+                .filter(|(status, _)| *status != 404)
+        })
+    };
+    assert_eq!(asks("review").0, 200);
+    let (status, why) = asks("vega");
+    assert_eq!(status, 403, "{why}");
+    assert!(why.contains("VEGA's own address"), "{why}");
+    let outside = [("Host", OUTSIDE_HOST)];
+    let status = at_port(port, "GET /live/exporter/review", &outside);
+    assert_eq!(status, 403, "a frame there would be of the other computer");
 }
 
 #[test]

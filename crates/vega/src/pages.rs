@@ -12,6 +12,7 @@ use crate::web;
 
 mod kinds;
 mod live;
+mod probe;
 mod reach;
 mod serve;
 

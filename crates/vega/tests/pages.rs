@@ -355,8 +355,8 @@ fn only_an_address_of_this_machine_is_an_interface() {
     let at = |url: &str| Interface::at(url).map(|shown| shown.url().to_owned());
     for (declared, shown) in [
         ("http://127.0.0.1:18744/#a", "http://127.0.0.1:18744/#a"),
-        ("http://localhost:18744?b=1", "http://127.0.0.1:18744?b=1"),
-        ("http://localhost", "http://127.0.0.1:80"),
+        ("http://localhost:18744?b=1", "http://127.0.0.1:18744/?b=1"),
+        ("http://localhost", "http://127.0.0.1:80/"),
     ] {
         assert_eq!(at(declared).as_deref(), Some(shown), "{declared}");
     }

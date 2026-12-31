@@ -20,10 +20,12 @@ import { keepFocusFromPictures } from "./things.ts";
 import type { Decision, Finished, Open, Plan, State } from "./types.ts";
 
 const LONG_PASTE = 600;
+const PAUSE_IN_TYPING = 1500;
 const EXAMPLE = "Tell VEGA, for example: fix the login loop in my web shop";
 
 const box = part<HTMLTextAreaElement>("box");
 let told = "";
+let lastKeyForPage = -PAUSE_IN_TYPING;
 let state: State | null = null;
 let open: Open = { what: "nothing" };
 let pasted: string[] = [];
@@ -190,8 +192,24 @@ function minding(change: () => void): void {
   if (before.some((place, at) => place && after[at] && place !== after[at])) markMoved();
 }
 
+function actInWindow(): void {
+  hearKeys();
+  lastKeyForPage = -PAUSE_IN_TYPING;
+}
+
+function isMeantForLostPage(event: KeyboardEvent): boolean {
+  if (event.key === "Escape") lastKeyForPage = -PAUSE_IN_TYPING;
+  const isShortcut = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState("AltGraph");
+  const writes = event.key.length === 1 || ["Enter", "Tab"].includes(event.key) || event.key.startsWith("Arrow");
+  const isWriting = writes && !isShortcut && !isField(event.target);
+  const isMeant = isWriting && performance.now() - lastKeyForPage < PAUSE_IN_TYPING;
+  if (isMeant) lastKeyForPage = performance.now();
+  return isMeant;
+}
+
 function render(): void {
   if (isSheetOpen() || isPressing()) return;
+  const wasInPage = document.activeElement instanceof HTMLIFrameElement;
   const wasTyping = mayBeTyping();
   minding(() => {
     keepingTheStar(draw);
@@ -199,6 +217,7 @@ function render(): void {
     fitNotice();
   });
   if (wasTyping && !mayBeTyping()) hearNoKeys();
+  if (wasInPage && !mayBeTyping()) lastKeyForPage = performance.now();
   const plan = planOpen();
   if (plan) focusWayOn(plan);
 }
@@ -439,6 +458,7 @@ document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
   if (isSheetOpen()) return;
+  if (isMeantForLostPage(event)) return event.preventDefault();
   const isReady = !!state && document.body.dataset.mode !== "setup";
   if (isPaletteKey(event) && isReady) {
     event.preventDefault();
@@ -479,7 +499,7 @@ document.addEventListener(
 );
 part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
-document.addEventListener("pointerdown", hearKeys, true);
+document.addEventListener("pointerdown", actInWindow, true);
 followPulls(shell);
 whenSheetCloses(render);
 scatterStars();
