@@ -137,6 +137,10 @@ jobs:
         run: |
           scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
           echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
+      - name: Read Chromium from the slow disk, before a test waits for it
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: chromium --headless --no-sandbox --disable-gpu --no-first-run --user-data-dir="$RUNNER_TEMP/first-start" --dump-dom about:blank
       - name: Tests, against the real Fleet
         shell: bash
         run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci
