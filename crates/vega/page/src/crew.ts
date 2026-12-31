@@ -1,5 +1,6 @@
 import { drafts } from "./cards.ts";
 import { button, type Child, drawing, h, part, redraw } from "./dom.ts";
+import { linked } from "./links.ts";
 import { type Action, act, type Deed } from "./server.ts";
 import { outside, pageButton, type Shell } from "./things.ts";
 import type { Mark, Open, State, Worker } from "./types.ts";
@@ -93,7 +94,7 @@ function request(workers: Worker[], crew: Crew, shell: Shell): HTMLElement {
   return h(
     "div",
     { class: "request" },
-    h("div", { class: "title" }, h("h3", {}, first?.title), h("span", { class: "marks" }, ...(front.length ? front : back).map(markOf))),
+    h("div", { class: "title" }, h("h3", {}, ...linked(first?.title ?? "")), h("span", { class: "marks" }, ...(front.length ? front : back).map(markOf))),
     ...rows(front),
     ...(front.length && back.length ? [fold(`request ${first?.request}`, `${back.length} finished or asleep`, () => rows(back))] : rows(back)),
   );
@@ -189,7 +190,7 @@ function linksOf(worker: Worker, { plans, artifacts, finished }: State, shell: S
 }
 
 function fact(title: string, words: string): Child {
-  return !!words && h("div", {}, h("dt", {}, title), h("dd", {}, words));
+  return !!words && h("div", {}, h("dt", {}, title), h("dd", {}, ...linked(words)));
 }
 
 function sheet(worker: Worker, state: State, crew: Crew, shell: Table): Child[] {
@@ -203,9 +204,9 @@ function sheet(worker: Worker, state: State, crew: Crew, shell: Table): Child[] 
     return made;
   });
   return [
-    h("div", { class: "head" }, h("b", {}, markOf(worker), " ", worker.line), button("link", shell.close, "Close · Esc")),
+    h("div", { class: "head" }, h("b", {}, markOf(worker), " ", ...linked(worker.line)), button("link", shell.close, "Close · Esc")),
     button("link", () => look(null, crew, shell), "‹ Workers"),
-    h("div", { class: "about" }, [name, stateOf(worker), worker.title, worker.repository, worker.merges].filter(Boolean).join(" · ")),
+    h("div", { class: "about" }, ...linked([name, stateOf(worker), worker.title, worker.repository, worker.merges].filter(Boolean).join(" · "))),
     h(
       "dl",
       {},
@@ -215,7 +216,7 @@ function sheet(worker: Worker, state: State, crew: Crew, shell: Table): Child[] 
       links.length > 0 && h("div", {}, h("dt", {}, "Links"), h("dd", { class: "links" }, ...links)),
     ),
     field(worker, shell),
-    note && h("p", { class: `note ${note.how}`, role: "status" }, note.words),
+    note && h("p", { class: `note ${note.how}`, role: "status" }, ...linked(note.words)),
     acts.length > 0 && h("div", { class: "acts" }, ...acts),
   ];
 }

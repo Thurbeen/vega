@@ -1,5 +1,6 @@
 import { code } from "./blocks.ts";
 import { button, h, part, redraw } from "./dom.ts";
+import { linked } from "./links.ts";
 import { act } from "./server.ts";
 import type { Part, Setup } from "./types.ts";
 
@@ -65,7 +66,7 @@ export function lost(): void {
 
 function tell(why: string): void {
   told = why;
-  part("setup-notice").textContent = why;
+  part("setup-notice").replaceChildren(...linked(why));
 }
 
 function list(setup: Setup): HTMLElement {
@@ -95,12 +96,12 @@ function shown(setup: Setup): (Node | string | false)[] {
     return [h("h1", {}, "Setting up"), list(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
   }
   if (step === "person" && named) {
-    const command = named.run ? code(named.run) : h("p", {}, named.command);
+    const command = named.run ? code(named.run) : h("p", {}, ...linked(named.command));
     const opens = ["system", "vega"].includes(named.part) && !!named.run;
     if (named.run === "claude auth login") return signIn(setup.signing, command);
     return [
       h("h1", {}, name(named)),
-      h("p", {}, named.detail),
+      h("p", {}, ...linked(named.detail)),
       command,
       opens && press("Run it in a terminal", "terminal"),
       h("p", { class: "dim" }, `${named.run && !opens ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`),
@@ -109,7 +110,7 @@ function shown(setup: Setup): (Node | string | false)[] {
   if (step === "failed") {
     return [
       h("h1", {}, named ? `${name(named)}: this did not work` : "VEGA could not start"),
-      h("p", {}, why),
+      h("p", {}, ...linked(why)),
       h("p", { class: "dim" }, "What is done stays done."),
       press("Try again"),
     ];
@@ -128,5 +129,5 @@ export function drawSetup(setup: Setup): void {
   const now = `${setup.step} ${setup.part?.part ?? ""}`;
   if (told && (told === NO_ANSWER || now !== toldOn)) tell("");
   toldOn = now;
-  redraw(part("setup"), setup, () => [h("div", {}, ...shown(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
+  redraw(part("setup"), setup, () => [h("div", {}, ...shown(setup), h("p", { id: "setup-notice", role: "status" }, ...linked(told)))]);
 }

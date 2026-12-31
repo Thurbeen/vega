@@ -211,6 +211,12 @@ answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agen
 - The brief Fleet starts VEGA with goes to the agent and is not shown as a
   message of yours. After a lost session Fleet repeats it in a note of its own,
   which the window folds into one line.
+- An `http` or `https` address in text is a link, written bare or as Markdown, except
+  in a line that itself opens something, such as a worker in the list. It opens in your
+  browser, never in this window. When its words do not say where it goes, the site
+  stands beside them, or the whole address when the words name another one. A link
+  inside an option opens the link and does not answer. An address that was cut short
+  stays text, and so does any other kind of address.
 - `/` lists the commands the agent offers. `/raw` opens
   [Claude's own screen](#claudes-own-screen). A reason after it, as in
   `/raw to paste a picture`, is kept in Fleet as a Comment on VEGA's Task.

@@ -8,6 +8,7 @@ import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys,
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
+import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
@@ -161,7 +162,7 @@ function showTold(): void {
   const notice = part("notice");
   if (notice.dataset.told !== told) {
     notice.dataset.told = told;
-    notice.replaceChildren(...(told ? [h("span", {}, told), button("link", readAll, "Read all")] : []));
+    notice.replaceChildren(...(told ? [h("span", {}, ...linked(told)), button("link", readAll, "Read all")] : []));
   }
   fitNotice();
 }
@@ -179,7 +180,7 @@ function isReadingAll(): boolean {
 }
 
 function readAll(): void {
-  shell.pop(h("p", { class: "told" }, told));
+  shell.pop(h("p", { class: "told" }, ...linked(told)));
   const below = [part("sent"), part("done")].filter(isInSight).map((one) => one.getBoundingClientRect().top);
   const pop = part("pop");
   pop.style.maxHeight = `${Math.min(...below) - pop.getBoundingClientRect().top - 8}px`;
@@ -320,7 +321,7 @@ function dismiss(answer: number): void {
 
 function drawStrip(now: State): void {
   const { asking, queued, busy, stopping } = now;
-  const line = (words: string, how: string) => h("div", {}, h("q", {}, words), h("span", {}, how));
+  const line = (words: string, how: string) => h("div", {}, h("q", {}, ...linked(words)), h("span", {}, how));
   redraw(part("strip"), [asking, queued, busy, stopping], () => [
     asking && line(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
     ...queued.map(({ text }) => line(text, "comes next")),
@@ -332,7 +333,7 @@ function drawStrip(now: State): void {
 function drawAnswers({ answers: shown }: State): void {
   redraw(part("answer"), shown, () =>
     shown.toReversed().map(({ id, who, text, blocks }) => {
-      const words = blocks?.length ? drawBlocks(blocks, {}) : [h("p", {}, text)];
+      const words = blocks?.length ? drawBlocks(blocks, {}) : [h("p", {}, ...linked(text))];
       return h("div", {}, h("div", { class: `said ${who}` }, ...words), button("link", () => dismiss(id), "Dismiss"));
     }),
   );
@@ -350,7 +351,7 @@ function drawUnder(): void {
           ? `Fleet does not answer: ${state.fleetError}`
           : "";
   part("under").hidden = !said;
-  part("under").textContent = said;
+  redraw(part("under"), said, () => linked(said));
 }
 
 function drawChips(): void {

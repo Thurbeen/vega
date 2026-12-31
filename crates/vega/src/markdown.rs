@@ -1,4 +1,6 @@
-use std::collections::BTreeSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag};
 use serde::Serialize;
@@ -7,6 +9,12 @@ use crate::plan::{self, QItem};
 use crate::text::clean_lines;
 
 const DEEPEST: usize = 24;
+const SYNTAX: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS);
+const MARKS: [char; 3] = ['*', '_', '~'];
+const ENDS_AN_ADDRESS: &str = "<>\"'`|\\";
+const ENDS_A_SENTENCE: &str = ".,;:!?*_~)]}";
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -291,12 +299,105 @@ fn flow_nodes(text: &str) -> Vec<String> {
         .collect()
 }
 
+fn bare_addresses(markdown: &str) -> Vec<Range<usize>> {
+    let mut addresses = Vec::new();
+    let mut read_to = 0;
+    for (at, _) in markdown.match_indices("://") {
+        let before = &markdown.as_bytes()[..at];
+        let is_web = [&b"http"[..], b"https"].iter().any(|web| {
+            before
+                .len()
+                .checked_sub(web.len())
+                .is_some_and(|from| before[from..].eq_ignore_ascii_case(web))
+        });
+        if at < read_to || !is_web {
+            continue;
+        }
+        let rest = &markdown[at..];
+        let ends = |&(n, c): &(usize, char)| {
+            c.is_whitespace() || ENDS_AN_ADDRESS.contains(c) || rest[n..].starts_with("](")
+        };
+        let end = rest
+            .char_indices()
+            .find(ends)
+            .map_or(rest.len(), |(n, _)| n);
+        read_to = at + end;
+        let address = rest[..end].trim_end_matches(|c| ENDS_A_SENTENCE.contains(c));
+        addresses.push(at..at + address.len());
+    }
+    addresses
+}
+
+#[derive(Default)]
+struct Written {
+    as_it_is: Vec<Range<usize>>,
+    opened_at: BTreeMap<usize, usize>,
+}
+
+fn written(markdown: &str) -> Written {
+    let mut written = Written::default();
+    for (event, range) in Parser::new_ext(markdown, SYNTAX).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Strong | Tag::Emphasis | Tag::Strikethrough) => {
+                let closing = match event {
+                    Event::Start(Tag::Emphasis) => 1,
+                    Event::Start(Tag::Strikethrough) if !markdown[..range.end].ends_with("~~") => 1,
+                    _ => 2,
+                };
+                written.opened_at.insert(range.end - closing, range.start);
+            }
+            Event::Start(
+                Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::Link { .. } | Tag::Image { .. },
+            )
+            | Event::Code(_)
+            | Event::Html(_)
+            | Event::InlineHtml(_) => written.as_it_is.push(range),
+            _ => {}
+        }
+    }
+    written
+}
+
+fn with_whole_addresses(markdown: &str) -> Cow<'_, str> {
+    let mut addresses = bare_addresses(markdown);
+    addresses.retain(|address| markdown[address.clone()].contains(MARKS));
+    if addresses.is_empty() {
+        return Cow::Borrowed(markdown);
+    }
+    let Written {
+        as_it_is,
+        opened_at,
+    } = written(markdown);
+    let mut as_it_is = as_it_is.into_iter().peekable();
+    let mut kept_to = 0;
+    let mut from = 0;
+    let mut whole = String::with_capacity(markdown.len());
+    for address in addresses {
+        for (n, _) in markdown[address.clone()].match_indices(MARKS) {
+            let mark = address.start + n;
+            while let Some(range) = as_it_is.next_if(|range| range.start <= mark) {
+                kept_to = kept_to.max(range.end);
+            }
+            let closes_what_is_around = opened_at
+                .get(&mark)
+                .is_some_and(|opened| *opened < address.start);
+            if closes_what_is_around {
+                break;
+            }
+            if mark >= kept_to {
+                whole.push_str(&markdown[from..mark]);
+                whole.push('\\');
+                from = mark;
+            }
+        }
+    }
+    whole.push_str(&markdown[from..]);
+    Cow::Owned(whole)
+}
+
 fn read(markdown: &str, plan: bool, keeps_lines: bool) -> (Gathered, Reader<'_>) {
     let mut reader = Reader {
-        events: Parser::new_ext(
-            markdown,
-            Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS,
-        ),
+        events: Parser::new_ext(markdown, SYNTAX),
         pictures: Vec::new(),
         decisions: Vec::new(),
         taken: BTreeSet::new(),
@@ -307,7 +408,9 @@ fn read(markdown: &str, plan: bool, keeps_lines: bool) -> (Gathered, Reader<'_>)
     (gathered, reader)
 }
 
-fn document((gathered, reader): (Gathered, Reader<'_>)) -> Document {
+fn document(markdown: &str, plan: bool, keeps_lines: bool) -> Document {
+    let markdown = with_whole_addresses(markdown);
+    let (gathered, reader) = read(&markdown, plan, keeps_lines);
     Document {
         blocks: gathered.whole(),
         decisions: reader.decisions,
@@ -315,15 +418,15 @@ fn document((gathered, reader): (Gathered, Reader<'_>)) -> Document {
 }
 
 pub fn parse(markdown: &str) -> Document {
-    document(read(markdown, false, false))
+    document(markdown, false, false)
 }
 
 pub fn parse_message(markdown: &str) -> Document {
-    document(read(markdown, false, true))
+    document(markdown, false, true)
 }
 
 pub fn parse_plan(markdown: &str) -> Document {
-    document(read(markdown, true, false))
+    document(markdown, true, false)
 }
 
 pub fn pictures(markdown: &str) -> Vec<String> {

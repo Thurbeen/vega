@@ -2,7 +2,7 @@ import { part } from "./dom.ts";
 
 const MARKDOWN_ADDRESS = /\]\([^)]*\)/g;
 const LIT_FOR = 1600;
-const NOT_THE_TEXT = ".copy, .ask-decision, .pins";
+const NOT_THE_TEXT = ".copy, .ask-decision, .pins, a > .target";
 
 interface Letters {
   text: string;

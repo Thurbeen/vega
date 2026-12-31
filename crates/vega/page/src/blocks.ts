@@ -1,10 +1,12 @@
 import { button, h } from "./dom.ts";
+import { linked, linkTo } from "./links.ts";
 import type { Block, Span } from "./types.ts";
 
 export interface Around {
   base?: string;
   open?: (path: string) => (() => void) | null;
   decision?: (id: string) => HTMLElement | null;
+  isInLink?: boolean;
 }
 
 type Drawings = { [K in Block["kind"]]: (block: Extract<Block, { kind: K }>, around: Around) => Node };
@@ -27,22 +29,29 @@ function picture(src: string, base: string | undefined): string | null {
   return found.startsWith(new URL(".", base).href) ? found : null;
 }
 
+function showsPicture(inside: (Node | string)[]): boolean {
+  return inside.some((one) => one instanceof Element && (one.matches("img") || !!one.querySelector("img")));
+}
+
 function link(span: Extract<Span, { kind: "link" }>, around: Around): Node {
-  const inside = inline(span.spans, around);
-  if (/^https?:/i.test(span.href)) {
-    return h("a", { href: span.href, target: "_blank", rel: "noreferrer noopener", title: span.href }, ...inside);
-  }
+  const inside = inline(span.spans, { ...around, isInLink: true });
+  const outside = linkTo(span.href, showsPicture(inside) ? "" : words(span.spans), ...inside);
+  if (outside) return outside;
   const open = around.open?.(span.href);
   return open ? button("link", open, ...inside) : h("span", { title: span.href }, ...inside);
 }
 
-function inline(spans: Span[], around: Around): Node[] {
-  return spans.map((span) => {
+function text(said: string, { isInLink }: Around): (Node | string)[] {
+  return isInLink ? [said] : linked(said);
+}
+
+function inline(spans: Span[], around: Around): (Node | string)[] {
+  return spans.flatMap((span) => {
     switch (span.kind) {
       case "text":
-        return document.createTextNode(span.text);
+        return text(span.text, around);
       case "code":
-        return h("code", {}, span.text);
+        return h("code", {}, ...text(span.text, around));
       case "strong":
         return h("strong", {}, ...inline(span.spans, around));
       case "em":
@@ -82,7 +91,7 @@ export function code(text: string): HTMLElement {
     () => void copy(text).then((done) => (press.textContent = done ? "Copied" : "Select and copy")),
     "Copy",
   );
-  return h("div", { class: "code" }, text, press);
+  return h("div", { class: "code" }, ...linked(text), press);
 }
 
 const DRAWINGS: Drawings = {
@@ -114,7 +123,7 @@ const DRAWINGS: Drawings = {
     return h("div", { class: "scroll" }, h("table", {}, titled && row(head, "th"), ...body.map((r) => row(r, "td"))));
   },
   flow: ({ nodes }) =>
-    h("div", { class: "flow" }, ...nodes.flatMap((node, at) => [at > 0 && h("i", {}, "→"), h("span", {}, node)])),
+    h("div", { class: "flow" }, ...nodes.flatMap((node, at) => [at > 0 && h("i", {}, "→"), h("span", {}, ...linked(node))])),
   rule: () => h("hr"),
   decision: ({ id }, around) => around.decision?.(id) ?? document.createTextNode(""),
 };

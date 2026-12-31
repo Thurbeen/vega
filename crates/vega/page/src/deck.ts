@@ -1,11 +1,13 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
 import { count, drafts, isStill, TIME_TO_SEE } from "./cards.ts";
 import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
+import { besideItsLinks, linked } from "./links.ts";
 import { callOff, fallBack, flyTo, growFrom, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
 import { bodyOf, hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
+import { outside } from "./things.ts";
 import type { State } from "./types.ts";
 
 const LEAST_TEXT = 63;
@@ -187,10 +189,10 @@ function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
     `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
     deliberately(choice.take, choice.writes),
     h("kbd", {}, choice.key),
-    h("span", {}, h("b", {}, choice.label), choice.recommended && h("em", {}, "recommended"), choice.then && h("small", {}, choice.then)),
+    h("span", {}, h("b", {}, ...linked(choice.label)), choice.recommended && h("em", {}, "recommended"), choice.then && h("small", {}, ...linked(choice.then))),
   );
   press.disabled = isClosed;
-  return press;
+  return besideItsLinks(press);
 }
 
 function drawGo(go: Go, isClosed: boolean): HTMLElement {
@@ -200,7 +202,7 @@ function drawGo(go: Go, isClosed: boolean): HTMLElement {
 }
 
 function drawLink({ label, href, act: press }: Link): HTMLElement {
-  return href ? h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, label) : button("link", deliberately(() => press?.()), label);
+  return href ? outside("link", href, label) : button("link", deliberately(() => press?.()), label);
 }
 
 function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
@@ -242,12 +244,12 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     "article",
     { class: "call", "data-kind": call.kind },
     h("div", { class: "who" }, about, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
-    h("h2", {}, call.question),
-    call.context && h("p", {}, call.context),
-    call.code && h("div", { class: "code" }, call.code),
+    h("h2", {}, ...linked(call.question)),
+    call.context && h("p", {}, ...linked(call.context)),
+    call.code && h("div", { class: "code" }, ...linked(call.code)),
     ...call.choices.map((choice) => drawChoice(choice, call.isClosed)),
-    call.reason && h("p", { class: "reason" }, call.reason),
-    call.note && h("p", { class: "note" }, call.note),
+    call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
+    call.note && h("p", { class: "note" }, ...linked(call.note)),
     call.go && drawGo(call.go, call.isClosed),
     call.own && isWriting(call) && ownWords(call, call.own),
     h(
@@ -268,8 +270,8 @@ function drawSent(state: State, shell: Shell): Node[] {
     return press;
   };
   return [
-    ...(held ? [h("span", {}, `Answered ${held.said}. Sent in a moment. `, back(held.card, "Undo"))] : []),
-    ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, `Not sent: ${said}. ${why} `, back(card, "Dismiss"))),
+    ...(held ? [h("span", {}, ...linked(`Answered ${held.said}. Sent in a moment. `), back(held.card, "Undo"))] : []),
+    ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said}. ${why} `), back(card, "Dismiss"))),
   ];
 }
 

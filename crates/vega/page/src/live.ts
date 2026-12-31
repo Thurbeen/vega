@@ -1,4 +1,5 @@
 import { button, h, part } from "./dom.ts";
+import { linked } from "./links.ts";
 import { act, type Interface, openInterface } from "./server.ts";
 import type { Artifact } from "./types.ts";
 
@@ -79,7 +80,7 @@ function missing({ task, id }: Artifact, found: Missing, url: string): HTMLEleme
 
 function drawAnswer(place: HTMLElement, artifact: Live, answer: Interface): void {
   if (answer.found === "refused") {
-    place.replaceChildren(h("p", {}, h("span", {}, answer.why)));
+    place.replaceChildren(h("p", {}, h("span", {}, ...linked(answer.why))));
   } else if (answer.found === "shows") {
     asked.delete(`${artifact.task}/${artifact.id}`);
     place.replaceChildren(whose(artifact, answer.url));

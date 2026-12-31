@@ -1,5 +1,6 @@
 import { draw, words } from "./blocks.ts";
 import { button, h, type Child, part, redraw } from "./dom.ts";
+import { linked } from "./links.ts";
 import { outside, pageButton, picture, type Shell, type Thing, thingOf, tile, time, wentWell } from "./things.ts";
 import type { Entry, State } from "./types.ts";
 
@@ -13,13 +14,13 @@ function firstLine(entry: Entry): string {
 }
 
 function whole(entry: Entry): Node[] {
-  return entry.blocks?.length ? draw(entry.blocks, {}) : [h("p", {}, entry.text)];
+  return entry.blocks?.length ? draw(entry.blocks, {}) : [h("p", {}, ...linked(entry.text))];
 }
 
 function said(entry: Entry): HTMLElement {
   const line = firstLine(entry);
   const isWhole = line === entry.text.trim();
-  return h("li", { "data-who": entry.who }, isWhole ? line : h("details", {}, h("summary", {}, line), ...whole(entry)));
+  return h("li", { "data-who": entry.who }, ...(isWhole ? linked(line) : [h("details", {}, h("summary", {}, line), ...whole(entry))]));
 }
 
 function line(thing: Thing, shell: Shell): HTMLElement {
@@ -76,7 +77,7 @@ function mainButton({ look }: Thing, shell: Shell): Child {
 }
 
 function list(title: string, lines: string[]): Child {
-  return fold(`${title} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words) => h("li", {}, words)))] : []);
+  return fold(`${title} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words) => h("li", {}, ...linked(words))))] : []);
 }
 
 function sheet(thing: Thing, shell: Shell): Child[] {
@@ -86,10 +87,10 @@ function sheet(thing: Thing, shell: Shell): Child[] {
     ...thing.others.changes.map((change) => outside("link", change, "Its change")),
   ];
   return [
-    h("div", { class: "head" }, h("b", {}, thing.title), button("link", shell.close, "Close · Esc")),
+    h("div", { class: "head" }, h("b", {}, ...linked(thing.title)), button("link", shell.close, "Close · Esc")),
     thing.look && h("div", { class: "big" }, picture({ ...thing, marked: false }, true)),
-    ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), limit)),
-    ...thing.results.map((result) => h("p", {}, result)),
+    ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), ...linked(limit))),
+    ...thing.results.map((result) => h("p", {}, ...linked(result))),
     mainButton(thing, shell),
     links.length > 0 && h("div", { class: "links" }, ...links),
     h("small", {}, [thing.ended, thing.at > 0 && time(thing.at), workers].filter(Boolean).join(" · ")),

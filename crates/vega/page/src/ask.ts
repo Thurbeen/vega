@@ -1,5 +1,6 @@
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
+import { linked } from "./links.ts";
 import { blockWith, light } from "./passage.ts";
 import { act } from "./server.ts";
 import { drawPins } from "./pins.ts";
@@ -188,7 +189,7 @@ function placeOfQuote(quote: string): HTMLElement | null {
 
 function quoteButton(text: string, before: string, find: () => HTMLElement | null): HTMLElement {
   const shown = `${before}${short(text)}`;
-  return now?.onPage ? h("div", { class: "quote" }, shown) : button("quote", () => goTo(find()), shown);
+  return now?.onPage ? h("div", { class: "quote" }, ...linked(shown)) : button("quote", () => goTo(find()), shown);
 }
 
 function placeOf({ part, quote, decision }: Source): HTMLElement | null {
@@ -219,7 +220,7 @@ function sourceOf(kind: string, { stage, source }: Exchange): Node | null {
   const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
   const before = `From ${from[source.part]}: `;
   const isShown = source.part === "artifact" || source.part === "decisions";
-  return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, `${before}${source.quote}`);
+  return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
 }
 
 function costOf({ usage }: Exchange): string {
@@ -270,8 +271,8 @@ function talk({ exchange, thread }: Item): Node[] {
   const said = isTold ? later : thread.said;
   return said.map(({ by, text }) =>
     by === "you"
-      ? h("div", { class: "mine" }, text)
-      : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text)),
+      ? h("div", { class: "mine" }, ...linked(text))
+      : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, ...linked(text))),
   );
 }
 
@@ -290,7 +291,7 @@ function message(reading: Reading, item: Item): Child[] {
       revision !== reading.revision && h("small", {}, `in revision ${revision}`),
     ),
     passage,
-    exchange && h("div", { class: "mine" }, exchange.question),
+    exchange && h("div", { class: "mine" }, ...linked(exchange.question)),
     exchange &&
       h(
         "div",
@@ -348,7 +349,7 @@ function drawAnswer(item: HTMLElement, kind: string, exchange: Exchange): void {
   const said = answerOf(kind, exchange);
   const who = whoAnswers(kind, exchange);
   redraw(item.querySelector<HTMLElement>(".who")!, who, () => [who]);
-  redraw(item.querySelector<HTMLElement>(".arriving")!, [said, arrives], () => [said, arrives && h("i", { class: "cursor" })]);
+  redraw(item.querySelector<HTMLElement>(".arriving")!, [said, arrives], () => (arrives ? [said, h("i", { class: "cursor" })] : linked(said)));
 }
 
 function keepingTheKeyboard(item: HTMLElement, draw: () => void): void {

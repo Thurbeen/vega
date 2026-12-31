@@ -1,4 +1,5 @@
 import { button, h, type Child } from "./dom.ts";
+import { linkTo } from "./links.ts";
 import { openPage } from "./server.ts";
 import type { Artifact, Finished, Made, Open, State } from "./types.ts";
 
@@ -169,7 +170,9 @@ export function time(at: number): string {
 }
 
 export function outside(kind: string, href: string, words: string): HTMLElement {
-  return h("a", { class: kind, href, target: "_blank", rel: "noreferrer noopener" }, words);
+  const link = linkTo(href, words, words) ?? h("span", {}, words);
+  link.classList.add(kind);
+  return link;
 }
 
 export function pageButton(kind: string, { task, id }: Artifact, words: string, shell: Shell): Child {
