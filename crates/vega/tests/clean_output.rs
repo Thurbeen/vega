@@ -294,7 +294,7 @@ fn a_target_that_is_not_proven_to_be_only_a_build_stays() {
         }),
         ("not ignored", |at| write(&at.join(".gitignore"), "")),
         ("a tracked file", |at| {
-            git(at, &["add", "-f", "target/debug"])
+            git(at, &["add", "-f", "target/debug"]);
         }),
         ("a source of a person", |at| {
             fs::remove_file(at.with_file_name(".fleet-workspace.json")).expect("gone");
@@ -638,7 +638,7 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
     type Change = fn(&Work);
-    let cases: [(&str, Change); 22] = [
+    let cases: [(&str, Change); 21] = [
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
         }),
