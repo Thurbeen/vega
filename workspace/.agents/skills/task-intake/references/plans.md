@@ -21,7 +21,7 @@ fleet get task "$FLEET_TASK" | jq -r '(.metadata.labels // {}) as $l | [$l["vega
 Unless thurstack or plan mode makes the plan, the brief goes on with these lines:
 
 ```text
-When the plan is ready, record these two facts on your own Task, with its title and the path of the file you wrote, as `fleet help declare` says, then end your turn:
+When the plan is ready, put it on no hosted page: record these two facts on your own Task, with its title and the path of the file you wrote, as `fleet help declare` says, then end your turn:
 {"kind":"Artifact","id":"plan","type":"plan","title":"THE TITLE","revision":1,"source":{"path":"THE/FILE/YOU/WROTE.md","media":"text/markdown"},"questions":["plan-r1"]}
 {"kind":"Question","id":"plan-r1","text":"The plan is ready."}
 The answer `Approve`, or words that clearly approve, means go on. Any other answer says what to change: declare the file again as the next revision, with a new Question.

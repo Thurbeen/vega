@@ -479,6 +479,9 @@ it was declared when the worker changes or removes the file.
 pages/<task>.<uid>/<artifact>/r<revision>/
 ```
 
+VEGA's briefs ask for such a local file, made with thurstack's artifact skill where
+the worker has it, and for no page on a hosted service unless you ask for one.
+
 - The store holds copies of what a declaration names. You can delete it: at its
   next start or the next change in Fleet, VEGA makes the copy of the current
   revision again while the worker's file is there. Older revisions, your quick
