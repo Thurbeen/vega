@@ -3,6 +3,7 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use support::{Scene, scene};
 use vega::clean::{Cleaner, Pace, Pacing, cleaned};
+use vega::fleet::Client;
 
 const MINUTE: u64 = 60_000;
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -386,7 +388,6 @@ fn an_awake_worker_and_one_with_new_work_keep_their_build_output() {
 }
 
 fn when_vega_looks(work: &Work, time: u8, happens: &str) -> (Arc<vega::fleet::Client>, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let config = work.scene.client.config().display().to_string();
     let real = support::fleet_bin();
     let real = real.to_string_lossy();
@@ -437,7 +438,6 @@ fn a_new_pace_holds_for_a_pass_that_runs_but_not_for_a_person() {
 
 #[test]
 fn a_removal_that_was_cut_short_goes_on_and_one_that_fails_stops_no_other() {
-    use std::os::unix::fs::PermissionsExt;
     let work = Work::new();
     let target = work.checkout.join("target");
     write(
@@ -580,4 +580,161 @@ fn an_awake_worker_without_new_work_keeps_its_build_output() {
     work.change(|task| task["status"]["sessionState"] = json!("Paused"));
     work.look(Pace::On, work.after(60 * 24));
     assert!(!work.has("target/debug"));
+}
+
+impl Work {
+    fn all_saved() -> Self {
+        let work = Self::new();
+        let remote = work.scene.dir.path().join("remote.git");
+        let remote = remote.to_str().expect("a path");
+        fs::remove_dir_all(work.checkout.join("target/doc")).expect("removed");
+        git(&work.checkout, &["init", "-q", "--bare", remote]);
+        git(&work.checkout, &["remote", "add", "origin", remote]);
+        git(&work.checkout, &["push", "-q", "origin", "HEAD:work"]);
+        work
+    }
+
+    fn told(&self) -> String {
+        let cleaner = Cleaner::new(Arc::clone(&self.scene.client), "vega", Pace::Off);
+        let report = cleaner.report().expect("a report");
+        let line = report.lines().find(|line| line.starts_with("docs: "));
+        line.expect("the finished worker").to_owned()
+    }
+
+    fn head(&self) -> String {
+        let out = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&self.checkout)
+            .output()
+            .expect("git runs");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    fn fleet_that_follows(&self, state: &str, head: &str) -> Arc<Client> {
+        let change = json!([{"spec": {"url": CHANGE},
+            "status": {"state": {"value": state}, "head": {"id": head}}}]);
+        let script = self.scene.dir.path().join(format!("fleet-{state}.sh"));
+        let real = support::fleet_bin();
+        let real = real.to_str().expect("a path");
+        write(
+            &script,
+            &format!(
+                "#!/bin/sh\ncase \"$*\" in *'list changerequest'*) echo '{change}'; exit 0;; esac\nexec '{real}' \"$@\"\n"
+            ),
+        );
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("a program");
+        let client = Client::new(self.scene.client.config(), Some(script.into()));
+        Arc::new(client.expect("a client"))
+    }
+}
+
+const CHANGE: &str = "https://example.invalid/site/pull/1";
+const NOTHING_FOUND: &str = "Nothing found that would be lost with it";
+
+#[test]
+fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
+    let work = Work::all_saved();
+    let told = work.told();
+    assert!(told.contains(NOTHING_FOUND), "{told}");
+    assert!(work.has("target/debug"), "the check removes nothing");
+}
+
+#[test]
+fn what_would_be_lost_with_a_finished_worker_is_named() {
+    type Change = fn(&Work);
+    let cases: [(&str, Change); 12] = [
+        ("not committed: notes 1.txt", |work| {
+            write(&work.checkout.join("notes 1.txt"), "mine");
+        }),
+        ("not committed: Cargo.toml", |work| {
+            write(&work.checkout.join("Cargo.toml"), "[workspace]\n# mine\n");
+        }),
+        ("not committed: .gitignore", |work| {
+            git(&work.checkout, &["rm", "-q", "--cached", ".gitignore"]);
+        }),
+        ("commits on no remote: 1", |work| {
+            git(
+                &work.checkout,
+                &["commit", "-q", "--allow-empty", "-m", "More"],
+            );
+        }),
+        (
+            "ignored by git and not proven to be a build: vendor",
+            |work| {
+                write(&work.checkout.join("vendor/film.mp4"), "mine");
+            },
+        ),
+        (
+            "ignored by git and not proven to be a build: target/doc",
+            |work| write(&work.checkout.join("target/doc/logo.svg"), "mine"),
+        ),
+        (
+            "ignored by git and not proven to be a build: target/debug",
+            |work| write(&work.checkout.join("target/debug/site.log"), "mine"),
+        ),
+        ("a checkout cannot be read", |work| {
+            fs::remove_file(work.checkout.join(".git/HEAD")).expect("removed");
+        }),
+        ("a checkout cannot be read", |work| {
+            dirs(work, &[work.checkout.clone(), "/nowhere/site".into()]);
+        }),
+        ("files that are in no repository", |work| {
+            work.change(|task| task["spec"]["workspace"] = json!([]));
+        }),
+        ("a change it opened cannot be read", |work| {
+            let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("docs-helper still works for it", |work| {
+            let helper = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+                "metadata": {"name": "docs-helper",
+                    "labels": {"gateway.fleet.dev/parent": "docs"}},
+                "spec": {"harness": "claude", "brief": "Help.", "workspace": [],
+                    "dispatch": false}});
+            work.scene.client.apply(&helper).expect("a helper");
+        }),
+    ];
+    for (loss, change) in cases {
+        let work = Work::all_saved();
+        change(&work);
+        let told = work.told();
+        assert!(told.contains(loss), "{loss}: {told}");
+        assert!(!told.contains(NOTHING_FOUND), "{loss}: {told}");
+    }
+}
+
+#[test]
+fn work_that_waits_for_a_finished_worker_is_named() {
+    let work = Work::all_saved();
+    let next = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+        "metadata": {"name": "docs-next", "labels": {"vega.fleet.dev/after": "docs"}},
+        "spec": {"harness": "claude", "brief": "Go on.", "workspace": [], "dispatch": false}});
+    work.scene.client.apply(&next).expect("a Task that waits");
+    let told = work.told();
+    assert!(told.contains("docs-next comes after it"), "{told}");
+}
+
+#[test]
+fn commits_of_a_squashed_change_are_saved_only_when_exactly_they_were_merged() {
+    let work = Work::all_saved();
+    let before = work.head();
+    git(
+        &work.checkout,
+        &["commit", "-q", "--allow-empty", "-m", "More"],
+    );
+    let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
+    work.change(|task| task["status"]["declared"] = json!([fact]));
+    let told = |state: &str, head: &str| {
+        let client = work.fleet_that_follows(state, head);
+        let report = Cleaner::new(client, "vega", Pace::Off).report();
+        report.expect("a report")
+    };
+    let merged = told("merged", &work.head());
+    assert!(merged.contains(NOTHING_FOUND), "{merged}");
+    let older = told("merged", &before);
+    assert!(older.contains("commits on no remote: 1"), "{older}");
+    let closed = told("closed", &work.head());
+    assert!(closed.contains("commits on no remote: 1"), "{closed}");
+    let open = told("open", &work.head());
+    assert!(open.contains("its change is open"), "{open}");
 }
