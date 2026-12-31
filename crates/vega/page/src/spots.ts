@@ -1,6 +1,9 @@
 import { part } from "./dom.ts";
 
-const ANCHOR = /^(?:at (?:(\d+):)?(\d+):(\d\d))?(?:, )?(?:spot (\d+)% · (\d+)%)?$/;
+const MOMENT = "at (?:(\\d+):)?(\\d+):([0-5]\\d)";
+const SHARE = "(100|\\d{1,2})%";
+const SPOT = `spot ${SHARE} · ${SHARE}`;
+const ANCHOR = new RegExp(`^(?:${MOMENT}(?:, ${SPOT})?|${SPOT})$`);
 const LONGEST = 100 * 3600;
 
 interface Spot {
@@ -32,7 +35,7 @@ function anchorOf(told: unknown): string {
 }
 
 function spotOf(anchor: string): Spot | null {
-  const [found, hours, minutes, seconds, x, y] = ANCHOR.exec(anchor) ?? [];
+  const [found, hours, minutes, seconds, ofMomentX, ofMomentY, x = ofMomentX, y = ofMomentY] = ANCHOR.exec(anchor) ?? [];
   if (!found) return null;
   return {
     ...(minutes === undefined ? {} : { at: Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(seconds) }),
@@ -45,7 +48,7 @@ function frame(): HTMLIFrameElement | null {
 }
 
 export function wayTo(anchor: string): (() => void) | null {
-  const spot = frame() && spotOf(anchor);
+  const spot = spotOf(anchor);
   return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
 }
 

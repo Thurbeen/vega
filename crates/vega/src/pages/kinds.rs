@@ -26,6 +26,9 @@ pub(super) fn is_model(name: &str) -> bool {
 
 pub(super) fn shown_by(name: &str) -> Option<&'static str> {
     let kind = kind(name);
+    if extension(name) == "svg" {
+        return None;
+    }
     [("video/", "video"), ("audio/", "audio"), ("image/", "img")]
         .into_iter()
         .find_map(|(family, tag)| kind.starts_with(family).then_some(tag))

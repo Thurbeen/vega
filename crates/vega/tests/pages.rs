@@ -735,32 +735,47 @@ fn a_route_of_an_app_gives_its_index_and_a_missing_file_does_not() {
 
 #[test]
 fn a_film_a_sound_and_a_picture_open_in_the_viewer_of_vega() {
-    let files = [
-        ("site/index.html", "the app"),
-        ("site/film.mp4", "a film"),
-        ("site/talk.mp3", "a sound"),
-        ("site/shot.png", "a picture"),
-        ("site/paper.pdf", "a paper"),
-    ];
-    let pages = pages_of(&files, "site");
-    let page = pages.open();
-    let body = |path: &str, headers: &str| {
-        let (_, _, body) = ask(&format!("{}{path}", page.page()), headers);
-        String::from_utf8(body).expect("text")
-    };
-    for (file, tag, own) in [
-        ("film.mp4", "video", "a film"),
-        ("talk.mp3", "audio", "a sound"),
-        ("shot.png", "img", "a picture"),
+    for (file, tag) in [
+        ("film.mp4", "video"),
+        ("talk.mp3", "audio"),
+        ("shot.png", "img"),
     ] {
-        let viewer = body(file, SHOWN);
+        let pages = pages_of(&[(file, "its own bytes")], file);
+        let page = pages.open();
+        let body = |headers: &str| {
+            let (_, _, body) = ask(page.page(), headers);
+            String::from_utf8(body).expect("text")
+        };
+        let viewer = body(SHOWN);
         assert!(
             viewer.contains(&format!("data-shows=\"{tag}\"")),
             "{viewer}"
         );
-        assert_eq!(body(file, "Accept: */*\r\n"), own);
+        assert_eq!(body("Accept: */*\r\n"), "its own bytes");
+        assert!(pages.copy().places(), "{file}");
     }
-    assert_eq!(body("paper.pdf", SHOWN), "a paper");
+}
+
+#[test]
+fn what_a_page_embeds_and_a_drawing_with_a_script_stay_as_they_are() {
+    let files = [
+        ("site/index.html", "the app"),
+        ("site/film.mp4", "a film"),
+        ("site/shot.png", "a picture"),
+        ("chart.svg", "<svg/>"),
+    ];
+    let pages = pages_of(&files, "site");
+    let page = pages.open();
+    for (file, own) in [("film.mp4", "a film"), ("shot.png", "a picture")] {
+        let (_, _, body) = ask(&format!("{}{file}", page.page()), SHOWN);
+        assert_eq!(String::from_utf8(body).expect("text"), own);
+    }
+    assert!(!pages.copy().places());
+    let pages = pages_of(&files, "chart.svg");
+    let page = pages.open();
+    let (_, _, body) = ask(page.page(), SHOWN);
+    assert_eq!(String::from_utf8(body).expect("text"), "<svg/>");
+    assert!(!pages.copy().places());
 }
 
 #[test]

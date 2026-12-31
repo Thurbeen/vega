@@ -10,21 +10,26 @@ body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; 
 #stage { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
 #frame { position: relative; }
 #frame > :first-child { display: block; max-width: 100cqw; max-height: 100cqh; }
+#stage.actual { overflow: auto; place-items: safe center; }
+.actual #frame > :first-child { max-width: none; max-height: none; }
+#wrong { margin: 0; padding: 8px 12px; text-align: center; }
 #over { position: absolute; inset: 0; cursor: crosshair; }
 #pin { position: absolute; width: 14px; height: 14px; margin: -9px; border: 2px solid #fff; border-radius: 50%; background: #c8372d; box-shadow: 0 0 0 1px #0008; pointer-events: none; }
 #bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); }
 #along { flex: 1; min-width: 96px; height: 32px; margin: 0; }
 #clock { font-variant-numeric: tabular-nums; }
 button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; }
-[data-shows=img] #bar, [data-shows=audio] #stage, [data-shows=audio] #whole, [hidden] { display: none; }
+[data-shows=img] #bar > :not(#size), body:not([data-shows=img]) #size, [data-shows=audio] #stage, [data-shows=audio] #whole, [hidden] { display: none; }
 [data-shows=audio] { justify-content: center; }
 @media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } }
 </style>
 <body data-shows="KIND">
-<div id="stage"><div id="frame"><KIND src="" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
+<div id="stage"><div id="frame"><KIND src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
+<p id="wrong" role="status" hidden>This film or sound cannot be played here.</p>
 <div id="bar">
+<button type="button" id="size" aria-pressed="false">Actual size</button>
 <button type="button" id="play" aria-label="Play">▶</button>
-<input type="range" id="along" aria-label="Moment" min="0" max="0" step="0.1" value="0">
+<input type="range" id="along" aria-label="Moment" min="0" max="0" step="1" value="0">
 <span id="clock">0:00</span>
 <button type="button" id="sound" aria-label="Sound" aria-pressed="true">Sound on</button>
 <button type="button" id="whole">Full screen</button>
@@ -32,8 +37,9 @@ button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid
 </div>
 <script>
 const find = (name) => document.querySelector(name);
-const [shown, over, pin, play, along, clock, sound, whole, moment] = ["#frame > :first-child", "#over", "#pin", "#play", "#along", "#clock", "#sound", "#whole", "#moment"].map(find);
+const [shown, over, pin, play, along, clock, sound, whole, moment, size, stage, wrong] = ["#frame > :first-child", "#over", "#pin", "#play", "#along", "#clock", "#sound", "#whole", "#moment", "#size", "#stage", "#wrong"].map(find);
 const plays = document.body.dataset.shows !== "img";
+const isInTheWindow = parent !== top;
 const tell = (spot) => top.postMessage({ vega: "spot", ...(plays ? { at: shown.currentTime } : {}), ...spot }, "*");
 const mark = ({ x, y }) => {
   pin.hidden = typeof x !== "number";
@@ -42,23 +48,36 @@ const mark = ({ x, y }) => {
 };
 const turn = () => (shown.paused ? shown.play().catch(() => {}) : shown.pause());
 over.addEventListener("click", ({ clientX, clientY }) => {
-  if (plays && (!shown.paused || !shown.played.length)) return turn();
+  if (plays && (!shown.paused || (!shown.played.length && !shown.currentTime))) return turn();
+  if (!isInTheWindow) return plays && turn();
   const all = shown.getBoundingClientRect();
   const spot = { x: (clientX - all.left) / all.width, y: (clientY - all.top) / all.height };
   mark(spot);
   tell(spot);
+});
+moment.hidden = !isInTheWindow;
+whole.hidden = !document.fullscreenEnabled;
+size.addEventListener("click", () => {
+  const isActual = stage.classList.toggle("actual");
+  size.textContent = isActual ? "Fit" : "Actual size";
+  size.setAttribute("aria-pressed", String(isActual));
 });
 if (plays) {
   const drawClock = () => {
     const seconds = Math.floor(shown.currentTime);
     along.value = shown.currentTime;
     clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    along.setAttribute("aria-valuetext", clock.textContent);
   };
   const drawPlay = () => {
     play.textContent = shown.paused ? "▶" : "❚❚";
     play.setAttribute("aria-label", shown.paused ? "Play" : "Pause");
   };
-  shown.addEventListener("loadedmetadata", () => (along.max = shown.duration));
+  shown.addEventListener("durationchange", () => {
+    along.disabled = !Number.isFinite(shown.duration);
+    if (!along.disabled) along.max = shown.duration;
+  });
+  shown.addEventListener("error", () => (wrong.hidden = false));
   shown.addEventListener("timeupdate", drawClock);
   shown.addEventListener("pause", drawPlay);
   shown.addEventListener("play", () => {

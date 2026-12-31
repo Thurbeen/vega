@@ -1329,6 +1329,7 @@ fn plan_of(worker: Task, scene: &Scene, revisions: &[u64]) -> Msg {
             url: String::new(),
             markdown: true,
             picture: false,
+            places: false,
             copy: Copy {
                 folder: format!("exporter/plan/r{revision}"),
                 main,

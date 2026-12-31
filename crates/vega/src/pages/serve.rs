@@ -445,7 +445,7 @@ impl Page {
                 web::reply(exchange, 200, HTML, viewer.as_bytes(), headers);
             }
             Some(found) => {
-                if let Some(tag) = shown_by(&file).filter(|_| shown) {
+                if let Some(tag) = shown_by(&file).filter(|_| shown && file == self.main) {
                     let viewer = MEDIA_VIEWER.replace("KIND", tag);
                     return web::reply(exchange, 200, HTML, viewer.as_bytes(), headers);
                 }

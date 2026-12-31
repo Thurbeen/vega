@@ -131,7 +131,10 @@
   }
 
   // src/spots.ts
-  var ANCHOR = /^(?:at (?:(\d+):)?(\d+):(\d\d))?(?:, )?(?:spot (\d+)% · (\d+)%)?$/;
+  var MOMENT = "at (?:(\\d+):)?(\\d+):([0-5]\\d)";
+  var SHARE = "(100|\\d{1,2})%";
+  var SPOT = `spot ${SHARE} · ${SHARE}`;
+  var ANCHOR = new RegExp(`^(?:${MOMENT}(?:, ${SPOT})?|${SPOT})$`);
   var LONGEST = 100 * 3600;
   function isWithin(value, most) {
     return typeof value === "number" && value >= 0 && value <= most;
@@ -153,7 +156,7 @@
     return [hasMoment && `at ${clock(Number(at2))}`, hasSpot && `spot ${share(x)}% · ${share(y)}%`].filter(Boolean).join(", ");
   }
   function spotOf(anchor) {
-    const [found, hours, minutes, seconds, x, y] = ANCHOR.exec(anchor) ?? [];
+    const [found, hours, minutes, seconds, ofMomentX, ofMomentY, x = ofMomentX, y = ofMomentY] = ANCHOR.exec(anchor) ?? [];
     if (!found) return null;
     return {
       ...minutes === void 0 ? {} : { at: Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(seconds) },
@@ -164,7 +167,7 @@
     return part("page").querySelector("iframe");
   }
   function wayTo(anchor) {
-    const spot = frame() && spotOf(anchor);
+    const spot = spotOf(anchor);
     return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
   }
   function followSpots(chosen2) {
@@ -408,6 +411,7 @@
   var KINDS = ["plan", "document"];
   var LONGEST_COMMENT = 4e3;
   var now = null;
+  var hasPlaces = false;
   var shell = null;
   var asked = [];
   var threads = [];
@@ -459,6 +463,10 @@
     tab = "text";
     here.hidden = true;
     forgetIdlePassage();
+  }
+  function forgetPlace() {
+    here.hidden = true;
+    if (wayTo(quoted)) quoted = "";
   }
   function forgetIdlePassage() {
     if (question.value.trim()) return;
@@ -892,7 +900,9 @@ ${reader}: `;
       gone2 = /* @__PURE__ */ new Set();
       typedOn = shown3;
     }
+    if (reading2?.revision !== now?.revision) forgetPlace();
     now = reading2 ?? now;
+    hasPlaces = !!document2?.copies.some((copy2) => copy2.places && copy2.revision === now?.revision);
     shell = desk;
     const isAbout = (one) => one.task === now?.task && one.artifact === now.artifact;
     asked = all.asked.filter(isAbout);
@@ -941,15 +951,15 @@ ${reader}: `;
     here.hidden = !found;
     if (!found) return;
     if (isNew) prepareReader();
-    offer(found.box);
+    offer(found.box, now?.reads ? ["reader", "worker"] : ["worker"]);
   }
-  function offer(box2) {
+  function offer(box2, answerers) {
     here.hidden = false;
     const open5 = (wanted2) => () => {
       turnTo(wanted2);
       openPane(selected);
     };
-    redraw(here, now?.reads, () => [now?.reads && button("", open5("reader"), "Ask"), button("", open5("worker"), "Comment")]);
+    redraw(here, answerers, () => answerers.map((one) => button("", open5(one), one === "reader" ? "Ask" : "Comment")));
     const frame2 = part("review").getBoundingClientRect();
     const above = box2.top - frame2.top - here.offsetHeight - 6;
     here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
@@ -1012,11 +1022,12 @@ ${reader}: `;
   new ResizeObserver(keepTheEnd).observe(stream);
   onKeys(question, () => void ask(), closePane);
   followSpots((anchor) => {
-    if (!now?.onPage) return;
+    if (!now?.onPage || !hasPlaces) return;
     selected = anchor;
-    if (matchMedia(PANE_IS_A_TAB).matches) {
+    const isWriting2 = question.value.trim() !== "" || replyTo !== "";
+    if (isWriting2 || matchMedia(PANE_IS_A_TAB).matches) {
       const { left: left2, top: top2 } = part("page").getBoundingClientRect();
-      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER));
+      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER), ["worker"]);
     }
     turnTo("worker");
     openPane(anchor);

@@ -5,7 +5,7 @@ import { linked } from "./links.ts";
 import { blockWith, light } from "./passage.ts";
 import { act } from "./server.ts";
 import { drawPins } from "./pins.ts";
-import type { Checkout, Exchange, Scope, Source, Thread } from "./types.ts";
+import type { Checkout, Copy, Exchange, Scope, Source, Thread } from "./types.ts";
 
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
@@ -53,6 +53,7 @@ interface Document {
 }
 
 let now: Reading | null = null;
+let hasPlaces = false;
 let shell: Desk | null = null;
 let asked: Exchange[] = [];
 let threads: Thread[] = [];
@@ -110,6 +111,11 @@ export function leaveReader(): void {
   tab = "text";
   here.hidden = true;
   forgetIdlePassage();
+}
+
+function forgetPlace(): void {
+  here.hidden = true;
+  if (wayTo(quoted)) quoted = "";
 }
 
 function forgetIdlePassage(): void {
@@ -583,7 +589,7 @@ function drawWidth(width: number | null): void {
   if (width !== null && !hasWidth) setWidth(width);
 }
 
-export function drawAsked(document: Document | undefined, reading: Reading | null, all: { asked: Exchange[]; threads: Thread[] }, width: number | null, desk: Desk): void {
+export function drawAsked(document: (Document & { copies: Copy[] }) | undefined, reading: Reading | null, all: { asked: Exchange[]; threads: Thread[] }, width: number | null, desk: Desk): void {
   const shown = document ? { task: document.task, id: document.id } : null;
   if (!same(shown, open)) {
     leaveReader();
@@ -598,7 +604,9 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
     gone = new Set();
     typedOn = shown;
   }
+  if (reading?.revision !== now?.revision) forgetPlace();
   now = reading ?? now;
+  hasPlaces = !!document?.copies.some((copy) => copy.places && copy.revision === now?.revision);
   shell = desk;
   const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
   asked = all.asked.filter(isAbout);
@@ -651,16 +659,16 @@ function offerToAsk(): void {
   here.hidden = !found;
   if (!found) return;
   if (isNew) prepareReader();
-  offer(found.box);
+  offer(found.box, now?.reads ? ["reader", "worker"] : ["worker"]);
 }
 
-function offer(box: DOMRect): void {
+function offer(box: DOMRect, answerers: Answerer[]): void {
   here.hidden = false;
   const open = (wanted: Answerer) => () => {
     turnTo(wanted);
     openPane(selected);
   };
-  redraw(here, now?.reads, () => [now?.reads && button("", open("reader"), "Ask"), button("", open("worker"), "Comment")]);
+  redraw(here, answerers, () => answerers.map((one) => button("", open(one), one === "reader" ? "Ask" : "Comment")));
   const frame = part("review").getBoundingClientRect();
   const above = box.top - frame.top - here.offsetHeight - 6;
   here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
@@ -731,11 +739,12 @@ stream.addEventListener("scroll", () => {
 new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
 followSpots((anchor) => {
-  if (!now?.onPage) return;
+  if (!now?.onPage || !hasPlaces) return;
   selected = anchor;
-  if (matchMedia(PANE_IS_A_TAB).matches) {
+  const isWriting = question.value.trim() !== "" || replyTo !== "";
+  if (isWriting || matchMedia(PANE_IS_A_TAB).matches) {
     const { left, top } = part("page").getBoundingClientRect();
-    return offer(new DOMRect(left, top + ROOM_FOR_THE_OFFER));
+    return offer(new DOMRect(left, top + ROOM_FOR_THE_OFFER), ["worker"]);
   }
   turnTo("worker");
   openPane(anchor);

@@ -587,6 +587,10 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. `Comment on this moment` takes the
   time alone. A click on that place in the comment goes back to it.
+  While you write a question or a reply, a click only offers `Comment` and changes nothing
+  that you typed. `Actual size` shows a large picture without shrinking it.
+- The viewer opens only for an artifact that is itself a film, a sound or a picture. What a
+  page embeds stays as it is, and so does an SVG, which can hold a script of its own.
 - The viewer gives the window numbers only: a time and a place. The window writes the
   text, so a page of a worker can put no words of its own into a comment. The readers do
   not see the film, the sound or the picture yet.
