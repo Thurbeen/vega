@@ -159,7 +159,7 @@ fn asks_about_its_plan(scene: &Scene) {
     asks_about_its_plan_in(scene, &json!([]));
 }
 
-fn asks_about_its_plan_in(scene: &Scene, workspace: &Value) {
+fn works_for_vega(scene: &Scene, workspace: &Value) {
     let tasks = scene.client.tasks().expect("tasks");
     let vega = tasks
         .iter()
@@ -172,6 +172,10 @@ fn asks_about_its_plan_in(scene: &Scene, workspace: &Value) {
             "spec": {"harness": "claude", "brief": "Invented.", "workspace": workspace, "dispatch": true}}))
         .expect("a worker");
     scene.client.reconcile().expect("the store reconciles");
+}
+
+fn asks_about_its_plan_in(scene: &Scene, workspace: &Value) {
+    works_for_vega(scene, workspace);
     write_settled(&plan_folder(scene, "exporter").join("plan.md"), PLAN);
     scene
         .client
@@ -777,7 +781,11 @@ fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
 }
 
 fn declares_an_interface(scene: &Scene, id: &str, url: &str) {
-    let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": 1,
+    declares_an_interface_again(scene, id, url, 1);
+}
+
+fn declares_an_interface_again(scene: &Scene, id: &str, url: &str, revision: u64) {
+    let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": revision,
         "renders": [{"renderer": "page", "url": "https://lanterns.example/"}, {"renderer": "live", "url": url}]});
     let told = scene.client.declare("exporter", &declared);
     told.expect("the interface is declared");
@@ -817,7 +825,7 @@ fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
 #[test]
 fn an_interface_at_an_outside_address_is_shown_after_a_yes_and_no_longer_after_a_stop() {
     let scene = scene();
-    asks_about_its_plan(&scene);
+    works_for_vega(&scene, &json!([]));
     let far = "https://lanterns.example:8443/map?a=\"1\"&b=2#cinder";
     declares_an_interface(&scene, "far", far);
     declares_an_interface(&scene, "other", "https://other.example/");
@@ -830,7 +838,7 @@ fn an_interface_at_an_outside_address_is_shown_after_a_yes_and_no_longer_after_a
     let told_of: Value = serde_json::from_str(&told_of).expect("JSON");
     assert_eq!(told_of, json!({"found": "outside", "url": far}));
     for route in ["live-once", "live-for-task", "live-never"] {
-        let route = format!("{route}/exporter/far");
+        let route = format!("{route}/exporter/far/lanterns.example:8443");
         assert_eq!(vega.ask("GET", &route, "").expect("an answer").0, 403);
     }
     let opened = |route: &str| {
@@ -838,10 +846,12 @@ fn an_interface_at_an_outside_address_is_shown_after_a_yes_and_no_longer_after_a
         let url = told_in(&mut held);
         (held, url)
     };
-    let as_allowed = |id: &str| opened(&format!("live-as-allowed/exporter/{id}")).1;
-    assert_eq!(as_allowed("far"), "", "nobody said yes");
+    let as_allowed = |at: &str| opened(&format!("live-as-allowed/exporter/{at}")).1;
+    let far = "far/lanterns.example:8443";
+    let other = "other/other.example";
+    assert_eq!(as_allowed(far), "", "nobody said yes");
 
-    let (once, holder) = opened("live-once/exporter/far");
+    let (once, holder) = opened(&format!("live-once/exporter/{far}"));
     let host = holder.trim_start_matches("http://").trim_end_matches('/');
     let port = host.rsplit(':').next().and_then(|port| port.parse().ok());
     let shown = get_at(port.expect("a port"), host, "/");
@@ -851,15 +861,41 @@ fn an_interface_at_an_outside_address_is_shown_after_a_yes_and_no_longer_after_a
     let framed = "src=\"https://lanterns.example:8443/map?a=&quot;1&quot;&amp;b=2#cinder\"";
     assert!(shown.body.contains(framed), "{}", shown.body);
     drop(once);
-    assert_eq!(as_allowed("far"), "", "once is once");
+    assert_eq!(as_allowed(far), "", "once is once");
+    let again = format!("live-once/exporter/{far}");
+    let mut again = vega
+        .hold_with(&again, "Last-Event-ID: 1\r\n")
+        .expect("an answer");
+    assert_eq!(told_in(&mut again), "", "a browser that comes back asks");
 
-    let (mut kept, _) = opened("live-for-task/exporter/far");
-    assert_ne!(as_allowed("far"), "");
-    assert_eq!(as_allowed("other"), "", "a yes is for one address");
-    assert_eq!(opened("live-never/exporter/far").1, "");
+    let (mut kept, _) = opened(&format!("live-for-task/exporter/{far}"));
+    assert_ne!(as_allowed(far), "");
+    assert_eq!(as_allowed(other), "", "a yes is for one address");
+    assert_eq!(opened(&format!("live-never/exporter/{far}")).1, "");
     let ended = kept.read_to_string(&mut String::new());
     assert!(ended.is_ok(), "an open one ends too");
-    assert_eq!(as_allowed("far"), "");
+    assert_eq!(as_allowed(far), "");
+}
+
+#[test]
+fn a_yes_is_not_for_an_address_the_worker_put_in_its_place() {
+    let scene = scene();
+    works_for_vega(&scene, &json!([]));
+    declares_an_interface(&scene, "far", "https://lanterns.example/");
+    let vega = start(&scene, |_| {});
+    let moved = "https://moved.example/";
+    declares_an_interface_again(&scene, "far", moved, 2);
+    vega.until("the new address", |state| {
+        state["artifacts"][0]["live"] == moved
+    });
+    for yes in ["live-once", "live-for-task"] {
+        let seen = format!("{yes}/exporter/far/lanterns.example");
+        assert!(vega.hold(&seen).is_none(), "{yes}");
+    }
+    let now = vega.hold("live-as-allowed/exporter/far/moved.example");
+    assert_eq!(told_in(&mut now.expect("an answer")), "");
+    let stop = vega.hold("live-never/exporter/far/lanterns.example");
+    assert!(stop.is_some(), "a stop is never refused");
 }
 
 fn lanterns_at(listener: TcpListener, header: &'static str) {
@@ -2169,6 +2205,7 @@ fn an_interface_shows_only_on_its_own_computer_and_never_the_port_you_set() {
     let lanterns = format!("http://127.0.0.1:{}/map?x=1", lanterns_with(""));
     declares_an_interface(&scene, "review", &lanterns);
     declares_an_interface(&scene, "vega", &format!("http://127.0.0.1:{port}/"));
+    declares_an_interface(&scene, "far", "https://lanterns.example/");
     let vega = start(&scene, |_| {});
     let asks = |id: &str| {
         let route = format!("live/exporter/{id}");
@@ -2181,9 +2218,21 @@ fn an_interface_shows_only_on_its_own_computer_and_never_the_port_you_set() {
     let (status, why) = asks("vega");
     assert_eq!(status, 403, "{why}");
     assert!(why.contains("VEGA's own address"), "{why}");
-    let outside = [("Host", OUTSIDE_HOST)];
-    let status = at_port(port, "GET /live/exporter/review", &outside);
-    assert_eq!(status, 403, "a frame there would be of the other computer");
+    let outside = [
+        ("Host", OUTSIDE_HOST),
+        ("Sec-Fetch-Site", "same-origin"),
+        ("Accept", "text/event-stream"),
+    ];
+    for route in [
+        "live/exporter/review",
+        "live-as-allowed/exporter/far/lanterns.example",
+        "live-once/exporter/far/lanterns.example",
+        "live-for-task/exporter/far/lanterns.example",
+        "live-never/exporter/far/lanterns.example",
+    ] {
+        let status = at_port(port, &format!("GET /{route}"), &outside);
+        assert_eq!(status, 403, "{route} is for this computer alone");
+    }
 }
 
 #[test]

@@ -408,6 +408,20 @@ fn an_interface_is_at_this_machine_or_at_an_https_name() {
 }
 
 #[test]
+fn an_outside_address_is_named_as_a_browser_names_it() {
+    for (declared, host) in [
+        ("https://Lanterns.example:443/#a", "lanterns.example"),
+        ("https://lanterns.example?b=1", "lanterns.example"),
+        ("https://lanterns.example:08443/", "lanterns.example:8443"),
+    ] {
+        let interface = Interface::at(declared).expect("an interface");
+        let outside = interface.outside().expect("an outside address");
+        assert!(outside.is_at(host), "{declared}");
+        assert!(!outside.is_at("example"), "{declared}");
+    }
+}
+
+#[test]
 fn the_interface_of_a_worker_on_another_host_stays_a_link() {
     let pages = pages_of(&[("plan.html", "<p>plan</p>")], "plan.html");
     let shown = |spec: Value, session: Value, workspace: Value| {

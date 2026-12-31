@@ -117,6 +117,7 @@ pub(super) fn allowed(file: &Path) -> BTreeSet<String> {
 pub(super) fn allow(file: &Path, hosts: &[String]) -> io::Result<()> {
     let mut all = allowed(file);
     all.extend(hosts.iter().cloned());
+    crate::home::make_private(file.parent().unwrap_or(Path::new(".")))?;
     crate::home::write_private(file, serde_json::to_string(&all)?.as_bytes())
 }
 

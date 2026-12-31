@@ -45,6 +45,8 @@ pub enum Answer<'a> {
     Outside { url: &'a str },
 }
 
+const HTTPS_PORT: &str = "443";
+
 fn split(rest: &str) -> (&str, &str) {
     rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()))
 }
@@ -62,10 +64,22 @@ fn outside_origin(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://").filter(|_| is_link(url))?;
     let authority = split(rest).0.to_ascii_lowercase();
     let (name, port) = match authority.split_once(':') {
-        Some((name, port)) => (name, is_port(port)),
-        None => (authority.as_str(), true),
+        Some((name, port)) => (name, port),
+        None => (authority.as_str(), HTTPS_PORT),
     };
-    (port && is_outside_name(name)).then(|| format!("https://{authority}"))
+    if !is_port(port) || !is_outside_name(name) {
+        return None;
+    }
+    Some(match port.trim_start_matches('0') {
+        HTTPS_PORT => format!("https://{name}"),
+        port => format!("https://{name}:{port}"),
+    })
+}
+
+impl Outside {
+    pub fn is_at(&self, host: &str) -> bool {
+        self.origin.strip_prefix("https://") == Some(host)
+    }
 }
 
 impl Interface {

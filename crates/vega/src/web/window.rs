@@ -416,10 +416,13 @@ impl Desk {
         }
     }
 
-    fn framed(&self, exchange: Exchange, asked: &Asked<'_>, key: &str, reach: Reach) {
+    fn framed(&self, exchange: Exchange, asked: &Asked<'_>, key_and_host: &str, reach: Reach) {
         let (view, _) = self.hub.now();
+        let (key, seen) = key_and_host.rsplit_once('/').unwrap_or_default();
         let interface = view.interfaces.get(key);
-        let outside = interface.and_then(|one| Some((one.url(), one.outside()?)));
+        let outside = interface
+            .and_then(|one| Some((one.url(), one.outside()?)))
+            .filter(|(_, outside)| reach == Reach::Never || outside.is_at(seen));
         let (Some((url, outside)), Some(pages)) = (outside, self.pages.get()) else {
             return not_found(exchange);
         };

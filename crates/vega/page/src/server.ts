@@ -91,8 +91,8 @@ export function openPage(key: string, reach: Reach, shown: (opened: Opened) => v
   return hold(`${reach}/${key}`, shown, refused);
 }
 
-export function openOutside(key: string, yes: Yes, shown: (opened: { url: string }) => void, refused: () => void): () => void {
-  return hold(`${yes}/${key}`, shown, refused);
+export function openOutside(key: string, host: string, yes: Yes, shown: (opened: { url: string }) => void, refused: () => void): () => void {
+  return hold(`${yes}/${key}/${host}`, shown, refused);
 }
 
 function hold<T>(route: string, shown: (opened: T) => void, refused: () => void): () => void {

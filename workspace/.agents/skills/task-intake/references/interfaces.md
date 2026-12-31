@@ -5,6 +5,11 @@ play films and change texts, the worker runs a small server for it. VEGA shows
 that interface in its window. This is for a worker on this machine: leave `host`
 out.
 
+An interface that already runs at an `https` address with a name can be declared
+by a worker on any host. VEGA shows it only after the user says yes, and its
+server must allow `http://127.0.0.1:*` and `http://*.localhost:*` when it sends
+`frame-ancestors`. Say that in the brief in place of the first line below.
+
 A page that only has to be read or decided on is not an interface: see
 [pages.md](pages.md). Use the view named `live` only when the user enters or
 changes things in the page itself.

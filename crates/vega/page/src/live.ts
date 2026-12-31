@@ -1,3 +1,4 @@
+import { TIME_TO_SEE } from "./cards.ts";
 import { button, h, part } from "./dom.ts";
 import { linked } from "./links.ts";
 import { isElsewhere, isLinuxWebKit } from "./place.ts";
@@ -74,10 +75,20 @@ function atAnotherAddress(artifact: Artifact, url: string, why: string, ...ways:
   return h("div", { class: "missing", "data-found": "outside" }, h("h2", {}, "This interface is at another address"), h("p", {}, why), h("div", { class: "ways" }, ...ways, inBrowser(url), ...doneWithIt(artifact, url)));
 }
 
+function onceSeen(press: HTMLButtonElement): HTMLButtonElement {
+  press.disabled = true;
+  setTimeout(() => { press.disabled = false; }, TIME_TO_SEE);
+  return press;
+}
+
 function drawOutside(about: HTMLElement, artifact: Live, url: string, keep: Keep): void {
   const { host } = new URL(url);
   if (isLinuxWebKit()) {
     about.replaceChildren(atAnotherAddress(artifact, url, `This window shows nothing from ${host}. Your browser does.`));
+    return;
+  }
+  if (location.hostname === "localhost") {
+    about.replaceChildren(openedAtLocalhost());
     return;
   }
   let close = () => {};
@@ -87,16 +98,16 @@ function drawOutside(about: HTMLElement, artifact: Live, url: string, keep: Keep
     const mine = (last = Symbol(yes));
     const place = about.parentElement;
     const clear = () => place?.querySelector("iframe")?.remove();
-    close = openOutside(keyOf(artifact.task, artifact.id), yes, (opened) => {
+    close = openOutside(keyOf(artifact.task, artifact.id), host, yes, (opened) => {
       if (mine !== last || !about.isConnected) return;
       clear();
       if (opened.url) {
-        about.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame.", button("link", () => open("live-never"), "Stop")));
+        about.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame. Stop ends all that this Task may reach.", button("link", () => open("live-never"), "Stop")));
         about.after(framed(opened.url, SANDBOX));
         return;
       }
       const why = `VEGA has not contacted ${host}. Shown here, it reaches what a browser tab reaches, but not this window.`;
-      about.replaceChildren(atAnotherAddress(artifact, url, why, button("main", () => open("live-once"), "Show it once"), button("main", () => open("live-for-task"), "For this Task")));
+      about.replaceChildren(atAnotherAddress(artifact, url, why, onceSeen(button("main", () => open("live-once"), "Show it once")), onceSeen(button("main", () => open("live-for-task"), "For this Task"))));
     }, () => {
       if (mine !== last || !about.isConnected) return;
       clear();
@@ -114,7 +125,7 @@ function framed(url: string, sandbox: string): HTMLElement {
 function openedAtLocalhost(): HTMLElement {
   const there = new URL(location.href);
   there.hostname = "127.0.0.1";
-  return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, "The server of this interface allows only a window at 127.0.0.1."), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
+  return h("div", { class: "missing", "data-found": "forbids" }, h("h2", {}, "This window is open at localhost"), h("p", {}, "An interface shows only in a window at 127.0.0.1."), h("div", { class: "ways" }, h("a", { href: there.href }, "Open it at 127.0.0.1")));
 }
 
 function missing(artifact: Artifact, found: Missing, url: string): HTMLElement {
