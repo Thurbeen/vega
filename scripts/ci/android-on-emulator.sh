@@ -17,9 +17,11 @@ echo no | "$tools/avdmanager" create avd --force --name vega --package "$image" 
 "$ANDROID_HOME/emulator/emulator" -avd vega -no-window -no-audio -no-boot-anim -no-snapshot \
   -no-metrics -gpu swiftshader_indirect >"$VEGA_SHOTS/emulator.log" 2>&1 &
 emulator=$!
-trap '"$ADB" emu kill >/dev/null 2>&1 || true; rm -rf "$ANDROID_AVD_HOME"' EXIT
+trap 'timeout 10 "$ADB" emu kill >/dev/null 2>&1 || kill "$emulator" 2>/dev/null || true
+  wait "$emulator" || true
+  rm -rf "$ANDROID_AVD_HOME" || true' EXIT
 deadline=$((SECONDS + 300))
-until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do
+until [ "$(timeout 10 "$ADB" shell getprop sys.boot_completed 2>/dev/null)" = 1 ]; do
   if ! kill -0 "$emulator" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
     cat "$VEGA_SHOTS/emulator.log" >&2
     exit 1

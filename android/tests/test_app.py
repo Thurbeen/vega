@@ -19,7 +19,8 @@ PATIENCE = 60
 SHOTS = os.environ.get("VEGA_SHOTS")
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width">
 <body style="margin:0"><a id="out" href="http://localhost:9/elsewhere" style="display:block;height:100vh">out</a>
-<script>fetch("/shown?" + innerWidth + "x" + innerHeight)</script>"""
+<script>fetch("/shown?" + innerWidth + "x" + innerHeight)
+document.onkeydown = () => fetch("/key")</script>"""
 
 
 def adb(*args, check=True, typed=None):
@@ -47,6 +48,12 @@ def nodes():
 
 def texts():
     return [node.get("text") for node in nodes() if node.get("text")]
+
+
+def the_page_alone():
+    screen = nodes()
+    has_a_panel = any(n.get("resource-id") == f"{APP}:id/title" for n in screen)
+    return not has_a_panel and any(n.get("text") == "out" for n in screen)
 
 
 def by_id(name):
@@ -109,6 +116,9 @@ class FakeVega:
     def shown(self):
         return [path for path in self.asked if path.startswith("/shown")]
 
+    def loads(self):
+        return self.asked.count("/")
+
 
 class App(unittest.TestCase):
     @classmethod
@@ -157,7 +167,7 @@ class App(unittest.TestCase):
         self.vega.asked.clear()
         self.start()
         until(self.vega.shown, "the page after a new start")
-        until(lambda: "out" in texts() and not by_id("address"), "the page alone")
+        until(the_page_alone, "the page alone")
 
     def test_an_address_without_https_is_refused(self):
         self.start()
@@ -234,38 +244,56 @@ class App(unittest.TestCase):
 
     def test_the_page_before_is_covered_while_another_address_opens(self):
         self.open_vega()
-        until(lambda: "out" in texts(), "the first page")
+        until(the_page_alone, "the first page")
         slow = FakeVega()
         self.addCleanup(slow.stop)
         slow.answers.clear()
         adb("shell", "input", "keyevent", "4")
         self.type(slow.address)
         says("Opening")
-        self.assertNotIn("out", texts())
+        height = int(re.findall(r"\d+", adb("shell", "wm", "size"))[1])
+        adb("shell", "input", "tap", "5", str(height // 2))
+        time.sleep(2)
+        self.assertNotIn("android.intent.action.VIEW", adb("logcat", "-d", "-s", "ActivityTaskManager"))
         slow.answers.set()
         until(slow.shown, "the second page")
 
     def test_open_loads_the_page_again_and_the_way_back_does_not(self):
         self.open_vega()
-        until(lambda: "out" in texts(), "the page")
-        self.vega.asked.clear()
+        until(the_page_alone, "the page")
+        loads = self.vega.loads()
         adb("shell", "input", "keyevent", "4")
         tap(until(lambda: by_id("change"), "Back to VEGA"))
-        until(lambda: "out" in texts(), "the page as it was")
-        self.assertEqual(self.vega.asked, [])
+        until(the_page_alone, "the page as it was")
+        self.assertEqual(self.vega.loads(), loads)
         adb("shell", "input", "keyevent", "4")
         tap(until(lambda: by_id("main"), "Open"))
-        until(self.vega.shown, "the page loaded again")
+        until(lambda: self.vega.loads() > loads, "the page loaded again")
+
+    def test_a_key_does_not_reach_the_page_under_the_address(self):
+        self.open_vega()
+        until(the_page_alone, "the page")
+
+        def reaches_the_page():
+            adb("shell", "input", "keyevent", "29")
+            time.sleep(1)
+            return "/key" in self.vega.asked
+
+        until(reaches_the_page, "a key in the page")
+        adb("shell", "input", "keyevent", "4")
+        until(lambda: by_id("address"), "the address after Back")
+        self.vega.asked.clear()
+        self.assertFalse(reaches_the_page())
 
     def test_a_change_to_the_night_keeps_the_page(self):
         self.open_vega()
-        until(lambda: "out" in texts(), "the page")
-        self.vega.asked.clear()
+        until(the_page_alone, "the page")
+        loads = self.vega.loads()
         self.addCleanup(adb, "shell", "cmd", "uimode", "night", "no")
         adb("shell", "cmd", "uimode", "night", "yes")
         time.sleep(3)
-        until(lambda: "out" in texts(), "the page at night")
-        self.assertEqual(self.vega.asked, [])
+        until(the_page_alone, "the page at night")
+        self.assertEqual(self.vega.loads(), loads)
 
     def test_back_shows_the_address_and_then_leaves(self):
         self.open_vega()

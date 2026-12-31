@@ -107,12 +107,12 @@ public final class MainActivity extends Activity {
         page.setBackgroundColor(getColor(R.color.ground));
         int appearance = getResources().getBoolean(R.bool.is_day) ? DARK_WORDS_ON_THE_BARS : 0;
         getWindow().getInsetsController().setSystemBarsAppearance(appearance, DARK_WORDS_ON_THE_BARS);
-        String typed = this.<EditText>findViewById(R.id.address).getText().toString();
+        String typed = typed();
         layThePanel();
         switch (showing) {
             case THE_ADDRESS -> askForTheAddress(typed);
             case THE_WAIT -> sayItOpens();
-            case THE_PAGE -> showThePage();
+            case THE_PAGE -> panel.setVisibility(View.GONE);
             case A_TROUBLE -> sayWhatIsWrong();
         }
     }
@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
     void meet(Trouble met) {
         if (showing == Showing.THE_ADDRESS) {
             hasAPageToGoBackTo = false;
+            findViewById(R.id.change).setVisibility(View.GONE);
             return;
         }
         trouble = met;
@@ -160,7 +161,7 @@ public final class MainActivity extends Activity {
         screen.addView(page, 0);
         hasAPageToGoBackTo = false;
         if (showing == Showing.THE_ADDRESS) {
-            askForTheAddress();
+            askForTheAddress(typed());
         } else if (byItsOwnFault) {
             meet(Trouble.BROKEN);
         } else {
@@ -188,8 +189,12 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private String typed() {
+        return this.<EditText>findViewById(R.id.address).getText().toString();
+    }
+
     private void takeTheAddress() {
-        Address given = Address.read(this.<EditText>findViewById(R.id.address).getText().toString());
+        Address given = Address.read(typed());
         if (given == null) {
             findViewById(R.id.wrong).setVisibility(View.VISIBLE);
             return;
