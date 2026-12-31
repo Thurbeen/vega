@@ -1,14 +1,17 @@
+import { followSpots, wayTo } from "./spots.ts";
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
 import { blockWith, light } from "./passage.ts";
 import { act } from "./server.ts";
 import { drawPins } from "./pins.ts";
-import type { Checkout, Exchange, Scope, Source, Thread } from "./types.ts";
+import type { Checkout, Copy, Exchange, Scope, Source, Thread } from "./types.ts";
 
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
 const NARROWEST = 320;
+const ROOM_FOR_THE_OFFER = 44;
+const PANE_IS_A_TAB = "(max-width: 899px)";
 const WIDEST_SHARE = 0.45;
 const NEAR_THE_END = 60;
 const KEY_STEP = 20;
@@ -50,6 +53,7 @@ interface Document {
 }
 
 let now: Reading | null = null;
+let hasPlaces = false;
 let shell: Desk | null = null;
 let asked: Exchange[] = [];
 let threads: Thread[] = [];
@@ -65,6 +69,7 @@ let prepared = "";
 let isOpen = false;
 let tab: "text" | "pane" = "text";
 let quoted = "";
+let quotedIn = 0;
 let selected = "";
 let isAsking = false;
 let isDragging = false;
@@ -148,6 +153,7 @@ function openPane(about: string): void {
   if (!now) return;
   if (about) {
     quoted = about;
+    quotedIn = now.revision;
     replyTo = "";
   }
   isOpen = true;
@@ -203,7 +209,13 @@ function placeOfQuote(quote: string): HTMLElement | null {
 
 function quoteButton(text: string, before: string, find: () => HTMLElement | null): HTMLElement {
   const shown = `${before}${short(text)}`;
-  return now?.onPage ? h("div", { class: "quote" }, ...linked(shown)) : button("quote", () => goTo(find()), shown);
+  if (!now?.onPage) return button("quote", () => goTo(find()), shown);
+  const showSpot = wayTo(text);
+  const lead = () => {
+    showText();
+    showSpot?.();
+  };
+  return showSpot ? button("quote", lead, shown) : h("div", { class: "quote" }, ...linked(shown));
 }
 
 function placeOf({ part, quote, decision }: Source): HTMLElement | null {
@@ -527,7 +539,8 @@ function drawQuestion(reading: Reading): void {
   const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
   part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : asks;
   const subject = decisionAsked(quoted);
-  redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
+  const isOfAnother = wayTo(quoted) !== null && quotedIn !== reading.revision;
+  redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
     if (!quoted && !replyTo) return [];
     const forget = button("link", () => {
       quoted = "";
@@ -536,7 +549,7 @@ function drawQuestion(reading: Reading): void {
       question.focus({ preventScroll: true });
     }, "×");
     forget.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
-    const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
+    const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”${isOfAnother ? ` in revision ${quotedIn}` : ""}`;
     return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget];
   });
   const chooses = (wanted: Answerer) => () => {
@@ -574,7 +587,7 @@ function drawWidth(width: number | null): void {
   if (width !== null && !hasWidth) setWidth(width);
 }
 
-export function drawAsked(document: Document | undefined, reading: Reading | null, all: { asked: Exchange[]; threads: Thread[] }, width: number | null, desk: Desk): void {
+export function drawAsked(document: (Document & { copies: Copy[] }) | undefined, reading: Reading | null, all: { asked: Exchange[]; threads: Thread[] }, width: number | null, desk: Desk): void {
   const shown = document ? { task: document.task, id: document.id } : null;
   if (!same(shown, open)) {
     leaveReader();
@@ -589,7 +602,9 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
     gone = new Set();
     typedOn = shown;
   }
+  if (reading?.revision !== now?.revision) here.hidden = true;
   now = reading ?? now;
+  hasPlaces = !!document?.copies.some((copy) => copy.places && copy.revision === now?.revision);
   shell = desk;
   const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
   asked = all.asked.filter(isAbout);
@@ -603,7 +618,7 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
 function send(text: string, { task, artifact, revision }: Reading): Promise<string> {
   if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
   const about = { task, artifact, revision, quote: quoted, text };
-  return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", scope: scope(), ...about });
+  return whom === "worker" ? act({ op: "comment", exchange: null, ...about, revision: wayTo(quoted) ? quotedIn : revision }) : act({ op: "ask", scope: scope(), ...about });
 }
 
 async function ask(): Promise<void> {
@@ -620,6 +635,7 @@ async function ask(): Promise<void> {
   shell?.tell(why);
   if (why) return;
   question.value = "";
+  here.hidden = true;
   if (quoted === sent.quoted) quoted = "";
   if (replyTo === sent.replyTo) replyTo = "";
   followsTheEnd = true;
@@ -642,15 +658,20 @@ function offerToAsk(): void {
   here.hidden = !found;
   if (!found) return;
   if (isNew) prepareReader();
+  offer(found.box, now?.reads ? ["reader", "worker"] : ["worker"]);
+}
+
+function offer(box: DOMRect, answerers: Answerer[]): void {
+  here.hidden = false;
   const open = (wanted: Answerer) => () => {
     turnTo(wanted);
     openPane(selected);
   };
-  redraw(here, now?.reads, () => [now?.reads && button("", open("reader"), "Ask"), button("", open("worker"), "Comment")]);
+  redraw(here, answerers, () => answerers.map((one) => button("", open(one), one === "reader" ? "Ask" : "Comment")));
   const frame = part("review").getBoundingClientRect();
-  const above = found.box.top - frame.top - here.offsetHeight - 6;
+  const above = box.top - frame.top - here.offsetHeight - 6;
   here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
-  here.style.left = `${Math.min(Math.max(8, found.box.left - frame.left), frame.width - here.offsetWidth - 8)}px`;
+  here.style.left = `${Math.min(Math.max(8, box.left - frame.left), frame.width - here.offsetWidth - 8)}px`;
 }
 
 export function askByKey(event: KeyboardEvent): boolean {
@@ -666,6 +687,7 @@ export function showText(): void {
 
 function showTab(shown: typeof tab): void {
   tab = shown;
+  here.hidden = true;
   drawFrame();
   if (tab === "pane") question.focus({ preventScroll: true });
 }
@@ -716,6 +738,17 @@ stream.addEventListener("scroll", () => {
 });
 new ResizeObserver(keepTheEnd).observe(stream);
 onKeys(question, () => void ask(), closePane);
+followSpots((anchor) => {
+  if (!now?.onPage || !hasPlaces) return;
+  selected = anchor;
+  const isWriting = question.value.trim() !== "" || replyTo !== "";
+  if (isWriting || matchMedia(PANE_IS_A_TAB).matches) {
+    const { left, top } = part("page").getBoundingClientRect();
+    return offer(new DOMRect(left, top + ROOM_FOR_THE_OFFER), ["worker"]);
+  }
+  turnTo("worker");
+  openPane(anchor);
+});
 part("tab-text").addEventListener("click", () => showTab("text"));
 part("tab-pane").addEventListener("click", () => showTab("pane"));
 part("document").addEventListener("mouseup", () => setTimeout(offerToAsk));

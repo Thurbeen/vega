@@ -19,7 +19,7 @@ mod serve;
 mod used;
 
 pub(crate) use kinds::is_unknown;
-use kinds::picture_kind;
+use kinds::{picture_kind, shown_by};
 pub use live::Interface;
 pub use outside::Outside;
 pub use reach::{ASKS, Mistake, Reach, asked_by};
@@ -69,6 +69,11 @@ impl Copy {
     pub fn picture(&self) -> bool {
         let name = self.main.file_name().and_then(|name| name.to_str());
         name.is_some_and(|name| picture_kind(name).is_some())
+    }
+
+    pub fn places(&self) -> bool {
+        let name = self.main.file_name().and_then(|name| name.to_str());
+        name.is_some_and(|name| shown_by(name).is_some())
     }
 
     pub fn markdown(&self) -> bool {

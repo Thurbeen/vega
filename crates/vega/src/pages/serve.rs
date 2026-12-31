@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use super::kinds::{is_html, is_model, kind};
+use super::kinds::{is_html, is_model, kind, shown_by};
 use super::outside::Lent;
 use super::reach::{self, Granted, Reach, Stops};
 use super::{ALLOWED, Copy, INDEX, plain};
@@ -18,6 +18,7 @@ pub const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms";
 const MODEL_SCRIPT: &str = ".vega/model.js";
 const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");
+const MEDIA_VIEWER: &str = include_str!("../../page/media.html");
 const HOLDER: &str = include_str!("../../page/holder.html");
 const CONNECTIONS: &str = "Connection-Allowlist";
 const HELD: &str = "held";
@@ -443,7 +444,13 @@ impl Page {
                 let viewer = MODEL_VIEWER.replace("ROOT", &self.at.root);
                 web::reply(exchange, 200, HTML, viewer.as_bytes(), headers);
             }
-            Some(found) => web::send_file(exchange, asked, kind(&file), found, headers),
+            Some(found) => {
+                if let Some(tag) = shown_by(&file).filter(|_| shown && file == self.main) {
+                    let viewer = MEDIA_VIEWER.replace("KIND", tag);
+                    return web::reply(exchange, 200, HTML, viewer.as_bytes(), headers);
+                }
+                web::send_file(exchange, asked, kind(&file), found, headers);
+            }
             None if shown && is_html(&self.main) => match read(&self.main) {
                 Some(main) => web::send_file(exchange, asked, HTML, main, headers),
                 None => web::not_found(exchange),

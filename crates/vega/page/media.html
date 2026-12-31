@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,viewport-fit=cover">
+<title>A film, a sound or a picture</title>
+<style>
+:root { color-scheme: light dark; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; }
+#stage { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
+#frame { position: relative; }
+#frame > :first-child { display: block; max-width: 100cqw; max-height: 100cqh; }
+#stage.actual { overflow: auto; place-items: safe center; }
+.actual #frame > :first-child { max-width: none; max-height: none; }
+#wrong { margin: 0; padding: 8px 12px; text-align: center; }
+#over { position: absolute; inset: 0; cursor: crosshair; }
+#pin { position: absolute; width: 14px; height: 14px; margin: -9px; border: 2px solid #fff; border-radius: 50%; background: #c8372d; box-shadow: 0 0 0 1px #0008; pointer-events: none; }
+#bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); }
+#along { flex: 1; min-width: 96px; height: 32px; margin: 0; }
+#clock { font-variant-numeric: tabular-nums; }
+button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; }
+[data-shows=img] #bar > :not(#size), body:not([data-shows=img]) #size, [data-shows=audio] #stage, [data-shows=audio] #whole, [hidden] { display: none; }
+[data-shows=audio] { justify-content: center; }
+@media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } }
+</style>
+<body data-shows="KIND">
+<div id="stage" tabindex="-1"><div id="frame"><KIND src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
+<p id="wrong" role="status" hidden>This film or sound cannot be played here.</p>
+<div id="bar">
+<button type="button" id="size">Actual size</button>
+<button type="button" id="play" aria-label="Play">▶</button>
+<input type="range" id="along" aria-label="Moment" min="0" max="0" step="1" value="0">
+<span id="clock">0:00</span>
+<button type="button" id="sound" aria-label="Sound" aria-pressed="true">Sound on</button>
+<button type="button" id="whole">Full screen</button>
+<button type="button" id="moment">Comment on this moment</button>
+</div>
+<script>
+const find = (name) => document.querySelector(name);
+const [shown, over, pin, play, along, clock, sound, whole, moment, size, stage, wrong] = ["#frame > :first-child", "#over", "#pin", "#play", "#along", "#clock", "#sound", "#whole", "#moment", "#size", "#stage", "#wrong"].map(find);
+const plays = document.body.dataset.shows !== "img";
+const isInTheWindow = parent !== top;
+const tell = (spot) => top.postMessage({ vega: "spot", ...(plays ? { at: shown.currentTime } : {}), ...spot }, "*");
+const mark = ({ x, y }) => {
+  pin.hidden = typeof x !== "number";
+  pin.style.left = `${x * 100}%`;
+  pin.style.top = `${y * 100}%`;
+};
+const turn = () => (shown.paused ? shown.play().catch(() => {}) : shown.pause());
+over.addEventListener("click", ({ clientX, clientY }) => {
+  if (plays && (!shown.paused || (!shown.played.length && !shown.currentTime))) return turn();
+  if (!isInTheWindow) return plays && turn();
+  const all = shown.getBoundingClientRect();
+  const spot = { x: (clientX - all.left) / all.width, y: (clientY - all.top) / all.height };
+  mark(spot);
+  tell(spot);
+});
+moment.hidden = !isInTheWindow;
+whole.hidden = !document.fullscreenEnabled;
+size.addEventListener("click", () => {
+  const isActual = stage.classList.toggle("actual");
+  stage.tabIndex = isActual ? 0 : -1;
+  size.textContent = isActual ? "Fit" : "Actual size";
+});
+if (plays) {
+  const drawClock = () => {
+    const seconds = Math.floor(shown.currentTime);
+    along.value = shown.currentTime;
+    clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    along.setAttribute("aria-valuetext", clock.textContent);
+  };
+  const drawPlay = () => {
+    play.textContent = shown.paused ? "▶" : "❚❚";
+    play.setAttribute("aria-label", shown.paused ? "Play" : "Pause");
+  };
+  shown.addEventListener("durationchange", () => {
+    along.disabled = !Number.isFinite(shown.duration);
+    if (!along.disabled) along.max = shown.duration;
+  });
+  shown.addEventListener("error", () => (wrong.hidden = false));
+  shown.addEventListener("timeupdate", drawClock);
+  shown.addEventListener("pause", drawPlay);
+  shown.addEventListener("play", () => {
+    mark({});
+    drawPlay();
+  });
+  play.addEventListener("click", turn);
+  along.addEventListener("input", () => {
+    mark({});
+    shown.currentTime = Number(along.value);
+  });
+  sound.addEventListener("click", () => {
+    shown.muted = !shown.muted;
+    sound.textContent = shown.muted ? "Sound off" : "Sound on";
+    sound.setAttribute("aria-pressed", String(!shown.muted));
+  });
+  whole.addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
+  moment.addEventListener("click", () => {
+    shown.pause();
+    mark({});
+    tell({});
+  });
+}
+const wear = ({ theme, ground }) => {
+  if (["light", "dark"].includes(theme)) document.documentElement.style.colorScheme = theme;
+  document.body.style.backgroundColor = ground;
+};
+const goTo = ({ at, x, y }) => {
+  if (plays && typeof at === "number") {
+    shown.pause();
+    shown.currentTime = at;
+  }
+  mark({ x, y });
+  pin.scrollIntoView({ block: "center", inline: "center" });
+};
+addEventListener("message", ({ source, data }) => {
+  if (source !== top) return;
+  if (data?.vega === "look") wear(data);
+  if (data?.vega === "show") goTo(data);
+});
+shown.src = location.pathname;
+</script>
+</body>
+</html>
