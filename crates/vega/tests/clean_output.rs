@@ -795,12 +795,48 @@ fn what_you_entered_is_in_doubt_when_vega_cannot_find_it() {
     let cannot_be_read = format!("what you entered in review cannot be read: {ENTERED}");
     let named = json!({"saved": [ENTERED]});
     type Change = fn(&Work);
-    let cases: [(Value, &str, Change); 5] = [
-        (json!({}), "review does not say which files", |_| {}),
+    let unsaid = "review does not say which files";
+    let cases: [(Value, &str, Change); 10] = [
+        (json!({}), unsaid, |_| {}),
+        (json!({}), unsaid, |work| {
+            work.change(|task| {
+                let facts = &mut task["status"]["declared"];
+                facts[0]["renders"][0]["url"] = json!("http://192.0.2.7:3000/");
+            });
+        }),
+        (json!({}), unsaid, |work| {
+            work.change(|task| {
+                let facts = task["status"]["declared"].as_array_mut().expect("facts");
+                for (id, revision) in [("review", 2), ("plan", 1)] {
+                    facts.push(json!({"kind": "Artifact", "id": id, "title": id,
+                        "revision": revision}));
+                }
+            });
+        }),
         (
             json!({"savd": []}),
-            "review does not say which files",
+            "what review declares cannot be read",
             |_| {},
+        ),
+        (
+            json!({"saved": ["a", "b", "c", "d"]}),
+            "cannot be read: a, b, c and 1 more",
+            |_| {},
+        ),
+        (
+            json!({"saved": ["a\u{1b}[2J"]}),
+            "cannot be read: a",
+            |_| {},
+        ),
+        (
+            named.clone(),
+            "what you entered in review: review/saved.json",
+            |work| {
+                write(&work.checkout.join(ENTERED), "mine");
+                work.change(|task| {
+                    task["status"]["workspace"]["host"] = json!("runtime-mux/local");
+                });
+            },
         ),
         (named.clone(), &cannot_be_read, |_| {}),
         (named.clone(), &cannot_be_read, |work| {
@@ -821,6 +857,7 @@ fn what_you_entered_is_in_doubt_when_vega_cannot_find_it() {
         store.finish(&work.docs(), "review", 1).expect("kept");
         let told = work.told();
         assert!(told.contains(doubt), "{live} {doubt}: {told}");
+        assert!(!told.contains('\u{1b}'), "{told}");
     }
 }
 

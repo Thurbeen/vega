@@ -858,8 +858,9 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   files that are not committed or lie beside the checkout, commits of the checked-out
   branch that are on no remote, ignored files that are not proven to be a build, an open
   change, and other Tasks that still need it. What VEGA cannot read counts as a loss.
-  An interface you are not done with holds its worker, and so do programs that worker
-  left running. The files its interface names under `live.saved` hold it also after
+  An interface you are not done with holds its worker, and so does every program it
+  started that still runs, also one that `--end` does not offer. VEGA cannot see the
+  programs of another user or of a container. The files its interface names under `live.saved` hold it also after
   `Done with it`. An interface that names none, or names one VEGA cannot find in the
   workspace, is in doubt and holds it too.
   Other branches and stashes are not looked at: they stay in Fleet's copy of the

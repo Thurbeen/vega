@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -70,6 +70,10 @@ mod programs {
         Ok(Vec::new())
     }
 
+    pub fn still_run_by(_task: &Task) -> Option<Vec<Program>> {
+        None
+    }
+
     pub fn end(_left: &[Program]) -> bool {
         false
     }
@@ -83,6 +87,7 @@ const SETTLED: &str = "settled";
 const BOARD: &str = "vega-cleaned";
 const A_YEAR_IN_SECONDS: u64 = 365 * 24 * 60 * 60;
 const LISTED: usize = 20;
+const NAMED: usize = 3;
 const LISTED_IN_WINDOW: usize = 50;
 pub const REMOVES_OUTPUT: bool = cfg!(target_os = "linux");
 const BETWEEN_PASSES: Duration = Duration::from_secs(60);
@@ -536,11 +541,15 @@ impl Cleaner {
                 .next_for_build_output(task, &all, now)
                 .unwrap_or_default();
             let mut held = entered::held_by(&self.client, &self.pages, task);
-            match programs::left_by(&self.client, task) {
-                Ok(left) if left.is_empty() => {}
-                Ok(_) => held.push("programs it started still run".to_owned()),
-                Err(_) => held.push("what it left running is unknown".to_owned()),
-            }
+            held.extend(match programs::still_run_by(task) {
+                Some(running) => {
+                    let running = running
+                        .iter()
+                        .map(|one| format!("{} ({})", one.name, one.pid));
+                    the_first_of("still running", &running.collect())
+                }
+                None => Some("whether a program of it still runs is unknown".to_owned()),
+            });
             held.extend(loss::held_by(&self.client, task, &all, &changes));
             let next = self.next(task, now);
             format!("{}: {next}{output}. {}", task.name(), in_a_sentence(&held))
@@ -561,6 +570,18 @@ impl Cleaner {
         }));
         Ok(lines.join("\n"))
     }
+}
+
+fn the_first_of<T: AsRef<Path>>(what: &str, all: &BTreeSet<T>) -> Option<String> {
+    let first: Vec<_> = all
+        .iter()
+        .take(NAMED)
+        .map(|one| clean(&one.as_ref().to_string_lossy()))
+        .collect();
+    let more = all.len().saturating_sub(NAMED);
+    let more = (more > 0).then(|| format!(" and {more} more"));
+    let more = more.unwrap_or_default();
+    (!first.is_empty()).then(|| format!("{what}: {}{more}", first.join(", ")))
 }
 
 fn in_a_sentence(held: &[String]) -> String {

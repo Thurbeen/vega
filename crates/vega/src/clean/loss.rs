@@ -8,13 +8,11 @@ use super::output::{
     MARK_OF_A_FLEET_WORKSPACE, Output, checkouts, children, has_tag, is_from_git, is_plain_folder,
     is_shared, name_of, run_git,
 };
-use super::why_it_stays;
+use super::{the_first_of, why_it_stays};
 use crate::fleet::{Change, Client, Task};
-use crate::text::clean;
 
 const AFTER_LABEL: &str = "vega.fleet.dev/after";
 const SOURCES_OF_A_FLEET_WORKSPACE: &str = ".fleet-sources";
-const NAMED: usize = 3;
 const NOTES_OF_CARGO: [&str; 3] = [
     "CACHEDIR.TAG",
     ".rustc_info.json",
@@ -26,18 +24,6 @@ const SUBMODULE: &[u8] = b"160000 ";
 struct Unsaved {
     changed: BTreeSet<PathBuf>,
     ignored: BTreeSet<PathBuf>,
-}
-
-fn listed(what: &str, paths: &BTreeSet<PathBuf>) -> Option<String> {
-    let first: Vec<_> = paths
-        .iter()
-        .take(NAMED)
-        .map(|path| clean(&path.to_string_lossy()))
-        .collect();
-    let more = paths.len().saturating_sub(NAMED);
-    let more = (more > 0).then(|| format!(" and {more} more"));
-    let more = more.unwrap_or_default();
-    (!first.is_empty()).then(|| format!("{what}: {}{more}", first.join(", ")))
 }
 
 fn not_proven_in_target(checkout: &Path, target: &Path) -> Option<BTreeSet<PathBuf>> {
@@ -128,8 +114,8 @@ fn lost_with_checkout(checkout: &Path, changes: &[Change]) -> Option<Vec<String>
     let unsaved = unsaved_in(checkout)?;
     let ignored = "ignored by git and not proven to be a build";
     let mut lost: Vec<String> = [
-        listed("not committed", &unsaved.changed),
-        listed(ignored, &unsaved.ignored),
+        the_first_of("not committed", &unsaved.changed),
+        the_first_of(ignored, &unsaved.ignored),
     ]
     .into_iter()
     .flatten()

@@ -85,6 +85,19 @@ fn milliseconds_since_boot() -> Option<u64> {
     Some((seconds * 1000.0) as u64)
 }
 
+pub fn still_run_by(task: &Task) -> Option<Vec<Program>> {
+    let uid = &task.metadata.uid;
+    let programs = all();
+    let this = std::process::id();
+    if uid.is_empty() || !programs.contains_key(&this) {
+        return None;
+    }
+    let asking = with_ancestors(&programs, this);
+    let of_it =
+        |program: &Program| program.task.as_ref() == Some(uid) && !asking.contains(&program.pid);
+    Some(programs.into_values().filter(of_it).collect())
+}
+
 pub fn left_by(client: &Client, task: &Task) -> Result<Vec<Program>> {
     let paused_at = task.status.paused_at();
     let uid = &task.metadata.uid;

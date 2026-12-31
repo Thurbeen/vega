@@ -1,5 +1,8 @@
+use std::collections::BTreeSet;
 use std::fs::File;
+use std::path::PathBuf;
 
+use super::the_first_of;
 use crate::fleet::{self, Client, Task};
 use crate::pages::{Interface, Store, saved_files};
 use crate::text::clean;
@@ -10,25 +13,25 @@ fn can_be_read(client: &Client, task: &Task, path: &str) -> bool {
 }
 
 fn entered_in(client: &Client, task: &Task, artifact: &str) -> Vec<String> {
-    let mut revisions = task.status.declared.iter();
-    let was_shown =
-        revisions.any(|fact| fact.id == artifact && Interface::of(task, fact).is_some());
     let name = clean(artifact);
-    match saved_files(task, artifact) {
-        Ok(files) if !files.is_empty() => {
-            let each = files.iter().map(|file| {
-                let file = file.to_string_lossy();
-                let found = can_be_read(client, task, &file);
-                let doubt = if found { "" } else { " cannot be read" };
-                format!("what you entered in {name}{doubt}: {}", clean(&file))
-            });
-            each.collect()
-        }
-        Ok(_) if !was_shown => Vec::new(),
-        _ => vec![format!(
+    let Ok(files) = saved_files(task, artifact) else {
+        return vec![format!("what {name} declares cannot be read")];
+    };
+    let mut revisions = task.status.declared.iter();
+    let was_shown = revisions.any(|fact| fact.id == artifact && Interface::is_named_in(fact));
+    if files.is_empty() && was_shown {
+        return vec![format!(
             "{name} does not say which files hold what you entered"
-        )],
+        )];
     }
+    let (found, lost): (BTreeSet<PathBuf>, BTreeSet<PathBuf>) = files
+        .into_iter()
+        .partition(|file| can_be_read(client, task, &file.to_string_lossy()));
+    let entered = format!("what you entered in {name}");
+    let kept = the_first_of(&entered, &found);
+    kept.into_iter()
+        .chain(the_first_of(&format!("{entered} cannot be read"), &lost))
+        .collect()
 }
 
 pub fn held_by(client: &Client, pages: &Store, task: &Task) -> Vec<String> {

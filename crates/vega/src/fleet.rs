@@ -714,8 +714,7 @@ impl Task {
     }
 
     pub fn runs_elsewhere(&self) -> bool {
-        self.place()
-            .is_some_and(|name| name.rsplit('/').next() != Some("local"))
+        self.place().is_some_and(|name| !is_this_computer(name))
     }
 
     fn sanitise(&mut self) {
@@ -1342,7 +1341,7 @@ impl Client {
             .status
             .workspace
             .as_ref()
-            .filter(|w| w.host.is_empty() || w.host == "local")
+            .filter(|w| w.host.is_empty() || is_this_computer(&w.host))
         {
             roots.extend(workspace.dirs.iter().cloned());
         }
@@ -1396,6 +1395,10 @@ impl Client {
             ),
         )
     }
+}
+
+fn is_this_computer(place: &str) -> bool {
+    place.rsplit('/').next() == Some("local")
 }
 
 pub fn in_workspace(roots: &[PathBuf], path: &str) -> Result<PathBuf> {

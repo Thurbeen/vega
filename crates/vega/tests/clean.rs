@@ -526,7 +526,8 @@ mod leftovers {
         let may_serve = "can serve an interface you may still use";
         let listed = told(&scene);
         assert!(!listed.contains(may_serve), "{listed}");
-        assert!(listed.contains("programs it started still run"), "{listed}");
+        let running = format!("still running: sleep ({})", left.0.id());
+        assert!(listed.contains(&running), "{listed}");
         let live = json!({"kind": "Artifact", "id": "review", "title": "Review", "revision": 1,
             "renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/"}]});
         scene.client.declare("docs", &live).expect("an interface");
@@ -547,7 +548,24 @@ mod leftovers {
         for left in [&mut server, &mut newer] {
             assert!(!end(&scene, left).status.success());
             assert!(!left.has_ended());
+            let listed = told(&scene);
+            let held = listed.split("still running: ").nth(1);
+            let named = held.is_some_and(|held| held.contains(&format!("({})", left.0.id())));
+            assert!(named, "{listed}");
         }
+    }
+
+    #[test]
+    fn a_program_of_a_worker_whose_session_is_open_holds_it_too() {
+        let scene = finished("docs");
+        let left = Left::of(&uid(&scene, "docs"), "exec sleep 300");
+        let running = format!("sleep ({})", left.0.id());
+        let listed = told(&scene);
+        assert!(is_awake(&scene, "docs"));
+        assert!(
+            listed.contains("Not safe to remove") && listed.contains(&running),
+            "{listed}"
+        );
     }
 
     #[test]
