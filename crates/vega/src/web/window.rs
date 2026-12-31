@@ -267,6 +267,9 @@ impl Site for Outside {
         if asked.path.starts_with("page") {
             return not_found(exchange);
         }
+        if asked.path.starts_with("live/") {
+            return refuse(exchange, 403, "It shows only on the computer it runs on.");
+        }
         self.0.answer(exchange, asked, asked.path);
     }
 }
@@ -289,7 +292,7 @@ impl Desk {
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
-                Some(("live", key)) => self.interface(exchange, key),
+                Some(("live", key)) => self.interface(exchange, asked, key),
                 Some(("page", key)) => self.page(exchange, asked, key, Reach::AsAllowed),
                 Some(("page-once", key)) => self.page(exchange, asked, key, Reach::Once),
                 Some(("page-for-task", key)) => self.page(exchange, asked, key, Reach::ForTask),
@@ -342,13 +345,14 @@ impl Desk {
         }
     }
 
-    fn interface(&self, exchange: Exchange, key: &str) {
+    fn interface(&self, exchange: Exchange, asked: &Asked<'_>, key: &str) {
         let (view, _) = self.hub.now();
         let Some(interface) = view.interfaces.get(key) else {
             return not_found(exchange);
         };
-        match interface.framed() {
-            Ok(framed) => json_reply(exchange, json!(framed).to_string().as_bytes()),
+        let window = asked.request.only("Host").unwrap_or_default();
+        match interface.ask(window) {
+            Ok(answer) => json_reply(exchange, json!(answer).to_string().as_bytes()),
             Err(why) => refuse(exchange, 403, &why.to_string()),
         }
     }

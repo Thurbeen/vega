@@ -1,5 +1,6 @@
 use serde::Serialize;
 
+use super::probe::{self, Found};
 use super::serve::SANDBOX;
 use crate::fleet::{Decl, Task, is_link};
 use crate::web;
@@ -21,9 +22,12 @@ pub struct Interface {
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
-pub struct Framed<'a> {
-    url: &'a str,
-    sandbox: &'static str,
+#[serde(tag = "found", rename_all = "lowercase")]
+pub enum Answer<'a> {
+    Shows { url: &'a str, sandbox: &'static str },
+    Silent { url: &'a str },
+    Forbids { url: &'a str },
+    Leaves { url: &'a str },
 }
 
 impl Interface {
@@ -38,7 +42,11 @@ impl Interface {
             None => (authority, USUAL_PORT),
         };
         HERE.contains(&host).then(|| Self {
-            url: format!("http://{}:{port}{path}", HERE[0]),
+            url: format!(
+                "http://{}:{port}/{}",
+                HERE[0],
+                path.strip_prefix('/').unwrap_or(path)
+            ),
             port,
         })
     }
@@ -53,13 +61,25 @@ impl Interface {
         &self.url
     }
 
-    pub fn framed(&self) -> Result<Framed<'_>, Refused> {
+    fn target(&self) -> String {
+        let rest = self.url.splitn(4, '/').nth(3).unwrap_or_default();
+        let asked = rest.split('#').next().unwrap_or_default();
+        format!("/{}", probe::encoded(asked))
+    }
+
+    pub fn ask(&self, window: &str) -> Result<Answer<'_>, Refused> {
         if web::is_own_port(self.port) {
             return Err(Refused::OwnPort);
         }
-        Ok(Framed {
-            url: &self.url,
-            sandbox: SANDBOX,
+        let url = &self.url;
+        Ok(match probe::ask(self.port, &self.target(), window) {
+            Found::Shows => Answer::Shows {
+                url,
+                sandbox: SANDBOX,
+            },
+            Found::Silent => Answer::Silent { url },
+            Found::Forbids => Answer::Forbids { url },
+            Found::Leaves => Answer::Leaves { url },
         })
     }
 }

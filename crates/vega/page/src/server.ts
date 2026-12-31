@@ -54,17 +54,17 @@ export async function blocks(route: string): Promise<Block[] | null> {
   return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
 }
 
-export interface Framed {
-  url: string;
-  sandbox: string;
-}
+export type Interface =
+  | { found: "shows"; url: string; sandbox: string }
+  | { found: "silent" | "forbids" | "leaves"; url: string }
+  | { found: "refused"; why: string };
 
-export async function openInterface(key: string): Promise<Framed | { why: string }> {
+export async function openInterface(key: string): Promise<Interface> {
   try {
     const answer = await fetch(`live/${key}`);
-    return answer.ok ? ((await answer.json()) as Framed) : { why: (await answer.text()).trim() };
+    return answer.ok ? ((await answer.json()) as Interface) : { found: "refused", why: (await answer.text()).trim() };
   } catch {
-    return { why: "VEGA does not answer." };
+    return { found: "refused", why: "VEGA does not answer." };
   }
 }
 

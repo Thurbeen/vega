@@ -452,7 +452,7 @@ under its own host alone.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
-| `GET live/TASK/ARTIFACT` | the address of the interface a worker serves and the rules of its frame |
+| `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
 | `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `tell`, `worker`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
@@ -523,7 +523,8 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   `live`, and VEGA shows it like a page:
   `"renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/#cinder"}]`.
   - VEGA shows an `http` address on `127.0.0.1` or `localhost`, asked for as
-    `127.0.0.1`, that a worker on this machine declared. Any other address is a link,
+    `127.0.0.1`, that a worker on this machine declared: one whose place is named `local`.
+    Any other address is a link,
     and so is every view with another name. VEGA's own ports are refused.
   - It is not a copy: what you enter goes to the worker's server, which keeps it. A
     new revision with the same address leaves the open interface as it is.
@@ -534,6 +535,12 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   - Its server must allow the frame: no `X-Frame-Options`, and `frame-ancestors`
     with `http://127.0.0.1:*` when it sends one. It must not lead on to `localhost`:
     redirects name the path alone.
+  - VEGA asks the address before it shows it. A server that does not answer in three
+    seconds, forbids the frame or redirects to another address is a card with the
+    reason, a link for your browser and `Ask its worker`: one comment on the
+    Artifact, sent when you press. VEGA starts no program. The card looks again and gives way to the interface.
+    VEGA asks with `GET`, more than once and without cookies, so the address must be
+    safe to load again: no link that works only once.
   - Its cookies and web storage stay between openings. `vega-window` on Linux forgets
     the web storage when VEGA starts again, so entries belong on the server.
     A service worker of an interface stays in a browser too, and would answer for a
