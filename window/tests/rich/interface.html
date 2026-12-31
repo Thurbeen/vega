@@ -17,8 +17,10 @@ const run = async () => {
   document.cookie = "seen=yes; SameSite=Lax";
   film.src = "/film.webm";
   await once("loadedmetadata");
-  film.currentTime = 15;
-  await once("seeked");
+  while (Math.round(film.currentTime) !== 15) {
+    film.currentTime = 15;
+    await once("seeked");
+  }
   await tell(`film at ${Math.round(film.currentTime)}`);
   await refused("the window", () => top.document.title);
   await refused("its address", () => top.location.href);

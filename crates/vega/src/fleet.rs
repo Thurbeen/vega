@@ -82,6 +82,7 @@ pub struct Decl {
     pub items: Vec<QItem>,
     pub source: Option<Source>,
     pub renders: Vec<Render>,
+    pub live: Live,
     pub thread: String,
     pub addresses: Vec<String>,
     #[serde(skip)]
@@ -147,6 +148,12 @@ impl Decl {
                 .first()
                 .is_some_and(|first| first == question)
     }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Live {
+    pub saved: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]

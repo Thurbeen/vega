@@ -34,6 +34,7 @@ pub struct Shown {
     pub links: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "address")]
     pub live: Option<Interface>,
+    pub done: bool,
     pub copies: Vec<Page>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub missing: String,
@@ -146,6 +147,7 @@ impl Reader {
             questions: latest.questions.clone(),
             links: links.filter(|url| is_link(url)).collect(),
             live: Interface::of(task, latest),
+            done: false,
             copies,
             may_come: match kept {
                 Err(pages::Error::Unsettled) => true,

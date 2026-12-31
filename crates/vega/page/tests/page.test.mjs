@@ -3713,6 +3713,43 @@ test("an interface that leads elsewhere says so", async (t) => {
   assert.match((await told("comment")).text, /Redirect to a path alone/);
 });
 
+test("done with it tells the worker first, then rests the interface, and it can be opened again", async (t) => {
+  let takes = false;
+  const refuses = ({ op }) => (op === "comment" && !takes ? "Fleet did not take the comment: full" : "");
+  const { page, acts, show, told, settled, url } = await interfaceOf(t, {}, {}, { refuses });
+  const about = { task: "lanterns", artifact: "review" };
+  await openInterface(page);
+  const press = page.getByRole("button", { name: "Done with it" });
+  await press.click();
+  await page.getByText("Fleet did not take the comment: full").waitFor();
+  await settled();
+  assert.deepEqual(acts.filter(({ op }) => op === "finish"), [], "a worker that was not told still serves it");
+  takes = true;
+  await press.click();
+  assert.deepEqual(await told("finish"), { op: "finish", ...about, revision: 1 });
+  assert.match((await told("comment", 2)).text, /Stop its server, and keep the files it saved/);
+  show({ artifacts: [{ ...lanterns, live: url, done: true }] });
+  await page.getByRole("heading", { name: "You are done with it" }).waitFor();
+  assert.equal(await page.locator("#page iframe").count(), 0);
+  await page.getByRole("button", { name: "Open it again" }).click();
+  assert.deepEqual(await told("resume"), { op: "resume", ...about });
+  assert.match((await told("comment", 3)).text, /opened your interface .* again. Keep its server running/);
+  show({ artifacts: [{ ...lanterns, live: url, done: false }] });
+  await page.frameLocator("#page iframe").getByRole("heading", { name: "cinder" }).waitFor();
+});
+
+test("you can be done with an interface whose server stopped, and with its newest revision", async (t) => {
+  const refuses = ({ op }, _, show) => (op === "comment" && show({ artifacts: [{ ...lanterns, revision: 3 }] }), new Promise((done) => setTimeout(done, 300, "")));
+  const { page, show, told, settled } = await vega(t, { artifacts: [lanterns], workers: [member("lanterns", "work")] }, { refuses, live: () => ({ found: "silent", ...AT }) });
+  await openInterface(page);
+  await page.getByRole("heading", { name: "Its server does not answer" }).waitFor();
+  show({ artifacts: [{ ...lanterns, revision: 2 }] });
+  await settled();
+  await page.getByRole("button", { name: "Done with it" }).click();
+  assert.equal((await told("comment")).revision, 2);
+  assert.deepEqual(await told("finish"), { op: "finish", task: "lanterns", artifact: "review", revision: 2 }, "not the one that came meanwhile");
+});
+
 test("a plan with an interface keeps its text and its card, and leads to the interface and back", async (t) => {
   const asked = plan("one", [decision("size")], { artifact: "review", revision: 1 });
   const { page } = await interfaceOf(t, { task: "one", questions: ["gate"] }, { plans: [asked] }, { documents: { "plan/one": [{ kind: "decision", id: "size" }] } });

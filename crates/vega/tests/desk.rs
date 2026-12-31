@@ -1345,6 +1345,7 @@ fn plan_of(worker: Task, scene: &Scene, revisions: &[u64]) -> Msg {
         questions: Vec::new(),
         links: Vec::new(),
         live: None,
+        done: false,
         copies: copies.collect(),
         missing: String::new(),
         may_come: false,
@@ -1355,6 +1356,29 @@ fn plan_of(worker: Task, scene: &Scene, revisions: &[u64]) -> Msg {
         artifacts: vec![shown],
         plans: Vec::new(),
     }))
+}
+
+#[test]
+fn a_board_read_before_you_were_done_does_not_bring_the_interface_back() {
+    let scene = bare_scene();
+    let mut desk = desk_as(&scene, Role::Scratch, |_| {});
+    let is_done = |desk: &Desk| desk.view().rest["artifacts"][0]["done"].clone();
+    let about = || ("exporter".to_owned(), "plan".to_owned());
+    desk.update(revisions(&scene, &[1]));
+    let (task, artifact) = about();
+    let finish = Action::Finish {
+        task,
+        artifact,
+        revision: 1,
+    };
+    act(&mut desk, finish).expect("done");
+    assert_eq!(is_done(&desk), true);
+    desk.update(revisions(&scene, &[1]));
+    assert_eq!(is_done(&desk), true);
+    let (task, artifact) = about();
+    act(&mut desk, Action::Resume { task, artifact }).expect("open again");
+    desk.update(revisions(&scene, &[1]));
+    assert_eq!(is_done(&desk), false);
 }
 
 struct Reading {

@@ -9,7 +9,7 @@ use super::raw::OPEN;
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::fleet::Task;
 use crate::follow::{Loaded, Page, Shown};
-use crate::pages::{Copy, Interface};
+use crate::pages::{Copy, Interface, Store};
 use crate::plan::{Refused, Review, State};
 use crate::text::{clean, cut};
 use crate::web::Refusal;
@@ -37,6 +37,12 @@ impl Desk {
         self.board = loaded.board;
         self.tell_what_is_unread();
         self.artifacts = loaded.artifacts;
+        let store = Store::new(self.cfg.home.pages());
+        for shown in &mut self.artifacts {
+            let mut workers = self.board.workers.iter();
+            let worker = workers.find(|worker| worker.name() == shown.task);
+            shown.done = worker.is_some_and(|by| store.is_done(by, &shown.id, shown.revision));
+        }
         let mut before = std::mem::take(&mut self.reviews);
         let order: Vec<String> = loaded.plans.iter().map(|o| o.key.clone()).collect();
         for opened in loaded.plans {
@@ -264,6 +270,30 @@ impl Desk {
             .filter(|(_, page)| !page.markdown)
             .map(|(shown, page)| (key(shown, page), page.copy.clone()))
             .collect()
+    }
+
+    pub(super) fn use_interface(
+        &mut self,
+        task: &str,
+        artifact: &str,
+        done_with: Option<u64>,
+    ) -> Result<(), Refusal> {
+        let gone = || conflict("this artifact is gone");
+        let mut shown = self.artifacts.iter_mut();
+        let shown = shown.find(|one| one.task == task && one.id == artifact);
+        let shown = shown.ok_or_else(gone)?;
+        let mut workers = self.board.workers.iter();
+        let worker = workers.find(|worker| worker.name() == task);
+        let worker = worker.ok_or_else(gone)?;
+        let store = Store::new(self.cfg.home.pages());
+        let kept = match done_with {
+            Some(revision) if revision > shown.revision => return Err(gone()),
+            Some(revision) => store.finish(worker, artifact, revision),
+            None => store.resume(worker, artifact),
+        };
+        kept.map_err(conflict)?;
+        shown.done = store.is_done(worker, artifact, shown.revision);
+        Ok(())
     }
 
     pub(super) fn interfaces(&self) -> BTreeMap<String, Interface> {

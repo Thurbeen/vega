@@ -16,6 +16,7 @@ mod outside;
 mod probe;
 mod reach;
 mod serve;
+mod used;
 
 pub(crate) use kinds::is_unknown;
 use kinds::picture_kind;
@@ -23,6 +24,7 @@ pub use live::Interface;
 pub use outside::Outside;
 pub use reach::{ASKS, Mistake, Reach, asked_by};
 pub use serve::{FRAMES, Opened, SANDBOX, Server, serve};
+pub use used::saved_files;
 
 pub(crate) const FILE_LIMIT: u64 = 256 << 20;
 const FOLDER_LIMIT: u64 = 1 << 30;

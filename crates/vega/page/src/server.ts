@@ -8,6 +8,8 @@ export type Action =
   | { op: "looked"; seen: Pick<Finished, "request" | "at" | "limits">[]; earlier: boolean }
   | { op: "stop" | "start" | "install" | "signin" | "terminal" }
   | { op: "raw"; why: string }
+  | { op: "finish"; task: string; artifact: string; revision: number }
+  | { op: "resume"; task: string; artifact: string }
   | { op: "decide"; id: string; verdict: "once" | "always" | "deny" }
   | { op: "answer"; id: string; answers: { picked: string[]; typed: string }[] | null }
   | { op: "pick"; plan: string; version: string; item: string; key: string }

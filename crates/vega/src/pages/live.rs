@@ -5,7 +5,7 @@ use super::serve::SANDBOX;
 use crate::fleet::{Decl, Task, is_link};
 use crate::web;
 
-pub const LIVE: &str = "live";
+const LIVE: &str = "live";
 const HERE: [&str; 2] = ["127.0.0.1", "localhost"];
 const USUAL_PORT: u16 = 80;
 

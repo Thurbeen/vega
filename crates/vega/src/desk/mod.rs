@@ -224,6 +224,15 @@ pub enum Action {
         quote: String,
         text: String,
     },
+    Finish {
+        task: String,
+        artifact: String,
+        revision: u64,
+    },
+    Resume {
+        task: String,
+        artifact: String,
+    },
     Reply {
         task: String,
         thread: String,
@@ -639,6 +648,12 @@ impl Desk {
                 let about = (task, artifact, revision);
                 return self.comment(about, exchange.as_deref(), (&quote, &text), done);
             }
+            Action::Finish {
+                task,
+                artifact,
+                revision,
+            } => self.use_interface(&task, &artifact, Some(revision)),
+            Action::Resume { task, artifact } => self.use_interface(&task, &artifact, None),
             Action::Reply { task, thread, text } => return self.reply(task, thread, &text, done),
             Action::Tell { task, text } => return self.tell_worker(task, &text, done),
             Action::Worker { task, deed } => return self.do_with_worker(task, deed, done),
