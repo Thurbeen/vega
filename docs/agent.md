@@ -370,6 +370,31 @@ effort, and Haiku still thinks at times. A first question costs about $0.0016 an
 next one about $0.0003 at list price. The plan goes to the reader with the first
 question, so a pane that is opened and not used costs nothing.
 
+### On another device
+
+Off by default. Put a proxy that you trust in front of a fixed port of VEGA, and name
+the address it has there:
+
+```sh
+vega set address https://vega.example.net:8445 --port 8745
+fleet restart vega
+```
+
+```text
+phone ──▶ https://vega.example.net:8445, your proxy ──▶ 127.0.0.1:8745 ──▶ the page
+```
+
+- VEGA itself still listens on this machine only. The port answers a request for that
+  one address, and takes an action only from the page it has there. The proxy must hand
+  on the `Host` it was asked for, and pass each event on at once, without a buffer. With Tailscale:
+  `sudo tailscale serve --bg --https=8445 http://127.0.0.1:8745`.
+- There is no login and no secret in that address. Whoever reaches it, and every program
+  on this machine that reaches the port, can steer your agents. Use it on a private network.
+- HTML pages of workers, films and pictures, and interfaces that workers serve, do not show
+  on another device yet.
+- `vega set address off` ends it at the next start of VEGA. When the port is taken, VEGA
+  starts without it and says so in its session.
+
 ### On Windows, with WSL
 
 `VEGA.exe` is one file without an installer. VEGA itself runs in WSL, in the Linux that
@@ -413,7 +438,9 @@ containers. The window itself is not tested in WSL yet. What it needs there:
 alone, and removes it when it ends. Until VEGA runs, `vega start` does the same
 for the first screen. The path holds a random token; without it
 every address is a 404. A request must name this machine as its host, and an
-action must also come from the same origin.
+action must also come from the same origin. The address you set for
+[another device](#on-another-device) is the exception: it has no token, and answers
+under its own host alone.
 
 | Address | It gives |
 | --- | --- |
@@ -872,6 +899,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega start` | opens VEGA: wakes it, or serves the [first screen](#the-window) until it is set up |
 | `vega serve` | runs VEGA |
 | `vega set plans.with VALUE` | says what makes the plans of your workers: `thurstack`, `plan-mode`, `skill:NAME`, `files:GLOB` such as `files:specs/*.md`, or `none`; `default` goes back. `--repository OWNER/NAME` sets it for one repository. It is kept as a label on VEGA's Task. Except with `thurstack`, a worker that plans waits for your answer |
+| `vega set address ORIGIN` | also opens the page [on another device](#on-another-device), behind a proxy of yours; `--port` names the local port (default 8745), `off` ends it |
 | `vega plan-mode on HARNESS` | adds the harness `HARNESS-plans`: Claude Code whose plan mode hands its plan to VEGA; `off` removes it. See [Claude Code's plan mode](#claude-codes-plan-mode) |
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |

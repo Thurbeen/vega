@@ -37,10 +37,14 @@ pub fn set(
     repository: Option<&str>,
 ) -> Result<String, String> {
     let [setting, value] = words else {
-        return Err(format!("set takes `plans.with VALUE`: {VALUES}"));
+        return Err(format!(
+            "set takes `address ORIGIN`, or `plans.with VALUE`: {VALUES}"
+        ));
     };
     if setting != "plans.with" {
-        return Err(format!("the one setting is plans.with, not {setting}"));
+        return Err(format!(
+            "the settings are plans.with and address, not {setting}"
+        ));
     }
     if !is_known(value) {
         return Err(format!("plans.with takes {VALUES}, not {value}"));
