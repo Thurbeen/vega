@@ -1,3 +1,4 @@
+import contextlib
 import http.server
 import os
 import re
@@ -37,7 +38,8 @@ def until(found, what):
         if value:
             return value
         time.sleep(0.3)
-    keep_what_the_app_did(what)
+    with contextlib.suppress(subprocess.SubprocessError, UnicodeDecodeError, OSError):
+        keep_what_the_app_did(what)
     raise AssertionError(f"never seen: {what}\non screen: {texts()}")
 
 
@@ -268,9 +270,10 @@ class App(unittest.TestCase):
         height = int(re.findall(r"\d+", adb("shell", "wm", "size"))[1])
         adb("shell", "input", "tap", "5", str(height // 2))
         time.sleep(2)
-        self.assertNotIn("android.intent.action.VIEW", adb("logcat", "-d", "-s", "ActivityTaskManager"))
+        says("Opening")
         slow.answers.set()
         until(slow.shown, "the second page")
+        until(the_page_alone, "the second page alone")
 
     def test_open_loads_the_page_again_and_the_way_back_does_not(self):
         self.open_vega()

@@ -7,6 +7,8 @@ dir="${2:?$usage}"
 cd "$dir"
 sums="vega-v${version#v}-sha256sums.txt"
 files=(vega-*)
-[ ! -e VEGA.exe ] || files+=(VEGA.exe)
+for download in VEGA.exe VEGA.apk; do
+  [ ! -e "$download" ] || files+=("$download")
+done
 sha256sum "${files[@]}" >"$sums"
 cat "$sums"

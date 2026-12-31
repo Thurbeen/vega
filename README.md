@@ -29,6 +29,9 @@ On Windows, download `VEGA.exe` from the
 [newest release](https://github.com/Thurbeen/vega/releases) and open it. VEGA runs in WSL, and the window says so when WSL is missing. The file is
 not signed, so Windows warns you the first time: "More info", then "Run anyway".
 
+On an Android phone, `VEGA.apk` from the same release opens a VEGA that already runs on your
+computer: [docs/android.md](docs/android.md).
+
 On Linux, or in a WSL terminal, paste this and open the address it prints:
 
 ```sh
