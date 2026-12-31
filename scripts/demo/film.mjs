@@ -1,3 +1,4 @@
+import { setTimeout as pause } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -10,6 +11,8 @@ const story = JSON.parse(readFileSync(new URL("story.json", import.meta.url), "u
 const CARD = new URL("pages/card.html", import.meta.url).href;
 const PRIVATE = [os.hostname(), os.userInfo().username, os.homedir(), process.env.VEGA_FILM_OWNER, root].filter((word) => word?.length > 2);
 const PLACES = /\/(?:home|Users|tmp|root)\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|[\w.]+@[\w-]+\.\w+/;
+
+const LOOKS_EVERY = 200;
 
 const store = new Store(root, { isPaced: !!shots });
 const screen = new Screen(shots);
@@ -24,11 +27,31 @@ async function wordsOnScreen() {
   return all.join("\n");
 }
 
-async function shoot(name, act) {
-  await screen.shoot(shotOf(name), act);
-  const words = await wordsOnScreen();
+function assertPublic(name, words) {
   for (const word of PRIVATE) assert.ok(!words.toLowerCase().includes(word.toLowerCase()), `the shot ${name} shows a private word`);
   assert.doesNotMatch(words, PLACES, `the shot ${name} shows a place of this computer`);
+}
+
+async function watchedWhile(act) {
+  let isOver = false;
+  const seen = [];
+  const watching = (async () => {
+    while (!isOver) {
+      seen.push(await wordsOnScreen());
+      await pause(LOOKS_EVERY);
+    }
+  })();
+  try {
+    await act();
+  } finally {
+    isOver = true;
+    await watching;
+  }
+  return [...seen, await wordsOnScreen()].join("\n");
+}
+
+async function shoot(name, act) {
+  assertPublic(name, await watchedWhile(() => screen.shoot(shotOf(name), act)));
   if (!screen.isRecording) await screen.page.screenshot({ path: path.join(root, `${name}.png`) });
   console.log(`ok  ${name}`);
 }

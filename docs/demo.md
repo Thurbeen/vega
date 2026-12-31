@@ -35,11 +35,13 @@ scripts/demo/record.sh --check     # walks every scene and records nothing
 scripts/demo/record.sh FOLDER      # writes vega-tour.mp4, .gif, .vtt and -poster.png
 ```
 
-It needs Linux with `fleet`, Node, Chromium and, to record, `ffmpeg`. It takes the newest
+It needs Linux with `fleet`, `git`, Node, Chromium (`CHROME_BIN` names another one than
+`/usr/bin/chromium`) and, to record, `ffmpeg`, and says what is missing. It takes the newest
 release of VEGA, or the program that `VEGA_BIN` names, and works in a scratch folder that
 it removes. It stops when a scene no longer works as written, and when a scene shows the
-name of this computer, your name or a path. `KEEP=1` keeps the folder with a picture of
-each scene.
+name of this computer, your name or a path. `KEEP=1` keeps the folder
+and prints its path: `--check` leaves a picture of each scene there, and a scene that fails
+leaves `failed.png`.
 
 The words are in `scripts/demo/story.json`, and the plan and the page of the workers in
 `scripts/demo/pages`. Look at the film before you publish it, then put the four files on

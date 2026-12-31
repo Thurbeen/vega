@@ -23,7 +23,9 @@ if [ -n "$out" ]; then
 fi
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/vega-film.XXXXXX")
-[ -n "${KEEP:-}" ] || trap 'rm -rf "$root"' EXIT
+if [ -n "${KEEP:-}" ]; then echo "kept: $root"; else trap 'rm -rf "$root"' EXIT; fi
+VEGA_FILM_OWNER=$(git config user.name || true)
+export VEGA_FILM_OWNER
 mkdir "$root/bin" "$root/shots"
 
 newest_release() {
@@ -45,7 +47,7 @@ if [ -z "$out" ]; then
 	node "$here/film.mjs" "$root"
 	exit
 fi
-VEGA_FILM_OWNER=$(git config user.name || true) node "$here/film.mjs" "$root" "$root/shots"
+node "$here/film.mjs" "$root" "$root/shots"
 
 cd "$root/shots"
 quiet=(ffmpeg -v error -nostdin -y)
