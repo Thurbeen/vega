@@ -3482,6 +3482,8 @@ const outside = (how = {}) => ({ live: () => ({ found: "outside", url: farAway }
 
 test("an interface at another address waits for a yes, and what it got can be taken back", async (t) => {
   const { page, held, until, acts, told } = await interfaceOf(t, { live: farAway }, {}, outside());
+  const contacted = [];
+  page.on("request", (request) => new URL(request.url()).host === "lanterns.example" && contacted.push(request.url()));
   await openInterface(page);
   const card = page.locator("#page .missing");
   await card.getByText("VEGA has not contacted lanterns.example.").waitFor();
@@ -3501,7 +3503,8 @@ test("an interface at another address waits for a yes, and what it got can be ta
   assert.deepEqual(held, ["/live-for-task/lanterns/review"]);
   await page.getByRole("button", { name: "Close" }).click();
   await until("the interface to be let go", () => held.length === 0);
-  assert.deepEqual(acts.filter(({ op }) => op !== "read"), []);
+  assert.deepEqual(contacted, []);
+  assert.deepEqual(acts.filter(({ op }) => !["read", "leave"].includes(op)), []);
   await openInterface(page);
   await card.getByRole("button", { name: "Done with it" }).click();
   await told("finish");

@@ -842,7 +842,10 @@ fn an_interface_at_an_outside_address_is_shown_after_a_yes_and_no_longer_after_a
     assert_eq!(as_allowed("far"), "", "nobody said yes");
 
     let (once, holder) = opened("live-once/exporter/far");
-    let shown = page(&holder, "GET", "", "").expect("the page around it");
+    let host = holder.trim_start_matches("http://").trim_end_matches('/');
+    let port = host.rsplit(':').next().and_then(|port| port.parse().ok());
+    let shown = get_at(port.expect("a port"), host, "/");
+    assert_eq!(shown.status, 200, "the page around it");
     let policy = "frame-src https://lanterns.example:8443;";
     assert!(shown.head.contains(policy), "{}", shown.head);
     let framed = "src=\"https://lanterns.example:8443/map?a=&quot;1&quot;&amp;b=2#cinder\"";

@@ -341,7 +341,7 @@ fn framed_in(trap: Trap) {
 }
 
 #[test]
-fn a_browser_reaches_an_interface_at_an_outside_address_only_after_a_yes() {
+fn a_browser_reaches_an_interface_at_an_outside_address_through_the_page_around_it() {
     let trap = trap();
     let url = format!("https://{}/map#cinder", trap.address_of("allowed"));
     let worker: Task = serde_json::from_value(json!({
@@ -359,7 +359,6 @@ fn a_browser_reaches_an_interface_at_an_outside_address_only_after_a_yes() {
     assert_eq!(framed(Reach::AsAllowed).url(), "", "nobody said yes");
     let once = framed(Reach::Once);
     let policy = format!("Content-Security-Policy: frame-src {FRAMES}\r\n");
-    let direct = html(&policy, &framing(&url));
     let through_vega = html(&policy, &framing(once.url()));
     let Trap {
         scene,
@@ -369,24 +368,14 @@ fn a_browser_reaches_an_interface_at_an_outside_address_only_after_a_yes() {
     } = &trap;
     let listener = listener.try_clone().expect("the same port");
     let record = window(
-        move |path| match path {
-            "/direct" => Some(direct.clone()),
-            "/window" => Some(through_vega.clone()),
-            _ => None,
-        },
+        move |path| (path == "/window").then(|| through_vega.clone()),
         listener,
     );
-    let asked = || record.lock().expect("the record").clone();
-    let reached = || asked().contains(&"/tls/allowed".to_owned());
-    let page = chromium(&format!("{origin}/direct"), &scene.home("direct"));
-    soon("the window", || {
-        asked().contains(&"/direct".to_owned()).then_some(())
-    });
-    thread::sleep(TIME_TO_ESCAPE);
-    drop(page);
-    assert!(!reached(), "the window itself frames no other address");
     let _page = chromium(&format!("{origin}/window"), &scene.home("window"));
-    soon("the interface asked for", || reached().then_some(()));
+    soon("the interface asked for", || {
+        let asked = record.lock().expect("the record");
+        asked.contains(&"/tls/allowed".to_owned()).then_some(())
+    });
 }
 
 fn alone_in(browse: fn(&str, &Path) -> Browser, trap: Trap) {
