@@ -420,9 +420,12 @@ machine under load:
 | the first | 2.3 to 4.0 s | 3.4 s | $0.0009 |
 | each next one | 1.5 to 8.0 s | 4.8 s | $0.0006 to $0.0033 |
 
-The target is 5 s: 6 of the 12 next ones met it. 3 of the 15 answers were wrong. Twice it
-found no limit on the length of a question, which the code has. Its process needs about four seconds to start, so choosing it in the
-switch starts it before you ask.
+The target is 5 s: 6 of the 12 next ones met it. In another run, 5 of 30 answers were not
+right: 3 said that nothing says it, and 2 said "I found none" of something that is there.
+One of those 2 was not marked `Unsure`.
+
+Its process needs about four seconds to start, so choosing it in the switch starts it
+before you ask.
 
 ### On another device
 

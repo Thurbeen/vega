@@ -20,6 +20,22 @@ const SEARCH_WAIT: Duration = Duration::from_secs(10);
 const LOOK_UP_WAIT: Duration = Duration::from_secs(1);
 const LONGEST_OUTPUT: u64 = 8 * 1024 * 1024;
 const LARGEST_FILE: u64 = 8 * 1024 * 1024;
+const DEFINED_WITHIN: usize = 8;
+const DEFINES: [&str; 13] = [
+    "const",
+    "static",
+    "fn",
+    "func",
+    "function",
+    "def",
+    "class",
+    "struct",
+    "enum",
+    "trait",
+    "interface",
+    "type",
+    "macro_rules",
+];
 const LINES_WEIGHED: usize = 50;
 pub(crate) const GIT_LOCATION: [&str; 10] = [
     "GIT_DIR",
@@ -246,7 +262,9 @@ impl Repository {
         let in_name = meets(words, file);
         let own = |line: usize| lines.get(line - 1).copied().unwrap_or_default();
         let mut best: Vec<usize> = found.iter().copied().filter(|line| *line > 0).collect();
-        best.sort_by_key(|line| Reverse(meets(words, own(*line))));
+        let weight =
+            |line: usize| 3 * meets(words, own(line)) + 4 * meets(words, defined_in(own(line)));
+        best.sort_by_key(|line| Reverse(weight(*line)));
         best.truncate(LINES_WEIGHED);
         let mut places: Vec<Place<'_>> = Vec::new();
         for line in best {
@@ -258,7 +276,7 @@ impl Repository {
             places.push(Place {
                 file,
                 line,
-                score: 3 * meets(words, own(line)) + meets(words, &around.join("\n")) + in_name,
+                score: weight(line) + meets(words, &around.join("\n")) + in_name,
                 text: numbered(around, from),
             });
         }
@@ -358,6 +376,16 @@ fn numbered(lines: &[&str], from: usize) -> String {
     let lines = lines.iter().zip(from + 1..);
     let lines = lines.map(|(line, at)| format!("{at}:{}", cut(line, LONGEST_LINE)));
     lines.collect::<Vec<_>>().join("\n")
+}
+
+fn defined_in(line: &str) -> &str {
+    let mut names = line.split(|c: char| !c.is_alphanumeric() && c != '_');
+    let is_a_definition = names
+        .by_ref()
+        .take(DEFINED_WITHIN)
+        .any(|word| DEFINES.contains(&word));
+    let mut names = names.filter(|name| !name.is_empty() && !DEFINES.contains(name));
+    names.next().filter(|_| is_a_definition).unwrap_or_default()
 }
 
 fn words_of(pattern: &str) -> Vec<String> {

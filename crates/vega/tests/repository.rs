@@ -219,6 +219,21 @@ fn a_generated_line_that_holds_every_word_does_not_come_first() {
 }
 
 #[test]
+fn what_defines_a_thing_comes_before_what_only_mentions_it() {
+    let checkout = Checkout::new();
+    for name in "abcdefghijklmnopqrst".chars() {
+        let mentions = "the parcel is within the limit\n\n\n\n\n\n".repeat(4);
+        checkout.write(&format!("{name}.txt"), &mentions);
+    }
+    checkout.write("src/post.rs", "const HEAVIEST_PARCEL: u32 = 31;\n");
+    checkout.write("src/post.py", "def weigh_parcel(it):\n    return it.weight\n");
+    let mut served = checkout.serve();
+    let (_, found) = served.calls("search", json!({"pattern": "parcel|limit|max"}));
+    assert!(found.contains("1:const HEAVIEST_PARCEL"), "{found}");
+    assert!(found.contains("1:def weigh_parcel"), "{found}");
+}
+
+#[test]
 fn a_search_that_was_cut_says_so() {
     let checkout = Checkout::new();
     checkout.write("a.txt", &"limit\n".repeat(900_000));
