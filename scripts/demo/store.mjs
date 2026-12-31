@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, openSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const SCRATCH = 'version = 1\n[data]\ndir = "data"\n[runtime]\nkind = "fake"\ndir = "fake-host"\n';
 const PATIENCE = 8000;
 const LOOKS_EVERY = 100;
+const SETTLED_SECONDS_AGO = 60;
 const here = (file) => fileURLToPath(new URL(file, import.meta.url));
 
 export async function until(what, seen) {
@@ -92,7 +93,10 @@ export class Store {
   hands(name, file) {
     const folder = path.join(this.#root, "fleet", "workspaces", name);
     mkdirSync(folder, { recursive: true });
-    copyFileSync(here(`pages/${file}`), path.join(folder, file));
+    const copy = path.join(folder, file);
+    copyFileSync(here(`pages/${file}`), copy);
+    const settled = Date.now() / 1000 - SETTLED_SECONDS_AGO;
+    utimesSync(copy, settled, settled);
   }
 
   answered(name) {

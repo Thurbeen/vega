@@ -193,6 +193,7 @@ async function drawings() {
 
 try {
   await film();
+  assert.deepEqual(screen.tooLong, []);
   if (screen.isRecording) await drawings();
 } catch (why) {
   await screen.page?.screenshot({ path: path.join(root, "failed.png") }).catch(() => {});

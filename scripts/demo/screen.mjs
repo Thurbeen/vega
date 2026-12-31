@@ -13,11 +13,12 @@ const FRAMES_IN_ONE_PROCESS = ["--disable-site-isolation-trials"];
 const STEPS = 26;
 const STEP = 18;
 const KEY = 62;
-const STANDS_STILL_FOR = 450;
+const STANDS_STILL_FOR = 200;
 const POINTER = "M0 0v25l6.4-5.8 4.3 9.8 4.4-1.9-4.3-9.6 8.7-.6z";
 
 export class Screen {
   #shots;
+  tooLong = [];
   #at = { x: SIZE.width * 0.7, y: SIZE.height * 0.62 };
 
   constructor(shots) {
@@ -110,8 +111,8 @@ export class Screen {
     await this.cdp.send("Page.startScreencast", { format: "jpeg", quality: 96, everyNthFrame: 1 });
     await act();
     const left = seconds * 1000 - (Date.now() - began);
-    if (left < 0) throw new Error(`the shot ${name} needs ${Math.ceil(-left)} ms more than its ${seconds} s`);
-    await pause(left);
+    if (left < 0) this.tooLong.push(`the shot ${name} needs ${Math.ceil(-left)} ms more than its ${seconds} s`);
+    else await pause(left);
     await this.cdp.send("Page.stopScreencast");
     this.cdp.off("Page.screencastFrame", keep);
     const start = began / 1000;
