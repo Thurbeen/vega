@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{
-    ADAPTER, PATIENCE, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
+    ADAPTER, PATIENCE, Reply, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
     write_settled,
 };
 
@@ -92,7 +92,7 @@ impl Vega {
         stream.set_read_timeout(Some(PATIENCE)).ok()?;
         write!(
             stream,
-            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\n{header}\r\n"
+            "GET /{base}{route} HTTP/1.1\r\nHost: {host}\r\nAccept: text/event-stream\r\n{header}\r\n"
         )
         .ok()?;
         let mut held = BufReader::new(stream);
@@ -1596,6 +1596,279 @@ fn at_port(port: u16, request: &str, headers: &[(&str, &str)]) -> u16 {
     status.parse().expect("a number")
 }
 
+const PAGES: &str = "https://vega.example.net:8446";
+const PAGES_HOST: &str = "vega.example.net:8446";
+
+fn get_at(port: u16, host: &str, path: &str) -> Reply {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
+    let patience = stream.set_read_timeout(Some(PATIENCE));
+    patience.expect("a read timeout");
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("it is sent");
+    let mut all = String::new();
+    stream.read_to_string(&mut all).expect("an answer");
+    let (head, body) = all.split_once("\r\n\r\n").expect("a head");
+    let status = head.split(' ').nth(1).expect("a status");
+    Reply {
+        status: status.parse().expect("a number"),
+        head: head.to_owned(),
+        body: body.to_owned(),
+    }
+}
+
+fn opened_at(port: u16, route: &str) -> (BufReader<TcpStream>, Value) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
+    let patience = stream.set_read_timeout(Some(PATIENCE));
+    patience.expect("a read timeout");
+    write!(
+        stream,
+        "GET /{route} HTTP/1.1\r\nHost: {OUTSIDE_HOST}\r\nSec-Fetch-Site: same-origin\r\nAccept: text/event-stream\r\n\r\n"
+    )
+    .expect("it is sent");
+    let mut held = BufReader::new(stream);
+    let told = told(&mut held);
+    (held, told)
+}
+
+fn path_at_pages(told: &Value) -> String {
+    let url = told["url"].as_str().expect("an address");
+    let path = url.strip_prefix(PAGES).expect("the address of the pages");
+    assert!(path.starts_with("/.vega/"), "{url}");
+    path.to_owned()
+}
+
+#[test]
+fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    declares_a_map(&scene);
+    write_settled(&plan_folder(&scene, "exporter").join("dot.svg"), "<svg/>");
+    let declared = json!({"kind": "Artifact", "id": "dot", "title": "Dot", "revision": 1,
+        "source": {"path": "dot.svg"}});
+    let told = scene.client.declare("exporter", &declared);
+    told.expect("the picture is declared");
+    let (port, pages) = (free_port(), free_port());
+    let (at, pages_at) = (port.to_string(), pages.to_string());
+    let said = set_address(
+        &scene,
+        &[
+            OUTSIDE,
+            "--port",
+            &at,
+            "--pages",
+            PAGES,
+            "--pages-port",
+            &pages_at,
+        ],
+    );
+    assert!(said.contains(PAGES), "{said}");
+    let vega = start(&scene, |_| {});
+    soon("the page", || vega.hold("page-small/exporter/map/1"));
+
+    let index = get_at(port, OUTSIDE_HOST, "/");
+    assert!(index.head.contains(&format!("img-src {PAGES};")));
+    assert!(index.head.contains(&format!("frame-src {PAGES} ")));
+    assert!(!index.head.contains("Access-Control-Allow-Origin"));
+    let state = soon("the picture", || {
+        let state = get_at(port, OUTSIDE_HOST, "/state").body;
+        let state: Value = serde_json::from_str(&state).expect("JSON");
+        let all = state["artifacts"].as_array().expect("a list").clone();
+        let dot = all.into_iter().find(|one| one["id"] == "dot")?;
+        dot["copies"][0]["url"].as_str().map(str::to_owned)
+    });
+    let picture = state.strip_prefix(PAGES).expect("the address of the pages");
+    assert_eq!(get_at(pages, PAGES_HOST, picture).body, "<svg/>");
+    let here = vega.state().to_string();
+    assert!(!here.contains(PAGES), "{here}");
+
+    let (mut first, told) = opened_at(port, "page/exporter/map/1");
+    assert_eq!(told["asks"], json!(["api.example.com"]));
+    let one = path_at_pages(&told);
+    let (second, told) = opened_at(port, "page-small/exporter/map/1");
+    let other = path_at_pages(&told);
+    assert_ne!(one, other);
+    let holder = get_at(pages, PAGES_HOST, &one);
+    assert_eq!(holder.status, 200);
+    let frames = format!("frame-ancestors {OUTSIDE}");
+    assert!(holder.head.contains(&frames), "{}", holder.head);
+    let sandbox = r#"sandbox="allow-scripts allow-forms""#;
+    assert!(holder.body.contains(sandbox), "{}", holder.body);
+    let page = get_at(pages, PAGES_HOST, &format!("{one}page/"));
+    assert_eq!(page.body, "<p>map</p>");
+    assert!(page.head.contains("Access-Control-Allow-Origin: *"));
+    assert!(page.head.contains("sandbox allow-scripts allow-forms;"));
+    assert!(
+        page.head
+            .contains(&format!("default-src {PAGES}{one}page/ "))
+    );
+    for wrong in ["allow-same-origin", "Set-Cookie"] {
+        assert!(!page.head.contains(wrong), "{}", page.head);
+    }
+    let file = format!("{one}page/vega.json");
+    assert_eq!(get_at(pages, PAGES_HOST, &file).status, 200);
+    let mut word = String::new();
+    while !word.starts_with(':') {
+        word.clear();
+        first.read_line(&mut word).expect("a word while it is open");
+    }
+    for (host, path, status) in [
+        (OUTSIDE_HOST, file.as_str(), 403),
+        (PAGES_HOST, "/", 404),
+        (PAGES_HOST, "/.vega/0/page/", 404),
+        (PAGES_HOST, "/state", 404),
+    ] {
+        assert_eq!(get_at(pages, host, path).status, status, "{host} {path}");
+    }
+    let posted = at_port(pages, &format!("POST {one}page/"), &[("Host", PAGES_HOST)]);
+    assert_eq!(posted, 404);
+    drop(first);
+    soon("the closed page", || {
+        (get_at(pages, PAGES_HOST, &file).status == 404).then_some(())
+    });
+    assert_eq!(get_at(pages, PAGES_HOST, &other).status, 200);
+    drop(second);
+
+    for route in ["page-once", "page-for-task", "page-never"] {
+        let asked = format!("GET /{route}/exporter/map/1");
+        let status = at_port(port, &asked, &[("Host", OUTSIDE_HOST)]);
+        assert_eq!(status, 403, "{route}");
+    }
+    let (_kept, told) = opened_at(port, "page/exporter/map/1");
+    assert_eq!(told["reaches"], json!([]));
+    for route in ["page-once", "page-for-task", "page-never"] {
+        let clicked = [
+            ("Host", OUTSIDE_HOST),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Sec-Fetch-Mode", "navigate"),
+        ];
+        let asked = format!("GET /{route}/exporter/map/1");
+        let status = at_port(port, &asked, &clicked);
+        assert_eq!(status, 403, "a clicked link to {route}");
+    }
+    for route in ["page-once", "page-for-task", "page-never"] {
+        let fetched = [
+            ("Host", OUTSIDE_HOST),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Sec-Fetch-Mode", "cors"),
+            ("Accept", "*/*"),
+        ];
+        let route = format!("{route}/exporter/map/1");
+        let status = at_port(port, &format!("GET /{route}"), &fetched);
+        assert_eq!(status, 403, "a fetch of {route}");
+        let here = vega.ask("GET", &route, "").expect("an answer");
+        assert_eq!(here.0, 403, "a fetch of {route} on this machine");
+    }
+    let (_allowed, told) = opened_at(port, "page-for-task/exporter/map/1");
+    assert_eq!(told["reaches"], json!(["api.example.com"]));
+    let allowed = path_at_pages(&told);
+    assert_eq!(get_at(pages, PAGES_HOST, &allowed).status, 200);
+    let (_stopped, _) = opened_at(port, "page-never/exporter/map/1");
+    soon("the stopped page", || {
+        (get_at(pages, PAGES_HOST, &allowed).status == 404).then_some(())
+    });
+}
+
+#[test]
+fn the_address_is_kept_as_a_browser_writes_it_and_the_two_never_meet() {
+    let scene = scene();
+    let kept = || fs::read_to_string(scene.home("home").join("address")).expect("the setting");
+    set_address(&scene, &["https://vega.example.net:443", "--port", "8745"]);
+    let as_v0_48_wrote_it = r#"{"origin":"https://vega.example.net","port":8745}"#;
+    assert_eq!(kept(), as_v0_48_wrote_it);
+    set_address(&scene, &["http://vega.example.net:80", "--port", "8745"]);
+    assert!(
+        kept().contains(r#""http://vega.example.net""#),
+        "{}",
+        kept()
+    );
+    let before = kept();
+    for wrong in [
+        vec![OUTSIDE, "--pages", OUTSIDE],
+        vec![
+            OUTSIDE,
+            "--port",
+            "9001",
+            "--pages",
+            PAGES,
+            "--pages-port",
+            "9001",
+        ],
+        vec![OUTSIDE, "--pages", "vega.example.net"],
+        vec![OUTSIDE, "--pages-port", "9001"],
+        vec![OUTSIDE, "--pages", "http://vega.example.net:8446"],
+        vec!["http://vega.example.net:8445", "--pages", PAGES],
+    ] {
+        let said = set_address(&scene, &wrong);
+        assert!(said.contains("--pages takes"), "{wrong:?}: {said}");
+        assert_eq!(kept(), before, "{wrong:?}");
+    }
+}
+
+#[test]
+fn the_page_opens_when_the_port_of_the_pages_is_taken() {
+    let scene = scene();
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let pages = taken.local_addr().expect("its number").port().to_string();
+    let port = free_port();
+    let at = port.to_string();
+    set_address(
+        &scene,
+        &[
+            OUTSIDE,
+            "--port",
+            &at,
+            "--pages",
+            PAGES,
+            "--pages-port",
+            &pages,
+        ],
+    );
+    let (_vega, said) = said_at_the_start(&scene);
+    assert!(said.contains(&format!("do not open at {PAGES}")), "{said}");
+    assert!(!said.contains(&format!("does not open at {OUTSIDE}")));
+    assert_eq!(get_at(port, OUTSIDE_HOST, "/").status, 200);
+    let page = get_at(port, OUTSIDE_HOST, "/page/exporter/map/1");
+    assert_eq!(page.status, 404);
+}
+
+#[test]
+fn no_pages_open_without_the_page_that_shows_them() {
+    let scene = scene();
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = taken.local_addr().expect("its number").port().to_string();
+    let pages = free_port();
+    let at = pages.to_string();
+    set_address(
+        &scene,
+        &[
+            OUTSIDE,
+            "--port",
+            &port,
+            "--pages",
+            PAGES,
+            "--pages-port",
+            &at,
+        ],
+    );
+    let (_vega, said) = said_at_the_start(&scene);
+    assert!(said.contains(&format!("does not open at {OUTSIDE}")));
+    assert!(TcpStream::connect(("127.0.0.1", pages)).is_err());
+}
+
+#[test]
+fn a_kept_setting_that_mixes_the_two_addresses_opens_no_pages() {
+    let scene = scene();
+    let (port, pages) = (free_port(), free_port());
+    let kept = json!({"origin": OUTSIDE, "port": port,
+        "pages": {"origin": "http://vega.example.net:8446", "port": pages}});
+    set_address(&scene, &["off"]);
+    let file = scene.home("home").join("address");
+    fs::write(file, kept.to_string()).expect("a setting made by hand");
+    let (_vega, said) = said_at_the_start(&scene);
+    assert!(said.contains("--pages takes"), "{said}");
+    assert_eq!(get_at(port, OUTSIDE_HOST, "/").status, 200);
+    assert!(TcpStream::connect(("127.0.0.1", pages)).is_err());
+}
+
 #[test]
 fn the_page_opens_under_the_one_address_you_set_and_under_no_other() {
     let scene = scene();
@@ -1722,23 +1995,25 @@ fn vega_starts_and_says_why_when_the_address_cannot_open() {
     let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = taken.local_addr().expect("its number").port().to_string();
     set_address(&scene, &[OUTSIDE, "--port", &port]);
-    assert!(said_at_the_start(&scene).contains(&format!("does not open at {OUTSIDE}")));
+    let (_, said) = said_at_the_start(&scene);
+    assert!(said.contains(&format!("does not open at {OUTSIDE}")));
     fs::write(scene.home("home").join("address"), "{").expect("a broken setting");
-    assert!(said_at_the_start(&scene).contains("vega set address"));
+    assert!(said_at_the_start(&scene).1.contains("vega set address"));
 }
 
-fn said_at_the_start(scene: &Scene) -> String {
+fn said_at_the_start(scene: &Scene) -> (Vega, String) {
     let log = scene.dir.path().join("said.txt");
     let out = fs::File::create(&log).expect("a log");
     let vega = start(scene, |command| {
         command.stdout(out);
     });
     vega.url();
-    soon("the first words", || {
+    let said = soon("the first words", || {
         fs::read_to_string(&log)
             .ok()
             .filter(|said| said.contains("VEGA runs here"))
-    })
+    });
+    (vega, said)
 }
 
 const MERGE_IN_PROSE: &str = "Merge pull request 7 into main at head 4bd5a83? It makes every address a link.\nA: merge it. B: leave it open, and say what to change.\nRecommend A: CI is green and it is up to date with main.\nKnow before you answer:\n1. Two older tests now allow a link.\n2. CI passed on its second run. The cause is not known.\n3. Not checked: Safari, Firefox and a real phone.";

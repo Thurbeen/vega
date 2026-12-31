@@ -1,4 +1,6 @@
+use std::fmt::Debug;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -6,6 +8,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use super::kinds::{is_html, is_model, kind};
+use super::outside::Lent;
 use super::reach::{self, Granted, Reach, Stops};
 use super::{ALLOWED, Copy, INDEX, plain};
 use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, POLICY, Rules, Site};
@@ -22,7 +25,7 @@ const COMES_BACK_WITHIN: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
 const HTML: &str = "text/html; charset=utf-8";
 
-struct Files {
+pub(super) struct Files {
     dir: PathBuf,
     secret: String,
     origin: String,
@@ -94,28 +97,62 @@ impl Server {
         })
     }
 
-    pub fn open(&self, copy: &Copy, reach: Reach) -> web::Result<Opened> {
+    pub(super) fn files(&self) -> &Files {
+        self.files.site()
+    }
+
+    pub(super) fn standing(&self, copy: &Copy, reach: Reach) -> web::Result<Standing> {
         let task = task_of(copy).to_owned();
         let stops = Arc::clone(&self.stops);
         let stopped_before = stops.count(&task);
         let granted = self.granted(copy, reach)?;
+        Ok(Standing {
+            granted,
+            task,
+            stops,
+            stopped_before,
+        })
+    }
+
+    pub(super) fn page(&self, copy: &Copy, standing: Standing, at: At) -> Arc<Page> {
+        Arc::new(Page {
+            files: self.files.site().dir.join(&copy.folder),
+            main: main_of(copy),
+            address: format!("{}{}", at.files, address(copy)),
+            at,
+            standing,
+            readers: Mutex::default(),
+            closed: AtomicBool::new(false),
+        })
+    }
+
+    pub fn open(&self, copy: &Copy, reach: Reach) -> web::Result<Opened> {
+        let standing = self.standing(copy, reach)?;
         let names = [web::random_hex(16)?, web::random_hex(16)?];
         let [holder, page] = names.map(|name| format!("{name}.localhost"));
-        let files = self.files.site().dir.join(&copy.folder);
-        Listener::open(self.limits, [&holder, &page], |[holder, page]| Page {
-            files,
-            main: main_of(copy),
-            address: format!("http://{page}/{}", address(copy)),
-            holder: holder.clone(),
-            origin: format!("http://{page}"),
-            framed_by: self.framed_by.clone(),
-            granted,
-            stopped_before,
-            stops,
-            task,
-            readers: Mutex::default(),
+        let listener = Listener::open(self.limits, [&holder, &page], |[holder, page]| {
+            let framed_by = self.framed_by.clone();
+            let at = At {
+                page: format!("http://{page}"),
+                holder: format!("http://{holder}"),
+                url: format!("http://{holder}/"),
+                files: format!("http://{page}/"),
+                root: "/".to_owned(),
+                ancestors: format!("http://{page} http://{holder} {framed_by}"),
+                framed_by,
+                sandbox: SANDBOX,
+                headers: &[("X-DNS-Prefetch-Control", "off")],
+            };
+            Alone {
+                page: self.page(copy, standing, at),
+                holder: holder.clone(),
+            }
+        })?;
+        let page = Arc::clone(&listener.site().page);
+        Ok(Opened {
+            page,
+            _kept: Box::new(listener),
         })
-        .map(Opened)
     }
 }
 
@@ -191,18 +228,42 @@ impl Site for Files {
     }
 }
 
-struct Page {
-    files: PathBuf,
-    main: String,
-    address: String,
-    holder: String,
-    origin: String,
-    framed_by: String,
+#[derive(Debug)]
+pub(super) struct At {
+    pub(super) page: String,
+    pub(super) holder: String,
+    pub(super) url: String,
+    pub(super) files: String,
+    pub(super) root: String,
+    pub(super) ancestors: String,
+    pub(super) framed_by: String,
+    pub(super) sandbox: &'static str,
+    pub(super) headers: &'static [(&'static str, &'static str)],
+}
+
+#[derive(Debug)]
+pub(super) struct Standing {
     granted: Granted,
     task: String,
     stops: Arc<Stops>,
     stopped_before: u64,
+}
+
+impl Standing {
+    fn is_stopped(&self) -> bool {
+        !self.granted.reaches.is_empty() && self.stops.count(&self.task) != self.stopped_before
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Page {
+    files: PathBuf,
+    main: String,
+    address: String,
+    at: At,
+    standing: Standing,
     readers: Mutex<Readers>,
+    closed: AtomicBool,
 }
 
 #[derive(Debug, Default)]
@@ -211,52 +272,73 @@ struct Readers {
     last_left: Option<Instant>,
 }
 
+struct Alone {
+    page: Arc<Page>,
+    holder: String,
+}
+
 #[derive(Debug)]
-pub struct Opened(Listener<Page>);
+pub struct Opened {
+    page: Arc<Page>,
+    _kept: Box<dyn Debug + Send + Sync>,
+}
 
 impl Opened {
+    pub(super) fn lent(page: Arc<Page>, lent: Lent) -> Self {
+        Self {
+            page,
+            _kept: Box::new(lent),
+        }
+    }
+
     pub fn url(&self) -> String {
-        format!("http://{}/", self.0.site().holder)
+        self.page.at.url.clone()
     }
 
     pub fn page(&self) -> &str {
-        &self.0.site().address
+        &self.page.address
     }
 
     pub fn reaches(&self) -> &[String] {
-        &self.0.site().granted.reaches
+        &self.page.standing.granted.reaches
     }
 
     pub fn asks(&self) -> &[String] {
-        &self.0.site().granted.asks
+        &self.page.standing.granted.asks
     }
 
     pub fn mistake(&self) -> Option<&str> {
-        self.0.site().granted.mistake.as_deref()
+        self.page.standing.granted.mistake.as_deref()
     }
 
     pub(crate) fn is_stopped(&self) -> bool {
-        self.0.site().is_stopped()
+        self.page.is_stopped()
     }
 
     pub fn stay_for_a_browser(self) {
-        if self.0.site().is_read_in_a_browser() {
-            thread::spawn(move || {
-                while self.0.site().is_read_in_a_browser() {
-                    thread::sleep(LOOK_AGAIN);
-                }
-            });
+        if self.page.is_read_in_a_browser() {
+            thread::spawn(move || self.outstay_its_readers());
+        }
+    }
+
+    fn outstay_its_readers(self) {
+        while self.page.is_read_in_a_browser() {
+            thread::sleep(LOOK_AGAIN);
         }
     }
 }
 
 impl Page {
+    pub(super) fn closed(&self) -> &AtomicBool {
+        &self.closed
+    }
+
     fn readers(&self) -> MutexGuard<'_, Readers> {
         self.readers.lock().unwrap_or_else(|held| held.into_inner())
     }
 
     fn is_stopped(&self) -> bool {
-        !self.granted.reaches.is_empty() && self.stops.count(&self.task) != self.stopped_before
+        self.standing.is_stopped()
     }
 
     fn is_read_in_a_browser(&self) -> bool {
@@ -278,11 +360,11 @@ impl Page {
 
     fn hold(&self, exchange: Exchange) {
         let policy = format!(
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src http://{}; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
-            self.holder, self.origin, self.framed_by
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src {}; frame-src {}; base-uri 'none'; form-action 'none'; frame-ancestors {}",
+            self.at.holder, self.at.page, self.at.framed_by
         );
         let html = HOLDER
-            .replace("SANDBOX", SANDBOX)
+            .replace("SANDBOX", self.at.sandbox)
             .replace("ADDRESS", &self.address);
         web::reply(exchange.under(policy), 200, HTML, html.as_bytes(), &[]);
     }
@@ -296,15 +378,15 @@ impl Page {
     }
 }
 
-impl Site for Page {
-    fn rules(&self) -> Rules {
-        let Self {
-            origin,
-            holder,
-            framed_by,
-            granted: Granted { reaches, .. },
+impl Page {
+    pub(super) fn rules(&self) -> Rules {
+        let At {
+            page,
+            ancestors,
+            sandbox,
             ..
-        } = self;
+        } = &self.at;
+        let reaches = &self.standing.granted.reaches;
         let outside: String = reaches
             .iter()
             .map(|host| format!(" https://{host} wss://{host}"))
@@ -314,33 +396,33 @@ impl Site for Page {
             .map(|host| format!(" \"https://{host}/*\" \"wss://{host}/*\""))
             .collect();
         let policy = format!(
-            "sandbox {SANDBOX}; default-src {origin} data: blob: 'unsafe-inline' 'unsafe-eval'{outside}; frame-src {origin} data: blob:; base-uri {origin}; form-action {origin}; frame-ancestors {origin} http://{holder} {framed_by}"
+            "sandbox {sandbox}; default-src {page} data: blob: 'unsafe-inline' 'unsafe-eval'{outside}; frame-src {page} data: blob:; base-uri {page}; form-action {page}; frame-ancestors {ancestors}"
         );
         let connections = format!("(response-origin{connections}); redirects=allow");
         vec![(POLICY, policy), (CONNECTIONS, connections)]
     }
 
-    fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
+    pub(super) fn around(&self, exchange: Exchange, asked: &Asked<'_>) {
+        match asked.path {
+            _ if !asks_for_a_file(asked) => web::not_found(exchange),
+            "" => self.hold(exchange),
+            HELD => self.held(exchange, asked),
+            _ => web::not_found(exchange),
+        }
+    }
+
+    pub(super) fn file(&self, exchange: Exchange, asked: &Asked<'_>) {
         let request = asked.request;
-        let outlives_the_page = request.only("Service-Worker").is_some();
-        if request.method != "GET" || outlives_the_page {
+        if !asks_for_a_file(asked) {
             return web::not_found(exchange);
         }
-        if request.only("Host") == Some(&self.holder) {
-            return match asked.path {
-                "" => self.hold(exchange),
-                HELD => self.held(exchange, asked),
-                _ => web::not_found(exchange),
-            };
-        }
         if request.only("Sec-Fetch-Dest") == Some("document") {
-            let holder = format!("http://{}/", self.holder);
-            return web::reply(exchange, 308, HTML, &[], &[("Location", &holder)]);
+            return web::reply(exchange, 308, HTML, &[], &[("Location", &self.at.url)]);
         }
-        let headers = [("X-DNS-Prefetch-Control", "off")];
+        let headers = self.at.headers;
         if asked.path == MODEL_SCRIPT {
             let kind = kind(MODEL_SCRIPT);
-            return web::reply(exchange, 200, kind, MODEL.as_bytes(), &headers);
+            return web::reply(exchange, 200, kind, MODEL.as_bytes(), headers);
         }
         let shown = request
             .only("Accept")
@@ -353,19 +435,39 @@ impl Site for Page {
         let file = self.named(asked.path);
         if shown && inside(&file) && self.files.join(&file).join(INDEX).is_file() {
             let names: Vec<String> = file.split('/').map(escape).collect();
-            let place = format!("/{}/{}", names.join("/"), request.query());
+            let place = format!("{}{}/{}", self.at.root, names.join("/"), request.query());
             return web::reply(exchange, 308, HTML, &[], &[("Location", &place)]);
         }
         match read(&file) {
             Some(_) if shown && is_model(&file) => {
-                web::reply(exchange, 200, HTML, MODEL_VIEWER.as_bytes(), &headers);
+                let viewer = MODEL_VIEWER.replace("ROOT", &self.at.root);
+                web::reply(exchange, 200, HTML, viewer.as_bytes(), headers);
             }
-            Some(found) => web::send_file(exchange, asked, kind(&file), found, &headers),
+            Some(found) => web::send_file(exchange, asked, kind(&file), found, headers),
             None if shown && is_html(&self.main) => match read(&self.main) {
-                Some(main) => web::send_file(exchange, asked, HTML, main, &headers),
+                Some(main) => web::send_file(exchange, asked, HTML, main, headers),
                 None => web::not_found(exchange),
             },
             None => web::not_found(exchange),
+        }
+    }
+}
+
+fn asks_for_a_file(asked: &Asked<'_>) -> bool {
+    let outlives_the_page = asked.request.only("Service-Worker").is_some();
+    asked.request.method == "GET" && !outlives_the_page
+}
+
+impl Site for Alone {
+    fn rules(&self) -> Rules {
+        self.page.rules()
+    }
+
+    fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
+        if asked.request.only("Host") == Some(&self.holder) {
+            self.page.around(exchange, asked);
+        } else {
+            self.page.file(exchange, asked);
         }
     }
 }

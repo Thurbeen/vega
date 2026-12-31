@@ -12,6 +12,7 @@ use crate::web;
 
 mod kinds;
 mod live;
+mod outside;
 mod probe;
 mod reach;
 mod serve;
@@ -19,6 +20,7 @@ mod serve;
 pub(crate) use kinds::is_unknown;
 use kinds::picture_kind;
 pub use live::Interface;
+pub use outside::Outside;
 pub use reach::{ASKS, Mistake, Reach, asked_by};
 pub use serve::{FRAMES, Opened, SANDBOX, Server, serve};
 

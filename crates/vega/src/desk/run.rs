@@ -15,6 +15,7 @@ use crate::fleet::{Client, OPENED_LABEL, Role};
 use crate::follow::{self, Reader};
 use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
+use crate::pages::Outside;
 use crate::paths;
 use crate::sign_in::{Seen, SignInWatch, Signing};
 use crate::web::{self, Hub, Limits};
@@ -343,8 +344,19 @@ pub fn serve(config: Config) -> Result<String, String> {
     match Address::kept(&config.home.dir) {
         Ok(None) => {}
         Ok(Some(address)) => {
-            let at = format!("{} (port {})", address.origin, address.port);
-            if let Err(why) = window.open_at(address) {
+            let made = address.pages_apart().unwrap_or_else(|why| {
+                note(&format!("Pages of workers do not open: {why}"));
+                None
+            });
+            let place = address.window;
+            let outside = made.and_then(|made| {
+                let at = format!("{} (port {})", made.origin, made.port);
+                Outside::open(Arc::clone(&pages), made, &place.origin)
+                    .map_err(|why| note(&format!("Pages of workers do not open at {at}: {why}")))
+                    .ok()
+            });
+            let at = format!("{} (port {})", place.origin, place.port);
+            if let Err(why) = window.open_at(place, outside) {
                 note(&format!("The page does not open at {at}: {why}"));
             }
         }

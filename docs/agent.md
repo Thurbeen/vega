@@ -402,10 +402,42 @@ phone ──▶ https://vega.example.net:8445, your proxy ──▶ 127.0.0.1:87
   `sudo tailscale serve --bg --https=8445 http://127.0.0.1:8745`.
 - There is no login and no secret in that address. Whoever reaches it, and every program
   on this machine that reaches the port, can steer your agents. Use it on a private network.
-- HTML pages of workers, films and pictures, and interfaces that workers serve, do not show
-  on another device yet.
+- HTML pages of workers, films and pictures show there once you set
+  [a second address](#pages-of-workers-on-another-device). Interfaces that workers serve do
+  not show on another device yet.
 - `vega set address off` ends it at the next start of VEGA. When the port is taken, VEGA
   starts without it and says so in its session.
+
+#### Pages of workers on another device
+
+What workers made needs an address of its own, so that it stays apart from VEGA's page.
+Name both in one command, and put your proxy in front of both ports:
+
+```sh
+vega set address https://vega.example.net:8445 --port 8745 \
+  --pages https://vega.example.net:8446 --pages-port 8746
+fleet restart vega
+```
+
+- `--pages` is off until you set it, and `--pages-port` is 8746 when you leave it out. A
+  `vega set address` without `--pages` ends it. The two addresses and the two ports must
+  differ, and both addresses must be `https`: over `http` a browser does not say which site
+  asks, and VEGA cannot tell whether it keeps a page off the network. When the second port is
+  taken, VEGA starts without the pages and says so.
+- Each opened page has a random path there, for as long as you keep it open. Several can be
+  open at once. Pictures have a path that holds until VEGA starts again.
+- A page there has no origin of its own (its origin is `null`). Cookies do not tell ports
+  apart, so with one a page could read the cookies of every other service on that machine's
+  name. What it costs:
+  - `localStorage`, `sessionStorage`, `indexedDB` and `document.cookie` are not empty there:
+    they throw a `SecurityError`. A page that reads one when it starts, without `try`, stops
+    at that line.
+  - A `Worker` made from a file of the page throws a `SecurityError`, and a frame that shows
+    a file of the page stays empty. A `Worker` from a `blob:` or `data:` address, and a frame
+    from `srcdoc` or a `blob:` address, work.
+  - The page must name its files by relative paths, `app.js` and not `/app.js`.
+  - Its own module scripts, fonts, films, pictures and `fetch` work.
+- On the machine VEGA runs on, pages work as [before](#plans-and-pages-of-workers).
 
 ### On Windows, with WSL
 
@@ -932,7 +964,7 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega start` | opens VEGA: wakes it, or serves the [first screen](#the-window) until it is set up |
 | `vega serve` | runs VEGA |
 | `vega set plans.with VALUE` | says what makes the plans of your workers: `thurstack`, `plan-mode`, `skill:NAME`, `files:GLOB` such as `files:specs/*.md`, or `none`; `default` goes back. `--repository OWNER/NAME` sets it for one repository. It is kept as a label on VEGA's Task. Except with `thurstack`, a worker that plans waits for your answer |
-| `vega set address ORIGIN` | also opens the page [on another device](#on-another-device), behind a proxy of yours; `--port` names the local port (default 8745), `off` ends it |
+| `vega set address ORIGIN` | also opens the page [on another device](#on-another-device), behind a proxy of yours; `--port` names the local port (default 8745), `--pages` and `--pages-port` a second address for [pages of workers](#pages-of-workers-on-another-device), `off` ends it |
 | `vega plan-mode on HARNESS` | adds the harness `HARNESS-plans`: Claude Code whose plan mode hands its plan to VEGA; `off` removes it. See [Claude Code's plan mode](#claude-codes-plan-mode) |
 | `vega setup` | checks Fleet, its store, an agent, its adapter, its sign-in and forge access, and on Linux the system packages, the workers' tools and the thurstack plugin; it fixes a gap only after a yes, and nothing when no terminal can answer |
 | `vega setup --yes` | on Linux: one yes for all of it ([above](#set-up-a-machine)) |

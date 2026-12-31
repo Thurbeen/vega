@@ -3,7 +3,7 @@ mod support;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -11,9 +11,10 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
+use vega::address::Place;
 use vega::fleet::{Board, Task};
 use vega::follow::{self, Loaded, Reader, Shown};
-use vega::pages::{self, Interface, Opened, Reach, Server, Store};
+use vega::pages::{self, Interface, Opened, Outside, Reach, Server, Store};
 use vega::web::Limits;
 
 const FRAME: &str = "http://127.0.0.1:9";
@@ -91,11 +92,23 @@ impl Pages {
     }
 
     fn open_to(&self, reach: Reach) -> Opened {
+        self.server.open(&self.copy(), reach).expect("an address")
+    }
+
+    fn outside(&self) -> Outside {
+        let taken = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let port = taken.local_addr().expect("its number").port();
+        drop(taken);
+        let origin = format!("http://made.localhost:{port}");
+        let place = Place { origin, port };
+        Outside::open(Arc::clone(&self.server), place, FRAME).expect("a second address")
+    }
+
+    fn copy(&self) -> pages::Copy {
         self.keep().expect("kept");
         let worker = task(&self.scene, "exporter");
         let copy = self.store.find(&worker, worker.artifacts()[0]);
-        let copy = copy.expect("a name").expect("a copy");
-        self.server.open(&copy, reach).expect("an address")
+        copy.expect("a name").expect("a copy")
     }
 
     fn reader(&self) -> Reader {
@@ -468,38 +481,83 @@ fn a_reader_who_pauses_gets_every_byte_and_one_whose_page_closes_is_let_go() {
         ("site/film.mp4", film.as_str()),
     ];
     let pages = pages_of(&files, "site");
-    pages.keep().expect("kept");
-    let worker = task(&pages.scene, "exporter");
-    let copy = pages.store.find(&worker, worker.artifacts()[0]);
-    let copy = copy.expect("a name").expect("a copy");
+    let copy = pages.copy();
     let hurried = Limits {
         patience: Duration::from_millis(200),
         ..Limits::default()
     };
     let server = pages::serve(pages.scene.home("pages"), FRAME, hurried).expect("a server");
     let page = server.open(&copy, Reach::AsAllowed).expect("an address");
-    let start = || {
-        let host = page
-            .page()
-            .trim_start_matches("http://")
-            .trim_end_matches('/')
-            .to_owned();
+    let start = |page: &Opened| {
+        let address = page.page().trim_start_matches("http://");
+        let (host, path) = address.split_once('/').expect("a path");
         let port = host.rsplit(':').next().expect("a port");
         let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).expect("it is served");
         stream.set_read_timeout(Some(PATIENCE)).expect("a timeout");
-        write!(stream, "GET /film.mp4 HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("asked");
+        write!(
+            stream,
+            "GET /{path}film.mp4 HTTP/1.1\r\nHost: {host}\r\n\r\n"
+        )
+        .expect("asked");
         thread::sleep(Duration::from_secs(1));
         stream
     };
     let mut all = Vec::new();
-    start().read_to_end(&mut all).expect("the film");
+    start(&page).read_to_end(&mut all).expect("the film");
     assert!(all.ends_with(film.as_bytes()), "bytes are missing");
 
-    let mut left = start();
-    drop(page);
-    let mut some = Vec::new();
-    let _ = left.read_to_end(&mut some);
-    assert!(some.len() < film.len(), "a closed page went on");
+    let outside = pages.outside();
+    let lent = outside.show(&copy, Reach::AsAllowed).expect("an address");
+    for page in [page, lent] {
+        let mut left = start(&page);
+        let at = page.page().to_owned();
+        drop(page);
+        let mut some = Vec::new();
+        let _ = left.read_to_end(&mut some);
+        assert!(some.len() < film.len(), "a closed page went on: {at}");
+    }
+}
+
+#[test]
+fn a_page_at_the_second_address_keeps_to_its_own_path_and_to_the_hosts_it_was_granted() {
+    let files = [
+        ("site/index.html", "<p>page</p>"),
+        ("site/docs/index.html", "its docs"),
+        ("site/model.glb", "glTF"),
+        ("site/vega.json", r#"{"reach": ["api.example.com"]}"#),
+    ];
+    let pages = pages_of(&files, "site");
+    let (copy, outside) = (pages.copy(), pages.outside());
+    let plain = outside.show(&copy, Reach::AsAllowed).expect("an address");
+    let at = plain.page().to_owned();
+    let root = at.trim_start_matches(outside.origin()).to_owned();
+    assert!(root.ends_with("/page/"), "{root}");
+
+    let (status, head, _) = ask(&at, "Sec-Fetch-Dest: document\r\n");
+    assert_eq!(status, 308, "{head}");
+    let holder = format!("Location: {}\r\n", plain.url());
+    assert!(head.contains(&holder), "{head}");
+    let (status, head, _) = ask(&format!("{at}docs?tab=2"), SHOWN);
+    assert_eq!(status, 308, "{head}");
+    let moved = format!("Location: {root}docs/?tab=2\r\n");
+    assert!(head.contains(&moved), "{head}");
+    let (_, _, viewer) = ask(&format!("{at}model.glb"), SHOWN);
+    let viewer = String::from_utf8(viewer).expect("text");
+    let script = format!("{root}.vega/model.js");
+    assert!(viewer.contains(&format!("src=\"{script}\"")), "{viewer}");
+    assert_eq!(ask(&format!("{at}.vega/model.js"), "").0, 200);
+
+    let head = ask(&at, "").1;
+    assert!(!head.contains("example.com"), "{head}");
+    let granted = outside.show(&copy, Reach::Once).expect("an address");
+    let head = ask(granted.page(), "").1;
+    let hosts = "https://api.example.com wss://api.example.com; frame-src";
+    assert!(head.contains(hosts), "{head}");
+    let connections = r#"(response-origin "https://api.example.com/*" "wss://api.example.com/*")"#;
+    assert!(
+        head.contains(&format!("Connection-Allowlist: {connections}")),
+        "{head}"
+    );
 }
 
 #[test]

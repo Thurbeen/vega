@@ -52,6 +52,10 @@ async function read<T>(route: string): Promise<T | null> {
   }
 }
 
+export function keyOf(...names: (string | number)[]): string {
+  return names.map(encodeURIComponent).join("/");
+}
+
 export async function blocks(route: string): Promise<Block[] | null> {
   return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
 }

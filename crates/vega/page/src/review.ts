@@ -5,7 +5,7 @@ import { answer, answerInWords, count, decisionCard, type Desk, isReview, markCh
 import { button, h, isField, isInSight, keepTyping, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
 import { drawInterface, isInterface } from "./live.ts";
-import { blocks, type Opened, openPage, type Reach } from "./server.ts";
+import { blocks, keyOf, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
 const CHIPS = 3;
@@ -260,6 +260,14 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
   ];
 }
 
+const HERE = "127.0.0.1";
+
+function whyNotOpened(copy: Copy): string {
+  const isElsewhere = ![HERE, "localhost"].includes(location.hostname);
+  if (isElsewhere && new URL(copy.url).hostname === HERE) return "This page shows only on the machine VEGA runs on.";
+  return "VEGA cannot open this page. Close it and open it again.";
+}
+
 function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, shell: Shell): void {
   const place = part("page");
   if (!copy) {
@@ -273,12 +281,12 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
     const open = (reach: Reach) => {
       closePage();
       const mine = (latest = Symbol(reach));
-      closePage = openPage(`${task}/${artifact?.id}/${copy.revision}`, reach, (opened) => {
+      closePage = openPage(keyOf(task, artifact?.id ?? "", copy.revision), reach, (opened) => {
         if (mine !== latest) return;
         frame.src = current ? `${opened.url}#${current}` : opened.url;
         asking.replaceChildren(...askedBy(opened, open));
         about.replaceChildren(...aboutPage(opened, copy, open));
-      }, () => shell.tell("VEGA cannot open this page. Close it and open it again."));
+      }, () => shell.tell(whyNotOpened(copy)));
     };
     open("page");
     place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
@@ -436,7 +444,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
 
   const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
   const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
-  const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
+  const route = plan ? `plan/${keyOf(plan.key)}` : `document/${keyOf(task, artifact?.id ?? "")}`;
   const content = fetchBlocks(key, route, shell);
   const where = plan ? plan.key : `${task}/${artifact?.id}`;
   const isLoading = content === undefined && where === shownIn;
