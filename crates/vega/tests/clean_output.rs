@@ -601,7 +601,17 @@ impl Work {
         git(&work.checkout, &["init", "-q", "--bare", remote]);
         git(&work.checkout, &["remote", "add", "origin", remote]);
         git(&work.checkout, &["push", "-q", "origin", "HEAD:work"]);
+        let source = work.source();
+        let source = source.to_str().expect("a path");
+        git(
+            &work.checkout,
+            &["init", "-q", "--separate-git-dir", source],
+        );
         work
+    }
+
+    fn source(&self) -> PathBuf {
+        self.scene.dir.path().join("source.git")
     }
 
     fn told(&self) -> String {
@@ -658,7 +668,7 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
     type Change = fn(&Work);
-    let cases: [(&str, Change); 25] = [
+    let cases: [(&str, Change); 27] = [
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
         }),
@@ -677,8 +687,23 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
         ("commits no branch holds: 2", |work| {
             work.leave_commits(2);
         }),
+        ("commits no branch holds: 1", |work| {
+            let left = work.leave_commits(1);
+            let aside = work.scene.dir.path().join("aside");
+            let aside = aside.to_str().expect("a path");
+            let args = ["worktree", "add", "-q", "--detach", aside, &left];
+            git(&work.checkout, &args);
+        }),
+        (
+            "a repository of its own, whose branches go with it",
+            |work| {
+                let own = work.checkout.join(".git");
+                fs::remove_file(&own).expect("removed");
+                fs::rename(work.source(), &own).expect("moved");
+            },
+        ),
         ("a checkout cannot be read", |work| {
-            fs::remove_file(work.checkout.join(".git/logs/HEAD")).expect("removed");
+            fs::remove_file(work.source().join("logs/HEAD")).expect("removed");
         }),
         ("a checkout cannot be read", |work| {
             let args = ["reflog", "expire", "--expire=now", "--all"];
@@ -699,7 +724,7 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
             |work| write(&work.checkout.join("target/debug/site.log"), "mine"),
         ),
         ("a checkout cannot be read", |work| {
-            fs::remove_file(work.checkout.join(".git/HEAD")).expect("removed");
+            fs::remove_file(work.source().join("HEAD")).expect("removed");
         }),
         ("a checkout cannot be read", |work| {
             dirs(work, &[work.checkout.clone(), "/nowhere/site".into()]);
@@ -899,9 +924,15 @@ fn a_commit_left_aside_is_saved_once_a_branch_or_a_merged_change_has_it() {
     let told = work.told();
     assert!(told.contains(NOTHING_FOUND), "{told}");
     git(&work.checkout, &["branch", "-q", "-D", "kept"]);
+    git(&work.checkout, &["checkout", "-q", &first]);
+    let on_top = ["commit", "-q", "--allow-empty", "-m", "On top"];
+    git(&work.checkout, &on_top);
+    let last = work.head();
+    git(&work.checkout, &["checkout", "-q", "-"]);
+    assert!(work.told().contains("commits no branch holds: 2"));
     let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
     work.change(|task| task["status"]["declared"] = json!([fact]));
-    let merged = cleaner(work.fleet_that_follows("merged", &first), Pace::Off).report();
+    let merged = cleaner(work.fleet_that_follows("merged", &last), Pace::Off).report();
     let merged = merged.expect("a report");
     assert!(merged.contains(NOTHING_FOUND), "{merged}");
 }
