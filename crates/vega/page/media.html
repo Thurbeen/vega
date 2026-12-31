@@ -24,10 +24,10 @@ button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid
 @media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } }
 </style>
 <body data-shows="KIND">
-<div id="stage"><div id="frame"><KIND src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
+<div id="stage" tabindex="-1"><div id="frame"><KIND src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
 <p id="wrong" role="status" hidden>This film or sound cannot be played here.</p>
 <div id="bar">
-<button type="button" id="size" aria-pressed="false">Actual size</button>
+<button type="button" id="size">Actual size</button>
 <button type="button" id="play" aria-label="Play">▶</button>
 <input type="range" id="along" aria-label="Moment" min="0" max="0" step="1" value="0">
 <span id="clock">0:00</span>
@@ -59,8 +59,8 @@ moment.hidden = !isInTheWindow;
 whole.hidden = !document.fullscreenEnabled;
 size.addEventListener("click", () => {
   const isActual = stage.classList.toggle("actual");
+  stage.tabIndex = isActual ? 0 : -1;
   size.textContent = isActual ? "Fit" : "Actual size";
-  size.setAttribute("aria-pressed", String(isActual));
 });
 if (plays) {
   const drawClock = () => {
@@ -111,6 +111,7 @@ const goTo = ({ at, x, y }) => {
     shown.currentTime = at;
   }
   mark({ x, y });
+  pin.scrollIntoView({ block: "center", inline: "center" });
 };
 addEventListener("message", ({ source, data }) => {
   if (source !== top) return;

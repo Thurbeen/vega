@@ -427,6 +427,7 @@
   var isOpen = false;
   var tab = "text";
   var quoted = "";
+  var quotedIn = 0;
   var selected = "";
   var isAsking = false;
   var isDragging = false;
@@ -464,10 +465,6 @@
     here.hidden = true;
     forgetIdlePassage();
   }
-  function forgetPlace() {
-    here.hidden = true;
-    if (wayTo(quoted)) quoted = "";
-  }
   function forgetIdlePassage() {
     if (question.value.trim()) return;
     quoted = "";
@@ -500,6 +497,7 @@
     if (!now) return;
     if (about2) {
       quoted = about2;
+      quotedIn = now.revision;
       replyTo = "";
     }
     isOpen = true;
@@ -843,7 +841,8 @@ ${reader}: `;
     const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
     part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : asks;
     const subject = decisionAsked(quoted);
-    redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
+    const isOfAnother = wayTo(quoted) !== null && quotedIn !== reading2.revision;
+    redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
       if (!quoted && !replyTo) return [];
       const forget2 = button("link", () => {
         quoted = "";
@@ -852,7 +851,7 @@ ${reader}: `;
         question.focus({ preventScroll: true });
       }, "×");
       forget2.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
-      const about2 = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
+      const about2 = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”${isOfAnother ? ` in revision ${quotedIn}` : ""}`;
       return [h("span", {}, replyTo ? `reply in ${replyTo}` : about2), forget2];
     });
     const chooses = (wanted2) => () => {
@@ -900,7 +899,7 @@ ${reader}: `;
       gone2 = /* @__PURE__ */ new Set();
       typedOn = shown3;
     }
-    if (reading2?.revision !== now?.revision) forgetPlace();
+    if (reading2?.revision !== now?.revision) here.hidden = true;
     now = reading2 ?? now;
     hasPlaces = !!document2?.copies.some((copy2) => copy2.places && copy2.revision === now?.revision);
     shell = desk;
@@ -915,7 +914,7 @@ ${reader}: `;
   function send(text2, { task, artifact, revision: revision2 }) {
     if (replyTo) return act({ op: "reply", task, thread: replyTo, text: text2 });
     const about2 = { task, artifact, revision: revision2, quote: quoted, text: text2 };
-    return whom === "worker" ? act({ op: "comment", exchange: null, ...about2 }) : act({ op: "ask", scope: scope(), ...about2 });
+    return whom === "worker" ? act({ op: "comment", exchange: null, ...about2, revision: wayTo(quoted) ? quotedIn : revision2 }) : act({ op: "ask", scope: scope(), ...about2 });
   }
   async function ask() {
     const text2 = question.value;
@@ -931,6 +930,7 @@ ${reader}: `;
     shell?.tell(why);
     if (why) return;
     question.value = "";
+    here.hidden = true;
     if (quoted === sent.quoted) quoted = "";
     if (replyTo === sent.replyTo) replyTo = "";
     followsTheEnd = true;
@@ -976,6 +976,7 @@ ${reader}: `;
   }
   function showTab(shown3) {
     tab = shown3;
+    here.hidden = true;
     drawFrame();
     if (tab === "pane") question.focus({ preventScroll: true });
   }

@@ -69,6 +69,7 @@ let prepared = "";
 let isOpen = false;
 let tab: "text" | "pane" = "text";
 let quoted = "";
+let quotedIn = 0;
 let selected = "";
 let isAsking = false;
 let isDragging = false;
@@ -113,11 +114,6 @@ export function leaveReader(): void {
   forgetIdlePassage();
 }
 
-function forgetPlace(): void {
-  here.hidden = true;
-  if (wayTo(quoted)) quoted = "";
-}
-
 function forgetIdlePassage(): void {
   if (question.value.trim()) return;
   quoted = "";
@@ -157,6 +153,7 @@ function openPane(about: string): void {
   if (!now) return;
   if (about) {
     quoted = about;
+    quotedIn = now.revision;
     replyTo = "";
   }
   isOpen = true;
@@ -542,7 +539,8 @@ function drawQuestion(reading: Reading): void {
   const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
   part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : asks;
   const subject = decisionAsked(quoted);
-  redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
+  const isOfAnother = wayTo(quoted) !== null && quotedIn !== reading.revision;
+  redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
     if (!quoted && !replyTo) return [];
     const forget = button("link", () => {
       quoted = "";
@@ -551,7 +549,7 @@ function drawQuestion(reading: Reading): void {
       question.focus({ preventScroll: true });
     }, "×");
     forget.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
-    const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
+    const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”${isOfAnother ? ` in revision ${quotedIn}` : ""}`;
     return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget];
   });
   const chooses = (wanted: Answerer) => () => {
@@ -604,7 +602,7 @@ export function drawAsked(document: (Document & { copies: Copy[] }) | undefined,
     gone = new Set();
     typedOn = shown;
   }
-  if (reading?.revision !== now?.revision) forgetPlace();
+  if (reading?.revision !== now?.revision) here.hidden = true;
   now = reading ?? now;
   hasPlaces = !!document?.copies.some((copy) => copy.places && copy.revision === now?.revision);
   shell = desk;
@@ -620,7 +618,7 @@ export function drawAsked(document: (Document & { copies: Copy[] }) | undefined,
 function send(text: string, { task, artifact, revision }: Reading): Promise<string> {
   if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
   const about = { task, artifact, revision, quote: quoted, text };
-  return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", scope: scope(), ...about });
+  return whom === "worker" ? act({ op: "comment", exchange: null, ...about, revision: wayTo(quoted) ? quotedIn : revision }) : act({ op: "ask", scope: scope(), ...about });
 }
 
 async function ask(): Promise<void> {
@@ -637,6 +635,7 @@ async function ask(): Promise<void> {
   shell?.tell(why);
   if (why) return;
   question.value = "";
+  here.hidden = true;
   if (quoted === sent.quoted) quoted = "";
   if (replyTo === sent.replyTo) replyTo = "";
   followsTheEnd = true;
@@ -688,6 +687,7 @@ export function showText(): void {
 
 function showTab(shown: typeof tab): void {
   tab = shown;
+  here.hidden = true;
   drawFrame();
   if (tab === "pane") question.focus({ preventScroll: true });
 }

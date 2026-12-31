@@ -4700,6 +4700,10 @@ test("on a small window a spot offers a comment and does not leave the film", as
   assert.equal((await told("comment")).quote, "at 0:42, spot 31% · 40%");
 });
 
+const nextFilm = {
+  artifacts: [{ ...film, revision: 2, copies: [...film.copies, { ...film.copies[0], revision: 2, url: "http://127.0.0.1:9/two.mp4" }] }],
+  plans: [plan("one", [decision("size")], { artifact: "plan", revision: 2 })],
+};
 const aSpot = { vega: "spot", at: 42.7, x: 0.31, y: 0.4 };
 
 test("a click in a film does not turn what you type to a reader into a comment", async (t) => {
@@ -4751,9 +4755,46 @@ test("a place chosen in one revision is not offered in the next", async (t) => {
   const { page, viewer, show } = await withFilm(t, sends(aSpot), { how: { viewport: { width: 390, height: 780 } } });
   await viewer.locator("button").click();
   await page.locator(".ask-here").getByRole("button", { name: "Comment" }).waitFor();
-  const next = { ...film, revision: 2, copies: [...film.copies, { ...film.copies[0], revision: 2, url: "http://127.0.0.1:9/two.mp4" }] };
-  show({ artifacts: [next], plans: [plan("one", [decision("size")], { artifact: "plan", revision: 2 })] });
+  show(nextFilm);
   await page.locator(".ask-here").waitFor({ state: "hidden" });
+});
+
+test("a comment keeps its place and its revision when the worker publishes the next one", async (t) => {
+  const { page, viewer, show, told } = await withFilm(t, sends(aSpot));
+  await viewer.locator("button").click();
+  await page.locator("#question").fill("Too dark here.");
+  show(nextFilm);
+  await page.locator("#passage").getByText("at 0:42, spot 31% · 40%” in revision 1").waitFor();
+  await page.locator("#question").press("Enter");
+  const { quote, revision, text } = await told("comment");
+  assert.deepEqual([quote, revision, text], ["at 0:42, spot 31% · 40%", 1, "Too dark here."]);
+});
+
+test("a comment keeps its place when the film is closed and opened again", async (t) => {
+  const { page, viewer, told } = await withFilm(t, sends(aSpot));
+  await viewer.locator("button").click();
+  await page.locator("#question").fill("Too dark here.");
+  await page.locator("#review > header, #review").first().getByRole("button", { name: "Close", exact: true }).first().click();
+  await page.getByRole("button", { name: OPEN }).click();
+  if (!(await page.locator("#question").isVisible())) await page.getByRole("button", { name: ASK }).click();
+  await page.locator("#question").press("Enter");
+  assert.equal((await told("comment")).quote, "at 0:42, spot 31% · 40%");
+});
+
+test("the offer goes away when what you typed is sent, and in the other tab", async (t) => {
+  const { page, viewer, told } = await withFilm(t, sends(aSpot), { how: { viewport: { width: 390, height: 780 } } });
+  const offered = page.locator(".ask-here");
+  await viewer.locator("button").click();
+  await offered.waitFor();
+  await page.locator("#tab-pane, .ask-open").locator("visible=true").first().click();
+  await offered.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1180, height: 780 });
+  await page.locator("#question").fill("Is this worth keeping?");
+  await viewer.locator("button").click();
+  await offered.waitFor();
+  await page.locator("#question").press("Enter");
+  await told("ask");
+  await offered.waitFor({ state: "hidden" });
 });
 
 test("only a place as the window writes it is a way back", async (t) => {
@@ -4766,13 +4807,18 @@ test("only a place as the window writes it is a way back", async (t) => {
 });
 
 test("a large picture can be read at its own size, and the pin holds", async (t) => {
-  const { frame, told } = await viewing(t, "img");
+  const { frame, told, say, shown } = await viewing(t, "img");
   const fitted = await frame.locator("img").boundingBox();
   await frame.getByRole("button", { name: "Actual size" }).click();
   assert.equal((await frame.locator("img").boundingBox()).width, 1600);
-  await frame.locator("#over").click({ position: { x: 400, y: 200 } });
+  await frame.locator("#over").click({ position: { x: 1520, y: 760 } });
   const [{ x, y }] = await told(1);
-  assert.deepEqual([x.toFixed(2), y.toFixed(2)], ["0.25", "0.25"]);
+  assert.deepEqual([x.toFixed(2), y.toFixed(2)], ["0.95", "0.95"]);
+  await say({ vega: "show", x: 0.05, y: 0.05 });
+  await shown.waitForFunction(() => {
+    const [pin, stage] = ["#pin", "#stage"].map((name) => document.querySelector(name).getBoundingClientRect());
+    return pin.left >= stage.left && pin.top >= stage.top;
+  }, undefined, { timeout: 5000 });
   await frame.getByRole("button", { name: "Fit" }).click();
   assert.equal((await frame.locator("img").boundingBox()).width, fitted.width);
 });
