@@ -251,7 +251,12 @@ fn sentence_end(text: &str) -> usize {
             .next()
             .is_none_or(char::is_whitespace);
         let is_short = text[..at].ends_with("e.g") || text[..at].ends_with("i.e");
-        (c == '\n' || c == ';' || (c == '.' && ends && !is_short)).then_some(at)
+        let is_in_address = || {
+            let word = text[..at].rsplit(char::is_whitespace).next();
+            !ends && word.is_some_and(|word| word.contains("://"))
+        };
+        (c == '\n' || (c == ';' && !is_in_address()) || (c == '.' && ends && !is_short))
+            .then_some(at)
     };
     text.char_indices().find_map(stops).unwrap_or(text.len())
 }

@@ -430,6 +430,31 @@ fn a_choice_in_prose_is_read_in_the_forms_people_write() {
 }
 
 #[test]
+fn a_semicolon_in_an_address_cuts_no_option_and_no_reason() {
+    let address = "https://example.test/log;v=2?a=1;b=2";
+    let text = format!(
+        "Which log?\nA: read {address} first; it is short\nB: skip it\nRecommend A: see {address} for why."
+    );
+    let item = plan::choice_from_text(&text).expect("a choice");
+    assert_eq!(item.options[0].label, format!("read {address} first"));
+    assert_eq!(item.options[0].then, "it is short");
+    assert_eq!(item.reason, format!("see {address} for why"));
+    let inline = format!("Which log? A: skip it, B: read {address} first. Both are kept.");
+    let item = plan::choice_from_text(&inline).expect("a choice");
+    assert_eq!(item.options[1].label, format!("read {address} first"));
+    assert_eq!(item.question, "Which log?\n\nBoth are kept.");
+}
+
+#[test]
+fn a_semicolon_without_a_space_still_ends_an_option_outside_an_address() {
+    let advised = "Which log? A: keep it, B: drop it;A (recommended)";
+    let item = plan::choice_from_text(advised).expect("a choice");
+    assert_eq!(offered(&item), "A keep it | B drop it > ");
+    let asks_later = "Two ways. A: keep it, B: drop it;or do you see a third?";
+    assert_eq!(plan::choice_from_text(asks_later), None);
+}
+
+#[test]
 fn a_recommendation_is_taken_only_where_the_worker_plainly_makes_it() {
     for line in [
         "Recommend C, since the release is frozen.",
