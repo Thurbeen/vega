@@ -1,4 +1,5 @@
 import { part } from "./dom.ts";
+import type { Thread } from "./types.ts";
 
 const MOMENT = "at (?:(\\d+):)?(\\d+):([0-5]\\d)";
 const SHARE = "(100|\\d{1,2})%";
@@ -82,12 +83,30 @@ export function frameAt(quote: string): Promise<Frame | null> {
   });
 }
 
-export function followSpots(chosen: (anchor: string) => void): void {
+let marks: (Spot & Pick<Thread, "id" | "state">)[] = [];
+
+function sendMarks(): void {
+  frame()?.contentWindow?.[0]?.postMessage({ vega: "marks", marks }, "*");
+}
+
+export function markPlaces(threads: Thread[]): void {
+  const found = threads.flatMap(({ id, state, quote }) => {
+    const spot = spotOf(quote);
+    return spot ? [{ id, state, ...spot }] : [];
+  });
+  if (JSON.stringify(found) === JSON.stringify(marks)) return;
+  marks = found;
+  sendMarks();
+}
+
+export function followSpots(chosen: (anchor: string) => void, open: (id: string) => void): void {
   addEventListener("message", ({ source, data }) => {
     const held = frame();
-    const isPageInIt = !!held?.contentWindow && source === held.contentWindow[0];
-    const wasUsed = !!held && document.activeElement === held;
-    const anchor = isPageInIt && wasUsed ? anchorOf(data) : "";
+    if (!held?.contentWindow || source !== held.contentWindow[0]) return;
+    if (data?.vega === "ready" && marks.length) sendMarks();
+    if (document.activeElement !== held) return;
+    if (data?.vega === "open comment" && marks.some(({ id }) => id === data.id)) open(data.id);
+    const anchor = anchorOf(data);
     if (anchor) chosen(anchor);
   });
 }

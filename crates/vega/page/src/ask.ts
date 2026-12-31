@@ -1,4 +1,4 @@
-import { followSpots, frameAt, wayTo } from "./spots.ts";
+import { followSpots, frameAt, markPlaces, wayTo } from "./spots.ts";
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
@@ -264,10 +264,8 @@ function answerOf(kind: string, exchange: Exchange): string {
 
 function sourceOf(kind: string, exchange: Exchange): Node | null {
   const { stage, source } = exchange;
-  if (stage !== "said") return null;
+  if (stage !== "said" || seenIn(exchange.revision)) return null;
   const read = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
-  const seen = seenIn(exchange.revision);
-  if (seen) return h("small", {}, `Read from ${seen.from}. Check it there.`);
   if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read} backs this answer.`);
   const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
   const before = `From ${from[source.part]}: `;
@@ -631,6 +629,7 @@ export function drawAsked(document: (Document & { copies: Copy[] }) | undefined,
   const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
   asked = all.asked.filter(isAbout);
   threads = all.threads.filter(isAbout);
+  markPlaces(places ? threads.filter((one) => one.revision === now?.revision) : []);
   if (isPaneOpen() && now && whom !== "worker" && prepared !== whatIsRead(now)) prepareReader();
   drawWidth(width);
   drawFrame();
@@ -779,7 +778,7 @@ followSpots((anchor) => {
   }
   turnTo("worker");
   openPane(anchor);
-});
+}, openComment);
 part("tab-text").addEventListener("click", () => showTab("text"));
 part("tab-pane").addEventListener("click", () => showTab("pane"));
 part("document").addEventListener("mouseup", () => setTimeout(offerToAsk));
