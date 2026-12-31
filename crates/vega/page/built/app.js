@@ -130,20 +130,87 @@
     return isSkyInSight() && document.querySelector("#heavens .vega, .sign .star path") || part("workers");
   }
 
+  // src/links.ts
+  var ADDRESS = /\bhttps?:\/\/(?:(?!\]\()[^\s<>"'`“”‘’‹›…|\\])+/gi;
+  var ENDS_A_SENTENCE = ".,;:!?*_~";
+  var LOOKS_LIKE_AN_ADDRESS = /:\/\/|^[\w-]+(\.[\w-]+)+\//;
+  var WAS_CUT = /^(…|\.\.\.)/;
+  var PAIRS = { ")": "(", "]": "[", "}": "{" };
+  function withoutItsSentence(found) {
+    const signs = /* @__PURE__ */ new Map();
+    const count2 = (sign2) => signs.get(sign2) ?? 0;
+    for (const sign2 of found) signs.set(sign2, count2(sign2) + 1);
+    const closesNothing = (sign2) => count2(sign2) > count2(PAIRS[sign2] ?? sign2);
+    let end = found.length;
+    for (let last2 = found.charAt(end - 1); ENDS_A_SENTENCE.includes(last2) || closesNothing(last2); last2 = found.charAt(end - 1)) {
+      signs.set(last2, count2(last2) - 1);
+      end -= 1;
+    }
+    return found.slice(0, end);
+  }
+  function webAddress(text2) {
+    const url = URL.canParse(text2) ? new URL(text2) : null;
+    return url && ["http:", "https:"].includes(url.protocol) ? url : null;
+  }
+  function targetBeside(words3, url) {
+    if (url.username || url.password) return url.host;
+    const isSaid = webAddress(words3)?.href === url.href && words3.toLowerCase().startsWith(url.origin);
+    if (isSaid) return "";
+    return LOOKS_LIKE_AN_ADDRESS.test(words3) ? url.href : url.host;
+  }
+  function linkTo(address, words3, ...drawn2) {
+    const url = webAddress(address);
+    if (!url) return null;
+    const target = targetBeside(words3.trim(), url);
+    return h(
+      "a",
+      { href: url.href, target: "_blank", rel: "noreferrer noopener", title: url.href },
+      ...drawn2,
+      target && h("small", { class: "target" }, ` (${target})`)
+    );
+  }
+  function linked(text2) {
+    const parts = [];
+    let from = 0;
+    for (const { 0: found, index } of text2.matchAll(ADDRESS)) {
+      const address = withoutItsSentence(found);
+      const end = index + address.length;
+      const link2 = WAS_CUT.test(text2.slice(end, end + 3)) ? null : linkTo(address, address, address);
+      if (!link2) continue;
+      parts.push(text2.slice(from, index), link2);
+      from = end;
+    }
+    return [...parts, text2.slice(from)].filter((part2) => part2 !== "");
+  }
+  function wordsIn(place) {
+    const texts = document.createTreeWalker(place, NodeFilter.SHOW_TEXT);
+    const words3 = [];
+    while (texts.nextNode()) words3.push(texts.currentNode.textContent?.trim() ?? "");
+    return words3.join(" ");
+  }
+  function besideItsLinks(press2) {
+    if (!press2.querySelector("a")) return press2;
+    const card = h("div", { class: `${press2.className} with-links` }, ...press2.childNodes);
+    press2.className = "press";
+    press2.setAttribute("aria-label", wordsIn(card));
+    card.prepend(press2);
+    return card;
+  }
+
   // src/passage.ts
   var MARKDOWN_ADDRESS = /\]\([^)]*\)/g;
   var LIT_FOR = 1600;
-  var NOT_THE_TEXT = ".copy, .ask-decision, .pins";
+  var NOT_THE_TEXT = ".copy, .ask-decision, .pins, a > .target";
   function isLetter(sign2) {
     return /[\p{L}\p{N}]/u.test(sign2);
   }
-  function lettersOf(text) {
-    return [...text].filter(isLetter).join("").toLowerCase();
+  function lettersOf(text2) {
+    return [...text2].filter(isLetter).join("").toLowerCase();
   }
   function lettersIn(place) {
     const walker = document.createTreeWalker(place, NodeFilter.SHOW_TEXT);
     const from = [];
-    let text = "";
+    let text2 = "";
     while (walker.nextNode()) {
       const node = walker.currentNode;
       if (node.parentElement?.closest(NOT_THE_TEXT)) continue;
@@ -151,23 +218,23 @@
       for (const sign2 of node.data) {
         if (isLetter(sign2)) {
           const lower = sign2.toLowerCase();
-          text += lower;
+          text2 += lower;
           for (let unit = 0; unit < lower.length; unit += 1) from.push({ node, at: at2 });
         }
         at2 += sign2.length;
       }
     }
-    return { text, from };
+    return { text: text2, from };
   }
   function blockOf(place, node) {
     const inside = node.parentElement?.closest("p, li, h1, h2, h3, h4, tr, blockquote, .code, .flow, .dec") ?? null;
     return inside && place.contains(inside) ? inside : null;
   }
   function finder() {
-    const { text, from } = lettersIn(part("document"));
+    const { text: text2, from } = lettersIn(part("document"));
     const holding = (quote) => {
       const wanted2 = lettersOf(quote);
-      const first = wanted2 ? from[text.indexOf(wanted2)] : void 0;
+      const first = wanted2 ? from[text2.indexOf(wanted2)] : void 0;
       return first ? blockOf(part("document"), first.node) : null;
     };
     return (quote) => holding(quote) ?? holding(quote.replace(MARKDOWN_ADDRESS, "]"));
@@ -201,6 +268,9 @@
     } catch {
       return null;
     }
+  }
+  function keyOf(...names) {
+    return names.map(encodeURIComponent).join("/");
   }
   async function blocks(route) {
     return (await read(route))?.blocks ?? null;
@@ -321,13 +391,13 @@
   function same(a, b) {
     return a?.task === b?.task && a?.id === b?.id;
   }
-  function inOneLine(text) {
-    const line3 = text.replace(/\s+/g, " ").trim();
+  function inOneLine(text2) {
+    const line3 = text2.replace(/\s+/g, " ").trim();
     return [...line3].slice(0, LONGEST_QUOTE).join("");
   }
-  function short(text) {
-    const signs = [...text];
-    return signs.length > SHOWN_QUOTE ? `${signs.slice(0, SHOWN_QUOTE - 1).join("")}…` : text;
+  function short(text2) {
+    const signs = [...text2];
+    return signs.length > SHOWN_QUOTE ? `${signs.slice(0, SHOWN_QUOTE - 1).join("")}…` : text2;
   }
   function isPaneOpen() {
     return isOpen && !!now;
@@ -418,9 +488,9 @@
   function placeOfQuote(quote) {
     return cardOf(decisionAsked(quote)?.id) ?? blockWith(quote);
   }
-  function quoteButton(text, before, find) {
-    const shown3 = `${before}${short(text)}`;
-    return now?.onPage ? h("div", { class: "quote" }, shown3) : button("quote", () => goTo(find()), shown3);
+  function quoteButton(text2, before, find) {
+    const shown3 = `${before}${short(text2)}`;
+    return now?.onPage ? h("div", { class: "quote" }, ...linked(shown3)) : button("quote", () => goTo(find()), shown3);
   }
   function placeOf({ part: part2, quote, decision }) {
     return part2 === "artifact" ? blockWith(quote) ?? cardOf(decision) : cardOf(decision) ?? blockWith(quote);
@@ -453,19 +523,19 @@
     const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
     const before = `From ${from[source.part]}: `;
     const isShown = source.part === "artifact" || source.part === "decisions";
-    return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, `${before}${source.quote}`);
+    return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
   }
   function costOf({ usage }) {
     const n = (count2) => count2.toLocaleString("en-US");
     const dollars = (usage.microDollars / 1e6).toFixed(4);
     return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
   }
-  function bytesOf(text) {
-    return new TextEncoder().encode(text).length;
+  function bytesOf(text2) {
+    return new TextEncoder().encode(text2).length;
   }
-  function fitting(text, room) {
-    if (bytesOf(text) <= room) return text;
-    const signs = [...text];
+  function fitting(text2, room) {
+    if (bytesOf(text2) <= room) return text2;
+    const signs = [...text2];
     while (signs.length && bytesOf(signs.join("")) > room - bytesOf("…")) signs.pop();
     return `${signs.join("")}…`;
   }
@@ -500,7 +570,7 @@ ${reader}: `;
     const isTold = exchange && first && KINDS.some((kind) => inOneLine(first.text) === inOneLine(asComment(kind, exchange)));
     const said2 = isTold ? later2 : thread.said;
     return said2.map(
-      ({ by, text }) => by === "you" ? h("div", { class: "mine" }, text) : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, text))
+      ({ by, text: text2 }) => by === "you" ? h("div", { class: "mine" }, ...linked(text2)) : h("div", { class: "answer worker" }, h("small", {}, `${thread.task} · who wrote it`), h("div", { class: "words" }, ...linked(text2)))
     );
   }
   function message(reading2, item) {
@@ -518,7 +588,7 @@ ${reader}: `;
         revision2 !== reading2.revision && h("small", {}, `in revision ${revision2}`)
       ),
       passage,
-      exchange && h("div", { class: "mine" }, exchange.question),
+      exchange && h("div", { class: "mine" }, ...linked(exchange.question)),
       exchange && h(
         "div",
         { class: `answer ${exchange.stage}` },
@@ -538,9 +608,9 @@ ${reader}: `;
     onTheirWay.delete(id);
     shell?.tell(why);
   }
-  function lookInRepository({ task, artifact, revision: revision2, quote, question: text }) {
+  function lookInRepository({ task, artifact, revision: revision2, quote, question: text2 }) {
     followsTheEnd = true;
-    void act({ op: "ask", task, artifact, revision: revision2, quote, text, scope: "repository" }).then((why) => shell?.tell(why));
+    void act({ op: "ask", task, artifact, revision: revision2, quote, text: text2, scope: "repository" }).then((why) => shell?.tell(why));
   }
   function replyIn(thread) {
     replyTo = thread;
@@ -576,7 +646,7 @@ ${reader}: `;
     const said2 = answerOf(kind, exchange);
     const who = whoAnswers(kind, exchange);
     redraw(item.querySelector(".who"), who, () => [who]);
-    redraw(item.querySelector(".arriving"), [said2, arrives], () => [said2, arrives && h("i", { class: "cursor" })]);
+    redraw(item.querySelector(".arriving"), [said2, arrives], () => arrives ? [said2, h("i", { class: "cursor" })] : linked(said2));
   }
   function keepingTheKeyboard(item, draw3) {
     const pressed2 = item.contains(document.activeElement) ? document.activeElement : null;
@@ -663,9 +733,9 @@ ${reader}: `;
     else delete part("review").dataset.pane;
     if (!now || !shows) return;
     const { kind, onPage } = now;
-    const text = part("tab-text");
-    text.textContent = onPage ? "Page" : kind === "plan" ? "Plan" : "Document";
-    text.setAttribute("aria-pressed", String(tab === "text"));
+    const text2 = part("tab-text");
+    text2.textContent = onPage ? "Page" : kind === "plan" ? "Plan" : "Document";
+    text2.setAttribute("aria-pressed", String(tab === "text"));
     const pane = part("tab-pane");
     const count2 = items().length;
     pane.textContent = `${now.reads ? "Ask and comments" : "Comments"}${count2 ? ` · ${count2}` : ""}`;
@@ -777,20 +847,20 @@ ${reader}: `;
     drawFrame();
     if (isPaneOpen()) drawStream();
   }
-  function send(text, { task, artifact, revision: revision2 }) {
-    if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
-    const about2 = { task, artifact, revision: revision2, quote: quoted, text };
+  function send(text2, { task, artifact, revision: revision2 }) {
+    if (replyTo) return act({ op: "reply", task, thread: replyTo, text: text2 });
+    const about2 = { task, artifact, revision: revision2, quote: quoted, text: text2 };
     return whom === "worker" ? act({ op: "comment", exchange: null, ...about2 }) : act({ op: "ask", scope: scope(), ...about2 });
   }
   async function ask() {
-    const text = question.value;
-    if (!now || !text.trim() || isAsking) return;
+    const text2 = question.value;
+    if (!now || !text2.trim() || isAsking) return;
     isAsking = true;
     question.readOnly = true;
     followsTheEnd = true;
     if (whom !== "worker" && !replyTo) filter = "all";
     const sent = { quoted, replyTo };
-    const why = await send(text, now);
+    const why = await send(text2, now);
     isAsking = false;
     question.readOnly = false;
     shell?.tell(why);
@@ -962,10 +1032,10 @@ ${reader}: `;
         if (pressed2 !== "Enter" || isComposing || !input.value.trim()) return;
         event.preventDefault();
         if (!isRead()) return;
-        const text = input.value;
-        drafts.set(key, text);
-        void send2(text).then((sent) => {
-          if (sent && drafts.get(key) === text) drafts.delete(key);
+        const text2 = input.value;
+        drafts.set(key, text2);
+        void send2(text2).then((sent) => {
+          if (sent && drafts.get(key) === text2) drafts.delete(key);
           settled.set(key, (settled.get(key) ?? 0) + 1);
           desk.redraw();
         });
@@ -980,17 +1050,17 @@ ${reader}: `;
       return !!typed && typed !== ownWordsOf(plan, item);
     });
   }
-  function propose(plan, item, text) {
+  function propose(plan, item, text2) {
     const key = `${plan.key}/${item.id}`;
     const typed = drafts.get(key)?.trim();
-    drafts.set(key, typed ? `${typed} ${text}` : text);
+    drafts.set(key, typed ? `${typed} ${text2}` : text2);
     settled.set(key, (settled.get(key) ?? 0) + 1);
   }
   function ownWordsBox(plan, item) {
     return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
   }
   function option(key, on, recommended, label, then, pick, writes = false) {
-    return button(
+    const press2 = button(
       `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
       (event) => {
         if (event.detail > 1) return;
@@ -998,9 +1068,10 @@ ${reader}: `;
         else if (event.detail) letGoOf(event);
       },
       h("b", {}, key),
-      h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
-      then && h("span", { class: "then" }, then)
+      h("span", {}, ...linked(label), recommended && h("span", { class: "rec" }, "recommended")),
+      then && h("span", { class: "then" }, ...linked(then))
     );
+    return besideItsLinks(press2);
   }
   async function settle(plan, item, how, desk) {
     const about2 = { plan: plan.key, version: plan.version, item: item.id };
@@ -1018,7 +1089,7 @@ ${reader}: `;
     const given4 = plan.sending ? `Sending: ${said2}` : `Your answer: ${said2}`;
     const press2 = button("link next-open", () => desk.next(plan, item), "Next decision");
     press2.disabled = !said2 || !nextOpen(plan, item);
-    return h("div", { class: "state" }, h("span", { class: "given" }, said2 && given4), plan.items.length > 1 && press2);
+    return h("div", { class: "state" }, h("span", { class: "given" }, ...said2 ? linked(given4) : []), plan.items.length > 1 && press2);
   }
   function decisionCard(plan, item, place, desk, ask3) {
     const picked = pickOf(plan, item);
@@ -1027,7 +1098,7 @@ ${reader}: `;
       "div",
       { class: `dec${said2 ? " answered" : ""}`, "data-decision": item.id, tabindex: "-1", role: "group", "aria-label": item.question },
       !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
-      h("div", { class: "q" }, item.question),
+      h("div", { class: "q" }, ...linked(item.question)),
       ...item.options.map(
         (o) => option(
           o.key,
@@ -1038,9 +1109,9 @@ ${reader}: `;
           () => void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw())
         )
       ),
-      item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
+      item.reason && item.recommend && h("div", { class: "reason" }, ...linked(`Why ${item.recommend}: ${item.reason}`)),
       plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
-      ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
+      ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text2) => settle(plan, item, { text: text2 }, desk)),
       stateLine(plan, item, said2, desk),
       ask3 && button("link ask-decision", ask3, "Ask about this decision")
     );
@@ -1066,21 +1137,26 @@ ${reader}: `;
     const found = new URL(src, base).href;
     return found.startsWith(new URL(".", base).href) ? found : null;
   }
+  function showsPicture(inside) {
+    return inside.some((one) => one instanceof Element && (one.matches("img") || !!one.querySelector("img")));
+  }
   function link(span, around2) {
-    const inside = inline(span.spans, around2);
-    if (/^https?:/i.test(span.href)) {
-      return h("a", { href: span.href, target: "_blank", rel: "noreferrer noopener", title: span.href }, ...inside);
-    }
+    const inside = inline(span.spans, { ...around2, isInLink: true });
+    const outside2 = linkTo(span.href, showsPicture(inside) ? "" : words(span.spans), ...inside);
+    if (outside2) return outside2;
     const open5 = around2.open?.(span.href);
     return open5 ? button("link", open5, ...inside) : h("span", { title: span.href }, ...inside);
   }
+  function text(said2, { isInLink }) {
+    return isInLink ? [said2] : linked(said2);
+  }
   function inline(spans, around2) {
-    return spans.map((span) => {
+    return spans.flatMap((span) => {
       switch (span.kind) {
         case "text":
-          return document.createTextNode(span.text);
+          return text(span.text, around2);
         case "code":
-          return h("code", {}, span.text);
+          return h("code", {}, ...text(span.text, around2));
         case "strong":
           return h("strong", {}, ...inline(span.spans, around2));
         case "em":
@@ -1098,13 +1174,13 @@ ${reader}: `;
       }
     });
   }
-  async function copy(text) {
+  async function copy(text2) {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(text2);
       return true;
     } catch {
       const kept3 = h("textarea", { "aria-hidden": "true" });
-      kept3.value = text;
+      kept3.value = text2;
       document.body.append(kept3);
       kept3.select();
       const copied = document.execCommand("copy");
@@ -1112,13 +1188,13 @@ ${reader}: `;
       return copied;
     }
   }
-  function code(text) {
+  function code(text2) {
     const press2 = button(
       "copy",
-      () => void copy(text).then((done) => press2.textContent = done ? "Copied" : "Select and copy"),
+      () => void copy(text2).then((done) => press2.textContent = done ? "Copied" : "Select and copy"),
       "Copy"
     );
-    return h("div", { class: "code" }, text, press2);
+    return h("div", { class: "code" }, ...linked(text2), press2);
   }
   var DRAWINGS = {
     heading: ({ level, spans }, around2) => h(HEADINGS[Math.min(level, HEADINGS.length) - 1] ?? "h4", {}, ...inline(spans, around2)),
@@ -1134,7 +1210,7 @@ ${reader}: `;
       return start === void 0 ? h("ul", {}, ...lines) : h("ol", { start: String(start) }, ...lines);
     },
     quote: ({ blocks: blocks2 }, around2) => h("blockquote", {}, ...draw(blocks2, around2)),
-    code: ({ text }) => code(text),
+    code: ({ text: text2 }) => code(text2),
     table: ({ rows }, around2) => {
       const [head = [], ...body] = rows;
       const row3 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
@@ -1146,7 +1222,7 @@ ${reader}: `;
       }
       return h("div", { class: "scroll" }, h("table", {}, titled && row3(head, "th"), ...body.map((r) => row3(r, "td"))));
     },
-    flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at2) => [at2 > 0 && h("i", {}, "→"), h("span", {}, node)])),
+    flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at2) => [at2 > 0 && h("i", {}, "→"), h("span", {}, ...linked(node))])),
     rule: () => h("hr"),
     decision: ({ id }, around2) => around2.decision?.(id) ?? document.createTextNode("")
   };
@@ -1333,7 +1409,7 @@ ${reader}: `;
       image.addEventListener("error", () => image.remove());
       return h("span", { class: `picture page${isMarked}` }, sketch(), image);
     }
-    const page = isLive && copy2 && !copy2.markdown && livePage(`${task}/${id}/${copy2.revision}`);
+    const page = isLive && copy2 && !copy2.markdown && livePage(keyOf(task, id, copy2.revision));
     return h("span", { class: `picture page${isMarked}` }, sketch(), page);
   }
   function tile(thing, isLive, shell3) {
@@ -1349,7 +1425,9 @@ ${reader}: `;
     return isToday ? when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : when.toLocaleDateString([], { day: "numeric", month: "short" });
   }
   function outside(kind, href, words3) {
-    return h("a", { class: kind, href, target: "_blank", rel: "noreferrer noopener" }, words3);
+    const link2 = linkTo(href, words3, words3) ?? h("span", {}, words3);
+    link2.classList.add(kind);
+    return link2;
   }
   function pageButton(kind, { task, id }, words3, shell3) {
     return button(kind, () => shell3.show({ what: "artifact", task, id }), words3);
@@ -1423,7 +1501,7 @@ ${reader}: `;
     return h(
       "div",
       { class: "request" },
-      h("div", { class: "title" }, h("h3", {}, first?.title), h("span", { class: "marks" }, ...(front.length ? front : back).map(markOf))),
+      h("div", { class: "title" }, h("h3", {}, ...linked(first?.title ?? "")), h("span", { class: "marks" }, ...(front.length ? front : back).map(markOf))),
       ...rows(front),
       ...front.length && back.length ? [fold(`request ${first?.request}`, `${back.length} finished or asleep`, () => rows(back))] : rows(back)
     );
@@ -1449,12 +1527,12 @@ ${reader}: `;
     shell3.show({ what: "crew", worker });
     if (!worker && crew.worker) focusOn(crew.worker);
   }
-  function keyOf(place) {
+  function keyOf2(place) {
     return place.dataset.key ?? place.innerText;
   }
   function focusOn(key) {
     const places = part("crew").querySelectorAll("button, a, summary");
-    const again = [...places].find((one) => keyOf(one) === key && one.checkVisibility()) ?? part("crew");
+    const again = [...places].find((one) => keyOf2(one) === key && one.checkVisibility()) ?? part("crew");
     again.focus({ preventScroll: true });
   }
   function deedsFor({ mark, paused, hasSession, handed }) {
@@ -1476,12 +1554,12 @@ ${reader}: `;
   function field({ name: name4 }, shell3) {
     const key = `crew/${name4}`;
     const tell2 = () => {
-      const text = input.value.trim();
-      if (!text) return;
+      const text2 = input.value.trim();
+      if (!text2) return;
       const forget2 = () => {
-        if (drafts.get(key)?.trim() === text) drafts.delete(key);
+        if (drafts.get(key)?.trim() === text2) drafts.delete(key);
       };
-      void ask2(shell3, name4, { op: "tell", task: name4, text }, "Sending…", `Sent to this worker: ${text}`, forget2);
+      void ask2(shell3, name4, { op: "tell", task: name4, text: text2 }, "Sending…", `Sent to this worker: ${text2}`, forget2);
     };
     const input = h("input", {
       name: key,
@@ -1510,7 +1588,7 @@ ${reader}: `;
     ].filter(Boolean);
   }
   function fact(title2, words3) {
-    return !!words3 && h("div", {}, h("dt", {}, title2), h("dd", {}, words3));
+    return !!words3 && h("div", {}, h("dt", {}, title2), h("dd", {}, ...linked(words3)));
   }
   function sheet(worker, state2, crew, shell3) {
     const { name: name4, order: order2, additions } = worker;
@@ -1523,9 +1601,9 @@ ${reader}: `;
       return made;
     });
     return [
-      h("div", { class: "head" }, h("b", {}, markOf(worker), " ", worker.line), button("link", shell3.close, "Close · Esc")),
+      h("div", { class: "head" }, h("b", {}, markOf(worker), " ", ...linked(worker.line)), button("link", shell3.close, "Close · Esc")),
       button("link", () => look(null, crew, shell3), "‹ Workers"),
-      h("div", { class: "about" }, [name4, stateOf(worker), worker.title, worker.repository, worker.merges].filter(Boolean).join(" · ")),
+      h("div", { class: "about" }, ...linked([name4, stateOf(worker), worker.title, worker.repository, worker.merges].filter(Boolean).join(" · "))),
       h(
         "dl",
         {},
@@ -1535,7 +1613,7 @@ ${reader}: `;
         links.length > 0 && h("div", {}, h("dt", {}, "Links"), h("dd", { class: "links" }, ...links))
       ),
       field(worker, shell3),
-      note && h("p", { class: `note ${note.how}`, role: "status" }, note.words),
+      note && h("p", { class: `note ${note.how}`, role: "status" }, ...linked(note.words)),
       acts.length > 0 && h("div", { class: "acts" }, ...acts)
     ];
   }
@@ -1549,7 +1627,7 @@ ${reader}: `;
     }
     const worker = state2.workers.find(({ name: name4 }) => name4 === crew.worker);
     const held2 = document.activeElement;
-    const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf(held2) : "";
+    const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf2(held2) : "";
     const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place, state2.workers, () => list(state2, crew, shell3));
     if (drawn2 && key) focusOn(key);
   }
@@ -1567,15 +1645,15 @@ ${reader}: `;
     const free = [...LETTERS].filter((letter) => !keys.includes(letter));
     return keys.map((key) => isLetter2(key) ? key : free.shift() ?? "");
   }
-  function headline(text, long = LONG_LINE) {
-    const [first = "", ...more] = text.trim().split("\n");
+  function headline(text2, long = LONG_LINE) {
+    const [first = "", ...more] = text2.trim().split("\n");
     const end = first.length > long ? first.search(/[.?!]\s/) + 1 : 0;
     const question4 = end > 0 ? first.slice(0, end) : first;
     return [question4, [first.slice(question4.length), ...more].join("\n").trim()];
   }
-  function quoted2(text) {
-    const signs = [...text];
-    return `“${signs.length > SHORT_WORDS ? `${signs.slice(0, SHORT_WORDS - 1).join("")}…` : text}”`;
+  function quoted2(text2) {
+    const signs = [...text2];
+    return `“${signs.length > SHORT_WORDS ? `${signs.slice(0, SHORT_WORDS - 1).join("")}…` : text2}”`;
   }
   function stepping(key, at2, total, isAnswered, table) {
     const go = (to) => () => {
@@ -1636,7 +1714,7 @@ ${reader}: `;
         { ...choice2, key: "B", label: "Revise", on: own !== void 0, writes: true, take: () => table.write(plan.key) }
       ],
       note: whole(plan) ? `Your answer: ${answerInWords(plan, item)}. It is not sent yet.` : "",
-      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text) => settle2({ op: "own", ...about2, text }, quoted2(text)) }
+      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text2) => settle2({ op: "own", ...about2, text: text2 }, quoted2(text2)) }
     };
   }
   function kindOf(plan, item) {
@@ -1690,7 +1768,7 @@ ${reader}: `;
       note: plan.changing ? CHANGING : said2 && `Your answer: ${said2}. It is not sent yet.`,
       isClosed: plan.changing,
       go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted2(said2), [send2]) } : null,
-      own: { draft, hint: "Your answer, then Enter", take: (text) => settle2({ op: "own", ...about2, text }, quoted2(text)) },
+      own: { draft, hint: "Your answer, then Enter", take: (text2) => settle2({ op: "own", ...about2, text: text2 }, quoted2(text2)) },
       links: [...stepping(plan.key, at2, total, !!said2, table), ...behind(state2, plan.task, plan.change, "", table)]
     };
   }
@@ -1774,10 +1852,10 @@ ${reader}: `;
       own: {
         draft: `${request2.id}/${at2}`,
         hint: "Your answer, then Enter",
-        take: (text) => {
-          mine.typed = text;
+        take: (text2) => {
+          mine.typed = text2;
           if (!ask3.several) mine.picked = [];
-          finish(quoted2([...names(), text].join(", ")));
+          finish(quoted2([...names(), text2].join(", ")));
         }
       },
       links: [
@@ -1789,7 +1867,7 @@ ${reader}: `;
   function stuck(state2, ended, table) {
     const about2 = ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
     const aside2 = { op: "aside", ended: ended.key };
-    const tellVega = (said2, text) => table.take(ended.key, ended.request, said2, [aside2, { op: "say", text: `${about2} ${text}` }]);
+    const tellVega = (said2, text2) => table.take(ended.key, ended.request, said2, [aside2, { op: "say", text: `${about2} ${text2}` }]);
     const [question4, context] = headline(ended.summary || "It gave no reason.", 0);
     return {
       ...plain,
@@ -1816,7 +1894,7 @@ ${reader}: `;
           take: () => table.take(ended.key, ended.request, "“Set it aside”", [aside2])
         }
       ],
-      own: { draft: ended.key, hint: "Tell VEGA what to do with it, then Enter", take: (text) => tellVega(quoted2(text), text) },
+      own: { draft: ended.key, hint: "Tell VEGA what to do with it, then Enter", take: (text2) => tellVega(quoted2(text2), text2) },
       links: behind(state2, ended.task, ended.change, "", table)
     };
   }
@@ -2700,10 +2778,10 @@ ${reader}: `;
       `choice${choice2.recommended ? " advised" : ""}${choice2.on ? " on" : ""}`,
       deliberately(choice2.take, choice2.writes),
       h("kbd", {}, choice2.key),
-      h("span", {}, h("b", {}, choice2.label), choice2.recommended && h("em", {}, "recommended"), choice2.then && h("small", {}, choice2.then))
+      h("span", {}, h("b", {}, ...linked(choice2.label)), choice2.recommended && h("em", {}, "recommended"), choice2.then && h("small", {}, ...linked(choice2.then)))
     );
     press2.disabled = isClosed;
-    return press2;
+    return besideItsLinks(press2);
   }
   function drawGo(go, isClosed) {
     const press2 = button("choice advised go", deliberately(go.act), h("kbd", {}, "Enter"), h("span", {}, h("b", {}, go.label), go.then && h("small", {}, go.then)));
@@ -2711,7 +2789,7 @@ ${reader}: `;
     return press2;
   }
   function drawLink({ label, href, act: press2 }) {
-    return href ? h("a", { class: "link", href, target: "_blank", rel: "noreferrer noopener" }, label) : button("link", deliberately(() => press2?.()), label);
+    return href ? outside("link", href, label) : button("link", deliberately(() => press2?.()), label);
   }
   function ownWords2(call, own) {
     const input = h("input", {
@@ -2724,15 +2802,15 @@ ${reader}: `;
       input: () => void drafts.set(own.draft, input.value),
       keydown: (event) => {
         const { key, isComposing } = event;
-        const text = input.value.trim();
-        if (key !== "Enter" || isComposing || !text) return;
+        const text2 = input.value.trim();
+        if (key !== "Enter" || isComposing || !text2) return;
         event.preventDefault();
         if (!isSeen()) return;
         drafts.delete(own.draft);
         writing = null;
         input.blur();
-        own.take(text);
-        given3.set(call.key, { draft: own.draft, text });
+        own.take(text2);
+        given3.set(call.key, { draft: own.draft, text: text2 });
       }
     });
     input.value = drafts.get(own.draft) ?? "";
@@ -2750,12 +2828,12 @@ ${reader}: `;
       "article",
       { class: "call", "data-kind": call.kind },
       h("div", { class: "who" }, about2, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
-      h("h2", {}, call.question),
-      call.context && h("p", {}, call.context),
-      call.code && h("div", { class: "code" }, call.code),
+      h("h2", {}, ...linked(call.question)),
+      call.context && h("p", {}, ...linked(call.context)),
+      call.code && h("div", { class: "code" }, ...linked(call.code)),
       ...call.choices.map((choice2) => drawChoice(choice2, call.isClosed)),
-      call.reason && h("p", { class: "reason" }, call.reason),
-      call.note && h("p", { class: "note" }, call.note),
+      call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
+      call.note && h("p", { class: "note" }, ...linked(call.note)),
       call.go && drawGo(call.go, call.isClosed),
       call.own && isWriting(call) && ownWords2(call, call.own),
       h(
@@ -2775,8 +2853,8 @@ ${reader}: `;
       return press2;
     };
     return [
-      ...held2 ? [h("span", {}, `Answered ${held2.said}. Sent in a moment. `, back(held2.card, "Undo"))] : [],
-      ...unsent.map(({ card, said: said2, why }) => h("span", { class: "unsent" }, `Not sent: ${said2}. ${why} `, back(card, "Dismiss")))
+      ...held2 ? [h("span", {}, ...linked(`Answered ${held2.said}. Sent in a moment. `), back(held2.card, "Undo"))] : [],
+      ...unsent.map(({ card, said: said2, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said2}. ${why} `), back(card, "Dismiss")))
     ];
   }
   function nothing(shell3) {
@@ -2843,13 +2921,13 @@ ${reader}: `;
     return shown;
   }
   function leaveRoomForChoices(card) {
-    const text = card.querySelector("h2 + p");
-    if (!text || !card.querySelector(".choice")) return;
-    const read3 = text.scrollTop;
-    text.style.maxHeight = "";
+    const text2 = card.querySelector("h2 + p");
+    if (!text2 || !card.querySelector(".choice")) return;
+    const read3 = text2.scrollTop;
+    text2.style.maxHeight = "";
     const over = card.scrollHeight - card.clientHeight;
-    if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
-    text.scrollTop = read3;
+    if (over > 0) text2.style.maxHeight = `${Math.max(LEAST_TEXT, text2.offsetHeight - over)}px`;
+    text2.scrollTop = read3;
   }
   function growBack() {
     if (cardBack) growFrom(bodyOf(cardBack.task), cardBack.card);
@@ -3024,12 +3102,12 @@ ${reader}: `;
     return said2.length > ONE_LINE ? `${said2.slice(0, ONE_LINE - 1)}…` : said2;
   }
   function whole2(entry) {
-    return entry.blocks?.length ? draw(entry.blocks, {}) : [h("p", {}, entry.text)];
+    return entry.blocks?.length ? draw(entry.blocks, {}) : [h("p", {}, ...linked(entry.text))];
   }
   function said(entry) {
     const line3 = firstLine(entry);
     const isWhole = line3 === entry.text.trim();
-    return h("li", { "data-who": entry.who }, isWhole ? line3 : h("details", {}, h("summary", {}, line3), ...whole2(entry)));
+    return h("li", { "data-who": entry.who }, ...isWhole ? linked(line3) : [h("details", {}, h("summary", {}, line3), ...whole2(entry))]);
   }
   function line2(thing, shell3) {
     const words3 = h("span", {}, `${thing.title}: ${thing.ended}`);
@@ -3077,7 +3155,7 @@ ${reader}: `;
     return look2.artifact.copies.length || look2.artifact.live || !link2 ? pageButton("main", look2.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
   }
   function list3(title2, lines) {
-    return fold2(`${title2} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words3) => h("li", {}, words3)))] : []);
+    return fold2(`${title2} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words3) => h("li", {}, ...linked(words3))))] : []);
   }
   function sheet2(thing, shell3) {
     const workers = thing.tasks.length > 1 ? `${thing.tasks.length} workers, one request` : "1 worker";
@@ -3086,10 +3164,10 @@ ${reader}: `;
       ...thing.others.changes.map((change) => outside("link", change, "Its change"))
     ];
     return [
-      h("div", { class: "head" }, h("b", {}, thing.title), button("link", shell3.close, "Close · Esc")),
+      h("div", { class: "head" }, h("b", {}, ...linked(thing.title)), button("link", shell3.close, "Close · Esc")),
       thing.look && h("div", { class: "big" }, picture2({ ...thing, marked: false }, true)),
-      ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), limit)),
-      ...thing.results.map((result) => h("p", {}, result)),
+      ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), ...linked(limit))),
+      ...thing.results.map((result) => h("p", {}, ...linked(result))),
       mainButton(thing, shell3),
       links.length > 0 && h("div", { class: "links" }, ...links),
       h("small", {}, [thing.ended, thing.at > 0 && time(thing.at), workers].filter(Boolean).join(" · ")),
@@ -3152,18 +3230,18 @@ ${reader}: `;
   function missing({ task, id }, found, url) {
     if (found === "forbids" && location.hostname === "localhost") return openedAtLocalhost();
     const { title: title2, why, ask: ask3, message: message2 } = words2[found];
-    const text = message2(url);
+    const text2 = message2(url);
     const isAsked = `Asked ${task}. The interface comes here when it can be shown.`;
     const key = `${task}/${id}`;
-    const wasAsked = asked2.get(key) === text;
+    const wasAsked = asked2.get(key) === text2;
     const note2 = h("p", { class: "note", role: "status" }, wasAsked && isAsked);
     const press2 = button("main", async ({ detail }) => {
       if (detail > 1) return;
       press2.disabled = true;
-      const refused = await act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text });
+      const refused = await act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text: text2 });
       press2.disabled = false;
       if (!refused) {
-        asked2.set(key, text);
+        asked2.set(key, text2);
         press2.textContent = AGAIN;
       }
       note2.textContent = refused || isAsked;
@@ -3172,7 +3250,7 @@ ${reader}: `;
   }
   function drawAnswer2(place, artifact, answer2) {
     if (answer2.found === "refused") {
-      place.replaceChildren(h("p", {}, h("span", {}, answer2.why)));
+      place.replaceChildren(h("p", {}, h("span", {}, ...linked(answer2.why))));
     } else if (answer2.found === "shows") {
       asked2.delete(`${artifact.task}/${artifact.id}`);
       place.replaceChildren(whose(artifact, answer2.url));
@@ -3184,7 +3262,7 @@ ${reader}: `;
   function drawInterface(artifact, leavePage2) {
     current = artifact;
     const place = part("page");
-    const key = `${artifact.task}/${artifact.id}`;
+    const key = keyOf(artifact.task, artifact.id);
     const shown3 = `${key} ${artifact.live}`;
     if (place.querySelector(".live")?.dataset.shown === shown3) return;
     leavePage2();
@@ -3343,7 +3421,7 @@ ${reader}: `;
           "div",
           { class: "entry" },
           h("i", { class: "dot waits" }),
-          h("span", {}, h("b", {}, one.from), " ", h("small", {}, one.question)),
+          h("span", {}, h("b", {}, one.from), " ", h("small", {}, ...linked(one.question))),
           h("span", { class: "end" }, [one.holds > 1 && Number.isFinite(one.holds) && `holds ${one.holds}`, at2 === 0 && "next"].filter(Boolean).join(" · "))
         )
       ),
@@ -3416,8 +3494,14 @@ ${reader}: `;
     });
     const own = "The worker's own page, in a frame that has no access to the window.";
     return [
-      h("p", {}, h("span", {}, own, copy2.summary && ` r${copy2.revision}: ${copy2.summary}`), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside2)
+      h("p", {}, h("span", {}, own, ...copy2.summary ? linked(` r${copy2.revision}: ${copy2.summary}`) : []), ...reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : [], outside2)
     ];
+  }
+  var HERE = "127.0.0.1";
+  function whyNotOpened(copy2) {
+    const isElsewhere = ![HERE, "localhost"].includes(location.hostname);
+    if (isElsewhere && new URL(copy2.url).hostname === HERE) return "This page shows only on the machine VEGA runs on.";
+    return "VEGA cannot open this page. Close it and open it again.";
   }
   function drawPage(task, artifact, copy2, plan, item, canAsk, shell3) {
     const place = part("page");
@@ -3432,12 +3516,12 @@ ${reader}: `;
       const open5 = (reach) => {
         closePage();
         const mine = latest = Symbol(reach);
-        closePage = openPage(`${task}/${artifact?.id}/${copy2.revision}`, reach, (opened) => {
+        closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened) => {
           if (mine !== latest) return;
           frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
           about2.replaceChildren(...aboutPage(opened, copy2, open5));
-        }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
+        }, () => shell3.tell(whyNotOpened(copy2)));
       };
       open5("page");
       place.replaceChildren(asking, frame, h("div", { class: "over" }), about2);
@@ -3472,10 +3556,10 @@ ${reader}: `;
       checkout: state2.repositories[artifact.task] ?? null,
       decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
       next: item?.id ?? null,
-      propose: (id, text) => {
+      propose: (id, text2) => {
         const wanted2 = plan?.items.find((one) => one.id === id);
         if (!plan || !wanted2) return;
-        propose(plan, wanted2, text);
+        propose(plan, wanted2, text2);
         showText();
         goTo2(plan, id);
         shell3.redraw();
@@ -3581,7 +3665,7 @@ ${reader}: `;
     }
     const markdown = artifact?.copies.find((one) => one.markdown && one.revision === (plan ?? artifact).revision);
     const key = plan ? `${plan.key}/${plan.version}/${markdown?.url}` : `${task}/${artifact?.id}/${artifact?.revision}/${markdown?.url}`;
-    const route = plan ? `plan/${plan.key}` : `document/${task}/${artifact?.id}`;
+    const route = plan ? `plan/${keyOf(plan.key)}` : `document/${keyOf(task, artifact?.id ?? "")}`;
     const content = fetchBlocks(key, route, shell3);
     const where = plan ? plan.key : `${task}/${artifact?.id}`;
     const isLoading = content === void 0 && where === shownIn;
@@ -3661,7 +3745,7 @@ ${reader}: `;
   }
   function tell(why) {
     told = why;
-    part("setup-notice").textContent = why;
+    part("setup-notice").replaceChildren(...linked(why));
   }
   function list4(setup) {
     const missing2 = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
@@ -3688,12 +3772,12 @@ ${reader}: `;
       return [h("h1", {}, "Setting up"), list4(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
     }
     if (step3 === "person" && named2) {
-      const command = named2.run ? code(named2.run) : h("p", {}, named2.command);
+      const command = named2.run ? code(named2.run) : h("p", {}, ...linked(named2.command));
       const opens = ["system", "vega"].includes(named2.part) && !!named2.run;
       if (named2.run === "claude auth login") return signIn(setup.signing, command);
       return [
         h("h1", {}, name3(named2)),
-        h("p", {}, named2.detail),
+        h("p", {}, ...linked(named2.detail)),
         command,
         opens && press("Run it in a terminal", "terminal"),
         h("p", { class: "dim" }, `${named2.run && !opens ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`)
@@ -3702,7 +3786,7 @@ ${reader}: `;
     if (step3 === "failed") {
       return [
         h("h1", {}, named2 ? `${name3(named2)}: this did not work` : "VEGA could not start"),
-        h("p", {}, why),
+        h("p", {}, ...linked(why)),
         h("p", { class: "dim" }, "What is done stays done."),
         press("Try again")
       ];
@@ -3720,7 +3804,7 @@ ${reader}: `;
     const now2 = `${setup.step} ${setup.part?.part ?? ""}`;
     if (told && (told === NO_ANSWER || now2 !== toldOn)) tell("");
     toldOn = now2;
-    redraw(part("setup"), setup, () => [h("div", {}, ...shown2(setup), h("p", { id: "setup-notice", role: "status" }, told))]);
+    redraw(part("setup"), setup, () => [h("div", {}, ...shown2(setup), h("p", { id: "setup-notice", role: "status" }, ...linked(told)))]);
   }
 
   // src/sky.ts
@@ -4061,22 +4145,22 @@ ${at2}`;
     const notice = part("notice");
     if (notice.dataset.told !== told2) {
       notice.dataset.told = told2;
-      notice.replaceChildren(...told2 ? [h("span", {}, told2), button("link", readAll, "Read all")] : []);
+      notice.replaceChildren(...told2 ? [h("span", {}, ...linked(told2)), button("link", readAll, "Read all")] : []);
     }
     fitNotice();
   }
   function fitNotice() {
-    const [text, press2] = part("notice").children;
-    if (!text || !(press2 instanceof HTMLElement)) return;
+    const [text2, press2] = part("notice").children;
+    if (!text2 || !(press2 instanceof HTMLElement)) return;
     press2.hidden = true;
-    press2.hidden = text.scrollHeight <= text.clientHeight + 1;
+    press2.hidden = text2.scrollHeight <= text2.clientHeight + 1;
   }
   function isReadingAll() {
     const pop = part("pop");
     return !pop.hidden && !!pop.querySelector(".told");
   }
   function readAll() {
-    shell2.pop(h("p", { class: "told" }, told2));
+    shell2.pop(h("p", { class: "told" }, ...linked(told2)));
     const below = [part("sent"), part("done")].filter(isInSight).map((one) => one.getBoundingClientRect().top);
     const pop = part("pop");
     pop.style.maxHeight = `${Math.min(...below) - pop.getBoundingClientRect().top - 8}px`;
@@ -4201,10 +4285,10 @@ ${at2}`;
   }
   function drawStrip(now2) {
     const { asking, queued, busy, stopping } = now2;
-    const line3 = (words3, how) => h("div", {}, h("q", {}, words3), h("span", {}, how));
+    const line3 = (words3, how) => h("div", {}, h("q", {}, ...linked(words3)), h("span", {}, how));
     redraw(part("strip"), [asking, queued, busy, stopping], () => [
       asking && line3(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
-      ...queued.map(({ text }) => line3(text, "comes next")),
+      ...queued.map(({ text: text2 }) => line3(text2, "comes next")),
       asking && busy && button("link", stop, "Stop · Esc")
     ]);
     part("strip").hidden = !isAsking2(now2);
@@ -4213,8 +4297,8 @@ ${at2}`;
     redraw(
       part("answer"),
       shown3,
-      () => shown3.toReversed().map(({ id, who, text, blocks: blocks2 }) => {
-        const words3 = blocks2?.length ? draw(blocks2, {}) : [h("p", {}, text)];
+      () => shown3.toReversed().map(({ id, who, text: text2, blocks: blocks2 }) => {
+        const words3 = blocks2?.length ? draw(blocks2, {}) : [h("p", {}, ...linked(text2))];
         return h("div", {}, h("div", { class: `said ${who}` }, ...words3), button("link", () => dismiss(id), "Dismiss"));
       })
     );
@@ -4224,15 +4308,15 @@ ${at2}`;
     if (!state) return;
     const said2 = state.agent === "raw" ? `The conversation is open in Claude's own screen: fleet attach ${state.task}. It comes back here when you leave it.` : state.agent === "starting" ? "VEGA is starting. You can type already." : state.fleetError ? `Fleet does not answer: ${state.fleetError}` : "";
     part("under").hidden = !said2;
-    part("under").textContent = said2;
+    redraw(part("under"), said2, () => linked(said2));
   }
   function drawChips() {
     part("chips").replaceChildren(
       ...pasted.map(
-        (text, at2) => button("", () => {
+        (text2, at2) => button("", () => {
           pasted = pasted.filter((_, one) => one !== at2);
           drawChips();
-        }, `pasted text · ${count(text.split("\n").length, "line")}, sent whole ×`)
+        }, `pasted text · ${count(text2.split("\n").length, "line")}, sent whole ×`)
       )
     );
   }
@@ -4271,11 +4355,11 @@ ${at2}`;
     drawSlash();
   }
   async function say(typed) {
-    const text = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
-    if (!text) return;
+    const text2 = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
+    if (!text2) return;
     const kept3 = { typed, pasted };
     empty();
-    const why = await act({ op: "say", text });
+    const why = await act({ op: "say", text: text2 });
     shell2.tell(why);
     if (why && !box.value) {
       box.value = kept3.typed;
@@ -4290,10 +4374,10 @@ ${at2}`;
     drawSlash();
   });
   box.addEventListener("paste", (event) => {
-    const text = event.clipboardData?.getData("text") ?? "";
-    if (text.length <= LONG_PASTE) return;
+    const text2 = event.clipboardData?.getData("text") ?? "";
+    if (text2.length <= LONG_PASTE) return;
     event.preventDefault();
-    pasted.push(text);
+    pasted.push(text2);
     drawChips();
   });
   box.addEventListener("keydown", (event) => {
