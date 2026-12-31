@@ -12,6 +12,10 @@ brief says:
 Show the user each plan, design, comparison, decision page or report with the artifact skill, never on a hosted page. Ask its choices in a Question with a decisions block, and name that Question in the Artifact's questions.
 ```
 
+The skill's links open on this machine only. When the user has set another address
+for them, pass it on as `THURSTACK_ARTIFACT_HOST` in the `env` of each new Task.
+Never set or choose one yourself, and keep it out of public content.
+
 Elsewhere it says:
 
 ```text

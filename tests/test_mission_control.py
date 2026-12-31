@@ -271,6 +271,9 @@ class MissionControl(unittest.TestCase):
         for words in [with_skill, without]:
             self.assertIn('decisions block', words)
         self.assertIn('only when the user asks for one', ' '.join(text(PAGES).split()))
+        address = next(one for one in text(PAGES).split('\n\n') if 'THURSTACK_ARTIFACT_HOST' in one)
+        for part in ['`env`', 'the user has set', 'Never set or choose one yourself']:
+            self.assertIn(part, ' '.join(address.split()))
         self.assertIn('on no hosted page', text(PLANS))
         self.assertIn('pages.md', text(INTERFACES))
         page = next(json.loads(line) for line in without.splitlines() if line.startswith('{'))
