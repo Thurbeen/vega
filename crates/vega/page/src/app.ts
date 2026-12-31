@@ -45,12 +45,13 @@ const shell: Shell & Desk = {
     part("document").focus({ preventScroll: true });
   },
   close() {
+    const isLeavingWorker = open.what === "crew" && part("crew").contains(document.activeElement);
     open = { what: "nothing" };
     closePop();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     render();
     hearKeys();
-    returnToSession();
+    returnToSession(isLeavingWorker);
   },
   send(plan) {
     const [item] = plan.items;
@@ -477,7 +478,7 @@ document.addEventListener("pointerdown", hearKeys, true);
 followPulls(shell);
 whenSheetCloses(render);
 scatterStars();
-followSessions();
+followSessions(() => isSheetOpen() || open.what !== "nothing" || !part("pop").hidden || !part("slash").hidden);
 
 follow(
   (now) => {
