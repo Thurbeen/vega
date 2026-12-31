@@ -271,6 +271,7 @@ jobs:
           - { android: 14, image: "system-images;android-34;default;x86_64" }
           - { android: 17, image: "system-images;android-37.0;google_apis;x86_64" }
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build and lint
