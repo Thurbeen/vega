@@ -18,10 +18,11 @@ def story():
 
 class Demo(unittest.TestCase):
     def test_the_film_lasts_as_long_as_the_pages_say(self):
-        seconds = sum(shot['seconds'] for scene in story()['scenes'] for shot in scene['shots'])
-        self.assertEqual(seconds, 75)
+        filmed = sum(shot['seconds'] for scene in story()['scenes'] for shot in scene['shots'])
+        seconds = filmed / story()['speed']
+        self.assertEqual(seconds, 50)
         for page in ('README.md', 'docs/demo.md'):
-            self.assertIn(f'{seconds} seconds', (ROOT / page).read_text(encoding='utf-8'), page)
+            self.assertIn(f'{seconds:.0f} seconds', (ROOT / page).read_text(encoding='utf-8'), page)
 
     def test_every_shot_has_a_caption_that_fits_on_one_line(self):
         for scene in story()['scenes']:

@@ -50,11 +50,11 @@ VEGA_FILM_OWNER=$(git config user.name || true) node "$here/film.mjs" "$root" "$
 cd "$root/shots"
 quiet=(ffmpeg -v error -nostdin -y)
 lossless=(-c:v libx264 -preset ultrafast -qp 0 -pix_fmt yuv444p)
-while read -r name seconds; do
+while read -r name frames speed; do
 	if [ -f "$name.txt" ]; then picture=(-f concat -safe 0 -i "$name.txt"); else picture=(-loop 1 -i "$name.png"); fi
 	"${quiet[@]}" "${picture[@]}" -loop 1 -i "$name.caption.png" -filter_complex \
-		"[0:v]fps=30,scale=1920:930,setsar=1,format=yuv444p,tpad=stop_mode=clone:stop=-1[window];[1:v]fps=30,setsar=1,format=yuv444p[words];[window][words]vstack" \
-		-frames:v "$((seconds * 30))" "${lossless[@]}" "$name.mp4"
+		"[0:v]setpts=PTS/$speed,fps=30,scale=1920:930,setsar=1,format=yuv444p,tpad=stop_mode=clone:stop=-1[window];[1:v]fps=30,setsar=1,format=yuv444p[words];[window][words]vstack" \
+		-frames:v "$frames" "${lossless[@]}" "$name.mp4"
 	echo "file '$name.mp4'" >>film.txt
 done <shots
 "${quiet[@]}" -f concat -i film.txt -c copy film.mp4
@@ -63,7 +63,7 @@ for pass in 1 2; do
 	"${quiet[@]}" -i film.mp4 -an -c:v libx264 -preset slow -b:v 780k -maxrate 3M -bufsize 6M -pix_fmt yuv420p -pass "$pass" "${to[@]}"
 done
 "${quiet[@]}" -sseof -0.2 -i plan.mp4 -frames:v 1 "$out/vega-tour-poster.png"
-"${quiet[@]}" -ss 1 -t 4 -i sky.mp4 -t 3 -i card.mp4 -ss 1 -t 4 -i plan.mp4 -t 1 -i send.mp4 -filter_complex \
+"${quiet[@]}" -ss 0.5 -t 3.5 -i sky.mp4 -t 2 -i card.mp4 -ss 0.5 -t 3.5 -i plan.mp4 -t 1 -i send.mp4 -filter_complex \
 	"[0:v][1:v][2:v][3:v]concat=n=4,fps=10,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
 	"$out/vega-tour.gif"
 cp captions.vtt "$out/vega-tour.vtt"

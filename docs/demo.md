@@ -1,12 +1,13 @@
 # The film of VEGA
 
 [The film](https://github.com/Thurbeen/vega/releases/download/media/vega-tour.mp4)
-takes 75 seconds and has no sound. Its captions are in the picture and in
+takes 50 seconds and has no sound. Its captions are in the picture and in
 [a file of their own](https://github.com/Thurbeen/vega/releases/download/media/vega-tour.vtt).
 
 The window is a released VEGA with Fleet on a scratch store, and every press goes
 through the real program. The request, the shop, the workers and what they say are made
-up. A script plays the agents, so no model runs. Waiting is cut out, and the pointer is
+up. A script plays the agents, so no model runs. Waiting is cut out, the film
+plays at one and a half times the real speed, and the pointer is
 drawn in.
 
 ## The film in words

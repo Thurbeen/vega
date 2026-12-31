@@ -18,7 +18,7 @@ never does the work itself.
 </picture></a></p>
 
 [The whole film](https://github.com/Thurbeen/vega/releases/download/media/vega-tour.mp4)
-takes 75 seconds and has no sound; [docs/demo.md](docs/demo.md) tells it in words. The
+takes 50 seconds and has no sound; [docs/demo.md](docs/demo.md) tells it in words. The
 request, the workers and what they say are made up.
 [docs/agent.md](docs/agent.md#try-it-safely) has a try-out in scratch folders
 that touches nothing of yours.

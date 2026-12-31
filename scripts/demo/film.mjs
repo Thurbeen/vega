@@ -168,19 +168,21 @@ async function film() {
   });
 }
 
+const FRAMES_A_SECOND = 30;
+
 function stamp(seconds) {
   return new Date(seconds * 1000).toISOString().slice(11, 23);
 }
 
 function captions() {
   let at = 0;
-  const cues = allShots.map(({ seconds, caption }) => `${stamp(at)} --> ${stamp((at += seconds))}\n${caption}\n`);
+  const cues = allShots.map(({ seconds, caption }) => `${stamp(at)} --> ${stamp((at += seconds / story.speed))}\n${caption}\n`);
   return `WEBVTT\n\n${cues.join("\n")}`;
 }
 
 async function drawings() {
   writeFileSync(path.join(shots, "captions.vtt"), captions());
-  writeFileSync(path.join(shots, "shots"), allShots.map(({ name, seconds }) => `${name} ${seconds}\n`).join(""));
+  writeFileSync(path.join(shots, "shots"), allShots.map(({ name, seconds }) => `${name} ${Math.round((seconds * FRAMES_A_SECOND) / story.speed)} ${story.speed}\n`).join(""));
   for (const { name, caption } of allShots) {
     const { page, picture } = await screen.draw("caption", caption, CARD);
     await picture(`${name}.caption.png`);
