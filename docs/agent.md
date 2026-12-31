@@ -610,6 +610,15 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   files and routes. An address it does not have gives its `index.html` when it is
   opened, and a 404 when a script asks for it. What it stored goes with its
   address: the next opening starts empty.
+- A Question of a page, a film or a picture shows its decision next to the
+  frame and never over it: the frame ends where the decision begins. In a window
+  900 px wide or more the decision is a column on the right. In a narrower one
+  it is a bar under the frame that scrolls inside itself: at most half as high
+  as the view, or 132 px where half is less. The line at its top, "Decision 1
+  of 3 · …", folds the bar to that one line and opens it again; a step to
+  another decision opens it. The bar moves with what grows under it, a reply or
+  a notice, and choices that just moved take no answer for 0.4 seconds. A
+  Markdown plan keeps its decisions in the text.
 - A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
