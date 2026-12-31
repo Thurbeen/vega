@@ -724,9 +724,13 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
             work.change(|task| task["status"]["declared"] = json!([fact]));
         }),
         ("docs-helper still works for it", |work| {
+            let tasks = work.scene.client.tasks().expect("Tasks");
+            let docs = tasks.iter().find(|task| task.name() == "docs");
+            let uid = &docs.expect("docs").metadata.uid;
             let helper = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
                 "metadata": {"name": "docs-helper",
-                    "labels": {"gateway.fleet.dev/parent": "docs"}},
+                    "labels": {"gateway.fleet.dev/parent": "docs",
+                        "gateway.fleet.dev/parent-uid": uid}},
                 "spec": {"harness": "claude", "brief": "Help.", "workspace": [],
                     "dispatch": false}});
             work.scene.client.apply(&helper).expect("a helper");
