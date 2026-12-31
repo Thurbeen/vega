@@ -5,6 +5,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const HEAD_LIMIT: usize = 16 << 10;
+const COOKIES_LIMIT: usize = 1 << 20;
+const COOKIE: &[u8] = b"cookie:";
+const LINE_END: &[u8] = b"\r\n";
 const HEADER_LIMIT: usize = 64;
 const DRAIN_LIMIT: usize = 64 << 10;
 const LINGER: Duration = Duration::from_secs(1);
@@ -70,6 +73,28 @@ fn token(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
+fn without_cookies(head: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut rest = head;
+    while !rest.is_empty() {
+        let end = rest.windows(LINE_END.len()).position(|at| at == LINE_END);
+        let (line, after) = rest.split_at(end.map_or(rest.len(), |at| at + LINE_END.len()));
+        let is_cookie = line
+            .get(..COOKIE.len())
+            .is_some_and(|name| name.eq_ignore_ascii_case(COOKIE));
+        if !is_cookie {
+            kept.extend_from_slice(line);
+        }
+        rest = after;
+    }
+    kept
+}
+
+fn is_too_large(head: &[u8]) -> bool {
+    head.len() >= HEAD_LIMIT
+        && (head.len() >= COOKIES_LIMIT || without_cookies(head).len() >= HEAD_LIMIT)
 }
 
 fn parse(head: &[u8], body_limit: usize) -> Result<Request, Option<Refusal>> {
@@ -223,7 +248,7 @@ impl Exchange {
 
     pub(super) fn head(&mut self, body_limit: usize) -> Result<Request, Option<Refusal>> {
         let mut raw = Vec::new();
-        let mut chunk = [0u8; 1024];
+        let mut chunk = [0u8; HEAD_LIMIT];
         let mut seen = 0usize;
         let end = loop {
             let from = seen.saturating_sub(END.len() - 1);
@@ -234,20 +259,23 @@ impl Exchange {
                 break from + at;
             }
             seen = raw.len();
-            let room = HEAD_LIMIT.saturating_sub(raw.len()).min(chunk.len());
-            if room == 0 {
+            if is_too_large(&raw) {
                 return Err(refusal(431, "head too large"));
             }
-            let part = chunk.get_mut(..room).ok_or(None)?;
-            match self.read(part) {
+            match self.read(&mut chunk) {
                 Ok(0) if raw.is_empty() => return Err(None),
                 Ok(0) => return Err(refusal(400, "bad request")),
-                Ok(size) => raw.extend_from_slice(part.get(..size).ok_or(None)?),
+                Ok(size) => raw.extend_from_slice(chunk.get(..size).ok_or(None)?),
                 Err(_) => return Err(None),
             }
         };
         self.spare = raw.split_off(end + END.len());
-        parse(raw.get(..end).ok_or(None)?, body_limit)
+        let head = without_cookies(raw.get(..end + LINE_END.len()).ok_or(None)?);
+        let head = head.strip_suffix(LINE_END).unwrap_or(&head);
+        if head.len() >= HEAD_LIMIT {
+            return Err(refusal(431, "head too large"));
+        }
+        parse(head, body_limit)
     }
 
     pub(super) fn body(&mut self, length: usize) -> Result<Vec<u8>, Option<Refusal>> {

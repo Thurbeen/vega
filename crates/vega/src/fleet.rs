@@ -190,6 +190,7 @@ pub struct Metadata {
 pub struct Spec {
     pub brief: String,
     pub harness: String,
+    pub host: String,
     pub workspace: Vec<Value>,
     pub dispatch: bool,
     #[serde(rename = "keepAlive")]
@@ -202,6 +203,12 @@ pub struct Spec {
 pub struct Workspace {
     pub host: String,
     pub dirs: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Session {
+    pub host: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -260,6 +267,7 @@ pub struct Status {
     pub brief: Generation,
     pub result: Option<Outcome>,
     pub workspace: Option<Workspace>,
+    pub session: Option<Session>,
     pub conditions: Vec<Condition>,
     pub forge: Value,
     pub doing: Value,
@@ -684,8 +692,11 @@ impl Task {
     }
 
     pub fn runs_elsewhere(&self) -> bool {
-        let workspace = self.status.workspace.as_ref();
-        workspace.is_some_and(|w| !w.host.is_empty() && w.host != "local")
+        let workspace = self.status.workspace.as_ref().map(|made| &made.host);
+        let session = self.status.session.as_ref().map(|session| &session.host);
+        let mut places = [workspace, session, Some(&self.spec.host)].into_iter();
+        let place = places.find_map(|place| place.filter(|name| !name.is_empty()));
+        place.is_some_and(|name| name.rsplit('/').next() != Some("local"))
     }
 
     fn sanitise(&mut self) {

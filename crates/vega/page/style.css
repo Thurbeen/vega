@@ -360,6 +360,7 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #page iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
 #page > .about { flex: none; }
 #page > .about p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 6px 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+#page > .live p { border: 0; border-bottom: 1px solid var(--line); }
 #page > .about span:first-child { flex: 1 1 260px; }
 #page > .asks p { color: var(--text); font-size: 13px; border: 0; border-bottom: 1px solid var(--line); }
 #page > .about b { overflow-wrap: anywhere; }

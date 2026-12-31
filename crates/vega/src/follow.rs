@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::fleet::{Board, Client, Decl, Task, is_link};
 use crate::markdown;
-use crate::pages::{self, Copy, Server, Store};
+use crate::pages::{self, Copy, Interface, Server, Store};
 use crate::plan::{self, APPROVE, Choice, QItem, Source, State, WHOLE_QUESTION};
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
@@ -32,6 +32,8 @@ pub struct Shown {
     pub summary: String,
     pub questions: Vec<String>,
     pub links: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "address")]
+    pub live: Option<Interface>,
     pub copies: Vec<Page>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub missing: String,
@@ -39,6 +41,10 @@ pub struct Shown {
     pub may_come: bool,
     #[serde(skip)]
     pub document: Option<PathBuf>,
+}
+
+fn address<S: Serializer>(live: &Option<Interface>, to: S) -> Result<S::Ok, S::Error> {
+    live.as_ref().map(Interface::url).serialize(to)
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -141,6 +147,7 @@ impl Reader {
             summary: clean(&latest.summary),
             questions: latest.questions.clone(),
             links: links.filter(|url| is_link(url)).collect(),
+            live: Interface::of(task, latest),
             copies,
             may_come: match kept {
                 Err(pages::Error::Unsettled) => true,

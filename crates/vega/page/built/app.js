@@ -187,6 +187,14 @@
   async function blocks(route) {
     return (await read(route))?.blocks ?? null;
   }
+  async function openInterface(key) {
+    try {
+      const answer2 = await fetch(`live/${key}`);
+      return answer2.ok ? await answer2.json() : { why: (await answer2.text()).trim() };
+    } catch {
+      return { why: "VEGA does not answer." };
+    }
+  }
   function openPage(key, reach, shown3, refused) {
     const held2 = new EventSource(`${reach}/${key}`);
     held2.onmessage = (event) => shown3(JSON.parse(event.data));
@@ -2684,8 +2692,8 @@ A quick reader answered from the ${kind}: `;
     if (look2.kind === "release") return outside("main", look2.href, "Open the release");
     if (look2.kind === "change") return outside("main", look2.href, "Open the change");
     const [link2] = look2.artifact.links;
-    if (look2.artifact.copies.at(-1)?.picture) return pageButton("main", look2.artifact, "Open the picture", shell3);
-    return look2.artifact.copies.length || !link2 ? pageButton("main", look2.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
+    if (!look2.artifact.live && look2.artifact.copies.at(-1)?.picture) return pageButton("main", look2.artifact, "Open the picture", shell3);
+    return look2.artifact.copies.length || look2.artifact.live || !link2 ? pageButton("main", look2.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
   }
   function list2(title2, lines) {
     return fold2(`${title2} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words2) => h("li", {}, words2)))] : []);
@@ -2715,6 +2723,47 @@ A quick reader answered from the ${kind}: `;
     if (!one) return void redraw(place2, null, () => []);
     const thing = { ...thingOf(one, state2), opened: true, marked: false };
     redrawLines(place2, thing, () => sheet2(thing, shell3));
+  }
+
+  // src/live.ts
+  function isInterface(artifact) {
+    return !!artifact?.live;
+  }
+  function whose({ task }, url) {
+    const { host } = new URL(url);
+    const outside2 = h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
+    const words2 = `, served at ${host}. Live, not a copy. It reaches what a browser tab reaches, but not this window, and nothing in it is an answer to VEGA.`;
+    return [h("p", {}, h("span", {}, h("b", {}, `The interface of worker ${task}`), words2), outside2)];
+  }
+  function framed({ url, sandbox }) {
+    return h("iframe", { src: url, sandbox, allow: "fullscreen", referrerpolicy: "no-referrer", title: "The interface of a worker" });
+  }
+  function drawInterface(artifact, leavePage2) {
+    const place2 = part("page");
+    const key = `${artifact.task}/${artifact.id}`;
+    const shown3 = `${key} ${artifact.live}`;
+    if (place2.querySelector(".live")?.dataset.shown === shown3) return;
+    leavePage2();
+    const about = h("div", { class: "about live", "data-shown": shown3 });
+    place2.replaceChildren(about);
+    const again = () => {
+      const press2 = button("link", () => {
+        press2.disabled = true;
+        void look2();
+      }, "Try again");
+      return press2;
+    };
+    const look2 = async () => {
+      const answer2 = await openInterface(key);
+      if (!about.isConnected) return;
+      if ("url" in answer2) {
+        about.replaceChildren(...whose(artifact, answer2.url));
+        about.after(framed(answer2));
+      } else {
+        about.replaceChildren(h("p", {}, h("span", {}, answer2.why), again()));
+      }
+    };
+    void look2();
   }
 
   // src/review.ts
@@ -2883,15 +2932,20 @@ A quick reader answered from the ${kind}: `;
     const wanted2 = revision ?? plan?.revision ?? artifact?.revision;
     return artifact?.copies.find((copy2) => !copy2.markdown && copy2.revision === wanted2);
   }
-  function revisions(artifact, now2, shell3) {
-    const pages = artifact.copies.filter((copy2) => !copy2.markdown);
-    if (pages.every((copy2) => copy2 === now2)) return [];
-    return pages.map(
-      (copy2) => button(`step ${copy2 === now2 ? "now" : ""}`, () => {
-        revision = copy2.revision;
-        shell3.redraw();
-      }, `r${copy2.revision}`)
-    );
+  function revisions(artifact, now2, offersLive, shell3) {
+    const isLive = offersLive && revision === null;
+    const isOffered = (copy2) => !copy2.markdown || offersLive && copy2.revision === artifact.revision;
+    const pages = artifact.copies.filter(isOffered);
+    if (pages.every((copy2) => copy2 === now2) && !(offersLive && pages.length)) return [];
+    const step2 = (isNow, wanted2, words2) => button(`step ${isNow ? "now" : ""}`, () => {
+      revision = wanted2;
+      shell3.redraw();
+    }, words2);
+    const shown3 = now2?.revision ?? artifact.revision;
+    return [
+      ...pages.map((copy2) => step2(!isLive && copy2.revision === shown3, copy2.revision, `r${copy2.revision}`)),
+      offersLive && step2(isLive, null, "live")
+    ].filter((node) => node !== false);
   }
   function plain2(path) {
     return path.replace(/^\.\//, "").replace(/#.*$/, "").replace(/(^|\/)index\.html$/, "").replace(/\/$/, "");
@@ -2970,7 +3024,7 @@ A quick reader answered from the ${kind}: `;
   function placeOf2(plan, item) {
     return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
   }
-  function reading(state2, plan, artifact, page, shell3) {
+  function reading(state2, plan, artifact, page, isLive, shell3) {
     const revision2 = page?.revision ?? plan?.revision ?? artifact?.revision;
     const copy2 = artifact?.copies.find((one) => one.revision === revision2);
     if (!artifact || !revision2) return null;
@@ -2980,7 +3034,7 @@ A quick reader answered from the ${kind}: `;
       artifact: artifact.id,
       revision: revision2,
       kind: plan ? "plan" : "document",
-      onPage: !copy2?.markdown,
+      onPage: isLive || !copy2?.markdown,
       reads: state2.reads && !!copy2,
       decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
       next: item?.id ?? null,
@@ -3055,30 +3109,37 @@ A quick reader answered from the ${kind}: `;
     const artifact = artifactOf(state2, open5, plan);
     if (!plan && !(open5.what === "artifact" && artifact)) return false;
     const task = plan?.task ?? artifact?.task ?? "";
-    const copy2 = pageCopy(artifact, plan);
+    const live = !plan && revision === null && isInterface(artifact) ? artifact : null;
+    const copy2 = live ? void 0 : pageCopy(artifact, plan);
     const item = plan?.items.find((one) => one.id === current) ?? (plan && (next2(plan) ?? plan.items.find((one) => one.id === onCard)));
     onCard = item?.id ?? null;
     if (plan) markWhatIsNew(plan, copy2 ? item : void 0);
-    const from = plan ? void 0 : state2.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
+    const from = plan ? void 0 : state2.plans.find((one) => one.task === task && (isInterface(artifact) || one.artifact !== artifact?.id) && isReview(one));
     const jump = (id) => {
       if (!plan) return;
       goTo2(plan, id);
       shell3.redraw();
     };
-    const asked3 = reading(state2, plan, artifact, copy2, shell3);
+    const asked3 = reading(state2, plan, artifact, copy2, !!live, shell3);
     drawAsked(artifact, asked3, state2, state2.paneWidth, shell3);
-    redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question4 }) => [key2, question4]), copy2?.revision, from?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
+    redraw(part("steps"), [plan, artifact, open5, others2.map(({ key: key2, question: question4 }) => [key2, question4]), copy2?.revision, revision, !!live, from?.key, asked3?.reads, !!asked3, isPaneOpen()], () => [
       h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : artifact?.title ?? ""),
-      ...artifact ? revisions(artifact, copy2, shell3) : [],
+      ...artifact ? revisions(artifact, copy2, !plan && isInterface(artifact), shell3) : [],
       plan && h("span", { class: "group" }, ...steps2(plan, shell3, jump)),
       h("span", { class: "space" }),
       after(others2, shell3),
+      plan && isInterface(artifact) && button("link", () => shell3.show({ what: "artifact", task, id: artifact.id }), "Open the interface"),
       from && button("link", () => shell3.show({ what: "plan", key: from.key }), "Back to the plan"),
       h("span", { class: "ends" }, askButton(), button("link close", () => shell3.close(), "Close"))
     ]);
     redraw(part("done"), [plan, others2[0]?.from], () => plan ? sendBar(plan, others2[0], shell3) : []);
     const place2 = part("document");
-    place2.hidden = !!copy2;
+    place2.hidden = !!copy2 || !!live;
+    if (live) {
+      keepTyping(part("page"), () => drawInterface(live, leavePage));
+      drawMarks(null);
+      return true;
+    }
     keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked3, shell3));
     if (copy2) {
       drawMarks(null);

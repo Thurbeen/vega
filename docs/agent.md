@@ -416,6 +416,7 @@ action must also come from the same origin.
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
+| `GET live/TASK/ARTIFACT` | the address of the interface a worker serves and the rules of its frame |
 | `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `reply`, `tell`, `worker`, `leave`, `pane`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
@@ -482,6 +483,25 @@ pages/<task>.<uid>/<artifact>/r<revision>/
   likely does not either; that is not measured.
 - On Linux the web view has no WebGPU, and video needs the codecs of GStreamer:
   `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` on Debian and Ubuntu.
+- A worker that serves an interface of its own declares its address as a view named
+  `live`, and VEGA shows it like a page:
+  `"renders": [{"renderer": "live", "url": "http://127.0.0.1:18744/#cinder"}]`.
+  - VEGA shows an `http` address on `127.0.0.1` or `localhost`, asked for as
+    `127.0.0.1`, that a worker on this machine declared. Any other address is a link,
+    and so is every view with another name. VEGA's own ports are refused.
+  - It is not a copy: what you enter goes to the worker's server, which keeps it. A
+    new revision with the same address leaves the open interface as it is.
+  - It has the frame of a page: no way to the window, no other window, no dialog, no
+    download. It reaches what a browser tab reaches, which the line above it says.
+    `vega-window` shows no frame inside it that comes from another host.
+    A plan is never answered over an interface; it leads there and back.
+  - Its server must allow the frame: no `X-Frame-Options`, and `frame-ancestors`
+    with `http://127.0.0.1:*` when it sends one. It must not lead on to `localhost`:
+    redirects name the path alone.
+  - Its cookies and web storage stay between openings. `vega-window` on Linux forgets
+    the web storage when VEGA starts again, so entries belong on the server.
+    A service worker of an interface stays in a browser too, and would answer for a
+    later VEGA that got the same port: an interface should register none.
 - A worker on another host has no file here: VEGA says so and links the views
   the Artifact names.
 - A Task with an empty `spec.workspace` starts in the runtime's default folder,

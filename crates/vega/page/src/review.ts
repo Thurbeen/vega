@@ -3,6 +3,7 @@ import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, isField, isInSight, keepTyping, part, redraw } from "./dom.ts";
+import { drawInterface, isInterface } from "./live.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
 
@@ -197,15 +198,21 @@ function pageCopy(artifact: Artifact | undefined, plan: Plan | undefined): Copy 
   return artifact?.copies.find((copy) => !copy.markdown && copy.revision === wanted);
 }
 
-function revisions(artifact: Artifact, now: Copy | undefined, shell: Shell): Node[] {
-  const pages = artifact.copies.filter((copy) => !copy.markdown);
-  if (pages.every((copy) => copy === now)) return [];
-  return pages.map((copy) =>
-    button(`step ${copy === now ? "now" : ""}`, () => {
-      revision = copy.revision;
+function revisions(artifact: Artifact, now: Copy | undefined, offersLive: boolean, shell: Shell): Node[] {
+  const isLive = offersLive && revision === null;
+  const isOffered = (copy: Copy) => !copy.markdown || (offersLive && copy.revision === artifact.revision);
+  const pages = artifact.copies.filter(isOffered);
+  if (pages.every((copy) => copy === now) && !(offersLive && pages.length)) return [];
+  const step = (isNow: boolean, wanted: number | null, words: string) =>
+    button(`step ${isNow ? "now" : ""}`, () => {
+      revision = wanted;
       shell.redraw();
-    }, `r${copy.revision}`),
-  );
+    }, words);
+  const shown = now?.revision ?? artifact.revision;
+  return [
+    ...pages.map((copy) => step(!isLive && copy.revision === shown, copy.revision, `r${copy.revision}`)),
+    offersLive && step(isLive, null, "live"),
+  ].filter((node) => node !== false);
 }
 
 function plain(path: string): string {
@@ -293,7 +300,7 @@ function placeOf(plan: Plan, item: Decision): string {
   return `Decision ${plan.items.indexOf(item) + 1} of ${plan.items.length} · ${name(item)}`;
 }
 
-function reading(state: State, plan: Plan | undefined, artifact: Artifact | undefined, page: Copy | undefined, shell: Shell): Reading | null {
+function reading(state: State, plan: Plan | undefined, artifact: Artifact | undefined, page: Copy | undefined, isLive: boolean, shell: Shell): Reading | null {
   const revision = page?.revision ?? plan?.revision ?? artifact?.revision;
   const copy = artifact?.copies.find((one) => one.revision === revision);
   if (!artifact || !revision) return null;
@@ -303,7 +310,7 @@ function reading(state: State, plan: Plan | undefined, artifact: Artifact | unde
     artifact: artifact.id,
     revision,
     kind: plan ? "plan" : "document",
-    onPage: !copy?.markdown,
+    onPage: isLive || !copy?.markdown,
     reads: state.reads && !!copy,
     decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
     next: item?.id ?? null,
@@ -386,25 +393,27 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   const artifact = artifactOf(state, open, plan);
   if (!plan && !(open.what === "artifact" && artifact)) return false;
   const task = plan?.task ?? artifact?.task ?? "";
-  const copy = pageCopy(artifact, plan);
+  const live = !plan && revision === null && isInterface(artifact) ? artifact : null;
+  const copy = live ? undefined : pageCopy(artifact, plan);
   const item = plan?.items.find((one) => one.id === current) ?? (plan && (next(plan) ?? plan.items.find((one) => one.id === onCard)));
   onCard = item?.id ?? null;
   if (plan) markWhatIsNew(plan, copy ? item : undefined);
-  const from = plan ? undefined : state.plans.find((one) => one.task === task && one.artifact !== artifact?.id && isReview(one));
+  const from = plan ? undefined : state.plans.find((one) => one.task === task && (isInterface(artifact) || one.artifact !== artifact?.id) && isReview(one));
   const jump = (id: string) => {
     if (!plan) return;
     goTo(plan, id);
     shell.redraw();
   };
 
-  const asked = reading(state, plan, artifact, copy, shell);
+  const asked = reading(state, plan, artifact, copy, !!live, shell);
   drawAsked(artifact, asked, state, state.paneWidth, shell);
-  redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
+  redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, revision, !!live, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
     h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : (artifact?.title ?? "")),
-    ...(artifact ? revisions(artifact, copy, shell) : []),
+    ...(artifact ? revisions(artifact, copy, !plan && isInterface(artifact), shell) : []),
     plan && h("span", { class: "group" }, ...steps(plan, shell, jump)),
     h("span", { class: "space" }),
     after(others, shell),
+    plan && isInterface(artifact) && button("link", () => shell.show({ what: "artifact", task, id: artifact.id }), "Open the interface"),
     from && button("link", () => shell.show({ what: "plan", key: from.key }), "Back to the plan"),
     h("span", { class: "ends" }, askButton(), button("link close", () => shell.close(), "Close")),
   ]);
@@ -412,7 +421,12 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   redraw(part("done"), [plan, others[0]?.from], () => (plan ? sendBar(plan, others[0], shell) : []));
 
   const place = part("document");
-  place.hidden = !!copy;
+  place.hidden = !!copy || !!live;
+  if (live) {
+    keepTyping(part("page"), () => drawInterface(live, leavePage));
+    drawMarks(null);
+    return true;
+  }
   keepTyping(part("page"), () => drawPage(task, artifact, copy, plan, item, !!asked, shell));
   if (copy) {
     drawMarks(null);

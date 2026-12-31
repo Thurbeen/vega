@@ -48,11 +48,12 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser } = {}) {
+async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "" } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
   const streams = new Set();
   const held = [];
+  const looked = [];
   const event = () => `data: ${JSON.stringify({ from: 0, ...state })}\n\n`;
   const show = (next) => {
     state = { ...state, ...next };
@@ -76,11 +77,17 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
   };
   const server = createServer(async (request, response) => {
     const asset = ASSETS[request.url];
+    if (asset && policy) response.setHeader("Content-Security-Policy", policy);
     if (asset) return response.setHeader("Content-Type", asset[1]).end(await readFile(new URL(asset[0], root)));
     if (request.url === "/state") return response.end(JSON.stringify({ from: 0, ...state }));
     if (request.url === "/events") {
       response.writeHead(200, { "Content-Type": "text/event-stream" }).write(event());
       return streams.add(response);
+    }
+    if (request.url.startsWith("/live/") && live) {
+      looked.push(request.url);
+      const said = live();
+      return typeof said === "string" ? response.writeHead(403).end(said) : response.end(JSON.stringify(said));
     }
     if (!opens && request.url.startsWith("/page/")) return response.writeHead(404).end();
     if (/^\/page(-once|-for-task|-never|-small)?\//.test(request.url)) {
@@ -91,6 +98,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
       return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: ${JSON.stringify(opened)}\n\n`);
     }
     if (request.url.startsWith("/worker/")) return response.setHeader("Content-Type", "text/html").end(body);
+    if (request.url === "/act" && request.method !== "POST") return response.writeHead(404).end();
     if (request.url === "/act") {
       const act = JSON.parse(Buffer.concat(await request.toArray()).toString());
       acts.push(act);
@@ -125,7 +133,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     server.closeAllConnections();
     server.close();
   };
-  return { page, acts, held, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  return { page, acts, held, looked, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 const several = {
@@ -3314,6 +3322,171 @@ test("a page that cannot be opened says so", async (t) => {
   const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { opens: false });
   await page.getByRole("button", { name: OPEN }).click();
   await page.getByText("VEGA cannot open this page.").waitFor();
+});
+
+const lanterns = {
+  task: "lanterns", id: "review", title: "Lantern review", path: "", revision: 1, summary: "", questions: [],
+  links: ["http://localhost:18744/#cinder", "https://lanterns.example/#cinder"], live: "http://localhost:18744/#cinder", copies: [],
+};
+
+async function interfaceOf(t, artifact = {}, state = {}, how = {}) {
+  const entries = [];
+  const server = createServer(async (request, response) => {
+    if (request.method === "PUT") {
+      entries.push(Buffer.concat(await request.toArray()).toString());
+      return response.end();
+    }
+    response.setHeader("Content-Type", "text/html").end(`<h1></h1><input><script>
+      document.querySelector("h1").textContent = location.hash.slice(1);
+      document.querySelector("input").oninput = ({ target }) => fetch("/saved", { method: "PUT", body: target.value });
+    </script>`);
+  });
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const url = `http://127.0.0.1:${server.address().port}/#cinder`;
+  const one = { ...lanterns, live: url, ...artifact };
+  const opened = await vega(t, { artifacts: [one], workers: [member("lanterns", "work")], ...state }, { live: () => ({ url, sandbox: "allow-scripts allow-same-origin allow-forms" }), ...how });
+  return { ...opened, entries, url };
+}
+
+const openInterface = async (page) => {
+  await page.keyboard.press("w");
+  await rows(page).first().click();
+  await page.locator("#crew").getByRole("button", { name: "Lantern review" }).click();
+};
+
+test("the interface a worker serves is in the window, at its deep link, and what is typed there reaches its server", async (t) => {
+  const { page, acts, entries, until, url } = await interfaceOf(t);
+  await openInterface(page);
+  const inner = page.frameLocator("#page iframe");
+  await inner.getByRole("heading", { name: "cinder" }).waitFor();
+  await inner.locator("input").fill("warm red");
+  await until("the entry to be saved", () => entries.includes("warm red"));
+  const frame = page.locator("#page iframe");
+  assert.equal(await frame.getAttribute("sandbox"), "allow-scripts allow-same-origin allow-forms");
+  assert.equal(await frame.getAttribute("referrerpolicy"), "no-referrer");
+  const about = await page.locator("#page .about").innerText();
+  assert.match(about, /The interface of worker lanterns, served at 127\.0\.0\.1:\d+\. Live, not a copy\./);
+  assert.match(about, /reaches what a browser tab reaches/);
+  assert.match(about, /nothing in it is an answer to VEGA/);
+  assert.equal(await page.getByRole("link", { name: "Open in your browser" }).getAttribute("href"), url);
+  assert.deepEqual(acts.filter(({ op }) => op !== "read"), []);
+});
+
+const ESCAPES = `<button>go</button><script>
+  const window_ = location.hash.slice(1);
+  const got = (what) => { document.body.dataset.got = [document.body.dataset.got, what].filter(Boolean).join(" "); };
+  const tries = {
+    read: () => top.document.body.dataset.mode,
+    address: () => top.location.href,
+    state: () => fetch(window_ + "/state").then((answer) => answer.text()),
+    act: () => fetch(window_ + "/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"op":"stop"}' }),
+    "pop-up": () => open("about:blank"),
+    dialog: () => confirm("double-click here"),
+    referrer: () => document.referrer,
+  };
+  document.querySelector("button").onclick = async () => {
+    top.postMessage({ op: "pick", key: "A" }, "*");
+    for (const [what, attempt] of Object.entries(tries)) {
+      try { if (await attempt()) got(what); } catch (refused) {}
+    }
+    document.body.dataset.ran = "yes";
+    try { top.location = "about:blank#gone"; } catch (refused) {}
+  };
+</script>`;
+
+async function hostileInterface(t, sandbox) {
+  const server = createServer((request, response) => response.setHeader("Content-Type", "text/html").end(ESCAPES));
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const address = `http://127.0.0.1:${server.address().port}/`;
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src http://*.localhost:* http://127.0.0.1:*; frame-ancestors 'none'";
+  let origin = "";
+  const opened = await vega(t, { artifacts: [{ ...lanterns, live: address }], workers: [member("lanterns", "work")], plans: three }, { policy, live: () => ({ url: `${address}#${origin}`, sandbox }) });
+  const { page } = opened;
+  origin = new URL(page.url()).origin;
+  page.on("dialog", (dialog) => dialog.accept());
+  await openInterface(page);
+  const inner = page.frameLocator("#page iframe");
+  await inner.getByRole("button", { name: "go" }).click();
+  await inner.locator("body[data-ran]").waitFor({ state: "attached" }).catch(() => {});
+  return { ...opened, inner };
+}
+
+test("a hostile interface reaches nothing of the window, and no key or press in it is an answer", async (t) => {
+  const { page, acts, inner, settled } = await hostileInterface(t, "allow-scripts allow-same-origin allow-forms");
+  await settled();
+  assert.equal(await inner.locator("body").getAttribute("data-ran"), "yes", "every attempt was made");
+  assert.equal(await inner.locator("body").getAttribute("data-got"), null);
+  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  await settled();
+  assert.deepEqual(acts, []);
+  assert.doesNotMatch(page.url(), /gone/);
+  assert.equal(page.context().pages().length, 1);
+});
+
+test("the same interface without the sandbox gets out, so the test above can see it", async (t) => {
+  const { page, until } = await hostileInterface(t, "allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-top-navigation");
+  await until("the window to be led away", () => /gone/.test(page.url()));
+  assert.ok(page.context().pages().length > 1, "a pop-up opened");
+});
+
+test("news leaves an open interface as it is, and closing takes it away", async (t) => {
+  const { page, show, settled, until, url } = await interfaceOf(t);
+  await openInterface(page);
+  const inner = page.frameLocator("#page iframe");
+  await inner.locator("input").fill("half a wo");
+  show({ news: true, workers: [member("lanterns", "waits")] });
+  show({ artifacts: [{ ...lanterns, live: url, revision: 2, summary: "one more film" }] });
+  await settled();
+  assert.equal(await inner.locator("input").inputValue(), "half a wo");
+  await page.getByRole("button", { name: "Close" }).click();
+  await until("the frame to go", async () => (await page.locator("#page iframe").count()) === 0);
+});
+
+test("an interface VEGA refuses to show says why, and is not framed", async (t) => {
+  const why = "This is VEGA's own address, and VEGA shows no part of itself in a page.";
+  const { page } = await vega(t, { artifacts: [lanterns], workers: [member("lanterns", "work")] }, { live: () => why });
+  await openInterface(page);
+  await page.locator("#page").getByText(why).waitFor();
+  assert.equal(await page.locator("#page iframe").count(), 0);
+});
+
+test("a plan with an interface keeps its text and its card, and leads to the interface and back", async (t) => {
+  const asked = plan("one", [decision("size")], { artifact: "review", revision: 1 });
+  const { page } = await interfaceOf(t, { task: "one", questions: ["gate"] }, { plans: [asked] }, { documents: { "plan/one": [{ kind: "decision", id: "size" }] } });
+  await page.getByRole("button", { name: OPEN }).click();
+  await page.getByRole("button", { name: "Open the interface" }).click();
+  await page.frameLocator("#page iframe").getByRole("heading", { name: "cinder" }).waitFor();
+  assert.equal(await page.locator("#review .dec:visible").count(), 0, "no answer is given over an interface");
+  await page.getByRole("button", { name: "Back to the plan" }).click();
+  await page.locator("#review .dec").waitFor();
+});
+
+test("a plan's own page beside its interface leads back to the plan too", async (t) => {
+  const asked = plan("one", [decision("size")], { artifact: "review", revision: 1 });
+  const copies = [{ revision: 1, summary: "", url: "about:blank", markdown: false }];
+  const { page } = await interfaceOf(t, { task: "one", copies, questions: ["gate"] }, { plans: [asked] });
+  await page.getByRole("button", { name: OPEN }).click();
+  await page.getByRole("button", { name: "Open the interface" }).click();
+  await page.locator("#steps").getByRole("button", { name: "r1" }).click();
+  await page.getByRole("button", { name: "Back to the plan" }).click();
+  await page.locator("#review .dec:visible").waitFor();
+});
+
+test("an interface with a copied page beside it shows either", async (t) => {
+  const copies = [{ revision: 1, summary: "", url: "about:blank", markdown: false }];
+  const { page } = await interfaceOf(t, { copies });
+  await openInterface(page);
+  await page.frameLocator("#page iframe").locator("input").waitFor();
+  await page.locator("#steps").getByRole("button", { name: "r1" }).click();
+  await page.frameLocator("#page iframe").locator("#b1").waitFor();
+  await page.locator("#steps").getByRole("button", { name: "live" }).click();
+  await page.frameLocator("#page iframe").locator("input").waitFor();
 });
 
 async function leftFullScreen(t, prepare = () => {}) {

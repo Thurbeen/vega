@@ -10,8 +10,8 @@ use super::reach::{self, Granted, Reach, Stops};
 use super::{ALLOWED, Copy, INDEX, plain};
 use crate::web::{self, Asked, Exchange, LOOPBACK, Limits, Listener, POLICY, Rules, Site};
 
-pub const FRAMES: &str = "http://*.localhost:*";
-const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms";
+pub const FRAMES: &str = "http://*.localhost:* http://127.0.0.1:*";
+pub const SANDBOX: &str = "allow-scripts allow-same-origin allow-forms";
 const MODEL_SCRIPT: &str = ".vega/model.js";
 const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");

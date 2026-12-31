@@ -1335,6 +1335,7 @@ fn revisions(scene: &Scene, revisions: &[u64]) -> Msg {
         summary: String::new(),
         questions: Vec::new(),
         links: Vec::new(),
+        live: None,
         copies: copies.collect(),
         missing: String::new(),
         may_come: false,

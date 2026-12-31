@@ -1,10 +1,11 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -26,8 +27,9 @@ pub(crate) const LOOPBACK: [&str; 2] = ["127.0.0.1", "localhost"];
 const TICK: Duration = Duration::from_millis(100);
 #[cfg(windows)]
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-const GUARDS: [(&str, &str); 3] = [
+const GUARDS: [(&str, &str); 4] = [
     ("Cache-Control", "no-store"),
+    ("Origin-Agent-Cluster", "?1"),
     ("Referrer-Policy", "no-referrer"),
     ("X-Content-Type-Options", "nosniff"),
 ];
@@ -78,6 +80,16 @@ struct Shared<S> {
     live: AtomicUsize,
 }
 
+static OWN_PORTS: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+
+fn own_ports() -> MutexGuard<'static, BTreeSet<u16>> {
+    OWN_PORTS.lock().unwrap_or_else(|held| held.into_inner())
+}
+
+pub(crate) fn is_own_port(port: u16) -> bool {
+    own_ports().contains(&port)
+}
+
 struct Slot<S>(Arc<Shared<S>>);
 
 impl<S> Drop for Slot<S> {
@@ -120,6 +132,7 @@ impl<S: Site> Listener<S> {
         let accept = thread::Builder::new()
             .name("vega-web".to_owned())
             .spawn(move || accept(&serving, &listener))?;
+        own_ports().insert(addr.port());
         Ok(Self {
             shared,
             addr,
@@ -138,6 +151,7 @@ impl<S: Site> Listener<S> {
 
 impl<S> Drop for Listener<S> {
     fn drop(&mut self) {
+        own_ports().remove(&self.addr.port());
         self.shared.closed.store(true, Ordering::SeqCst);
         if let Some(accept) = self.accept.take() {
             while !accept.is_finished() {

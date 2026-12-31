@@ -112,6 +112,7 @@ export interface Artifact {
   summary: string;
   questions: string[];
   links: string[];
+  live?: string;
   copies: Copy[];
   missing?: string;
 }

@@ -573,7 +573,7 @@ fn the_window_page_is_whole_and_takes_code_only_from_vega() {
     assert!(pictures.starts_with("http://127.0.0.1:"), "{policy}");
     assert!(!url.starts_with(pictures.split(';').next().expect("an origin")));
     assert!(
-        policy.contains("frame-src http://*.localhost:*;"),
+        policy.contains("frame-src http://*.localhost:* http://127.0.0.1:*;"),
         "{policy}"
     );
     for asset in ["style.css", "app.js"] {
@@ -678,6 +678,74 @@ fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
         .hold_with(again, "Last-Event-ID: 1\r\n")
         .expect("an answer");
     assert_eq!(told(&mut again)["reaches"], json!([]));
+}
+
+fn declares_an_interface(scene: &Scene, id: &str, url: &str) {
+    let declared = json!({"kind": "Artifact", "id": id, "title": id, "revision": 1,
+        "renders": [{"renderer": "page", "url": "https://lanterns.example/"}, {"renderer": "live", "url": url}]});
+    let told = scene.client.declare("exporter", &declared);
+    told.expect("the interface is declared");
+}
+
+#[test]
+fn the_interface_a_worker_serves_here_is_shown_at_the_address_it_declared() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    declares_an_interface(&scene, "review", "http://localhost:18744/map?x=1#cinder");
+    declares_an_interface(&scene, "far", "https://lanterns.example/#cinder");
+    let vega = start(&scene, |_| {});
+    let live = |state: &Value, id: &str| {
+        let all = state["artifacts"].as_array().expect("a list").iter();
+        let mut named = all.filter(|one| one["id"] == id);
+        named.next().map(|one| one["live"].clone())
+    };
+    let here = "http://127.0.0.1:18744/map?x=1#cinder";
+    let state = vega.until("the interface", |state| {
+        live(state, "review") == Some(json!(here))
+    });
+    assert_eq!(live(&state, "far"), Some(Value::Null), "it stays a link");
+    let (status, told) = vega.ask("GET", "live/exporter/review", "").expect("told");
+    assert_eq!(status, 200, "{told}");
+    let told: Value = serde_json::from_str(&told).expect("JSON");
+    let sandbox = "allow-scripts allow-same-origin allow-forms";
+    assert_eq!(told, json!({"url": here, "sandbox": sandbox}));
+    for none in ["live/exporter/far", "live/exporter/plan", "live/review"] {
+        assert_eq!(vega.ask("GET", none, "").expect("an answer").0, 404);
+    }
+}
+
+#[test]
+fn no_port_of_vega_is_shown_as_an_interface() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    write_settled(&plan_folder(&scene, "exporter").join("mock.html"), "<p>");
+    let declared = json!({"kind": "Artifact", "id": "mock", "title": "Mock-up", "revision": 1,
+        "source": {"path": "mock.html"}});
+    let told = scene.client.declare("exporter", &declared);
+    told.expect("the page is declared");
+    let vega = start(&scene, |_| {});
+    let window = vega.url();
+    let index = page(&window, "GET", "", "").expect("the window").head;
+    let files = index.split("img-src ").nth(1).expect("pictures");
+    let files = files.split(';').next().expect("an origin").to_owned();
+    let mut held = soon("the page", || vega.hold("page/exporter/mock/1"));
+    let opened = told_in(&mut held);
+    let port = opened.trim_end_matches('/').rsplit(':').next();
+    let opened = format!("http://127.0.0.1:{}/", port.expect("a port"));
+    for (id, url) in [("window", &window), ("files", &files), ("opened", &opened)] {
+        declares_an_interface(&scene, id, url);
+        let route = format!("live/exporter/{id}");
+        let (status, why) = soon("an answer about it", || {
+            vega.ask("GET", &route, "")
+                .filter(|(status, _)| *status != 404)
+        });
+        assert_eq!(status, 403, "{id}: {why}");
+        assert!(why.contains("VEGA's own address"), "{why}");
+    }
+}
+
+fn told_in(held: &mut BufReader<TcpStream>) -> String {
+    told(held)["url"].as_str().expect("an address").to_owned()
 }
 
 #[test]

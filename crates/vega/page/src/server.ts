@@ -54,6 +54,20 @@ export async function blocks(route: string): Promise<Block[] | null> {
   return (await read<{ blocks: Block[] }>(route))?.blocks ?? null;
 }
 
+export interface Framed {
+  url: string;
+  sandbox: string;
+}
+
+export async function openInterface(key: string): Promise<Framed | { why: string }> {
+  try {
+    const answer = await fetch(`live/${key}`);
+    return answer.ok ? ((await answer.json()) as Framed) : { why: (await answer.text()).trim() };
+  } catch {
+    return { why: "VEGA does not answer." };
+  }
+}
+
 export type Reach = "page" | "page-once" | "page-for-task" | "page-never" | "page-small";
 
 export interface Opened {

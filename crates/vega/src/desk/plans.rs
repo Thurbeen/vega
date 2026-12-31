@@ -9,7 +9,7 @@ use super::raw::OPEN;
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::fleet::Task;
 use crate::follow::{Loaded, Page, Shown};
-use crate::pages::Copy;
+use crate::pages::{Copy, Interface};
 use crate::plan::{Refused, Review, State};
 use crate::text::{clean, cut};
 use crate::web::Refusal;
@@ -264,6 +264,14 @@ impl Desk {
             .filter(|(_, page)| !page.markdown)
             .map(|(shown, page)| (key(shown, page), page.copy.clone()))
             .collect()
+    }
+
+    pub(super) fn interfaces(&self) -> BTreeMap<String, Interface> {
+        let served = |shown: &Shown| {
+            let key = format!("{}/{}", shown.task, shown.id);
+            Some((key, shown.live.clone()?))
+        };
+        self.artifacts.iter().filter_map(served).collect()
     }
 
     pub(super) fn plans_whole(&self) -> BTreeMap<String, Arc<State>> {
