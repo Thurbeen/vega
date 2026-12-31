@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What the recorder draws itself</title>
+<style>
+body { margin: 0; background: #0b0406; color: #f5e6e0; font-family: system-ui, "Noto Sans", sans-serif; text-align: center; }
+body > * { display: none; }
+body[data-draws="caption"] #caption, body[data-draws="end"] #end { display: grid; place-content: center; height: 100vh; }
+#caption { font-size: 46px; font-weight: 650; letter-spacing: -.01em; }
+#end { gap: 14px; justify-items: center; background: linear-gradient(180deg, #0b0406 0%, #14080a 46%, #2a0e0d 78%, #5a1d10 96%, #7a2c12 100%); }
+#end img { width: 200px; height: 200px; }
+#end p { margin: 0; font-size: 26px; }
+#end small { margin-top: 34px; max-width: 46em; font-size: 20px; line-height: 1.5; color: #c2aca5; }
+</style>
+</head>
+<body>
+<div id="caption"></div>
+<div id="end">
+<img src="../../../brand/mark-dark.svg" alt="">
+<p>Windows: open VEGA.exe</p>
+<p>Linux and WSL: paste one line</p>
+<small>Recorded with <span id="version"></span>. The request, the shop, the workers and what they say are made up. A script plays the agents. Waiting is cut out, and the film is sped up.</small>
+</div>
+</body>
+</html>

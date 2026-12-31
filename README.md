@@ -12,11 +12,14 @@ You say what you need. VEGA dispatches each piece of work to a worker Task,
 follows it, brings you the worker's questions and reports the result. It
 never does the work itself.
 
-[![VEGA's first run: a first Task is dispatched, asks a question in its plan, and delivers](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.gif)](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4)
+<p align="center"><a href="https://github.com/Thurbeen/vega/releases/download/media/vega-tour.mp4"><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="https://github.com/Thurbeen/vega/releases/download/media/vega-tour-poster.png">
+<img src="https://github.com/Thurbeen/vega/releases/download/media/vega-tour.gif" alt="VEGA's window: four workers come out of the star of VEGA, one asks for two decisions on its plan, and one button sends the answers" width="800">
+</picture></a></p>
 
-The recording ([as a video](https://github.com/Thurbeen/vega/releases/download/v0.1.0/vega-demo.mp4))
-shows release 0.1.0, whose terminal screen
-[a desktop window](docs/agent.md#the-window) now replaces.
+[The whole film](https://github.com/Thurbeen/vega/releases/download/media/vega-tour.mp4)
+takes 50 seconds and has no sound; [docs/demo.md](docs/demo.md) tells it in words. The
+request, the workers and what they say are made up.
 [docs/agent.md](docs/agent.md#try-it-safely) has a try-out in scratch folders
 that touches nothing of yours.
 
@@ -66,7 +69,7 @@ run `vega setup` once (it needs Node 22 or newer, and asks before it installs th
 adapter Claude is driven through) and install with `./install.ps1 -Harness vega`.
 
 VEGA's own program is a 0.x pre-release for Linux and Windows. macOS is not
-supported in 0.1.0: the installer stops there when asked for `--harness vega`
+supported yet: the installer stops there when asked for `--harness vega`
 ([#49](https://github.com/Thurbeen/vega/issues/49)). To change between the two:
 `./install.sh --uninstall`, then install again. In a checkout, `./install.sh --uninstall`
 also takes VEGA out of Fleet. Update a checkout
@@ -74,17 +77,19 @@ with `git pull`. [docs/install.md](docs/install.md) has every step and option.
 
 ## First use
 
-Fleet must be running: thurbox, VEGA's window and `vega start` start it, or run
-`fleet up`. Then talk to
-VEGA:
+Open the window, or the address that `vega start` prints, and write what you need in
+plain words. The window shows only what needs you: a question, a plan to decide, a go
+to merge. Finished work waits on the shelf above the input.
+
+From a terminal, or for a VEGA in your coding agent's own screen:
 
 ```sh
 thurbox                       # VEGA is the session vega
 fleet send vega "MESSAGE"     # or queue a message for it
 ```
 
-Ask for what you need in plain words. VEGA answers with one line per Task:
-dispatched, done, or needs you. VEGA calls you Slayer and may borrow a little
+Fleet must be running: thurbox, VEGA's window and `vega start` start it, or run
+`fleet up`. VEGA calls you Slayer and may borrow a little
 of Doom's vocabulary; names, commands and evidence stay exact.
 
 ## How it works
@@ -113,6 +118,7 @@ More in [docs/how-it-works.md](docs/how-it-works.md).
 | --- | --- |
 | [docs/install.md](docs/install.md) | The installer, step by step, and uninstalling |
 | [docs/agent.md](docs/agent.md) | VEGA's own program: what it does, options, limits. It is written in Rust, like Fleet and thurbox |
+| [docs/demo.md](docs/demo.md) | The film of VEGA in words, and how it is recorded again |
 | [docs/how-it-works.md](docs/how-it-works.md) | Dispatch, Artifacts, labels, workspaces, and every file here |
 | [docs/contributing.md](docs/contributing.md) | Tests, releases |
 
