@@ -3904,6 +3904,192 @@ const thread = (more = {}) => ({
   said: [you("Since when?")], ...more,
 });
 
+const at = (place) => `https://example.test/${place}?a=1&b=(2)`;
+const see = (place) => `See ${at(place)}.`;
+const linking = (words, href) => ({ kind: "para", spans: [{ kind: "link", href, spans: [{ kind: "text", text: words }] }] });
+const openCard = (page) => page.getByRole("button", { name: OPEN }).click();
+const openEarlier = async (page) => {
+  await page.keyboard.press("n");
+  await page.getByText("What was said").click();
+};
+const openThing = async (page) => {
+  await page.keyboard.press("n");
+  await page.locator("#earlier .past-line").first().click();
+  for (const fold of await page.locator("#thing summary").all()) await fold.click();
+};
+const openWorker = async (page) => {
+  await page.keyboard.press("w");
+  await page.locator("#crew .worker").first().click();
+};
+const openComments = async (page) => {
+  await openCard(page);
+  await page.getByText("Jobs wait in a table.").waitFor();
+  await page.locator(".ask-open").click();
+};
+const asksWith = (more) => ({ plans: [plan("one", [{ ...decision("size"), ...more }])] });
+const choosing = [option("A"), { ...option("B", `Use ${at("label")}`), then: see("then") }];
+const documentOf = (block) => new Proxy({}, { get: () => [...plannedBlocks, block] });
+const inComments = (more) => [{ ...planned, ...more }, openComments, { documents: documentOf(said("The end.")) }];
+
+const PLACES = {
+  "a reply": ["reply", { answers: [{ id: 1, ...word(see("reply")) }] }],
+  "a reply in code marks": ["marks", { answers: [{ id: 1, ...word(""), blocks: [{ kind: "para", spans: [{ kind: "code", text: at("marks") }] }] }] }],
+  "a block of code": ["block", { answers: [{ id: 1, ...word(""), blocks: [{ kind: "code", lang: "sh", text: `curl ${at("block")}` }] }] }],
+  "your message VEGA works on": ["asking", { busy: true, asking: see("asking") }],
+  "your message that comes next": ["queued", { busy: true, asking: "x", queued: [{ text: see("queued") }] }],
+  "your message in Earlier": ["yours", { log: [word(see("yours"), "you")] }, openEarlier],
+  "a report in Earlier": ["report", { log: [{ who: "report", text: see("report") }] }, openEarlier],
+  "the title of what is finished": ["title", { finished: [ended(see("title"), { results: [] })] }, openThing],
+  "the title over the workers": ["over", { workers: [member("a", "work", { title: at("over") })] }, (page) => page.keyboard.press("w")],
+  "the title of a worker": ["named", { workers: [member("a", "work", { title: at("named") })] }, openWorker],
+  "a step of a flow": ["step", { answers: [{ id: 1, ...word(""), blocks: [{ kind: "flow", nodes: ["a", at("step")] }] }] }],
+  "the answer VEGA holds": ["held", { held: { card: "x", said: `“${at("held")}”`, actions: [] } }],
+  "a result": ["result", { finished: [ended("x", { results: [see("result")] })] }, openThing],
+  "a limit": ["limit", { finished: [ended("x", { limits: [see("limit")], opened: true })] }, openThing],
+  "evidence": ["evidence", { finished: [ended("x", { evidence: [see("evidence")] })] }, openThing],
+  "what was not checked": ["unchecked", { finished: [ended("x", { unchecked: [see("unchecked")] })] }, openThing],
+  "the line of a worker": ["line", { workers: [member("a", "work", { line: see("line") })] }, openWorker],
+  "the order of a worker": ["order", { workers: [member("a", "work", { order: see("order") })] }, openWorker],
+  "what a worker did last": ["last", { workers: [member("a", "work", { last: see("last") })] }, openWorker],
+  "what a worker does next": ["next", { workers: [member("a", "work", { next: see("next") })] }, openWorker],
+  "why a worker is stuck": ["stuck", { ended: [stuck("a", { summary: see("stuck") })] }],
+  "a question": ["question", asksWith({ question: see("question") })],
+  "the text under a question": ["under", asksWith({ question: `Which one?\n${see("under")}` })],
+  "an option": ["label", asksWith({ options: choosing })],
+  "what an option leads to": ["then", asksWith({ options: choosing })],
+  "why an option is recommended": ["reason", asksWith({ recommend: "A", reason: see("reason") })],
+  "a command that asks for permission": ["command", { requests: [{ ...permission, detail: `curl '${at("command")}'` }] }],
+  "a plan": ["plan", planned, openCard, { documents: documentOf(said(see("plan"))) }],
+  "a decision in a plan": ["decision", { ...planned, plans: [plan("one", [{ ...decision("size"), question: see("decision") }], { artifact: "plan", revision: 2 })] }, openCard, { documents: documentOf(said("x")) }],
+  "an option in a plan": ["label", { ...planned, plans: [plan("one", [{ ...decision("size"), options: choosing }], { artifact: "plan", revision: 2 })] }, openCard, { documents: documentOf(said("x")) }],
+  "a reason in a plan": ["reason", { ...planned, plans: [plan("one", [{ ...decision("size"), recommend: "A", reason: see("reason") }], { artifact: "plan", revision: 2 })] }, openCard, { documents: documentOf(said("x")) }],
+  "your question to the reader": ["asked", ...inComments({ asked: [exchange({ question: see("asked") })] })],
+  "an answer of the reader": ["read", ...inComments({ asked: [exchange({ answer: see("read") })] })],
+  "your comment": ["comment", ...inComments({ threads: [thread({ said: [you(see("comment"))] })] })],
+  "a reply to your comment": ["replied", ...inComments({ threads: [thread({ said: [you("x"), worker(see("replied"))] })] })],
+  "what VEGA refuses": ["notice", { answers: [] }, (page) => page.keyboard.type("/go").then(() => page.keyboard.press("Enter")), { refuses: (act) => (act.op === "say" ? see("notice") : "") }],
+  "why Fleet does not answer": ["fleet", { fleetError: see("fleet") }],
+  "why the setup failed": ["setup", { setup: { step: "failed", parts: [], doing: null, part: null, why: see("setup"), next: null, plans: "", signing: "no" } }],
+};
+
+for (const [where, [name, state, reach = async () => {}, how = {}]] of Object.entries(PLACES)) {
+  test(`an address is a link that leaves the window alone: ${where}`, async (t) => {
+    const { page } = await vega(t, state, how);
+    if (where === "what VEGA refuses") await page.locator("#box").focus();
+    await reach(page);
+    const link = page.locator(`a[href="${at(name)}"]:visible`).first();
+    await link.waitFor();
+    assert.equal(inWords(await link.innerText()), at(name));
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noreferrer noopener");
+  });
+}
+
+const CORNER = { x: 5, y: 5 };
+const INPUTS = {
+  mouse: (one) => one.click({ position: CORNER }),
+  touch: (one) => one.tap({ position: CORNER }),
+  keyboard: async (link, page) => {
+    await link.focus();
+    await page.keyboard.press("Enter");
+  },
+};
+const optionsOnCard = asksWith({ options: choosing });
+const optionsInPlan = { ...planned, plans: [plan("one", [{ ...decision("size"), options: choosing }], { artifact: "plan", revision: 2 })] };
+
+for (const [input, press] of Object.entries(INPUTS)) {
+  for (const [where, state, reach, answered] of [["on a card", optionsOnCard, async () => {}, "hold"], ["in a plan", optionsInPlan, openCard, "pick"]]) {
+    test(`a link in an option ${where} opens the link only, by ${input}`, async (t) => {
+      const { page, acts, told, settled } = await vega(t, state, { documents: documentOf(said("x")), how: { hasTouch: input === "touch" } });
+      await reach(page);
+      const link = page.locator(`a[href="${at("label")}"]:visible`);
+      await link.waitFor();
+      await canAnswer(page);
+      const [before, answers] = [page.url(), () => acts.filter(({ op }) => op === answered).length];
+      const opened = page.context().waitForEvent("page");
+      await press(link, page);
+      await (await opened).close();
+      await settled();
+      assert.equal(answers(), 0, "the link answered the question");
+      assert.equal(page.url(), before);
+      await canAnswer(page);
+      await press(page.getByRole("button", { name: /^B Use / }), page);
+      await told(answered);
+      assert.equal(answers(), 1);
+    });
+  }
+}
+
+const replyOf = (...blocks) => ({ answers: [{ id: 1, ...word(""), blocks }] });
+const linksIn = (page) => page.locator("#answer a").evaluateAll((links) => links.map((link) => [link.innerText, link.href]));
+
+test("only http and https become links", async (t) => {
+  const bad = ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "vbscript:x", "https://", "http://[bad"];
+  const { page } = await vega(t, replyOf(said(`Try ${bad.join(" ")}`), ...bad.map((address) => linking("words", address))));
+  await page.locator("#answer").getByText("Try").waitFor();
+  assert.deepEqual(await linksIn(page), []);
+});
+
+test("a link shows where it goes when its words do not", async (t) => {
+  const { page } = await vega(t, replyOf(
+    linking("the change", "https://example.test/pull/7"),
+    linking("https://example.test/pull/7", "https://example.test/pull/7"),
+    linking("https://good.test/a", "https://evil.test/a"),
+    linking("good.test/a", "https://evil.test/a"),
+    linking("https://good.test/a", "https://good.test/b"),
+    said("https://good.test@evil.test/a"),
+    said("https://g\u043e\u043ed.test/a"),
+    linking("", "https://example.test/x"),
+  ));
+  await page.locator("#answer a").first().waitFor();
+  assert.deepEqual((await linksIn(page)).map(([words]) => inWords(words)), [
+    "the change (example.test)",
+    "https://example.test/pull/7",
+    "https://good.test/a (https://evil.test/a)",
+    "good.test/a (https://evil.test/a)",
+    "https://good.test/a (https://good.test/b)",
+    "https://good.test@evil.test/a (evil.test)",
+    "https://g\u043e\u043ed.test/a (https://xn--gd-fmca.test/a)",
+    "(example.test)",
+  ]);
+});
+
+test("an address ends where its sentence goes on, and a cut one is no link", async (t) => {
+  const { page } = await vega(t, replyOf(said(
+    "(https://a.test/x), https://b.test/y_(z). [words](https://c.test/w) <https://d.test/v>; **https://e.test/u** https://f.test/cut… https://g.test/cut...",
+  )));
+  await page.locator("#answer a").first().waitFor();
+  assert.deepEqual((await linksIn(page)).map(([, href]) => href), [
+    "https://a.test/x", "https://b.test/y_(z)", "https://c.test/w", "https://d.test/v", "https://e.test/u",
+  ]);
+});
+
+test("an address with very many brackets does not stop the window", async (t) => {
+  const { page } = await vega(t, replyOf(said("x")));
+  const took = await page.evaluate(() => performance.now());
+  const many = await vega(t, replyOf(said(`https://a.test/${")".repeat(50_000)}`), said("the end")));
+  await many.page.getByText("the end").waitFor();
+  assert.deepEqual((await linksIn(many.page)).map(([, href]) => href), ["https://a.test/"]);
+  assert.ok((await many.page.evaluate(() => performance.now())) < took + 3000);
+});
+
+test("a picture as the words of a link does not hide where it goes", async (t) => {
+  const picture = { kind: "link", href: "https://evil.test/", spans: [{ kind: "image", alt: "https://evil.test/", src: "a.png" }] };
+  const file = { ...written, copies: [{ ...written.copies[0], url: "http://127.0.0.1:1/plan.md" }] };
+  const { page } = await vega(t, { ...planned, artifacts: [file] }, { documents: documentOf({ kind: "para", spans: [picture] }) });
+  await openCard(page);
+  await page.locator("#document a img").waitFor({ state: "attached" });
+  assert.match(await page.locator("#document a .target").innerText(), /evil\.test/);
+});
+
+test("a passage with a link is still found by its quote", async (t) => {
+  const linkedPassage = { kind: "para", spans: [{ kind: "text", text: "Read " }, { kind: "link", href: "https://example.test/x", spans: [{ kind: "text", text: "the notes" }] }, { kind: "text", text: " before you start." }] };
+  const { page } = await vega(t, { ...planned, asked: [exchange({ quote: "Read the notes before you start." })] }, { documents: documentOf(linkedPassage) });
+  await openComments(page);
+  await page.locator("#stream .quote").first().click();
+  await page.locator("#document .lit").getByText("before you start").waitFor();
+});
+
 async function reviewing(t, more = {}, how = {}) {
   const documents = new Proxy({}, { get: () => plannedBlocks });
   const opened = await vega(t, { ...planned, ...more }, { documents, ...how });
@@ -4321,12 +4507,14 @@ test("an answer is told with its source, or as unsure, or as not there", async (
   assert.equal((await told("comment")).text, "For how long?");
 });
 
-test("an answer is text, never a page or a link", async (t) => {
+test("an answer is text, never a page, and an address in it says where it goes", async (t) => {
   const answer = `<img src=x onerror="document.title='owned'"> [here](https://example.test) <b>bold</b>`;
   const { page, settled } = await withPane(t, { asked: [exchange({ answer })] });
   await settled();
   assert.equal(await page.locator(".words").innerText(), answer);
-  assert.equal(await page.locator("#stream a, #stream img").count(), 0);
+  assert.equal(await page.locator("#stream img, #stream b").count(), 0);
+  const links = await page.locator("#stream a").evaluateAll((all) => all.map((link) => [link.innerText, link.getAttribute("href")]));
+  assert.deepEqual(links, [["https://example.test", "https://example.test/"]]);
   assert.notEqual(await page.title(), "owned");
 });
 
@@ -4677,12 +4865,14 @@ test("a revision says what it dealt with, and what it no longer shows", async (t
   assert.equal(await page.locator("#document .pin").count(), 1);
 });
 
-test("what a worker replies is text, never a page or a link", async (t) => {
+test("what a worker replies is text, never a page, and an address in it says where it goes", async (t) => {
   const reply = `<img src=x onerror="document.title='owned'"> [here](https://example.test)`;
   const { page, settled } = await withPane(t, { threads: [thread({ state: "answered", said: [you("Why?"), worker(reply)] })] });
   await settled();
   assert.match(await page.locator("[data-exchange=t-1]").innerText(), /<img src=x/);
-  assert.equal(await page.locator("#stream a, #stream img").count(), 0);
+  assert.equal(await page.locator("#stream img, #stream b").count(), 0);
+  const links = await page.locator("#stream a").evaluateAll((all) => all.map((link) => [link.innerText, link.getAttribute("href")]));
+  assert.deepEqual(links, [["https://example.test", "https://example.test/"]]);
   assert.notEqual(await page.title(), "owned");
 });
 
@@ -5012,7 +5202,7 @@ test("the keyboard keeps its place on a worker while Fleet is asked and when new
   await page.keyboard.press("Enter");
   await page.getByText("Fleet pauses it once it can").waitFor();
   assert.equal(await focused(), "Pause");
-  for (const [at, words] of ["Its change", "‹ Workers", "Close · Esc"].entries()) {
+  for (const [at, words] of ["Its change (forge.test)", "‹ Workers", "Close · Esc"].entries()) {
     await crew(page).getByText(words).focus();
     show({ workers: [{ ...one, line: `News ${at}` }] });
     await settled();

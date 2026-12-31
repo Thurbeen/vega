@@ -1,4 +1,5 @@
 import { button, h, letGoOf } from "./dom.ts";
+import { besideItsLinks, linked } from "./links.ts";
 import { act } from "./server.ts";
 import type { Decision, Plan } from "./types.ts";
 
@@ -126,8 +127,8 @@ export function ownWordsBox(plan: Plan, item: Decision): HTMLInputElement | null
   return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
 }
 
-function option(key: string, on: boolean, recommended: boolean, label: string, then: string, pick: () => void, writes = false) {
-  return button(
+function option(key: string, on: boolean, recommended: boolean, label: string, then: string, pick: () => void, writes = false): HTMLElement {
+  const press = button(
     `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
     (event) => {
       if (event.detail > 1) return;
@@ -135,9 +136,10 @@ function option(key: string, on: boolean, recommended: boolean, label: string, t
       else if (event.detail) letGoOf(event);
     },
     h("b", {}, key),
-    h("span", {}, label, recommended && h("span", { class: "rec" }, "recommended")),
-    then && h("span", { class: "then" }, then),
+    h("span", {}, ...linked(label), recommended && h("span", { class: "rec" }, "recommended")),
+    then && h("span", { class: "then" }, ...linked(then)),
   );
+  return besideItsLinks(press);
 }
 
 async function settle(plan: Plan, item: Decision, how: { key: string } | { text: string }, desk: Desk): Promise<boolean> {
@@ -158,7 +160,7 @@ function stateLine(plan: Plan, item: Decision, said: string, desk: Desk): HTMLEl
   const given = plan.sending ? `Sending: ${said}` : `Your answer: ${said}`;
   const press = button("link next-open", () => desk.next(plan, item), "Next decision");
   press.disabled = !said || !nextOpen(plan, item);
-  return h("div", { class: "state" }, h("span", { class: "given" }, said && given), plan.items.length > 1 && press);
+  return h("div", { class: "state" }, h("span", { class: "given" }, ...(said ? linked(given) : [])), plan.items.length > 1 && press);
 }
 
 export function decisionCard(plan: Plan, item: Decision, place: string, desk: Desk, ask?: () => void): HTMLElement {
@@ -168,13 +170,13 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     "div",
     { class: `dec${said ? " answered" : ""}`, "data-decision": item.id, tabindex: "-1", role: "group", "aria-label": item.question },
     !plan.approves && h("div", { class: "who" }, h("span", {}, place)),
-    h("div", { class: "q" }, item.question),
+    h("div", { class: "q" }, ...linked(item.question)),
     ...item.options.map((o) =>
       option(o.key, picked === o.key, item.recommend === o.key, o.label, o.then ?? "", () =>
         void settle(plan, item, { key: o.key }, desk).then(() => desk.redraw()),
       ),
     ),
-    item.reason && item.recommend && h("div", { class: "reason" }, `Why ${item.recommend}: ${item.reason}`),
+    item.reason && item.recommend && h("div", { class: "reason" }, ...linked(`Why ${item.recommend}: ${item.reason}`)),
     plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
     ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text) => settle(plan, item, { text }, desk)),
     stateLine(plan, item, said, desk),

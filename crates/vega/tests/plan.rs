@@ -140,6 +140,10 @@ fn hostile_markdown_stays_text_and_never_breaks_the_parser() {
         "[".repeat(20_000),
         "*a ".repeat(20_000),
         "| a ".repeat(4_000),
+        "https://".repeat(200_000),
+        "https://a_b](".repeat(20_000),
+        "https://a.test/_b_c ".repeat(50_000),
+        "`https://a.test/_b_c` ".repeat(50_000),
     ];
     for markdown in deep {
         let blocks = markdown::parse(&markdown).blocks;
@@ -148,6 +152,74 @@ fn hostile_markdown_stays_text_and_never_breaks_the_parser() {
     let blocks = markdown::parse("<script>alert(1)</script>\n\nsee <img src=x onerror=alert(1)>");
     assert_eq!(blocks.blocks[0].plain().trim(), "<script>alert(1)</script>");
     assert_eq!(blocks.blocks[1].plain(), "see <img src=x onerror=alert(1)>");
+}
+
+#[test]
+fn marks_inside_a_bare_address_stay_in_it() {
+    for address in [
+        "https://example.test/pkg/__init__.py",
+        "http://example.test/*a*/~~b~~/_c_.md?d=*e*f",
+        "HTTPS://example.test/_a_/b",
+    ] {
+        let said = format!("See {address} now, **and {address}**.");
+        let spans = vec![
+            text(&format!("See {address} now, ")),
+            Span::Strong {
+                spans: vec![text(&format!("and {address}"))],
+            },
+            text("."),
+        ];
+        assert_eq!(markdown::parse(&said).blocks, [Block::Para { spans }]);
+    }
+}
+
+#[test]
+fn a_mark_that_ends_strong_words_ends_the_address_in_them() {
+    let strong = |words: &str| Span::Strong {
+        spans: vec![text(words)],
+    };
+    let of = |said: &str| markdown::parse(said).blocks;
+    let para = |spans| [Block::Para { spans }];
+    assert_eq!(
+        of("**https://a.test/x**—the change"),
+        para(vec![strong("https://a.test/x"), text("—the change")])
+    );
+    assert_eq!(
+        of("**https://a.test/_x_y**/**https://b.test**"),
+        para(vec![
+            strong("https://a.test/_x_y"),
+            text("/"),
+            strong("https://b.test")
+        ])
+    );
+    let em = Span::Em {
+        spans: vec![text("x https://a.test/a")],
+    };
+    assert_eq!(of("*x https://a.test/a*b"), para(vec![em, text("b")]));
+}
+
+#[test]
+fn an_address_in_code_or_in_a_link_is_left_as_it_is() {
+    let address = "https://example.test/_a_/b";
+    let said = format!("`{address}` <{address}> [_x_]({address})\n\n```\n{address}\n```\n");
+    let blocks = markdown::parse(&said).blocks;
+    let link = |spans| Span::Link {
+        href: address.to_owned(),
+        spans,
+    };
+    let spans = vec![
+        Span::Code {
+            text: address.to_owned(),
+        },
+        text(" "),
+        link(vec![text(address)]),
+        text(" "),
+        link(vec![Span::Em {
+            spans: vec![text("x")],
+        }]),
+    ];
+    assert_eq!(blocks[0], Block::Para { spans });
+    assert_eq!(blocks[1].plain(), address);
 }
 
 #[test]

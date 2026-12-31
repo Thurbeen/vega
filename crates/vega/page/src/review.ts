@@ -3,6 +3,7 @@ import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, isField, isInSight, keepTyping, part, redraw } from "./dom.ts";
+import { linked } from "./links.ts";
 import { drawInterface, isInterface } from "./live.ts";
 import { blocks, type Opened, openPage, type Reach } from "./server.ts";
 import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types.ts";
@@ -174,7 +175,7 @@ function after(others: Call[], shell: Shell): Node | null {
           "div",
           { class: "entry" },
           h("i", { class: "dot waits" }),
-          h("span", {}, h("b", {}, one.from), " ", h("small", {}, one.question)),
+          h("span", {}, h("b", {}, one.from), " ", h("small", {}, ...linked(one.question))),
           h("span", { class: "end" }, [one.holds > 1 && Number.isFinite(one.holds) && `holds ${one.holds}`, at === 0 && "next"].filter(Boolean).join(" · ")),
         ),
       ),
@@ -255,7 +256,7 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
   });
   const own = "The worker's own page, in a frame that has no access to the window.";
   return [
-    h("p", {}, h("span", {}, own, copy.summary && ` r${copy.revision}: ${copy.summary}`), ...(reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : []), outside),
+    h("p", {}, h("span", {}, own, ...(copy.summary ? linked(` r${copy.revision}: ${copy.summary}`) : [])), ...(reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : []), outside),
   ];
 }
 
