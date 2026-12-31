@@ -3353,16 +3353,79 @@ test("a page that cannot be opened says so", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
   const { page } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { opens: false });
   await page.getByRole("button", { name: OPEN }).click();
-  await page.getByText("VEGA cannot open this page.").waitFor();
+  await page.getByRole("heading", { name: "VEGA cannot open this page" }).waitFor();
+  await page.getByText("Close it and open it again.").waitFor();
 });
 
-test("a page that opens on VEGA's machine alone says so on another one", async (t) => {
+test("a page that was shown stays when VEGA lets go of it, and says how to go on", async (t) => {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
-  const here = { ...htmlPlan, copies: [{ ...htmlPlan.copies[0], url: "http://127.0.0.1:9/plan.html" }] };
-  const { page } = await vega(t, { plans: [asked], artifacts: [here] }, { opens: false, host: "vega.localhost" });
+  const served = { ...htmlPlan, links: ["https://pages.example/plan/"] };
+  const { page, dropPages } = await vega(t, { plans: [asked], artifacts: [served] }, { opens: 1 });
   await page.getByRole("button", { name: OPEN }).click();
-  await page.getByText("This page shows only on the machine VEGA runs on.").waitFor();
-  assert.equal(await page.getByText("Close it and open it again").count(), 0);
+  const inner = page.frameLocator("#page iframe").locator("#b1");
+  await inner.waitFor();
+  await page.getByRole("link", { name: "Open in your browser" }).waitFor();
+  dropPages();
+  await page.locator("#page").getByText("Close it and open it again").waitFor();
+  assert.equal(await inner.isVisible(), true);
+  assert.equal(await page.locator("#page .missing").count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Open in your browser" }).count(), 0);
+});
+
+const keptHere = "http://127.0.0.1:9/plan.html";
+const HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
+const ownAddress = "https://pages.example/plan/";
+const pagesOf = (links, more = {}) => ({ ...htmlPlan, links, copies: [{ ...htmlPlan.copies[0], url: keptHere }], ...more });
+
+async function openWhatCannotBeShown(t, artifact, host, how = {}) {
+  const asked = plan("one", four, { artifact: "plan", revision: 1 });
+  const { page, settled } = await vega(t, { plans: [asked], artifacts: [artifact] }, { opens: false, host, how });
+  await page.getByRole("button", { name: OPEN }).click();
+  const said = page.locator("#page .missing");
+  await said.waitFor();
+  await settled();
+  const links = await said.getByRole("link").evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+  return { page, links, words: await said.innerText() };
+}
+
+test("a page that cannot be shown on another device offers its own address that opens there", async (t) => {
+  const local = ["http://127.0.0.1:4000/plan/", "http://localhost:4000/plan/", "http://[::1]:4000/plan/", "http://plan.localhost:4000/", "http://0.0.0.0:4000/", "http://[::]:4000/", "http://[::ffff:127.0.0.1]:4000/", "http://localhost.:4000/"];
+  const broken = ["http://localhost:PORT/", "https://<host>/", "http://"];
+  const { page, links, words } = await openWhatCannotBeShown(t, pagesOf([...local, ...broken, ownAddress]), "vega.localhost");
+  assert.deepEqual(links, [ownAddress]);
+  assert.match(words, /opens in your browser/);
+  assert.doesNotMatch(words, /vega set address/);
+  assert.equal(await page.getByText("VEGA cannot open this page").count(), 0);
+  assert.equal(await page.locator("#page iframe").isVisible(), false);
+  assert.equal(await page.locator("#page .over .opt").first().isVisible(), true);
+});
+
+test("a page that cannot be shown on another device says what is missing when no address of its own opens there", async (t) => {
+  const { links, words } = await openWhatCannotBeShown(t, pagesOf(["http://127.0.0.1:4000/plan/"]), "vega.localhost");
+  assert.deepEqual(links, [HOW_TO_SET_IT]);
+  assert.match(words, /your vega set address command again with --pages/);
+});
+
+test("why a page cannot be shown stands clear of the decision, also on a phone", async (t) => {
+  for (const viewport of [{ width: 390, height: 780 }, { width: 1180, height: 760 }]) {
+    const { page } = await openWhatCannotBeShown(t, pagesOf([]), "vega.localhost", { viewport });
+    const said = await page.locator("#page .missing p").boundingBox();
+    const card = await page.locator("#page .over").boundingBox();
+    const isClear = said.y + said.height <= card.y || said.x + said.width <= card.x;
+    assert.ok(isClear, JSON.stringify({ viewport, said, card }));
+  }
+});
+
+test("a page that cannot be shown on VEGA's own machine offers its address too", async (t) => {
+  const { links } = await openWhatCannotBeShown(t, pagesOf(["http://127.0.0.1:4000/plan/", ownAddress]), "127.0.0.1");
+  assert.deepEqual(links, ["http://127.0.0.1:4000/plan/", ownAddress]);
+});
+
+test("an older revision that cannot be shown does not offer the address of the newest", async (t) => {
+  const newer = pagesOf([ownAddress], { revision: 2 });
+  const { links, words } = await openWhatCannotBeShown(t, newer, "vega.localhost");
+  assert.deepEqual(links, [HOW_TO_SET_IT]);
+  assert.match(words, /need an address of their own/);
 });
 
 const lanterns = {

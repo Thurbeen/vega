@@ -3438,9 +3438,10 @@ A quick reader answered from the ${kind}: `;
       }
     };
   }
+  var inBrowser2 = (href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href));
   function nothingToDraw(artifact) {
     if (!artifact) return [];
-    const links = artifact.links.map((href) => h("p", {}, h("a", { href, target: "_blank", rel: "noreferrer noopener" }, href)));
+    const links = artifact.links.map(inBrowser2);
     const nodes = [h("h1", {}, artifact.title)];
     if (artifact.missing) nodes.push(h("p", { class: "dim" }, `VEGA has no copy of it: ${artifact.missing}.`));
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
@@ -3465,10 +3466,17 @@ A quick reader answered from the ${kind}: `;
     ];
   }
   var HERE = "127.0.0.1";
-  function whyNotOpened(copy2) {
-    const isElsewhere = ![HERE, "localhost"].includes(location.hostname);
-    if (isElsewhere && new URL(copy2.url).hostname === HERE) return "This page shows only on the machine VEGA runs on.";
-    return "VEGA cannot open this page. Close it and open it again.";
+  var NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
+  var HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
+  var isElsewhere = () => ![HERE, "localhost"].includes(location.hostname);
+  var opensFromHere = (href) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
+  function notShown(artifact, copy2) {
+    const links = copy2.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
+    if (links.length) return h("div", { class: "missing" }, h("h2", {}, "This page opens in your browser"), h("p", {}, "VEGA cannot show its copy here. The worker serves the page itself:"), ...links.map(inBrowser2));
+    if (isElsewhere() && new URL(copy2.url).hostname === HERE) {
+      return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "Pages of workers need an address of their own, and VEGA has none in use. On the machine VEGA runs on, give your ", h("b", {}, "vega set address"), " command again with ", h("b", {}, "--pages"), ", then start VEGA again. ", h("a", { href: HOW_TO_SET_IT, target: "_blank", rel: "noreferrer noopener" }, "How to set it")));
+    }
+    return h("div", { class: "missing" }, h("h2", {}, "VEGA cannot open this page"), h("p", {}, "Close it and open it again."));
   }
   function drawPage(task, artifact, copy2, plan, item, canAsk, shell3) {
     const place = part("page");
@@ -3488,7 +3496,13 @@ A quick reader answered from the ${kind}: `;
           frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
           about2.replaceChildren(...aboutPage(opened, copy2, open5));
-        }, () => shell3.tell(whyNotOpened(copy2)));
+        }, () => {
+          if (mine !== latest) return;
+          const wasShown2 = frame.hasAttribute("src");
+          frame.hidden = !wasShown2;
+          about2.replaceChildren();
+          asking.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2));
+        });
       };
       open5("page");
       place.replaceChildren(asking, frame, h("div", { class: "over" }), about2);

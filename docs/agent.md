@@ -438,6 +438,9 @@ fleet restart vega
     from `srcdoc` or a `blob:` address, work.
   - The page must name its files by relative paths, `app.js` and not `/app.js`.
   - Its own module scripts, fonts, films, pictures and `fetch` work.
+- Without it, VEGA offers the address the worker serves the page at, unless that names the
+  machine itself, such as `localhost`. VEGA cannot check that it answers on your device.
+  Without such an address, it says how to set the second one.
 - On the machine VEGA runs on, pages work as [before](#plans-and-pages-of-workers).
 
 ### On Windows, with WSL
