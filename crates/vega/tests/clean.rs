@@ -571,7 +571,7 @@ mod leftovers {
         let (scene, shell) = asleep_with(|docs| Left::of(docs, &wait));
         let out = folder.path().join("out");
         let ask = format!(
-            "FLEET_CONFIG='{}' FLEET_BIN='{}' VEGA_HOME='{}' '{}' clean > 'OUT.part' 2>&1; mv 'OUT.part' 'OUT'",
+            "FLEET_TASK='' VEGA_TASK='' FLEET_CONFIG='{}' FLEET_BIN='{}' VEGA_HOME='{}' '{}' clean > 'OUT.part' 2>&1; mv 'OUT.part' 'OUT'",
             scene.client.config().display(),
             fleet_bin().to_string_lossy(),
             scene.home("home").display(),

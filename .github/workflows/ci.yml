@@ -44,11 +44,13 @@ jobs:
               - 'rust-toolchain.toml'
               - 'clippy.toml'
               - 'deny.toml'
+              - '.cargo/config.toml'
               - '.config/nextest.toml'
               - 'scripts/ci/install-fleet.sh'
               - '.github/workflows/ci.yml'
             window:
               - 'window/**'
+              - '.cargo/config.toml'
               - 'get.sh'
               - 'scripts/ci/window-on-wsl.ps1'
               - 'crates/**'
