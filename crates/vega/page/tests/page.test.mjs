@@ -1,150 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import { chromium } from "playwright-core";
+import { root, EVENT_LAG, today, quiet, option, plan, decision, permission, TIME_TO_SEE, OPEN, stuck, member, browser, vega, several, three, word, ended, fullShelf, htmlPlan, atWork, four, said, written, plannedBlocks, planned, exchange, you, worker, thread, reviewing, ASK, long, part, setup, login, rows, sessions, running, crowd } from "./support.mjs";
 
-const root = new URL("..", import.meta.url);
-const ASSETS = {
-  "/": ["index.html", "text/html"],
-  "/style.css": ["style.css", "text/css"],
-  "/app.js": ["built/app.js", "text/javascript"],
-};
-const EVENT_LAG = 80;
-const PAGE = '<p style="height:3000px">page</p><p id="b1">the second</p>';
 const TRICK = `<p style="height:3000px">double-click the ball</p><script>
 addEventListener("pointerdown", () => document.fullscreenElement && document.exitFullscreen());
 addEventListener("click", () => document.documentElement.requestFullscreen(), { once: true });
 </script>`;
-
-const today = () => new Date().toLocaleDateString("sv");
-const quiet = {
-  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
-  workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
-  look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
-};
-const option = (key, label = `label ${key}`) => ({ key, label });
-const plan = (key, items, more = {}) => ({
-  key, version: "v1", task: key, request: `Request ${key}`, change: "", question: "gate", repository: "", holds: 1, title: `Question from ${key}`, intro: "", artifact: "", revision: 0,
-  items, picks: {}, own: {}, sending: false, changing: false, approves: false, ...more,
-});
-const decision = (id, options = [option("A"), option("B")]) => ({ id, question: `What about ${id}?`, options });
-const permission = { id: "perm", kind: "permission", tool: "Bash", detail: "touch x", always: null };
-
-const TIME_TO_SEE = 450;
-const OPEN = /Open the (plan|decisions)/;
-const stuck = (task, more = {}) => ({
-  key: `${task}.1`, task, request: `Request ${task}`, change: "", repository: "", outcome: "stuck", summary: `${task} needs a token.`, holds: 1, ...more,
-});
-
-const member = (name, mark, more = {}) => ({
-  name, mark, request: `Request ${name}`, title: `Request ${name}`, lead: "", repository: "", merges: "", waits: mark === "waits" ? "checks" : "", line: `${name} says so`,
-  order: `Do ${name}.`, additions: 0, last: "", next: "", change: "", broken: false, handed: false, paused: mark === "asleep", hasSession: !["done", "stuck"].includes(mark), aside: false, ...more,
-});
-
-let browser;
-before(async () => {
-  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
-});
-after(() => browser.close());
-
-async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1" } = {}) {
-  let state = { ...quiet, opened: today(), ...more };
-  const acts = [];
-  const streams = new Set();
-  const held = [];
-  const looked = [];
-  const event = () => `data: ${JSON.stringify({ from: 0, ...state })}\n\n`;
-  const show = (next) => {
-    state = { ...state, ...next };
-    const now = event();
-    setTimeout(() => streams.forEach((stream) => stream.write(now)), EVENT_LAG);
-  };
-  const change = (key, how) => show({ plans: state.plans.map((one) => (one.key === key ? { ...one, ...how(one) } : one)) });
-  const perform = (act) => {
-    if (act.op === "pick") change(act.plan, (one) => ({ picks: { ...one.picks, [act.item]: act.key } }));
-    if (act.op === "own") change(act.plan, (one) => ({ own: { ...one.own, [act.item]: act.text } }));
-    if (act.op === "send") show({ plans: state.plans.filter((one) => one.key !== act.plan) });
-    if (act.op === "hold") {
-      state.held?.actions.forEach(perform);
-      show({ held: { card: act.card, said: act.said, actions: act.actions }, unsent: [] });
-    }
-    if (act.op === "undo") show({ held: null, unsent: [] });
-    if (act.op === "decide" || act.op === "answer") show({ requests: state.requests.filter((one) => one.id !== act.id) });
-    if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
-    if (act.op === "pane") show({ paneWidth: act.width });
-    if (act.op === "clean") show({ cleaning: { ...state.cleaning, pace: act.pace } });
-    if (act.op === "look") show({ look: { calm: act.calm, theme: act.theme } });
-  };
-  const server = createServer(async (request, response) => {
-    const asset = ASSETS[request.url];
-    if (asset && policy) response.setHeader("Content-Security-Policy", policy);
-    if (asset) return response.setHeader("Content-Type", asset[1]).end(await readFile(new URL(asset[0], root)));
-    if (request.url === "/state") return response.end(JSON.stringify({ from: 0, ...state }));
-    if (request.url === "/events") {
-      response.writeHead(200, { "Content-Type": "text/event-stream" }).write(event());
-      return streams.add(response);
-    }
-    if (request.url.startsWith("/live/") && live) {
-      looked.push(request.url);
-      const said = live();
-      return typeof said === "string" ? response.writeHead(403).end(said) : response.end(JSON.stringify(said));
-    }
-    if (!opens && request.url.startsWith("/page/")) return response.writeHead(404).end();
-    if (/^\/page(-once|-for-task|-never|-small)?\//.test(request.url)) {
-      const may = /^\/page-(once|for-task)/.test(request.url);
-      const opened = { url: `http://${request.headers.host}/worker${request.url}/`, reaches: may ? asks : [], asks: may ? [] : asks, mistake };
-      held.push(request.url);
-      response.on("close", () => held.splice(held.indexOf(request.url), 1));
-      return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: ${JSON.stringify(opened)}\n\n`);
-    }
-    if (request.url.startsWith("/worker/")) return response.setHeader("Content-Type", "text/html").end(body);
-    if (request.url === "/act" && request.method !== "POST") return response.writeHead(404).end();
-    if (request.url === "/act") {
-      const act = JSON.parse(Buffer.concat(await request.toArray()).toString());
-      acts.push(act);
-      const why = await refuses(act, acts, show);
-      if (!why) perform(act);
-      return response.writeHead(why ? 409 : 204).end(why);
-    }
-    const blocks = documents[request.url.slice(1)];
-    return response.writeHead(blocks ? 200 : 404).end(JSON.stringify({ blocks }));
-  });
-  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  const page = await on.newPage({ viewport: { width: 1180, height: 760 }, reducedMotion: "reduce", ...how });
-  page.setDefaultTimeout(4000);
-  await before(page);
-  t.after(async () => {
-    await page.close();
-    server.closeAllConnections();
-    server.close();
-  });
-  await page.goto(`http://${host}:${server.address().port}/`);
-  await page.waitForFunction(() => document.body.dataset.mode);
-  if (await page.locator("#calls .call").count()) await page.waitForTimeout(TIME_TO_SEE);
-  const until = async (what, seen, within = 3000) => {
-    for (let tries = 0; tries < within / 50; tries += 1) {
-      const found = await seen();
-      if (found) return found;
-      await page.waitForTimeout(50);
-    }
-    assert.fail(`${what}; VEGA was told ${JSON.stringify(acts)}`);
-  };
-  const told = (op, times = 1) => until(`${op} ×${times}`, () => acts.filter((act) => act.op === op)[times - 1]);
-  const stop = () => {
-    server.closeAllConnections();
-    server.close();
-  };
-  return { page, acts, held, looked, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
-}
-
-const several = {
-  id: "ask", kind: "question",
-  asks: ["When?", "Where?"].map((question, at) => ({
-    header: "", question, several: at === 0,
-    options: [{ label: `x${at}`, name: `x${at}`, recommended: false, description: "" }],
-  })),
-};
 
 const card = (page) => page.locator("#calls .call");
 const asks = (page) => page.locator("#calls h2").innerText();
@@ -164,10 +28,6 @@ const pressSend = async (page) => {
   await canAnswer(page);
   await page.locator(".go-send").click();
 };
-const three = [plan("one", [decision("size")]), plan("two", [decision("name")]), plan("three", [decision("link")])];
-
-const word = (text, who = "vega") => ({ who, text, blocks: [said(text)] });
-const ended = (request, more = {}) => ({ request, ended: "done", at: 0, tasks: [], opened: true, marked: !!more.limits?.length && !more.opened, results: [`${request} printed hello, exit code 0.`], limits: [], evidence: [], unchecked: [], changes: [], made: { tasks: [], results: [], changes: [] }, ...more });
 
 test("nothing waits: three words, the slim input and one word", async (t) => {
   const { page } = await vega(t, { log: [word("Hello")], finished: [ended("Hello world")] });
@@ -371,8 +231,6 @@ test("three long answers that were not sent leave the words free", async (t) => 
     assert.ok(words.bottom <= sent.top + 1 && sent.bottom <= compose.top + 1, `at ${height}: ${[words.bottom, sent.top, sent.bottom, compose.top]}`);
   }
 });
-
-const fullShelf = [1, 2, 3, 4, 5].map((at) => ended(`Request ${at}`, { opened: false, changes: [`https://example.test/pull/${at}`] }));
 
 for (const { finished, tall, low } of [{ finished: [], tall: 760, low: 400 }, { finished: fullShelf, tall: 900, low: 500 }]) test(`the constellation leaves every word free in a low window with ${finished.length} on the shelf`, async (t) => {
   const unsent = [{ card: "one", said: "“A” · Request one", actions: [], why: "Fleet is away." }];
@@ -1730,10 +1588,6 @@ test("a long question without options shows its first sentence large and takes o
   assert.equal((await told("hold")).actions[0].text, "the site's");
 });
 
-const htmlPlan = {
-  task: "one", id: "plan", title: "Export", path: "plan.html", revision: 1, summary: "", links: [],
-  copies: [{ revision: 1, summary: "", url: "about:blank", markdown: false }],
-};
 const plainPlan = plan("one", [{ id: "answer", question: "The plan is ready.", options: [option("A", "Approve")] }], {
   title: "CSV export", artifact: "plan", revision: 1, approves: true,
 });
@@ -2054,7 +1908,6 @@ const canBeHit = (page) => page.evaluate(() => {
   });
 });
 const reply = (paragraphs) => ({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: Array.from({ length: paragraphs }, () => said("Two workers started, and both of them write to the same table for now.")) }] });
-
 
 for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [360, 640, "wide"]]) {
   for (const isApproved of [false, true]) {
@@ -3079,7 +2932,6 @@ test("the shelf leaves the sign of VEGA as it is drawn", async (t) => {
 });
 
 const pictured = (request) => ended(request, { opened: false, at: Date.now(), changes: [`https://example.test/pull/${request.length}`] });
-const atWork = (name) => member(name, "work");
 
 test("a new picture lands on the shelf and lights up once, and the ones that lay there stay still", async (t) => {
   const old = pictured("Login");
@@ -3365,7 +3217,6 @@ test("words that were taken leave the box in a review", async (t) => {
   assert.equal(await page.locator("[data-decision=a1] input").inputValue(), "");
 });
 
-const four = ["a1", "b1", "c1", "d1"].map((id) => decision(id));
 const slotsOfFour = { "plan/one": four.map(({ id }) => ({ kind: "decision", id })) };
 const reviews = {
   "a Markdown plan": [{ plans: [plan("one", four)] }, "[data-decision=a1] input"],
@@ -3909,27 +3760,6 @@ test("a vega.json that VEGA cannot read is said above the page, without its word
   assert.equal(await page.getByText("Checked by VEGA").count(), 0);
 });
 
-const said = (text) => ({ kind: "para", spans: [{ kind: "text", text }] });
-const written = {
-  task: "one", id: "plan", title: "Export", path: "plan.md", revision: 2, summary: "", links: [],
-  copies: [{ revision: 2, summary: "", url: "about:blank", markdown: true }],
-};
-const plannedBlocks = [said("Large exports take nine minutes."), said("Jobs wait in a table."), { kind: "decision", id: "size" }];
-const planned = {
-  plans: [plan("one", [decision("size")], { artifact: "plan", revision: 2 })], artifacts: [written],
-};
-const usage = { read: 13870, cached: 0, written: 605, microDollars: 2377 };
-const exchange = (more = {}) => ({
-  task: "one", artifact: "plan", revision: 2, id: "x1", quote: "wait in a table", question: "For how long?",
-  stage: "said", answer: "At most an hour.", source: { part: "artifact", quote: "for at most an hour" }, usage, firstWordMs: 1300, sent: false, asked: 1_000_000, thread: "", ...more,
-});
-const you = (text) => ({ by: "you", text });
-const worker = (text) => ({ by: "worker", text });
-const thread = (more = {}) => ({
-  task: "one", artifact: "plan", id: "t-1", revision: 2, quote: "wait in a table", state: "open", settledIn: null, opened: 2_000,
-  said: [you("Since when?")], ...more,
-});
-
 const at = (place) => `https://example.test/${place}?a=1&b=(2)`;
 const see = (place) => `See ${at(place)}.`;
 const linking = (words, href) => ({ kind: "para", spans: [{ kind: "link", href, spans: [{ kind: "text", text: words }] }] });
@@ -4116,14 +3946,6 @@ test("a passage with a link is still found by its quote", async (t) => {
   await page.locator("#document .lit").getByText("before you start").waitFor();
 });
 
-async function reviewing(t, more = {}, how = {}) {
-  const documents = new Proxy({}, { get: () => plannedBlocks });
-  const opened = await vega(t, { ...planned, ...more }, { documents, ...how });
-  await opened.page.getByRole("button", { name: OPEN }).click();
-  await opened.page.getByText("Jobs wait in a table.").waitFor();
-  return opened;
-}
-
 async function select(page, text) {
   const box = await page.getByText(text).first().boundingBox();
   await page.mouse.move(box.x + 1, box.y + box.height / 2);
@@ -4132,7 +3954,6 @@ async function select(page, text) {
   await page.mouse.up();
 }
 
-const ASK = /^Ask\s*\?$/;
 const openPane = (page) => page.getByRole("button", { name: ASK }).click();
 const question = (page) => page.locator("#question");
 const besides = (acts, ...ops) => acts.filter((act) => !ops.includes(act.op));
@@ -4230,9 +4051,6 @@ test("the stream follows its end, and stays where it is read", async (t) => {
   assert.equal(await page.locator("#stream").evaluate((stream) => stream.scrollTop), 0);
 });
 
-const long = { documents: new Proxy({}, { get: () => [...Array.from({ length: 40 }, (_, n) => said(`Paragraph ${n} of the plan.`)), {
-  kind: "para", spans: [{ kind: "text", text: "It stays " }, { kind: "strong", spans: [{ kind: "text", text: "for at most" }] }, { kind: "text", text: " an hour." }],
-}, said("Jobs wait in a table."), { kind: "decision", id: "size" }] }) };
 const isInView = (page, text) => page.getByText(text).first().evaluate((node) => {
   const { top, bottom } = node.getBoundingClientRect();
   const frame = document.getElementById("document").getBoundingClientRect();
@@ -4969,15 +4787,6 @@ test("a question about a worker's own page outlives a new revision", async (t) =
   assert.equal(await question(page).inputValue(), "half a question");
 });
 
-const part = (name, title, state, by, more = {}) => ({ part: name, title, state, by, detail: `${title} detail`, command: `${title} command`, run: "", needed: true, ...more });
-const setup = (step, more = {}) => ({
-  setup: {
-    step, doing: null, part: null, why: "", next: null, plans: "",
-    parts: [part("system", "System packages", "ok", "you"), part("agent", "An agent", "missing", "vega"), part("fleet", "Fleet", "missing", "vega", { command: "one script" }), part("tools", "tools", "missing", "vega", { command: "one script" }), part("sign-in", "Its sign-in", "missing", "you"), part("forge", "Forge access", "missing", "you", { needed: false })],
-    ...more,
-  },
-});
-
 test("a new person sees what is missing and presses once", async (t) => {
   const { page, told, acts, show } = await vega(t, setup("ask"));
   await page.getByRole("heading", { name: "VEGA needs a few things first" }).waitFor();
@@ -5013,8 +4822,6 @@ test("a first screen that ended says so on the page", async (t) => {
   stop();
   await page.getByText("VEGA does not answer").waitFor();
 });
-
-const login = part("sign-in", "Its sign-in", "missing", "you", { run: "claude auth login" });
 
 test("the sign-in is a button for Claude Code's own, with no field for a code or a password", async (t) => {
   const { page, told, show } = await vega(t, setup("person", { part: login, signing: "no" }));
@@ -5083,7 +4890,6 @@ const dot = (page) => page.locator("body:not(.in-sky) #workers, .in-sky #heavens
 const isRed = (page) => page.locator("#loud button.stuck").count();
 const isGreen = async (page) => !(await isRed(page));
 const crew = (page) => page.locator("#crew");
-const rows = (page) => page.locator("#crew .worker:visible");
 const colour = (page, name) => page.evaluate((name) => {
   const probe = document.body.appendChild(document.createElement("i"));
   probe.style.color = `var(--${name})`;
@@ -5346,10 +5152,7 @@ test("a failed worker leads to the result of its request, and one that was repla
   assert.equal(await crew(page).getByText("Start it again").count(), 0);
 });
 
-const sessions = (page) => page.locator("#heavens .star");
 const starInFocus = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label"));
-const running = [member("csv", "work", { request: "one", title: "Export" }), member("login", "stuck", { request: "two", title: "Login" }), member("docs", "waits", { request: "one", title: "Export" }), member("shop", "you", { request: "three", title: "Shop" })];
-const crowd = (...figures) => figures.flatMap((size, at) => Array.from({ length: size }, (_, k) => member(`s${at}-${k}`, "work", { request: `r${at}`, title: `Request ${at}` })));
 const places = (page) => sessions(page).evaluateAll((all) => Object.fromEntries(all.map((one) => [one.getAttribute("aria-label").split(/[,:] /)[1], one.getBoundingClientRect().toJSON()])));
 
 test("when nothing needs you each running session is a button in the sky, by request, and says what it does", async (t) => {

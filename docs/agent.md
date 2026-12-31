@@ -1015,6 +1015,42 @@ virtual screen, where `ffmpeg` makes the video and the sound they play:
 (cd window && cargo clippy --all-targets -- -D warnings && xvfb-run -a cargo test)
 ```
 
+The page's tests share one fake VEGA, `tests/support.mjs`, and one list of
+screens, `tests/screens.mjs`. `tests/phone.test.mjs` walks those screens with a
+finger on a phone, a tablet and the heights a keyboard leaves. It does not ask
+for a page without faults. It asks that the faults are the ones listed in
+`tests/phone-faults.json`, by kind, screen and element: a target under 44 px
+(`small`), a field that makes a phone zoom (`input-zoom`), text under 12 px
+(`tiny-text`), an action only a key reaches (`key-only`), a choice or a focused
+field that is not whole in sight (`cut`), a control left alive behind a sheet
+that covers the screen (`behind-sheet`) and a screen a finger cannot reach
+(`no-way`). Not every kind is looked for at every size: targets, fields and
+text at 390x844 and 1180x820, a cut at the phone sizes and keyboard heights,
+a sheet at 390x844. The test fails when a fault is new, and when a listed one is gone:
+then take it off the list in the same change. A size that ends in `?`
+is a fault that the fonts of the machine decide, such as a choice that is cut
+by two pixels: it may be there or not, and writing the list again keeps the
+mark. A control that does what a key
+does says so in `aria-keyshortcuts`; that is how the test finds it. To write
+the list again after a change, and read its diff:
+
+```sh
+(cd crates/vega/page && VEGA_PHONE_FAULTS=write node --test tests/phone.test.mjs)
+```
+
+`tests/desktop.test.mjs` proves that a change leaves the desktop as it was. It
+is skipped unless `VEGA_BASE_PAGE` names a copy of the page from before the
+change. It draws every screen from both copies, 1180 and 1600 wide with a
+mouse, and fails on any pixel that differs, naming the screen. No picture is
+kept. CI does not run it, since a change may mean to redraw the desktop. Run
+`pnpm build` first, or the script that is drawn is the one from before:
+
+```sh
+base="$(mktemp -d)"
+git archive "$(git merge-base origin/main HEAD)" crates/vega/page | tar -x -C "$base"
+(cd crates/vega/page && pnpm build && VEGA_BASE_PAGE="$base/crates/vega/page" node --test tests/desktop.test.mjs)
+```
+
 `scripts/first-start-proof.sh ARCHIVE` proves `vega setup --yes` from nothing, with
 the real downloads, in clean Ubuntu, Debian and Arch containers. Nobody signs in
 there. It needs podman, or `CONTAINER_ENGINE=docker`.
