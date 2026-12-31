@@ -336,11 +336,17 @@ pub fn serve(config: Config) -> Result<String, String> {
     let store = pages::Store::new(kept);
     store.sweep();
     window.show_pages_of(Arc::clone(&pages));
-    if let Some(address) = Address::kept(&config.home.dir) {
-        let at = format!("{} (port {})", address.origin, address.port);
-        if let Err(why) = window.open_at(address) {
-            note(&format!("The page does not open at {at}: {why}"));
+    match Address::kept(&config.home.dir) {
+        Ok(None) => {}
+        Ok(Some(address)) => {
+            let at = format!("{} (port {})", address.origin, address.port);
+            if let Err(why) = window.open_at(address) {
+                note(&format!("The page does not open at {at}: {why}"));
+            }
         }
+        Err(why) => note(&format!(
+            "The outside address cannot be read, so it is off. Set it again with `vega set address`: {why}"
+        )),
     }
     let reader = Reader {
         client: Arc::clone(&config.fleet),

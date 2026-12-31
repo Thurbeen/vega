@@ -382,7 +382,7 @@ phone ──▶ https://vega.example.net:8445, your proxy ──▶ 127.0.0.1:87
 
 - VEGA itself still listens on this machine only. The port answers a request for that
   one address, and takes an action only from the page it has there. The proxy must hand
-  on the `Host` it was asked for. With Tailscale:
+  on the `Host` it was asked for, and pass each event on at once, without a buffer. With Tailscale:
   `sudo tailscale serve --bg --https=8445 http://127.0.0.1:8745`.
 - There is no login and no secret in that address. Whoever reaches it, and every program
   on this machine that reaches the port, can steer your agents. Use it on a private network.
@@ -434,7 +434,9 @@ containers. The window itself is not tested in WSL yet. What it needs there:
 alone, and removes it when it ends. Until VEGA runs, `vega start` does the same
 for the first screen. The path holds a random token; without it
 every address is a 404. A request must name this machine as its host, and an
-action must also come from the same origin.
+action must also come from the same origin. The address you set for
+[another device](#on-another-device) is the exception: it has no token, and answers
+under its own host alone.
 
 | Address | It gives |
 | --- | --- |

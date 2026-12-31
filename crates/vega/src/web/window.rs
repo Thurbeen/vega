@@ -264,6 +264,9 @@ impl Site for Outside {
         if from_another_site && !asked.path.is_empty() {
             return refuse(exchange, 403, "not asked by VEGA's own page");
         }
+        if asked.path.starts_with("page") {
+            return not_found(exchange);
+        }
         self.0.answer(exchange, asked, asked.path);
     }
 }

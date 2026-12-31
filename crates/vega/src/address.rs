@@ -19,9 +19,12 @@ pub struct Address {
 }
 
 impl Address {
-    pub fn kept(home: &Path) -> Option<Self> {
-        let raw = fs::read(home.join(FILE)).ok()?;
-        serde_json::from_slice(&raw).ok()
+    pub fn kept(home: &Path) -> io::Result<Option<Self>> {
+        match fs::read(home.join(FILE)) {
+            Ok(raw) => Ok(Some(serde_json::from_slice(&raw)?)),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(why) => Err(why),
+        }
     }
 }
 

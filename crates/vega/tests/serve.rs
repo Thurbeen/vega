@@ -630,11 +630,8 @@ fn told(held: &mut BufReader<TcpStream>) -> Value {
     serde_json::from_str(line.trim_start_matches("data: ")).expect("JSON")
 }
 
-#[test]
-fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
-    let scene = scene();
-    asks_about_its_plan(&scene);
-    let folder = plan_folder(&scene, "exporter").join("map");
+fn declares_a_map(scene: &Scene) {
+    let folder = plan_folder(scene, "exporter").join("map");
     fs::create_dir_all(&folder).expect("a folder");
     write_settled(&folder.join("index.html"), "<p>map</p>");
     write_settled(
@@ -647,6 +644,13 @@ fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
         .client
         .declare("exporter", &declared)
         .expect("declared");
+}
+
+#[test]
+fn stop_ends_what_a_browser_shows_and_a_reconnection_allows_nothing() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    declares_a_map(&scene);
     let vega = start(&scene, |_| {});
     let mut allowed = soon("the page", || vega.hold("page-for-task/exporter/map/1"));
     let opened = told(&mut allowed);
@@ -1407,20 +1411,30 @@ fn at_port(port: u16, request: &str, headers: &[(&str, &str)]) -> u16 {
 fn the_page_opens_under_the_one_address_you_set_and_under_no_other() {
     let scene = scene();
     let port = free_port();
-    let said = set_address(&scene, &[OUTSIDE, "--port", &port.to_string()]);
+    let said = set_address(
+        &scene,
+        &[
+            "HTTPS://Vega.example.net:8445/",
+            "--port",
+            &port.to_string(),
+        ],
+    );
     assert!(said.contains(OUTSIDE), "{said}");
     let vega = start(&scene, |_| {});
     let local = vega.url();
     let ours = ("Host", OUTSIDE_HOST);
+    let own_page = ("Sec-Fetch-Site", "same-origin");
     for route in ["/", "/app.js", "/style.css", "/state", "/events"] {
         assert_eq!(
-            at_port(port, &format!("GET {route}"), &[ours]),
+            at_port(port, &format!("GET {route}"), &[ours, own_page]),
             200,
             "{route}"
         );
     }
+    let typed = [ours, ("Sec-Fetch-Site", "none")];
+    assert_eq!(at_port(port, "GET /", &typed), 200, "a typed address");
     assert_eq!(
-        at_port(port, "POST /act", &[ours, ("Origin", OUTSIDE)]),
+        at_port(port, "POST /act", &[ours, own_page, ("Origin", OUTSIDE)]),
         204
     );
     vega.until("the dark look", |state| state["look"]["theme"] == "dark");
@@ -1467,4 +1481,47 @@ fn no_address_is_open_until_you_set_one() {
         assert!(said.contains("https://"), "{wrong}: {said}");
     }
     assert!(!vega.home.join("address").exists());
+}
+
+#[test]
+fn a_page_of_a_worker_is_neither_opened_nor_allowed_from_the_outside_address() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    declares_a_map(&scene);
+    let port = free_port();
+    set_address(&scene, &[OUTSIDE, "--port", &port.to_string()]);
+    let vega = start(&scene, |_| {});
+    soon("the page", || vega.hold("page-small/exporter/map/1"));
+    for route in ["page", "page-once", "page-for-task", "page-never"] {
+        let asked = format!("GET /{route}/exporter/map/1");
+        let status = at_port(port, &asked, &[("Host", OUTSIDE_HOST)]);
+        assert_eq!(status, 404, "{route}");
+    }
+    let mut page = vega.hold("page/exporter/map/1").expect("an answer");
+    assert_eq!(told(&mut page)["reaches"], json!([]));
+}
+
+#[test]
+fn vega_starts_and_says_why_when_the_address_cannot_open() {
+    let scene = scene();
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = taken.local_addr().expect("its number").port().to_string();
+    set_address(&scene, &[OUTSIDE, "--port", &port]);
+    assert!(said_at_the_start(&scene).contains(&format!("does not open at {OUTSIDE}")));
+    fs::write(scene.home("home").join("address"), "{").expect("a broken setting");
+    assert!(said_at_the_start(&scene).contains("vega set address"));
+}
+
+fn said_at_the_start(scene: &Scene) -> String {
+    let log = scene.dir.path().join("said.txt");
+    let out = fs::File::create(&log).expect("a log");
+    let vega = start(scene, |command| {
+        command.stdout(out);
+    });
+    vega.url();
+    soon("the first words", || {
+        fs::read_to_string(&log)
+            .ok()
+            .filter(|said| said.contains("VEGA runs here"))
+    })
 }
