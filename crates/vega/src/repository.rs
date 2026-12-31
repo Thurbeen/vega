@@ -16,8 +16,7 @@ use crate::web::plain_file;
 pub const TOOLS: [&str; 2] = [SEARCH, READ];
 const SEARCH: &str = "search";
 const READ: &str = "read";
-const SEARCH_WAIT: Duration = Duration::from_secs(10);
-const LOOK_UP_WAIT: Duration = Duration::from_secs(1);
+const GIT_WAIT: Duration = Duration::from_secs(10);
 const LONGEST_OUTPUT: u64 = 8 * 1024 * 1024;
 const LARGEST_FILE: u64 = 8 * 1024 * 1024;
 const IN_ITS_NAME: usize = 6;
@@ -51,6 +50,7 @@ pub(crate) const GIT_LOCATION: [&str; 10] = [
     "GIT_CONFIG_PARAMETERS",
 ];
 const LONGEST_REPLY: usize = 8_000;
+const ROOM_FOR_PLACES: usize = 7_000;
 const LONGEST_LINE: usize = 240;
 const PLACES_SHOWN: usize = 14;
 const PLACES_IN_A_FILE: usize = 3;
@@ -62,6 +62,7 @@ const BETWEEN_WORDS: &str = "[ _-]*";
 const NOTHING: &str = "Nothing found.";
 const CUT: &str = "Too many matches: this is only a part of them. Search for something narrower.";
 const TOO_LARGE: &str = "This file is too large to read here.";
+const NO_SUCH_PLACE: &str = "The repository has no such folder or file to search in.";
 const NO_SUCH_FILE: &str = "The repository has no such file.";
 const INVALID: i64 = -32602;
 const NO_SUCH_METHOD: i64 = -32601;
@@ -103,7 +104,7 @@ impl Repository {
         &self.folder
     }
 
-    fn git(&self, args: &[&str], wait: Duration) -> Result<Said, String> {
+    fn git(&self, args: &[&str]) -> Result<Said, String> {
         let failed = |why: io::Error| format!("git did not run: {why}");
         let mut command = Command::new("git");
         for name in GIT_LOCATION {
@@ -128,7 +129,7 @@ impl Repository {
                 let _ = tell.send(read.map(|_| said));
             });
         }
-        let said = told.recv_timeout(wait);
+        let said = told.recv_timeout(GIT_WAIT);
         let is_whole = matches!(&said, Ok(Ok(said)) if (said.len() as u64) < LONGEST_OUTPUT);
         if !is_whole {
             let _ = child.kill();
@@ -153,7 +154,7 @@ impl Repository {
         fs::canonicalize(&named).is_ok_and(|real| real == named && real.is_file())
     }
 
-    fn is_listed(&self, path: &str, wait: Duration) -> bool {
+    fn listed(&self, path: &str) -> Result<String, String> {
         let list = [
             "ls-files",
             "-z",
@@ -163,13 +164,15 @@ impl Repository {
             "--",
             path,
         ];
-        let listed = self.git(&list, wait).unwrap_or_default();
-        listed.text.split('\0').any(|name| name == path)
+        Ok(self.git(&list)?.text)
     }
 
-    fn file(&self, path: &str, wait: Duration) -> Result<String, &'static str> {
-        if path.is_empty() || !self.is_own(path) || !self.is_listed(path, wait) {
-            return Err(NO_SUCH_FILE);
+    fn file(&self, path: &str) -> Result<String, String> {
+        if path.is_empty() || !self.is_own(path) {
+            return Err(NO_SUCH_FILE.to_owned());
+        }
+        if !self.listed(path)?.split('\0').any(|name| name == path) {
+            return Err(NO_SUCH_FILE.to_owned());
         }
         let raw = plain_file(&self.root.join(path), LARGEST_FILE).ok_or(TOO_LARGE)?;
         Ok(String::from_utf8_lossy(&raw).into_owned())
@@ -183,7 +186,7 @@ impl Repository {
         let pattern = if pattern.contains('[') {
             pattern.to_owned()
         } else {
-            pattern.replace(' ', BETWEEN_WORDS)
+            pattern.replace("\\ ", " ").replace(' ', BETWEEN_WORDS)
         };
         let mut find = vec![
             "grep",
@@ -202,7 +205,7 @@ impl Repository {
             "--",
         ];
         find.extend(Some(below).filter(|below| !below.is_empty()));
-        let found = self.git(&find, SEARCH_WAIT)?;
+        let found = self.git(&find)?;
         let mut files: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
         for line in found.text.lines() {
             let mut parts = line.splitn(3, '\0');
@@ -212,6 +215,9 @@ impl Repository {
         }
         files.retain(|file, _| self.is_own(file));
         if files.is_empty() {
+            if !below.is_empty() && self.listed(below)?.is_empty() {
+                return Err(NO_SUCH_PLACE.to_owned());
+            }
             return Ok(NOTHING.to_owned());
         }
         let shown = self.best_places(&files, &words);
@@ -231,8 +237,12 @@ impl Repository {
         let mut shown = String::new();
         let mut named = BTreeSet::new();
         for place in places.iter().take(PLACES_SHOWN) {
+            let place_and_text = format!("{}\n{}\n\n", place.file, place.text);
+            if shown.len() + place_and_text.len() > ROOM_FOR_PLACES {
+                break;
+            }
             named.insert(place.file);
-            shown.push_str(&format!("{}\n{}\n\n", place.file, place.text));
+            shown.push_str(&place_and_text);
         }
         let others: Vec<&str> = files
             .keys()
@@ -266,7 +276,7 @@ impl Repository {
         let weight = |line: usize| {
             3 * meets(words, own(line)) + IN_ITS_NAME * meets(words, defined_in(own(line)))
         };
-        best.sort_by_key(|line| Reverse(weight(*line)));
+        best.sort_by_cached_key(|line| Reverse(weight(*line)));
         best.truncate(LINES_WEIGHED);
         let mut places: Vec<Place<'_>> = Vec::new();
         for line in best {
@@ -294,7 +304,7 @@ impl Repository {
     }
 
     pub fn read(&self, path: &str, from: usize) -> Result<String, String> {
-        let text = self.file(path, SEARCH_WAIT)?;
+        let text = self.file(path)?;
         let from = from.saturating_sub(1);
         let lines: Vec<&str> = text.lines().skip(from).take(LINES_READ).collect();
         Ok(cut(&numbered(&lines, from), LONGEST_REPLY))
@@ -302,7 +312,7 @@ impl Repository {
 
     pub fn passage(&self, path: &str, quote: &str) -> Option<Passage> {
         let wanted = tidy_line(quote);
-        let text = self.file(path, LOOK_UP_WAIT).ok()?;
+        let text = self.file(path).ok()?;
         let lines: Vec<String> = text.lines().map(tidy_line).collect();
         let mut all = String::new();
         let mut starts = Vec::new();
@@ -316,11 +326,19 @@ impl Repository {
         let at = all.find(&wanted).filter(|_| !wanted.is_empty())?;
         let first = starts.partition_point(|start| *start <= at);
         let last = starts.partition_point(|start| *start < at + wanted.len());
-        let whole = tidy_line(&lines.get(first - 1..last)?.join(" "));
-        Some(Passage {
-            line: first,
-            text: cut(&whole, LONGEST_LINE),
-        })
+        let from = *starts.get(first - 1)?;
+        let until = starts.get(last).copied().unwrap_or(all.len());
+        let whole = all.get(from..until)?.trim_end();
+        let is_seen = all.get(from..at)?.chars().count() + wanted.chars().count() < LONGEST_LINE;
+        let text = if is_seen {
+            cut(whole, LONGEST_LINE)
+        } else {
+            cut(
+                &format!("…{}", all.get(at..until)?.trim_end()),
+                LONGEST_LINE,
+            )
+        };
+        Some(Passage { line: first, text })
     }
 
     fn call(&self, params: &Value) -> Result<String, String> {
@@ -381,12 +399,13 @@ fn numbered(lines: &[&str], from: usize) -> String {
 }
 
 fn defined_in(line: &str) -> &str {
-    let mut names = line.split(|c: char| !c.is_alphanumeric() && c != '_');
+    let names = line.split(|c: char| !c.is_alphanumeric() && c != '_');
+    let mut names = names.filter(|name| !name.is_empty());
     let is_a_definition = names
         .by_ref()
         .take(DEFINED_WITHIN)
         .any(|word| DEFINES.contains(&word));
-    let mut names = names.filter(|name| !name.is_empty() && !DEFINES.contains(name));
+    let mut names = names.filter(|name| !DEFINES.contains(name));
     names.next().filter(|_| is_a_definition).unwrap_or_default()
 }
 

@@ -554,6 +554,8 @@ impl Desk {
             return;
         };
         session.since = now;
+        let usage = session.spent.since(session.before);
+        session.before = session.spent;
         let page = self.readers.pages.get_mut(&session.read);
         let answered = session.answering.as_ref();
         let found =
@@ -567,7 +569,10 @@ impl Desk {
         let unsettled = Box::new(Unsettled {
             reader: session.id,
             material: session.material.clone(),
-            exchange: exchange.clone(),
+            exchange: Exchange {
+                usage,
+                ..exchange.clone()
+            },
             said: session.said.clone(),
         });
         if session.material.looks_in_a_repository() {
@@ -579,24 +584,26 @@ impl Desk {
     }
 
     pub(super) fn on_settled(&mut self, id: u64, settled: Exchange, now: Instant) {
+        self.readers.asked_at.remove(&settled.id);
         let answers = |session: &&mut Session| {
             session.id == id && session.answering.as_ref() == Some(&settled.id)
         };
-        let Some(session) = self.readers.session.as_mut().filter(answers) else {
-            return;
-        };
-        session.answering = None;
-        session.since = now;
-        let usage = session.spent.since(session.before);
-        session.before = session.spent;
-        self.readers.asked_at.remove(&settled.id);
-        if let Some(page) = self.readers.pages.get_mut(&session.read) {
-            if let Some(exchange) = page.asked.iter_mut().find(|one| one.id == settled.id) {
-                *exchange = Exchange { usage, ..settled };
-            }
-            let _ = reader::save(&page.file, &page.asked);
+        let answered = self.readers.session.as_mut().filter(answers);
+        let is_open = answered.is_some();
+        if let Some(session) = answered {
+            session.answering = None;
+            session.since = now;
         }
-        self.pump_reader(now);
+        for page in self.readers.pages.values_mut() {
+            if let Some(exchange) = page.asked.iter_mut().find(|one| one.id == settled.id) {
+                *exchange = settled;
+                let _ = reader::save(&page.file, &page.asked);
+                break;
+            }
+        }
+        if is_open {
+            self.pump_reader(now);
+        }
     }
 
     pub(super) fn end_reader_when_due(&mut self, now: Instant) {

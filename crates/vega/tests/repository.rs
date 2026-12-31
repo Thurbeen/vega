@@ -230,10 +230,63 @@ fn what_defines_a_thing_comes_before_what_only_mentions_it() {
         "src/post.py",
         "def weigh_parcel(it):\n    return it.weight\n",
     );
+    checkout.write(
+        "src/deep.rs",
+        "impl Post {\n        fn stamp_parcel() {}\n}\n",
+    );
     let mut served = checkout.serve();
     let (_, found) = served.calls("search", json!({"pattern": "parcel|limit|max"}));
+    assert!(found.contains("fn stamp_parcel"), "{found}");
     assert!(found.contains("1:const HEAVIEST_PARCEL"), "{found}");
     assert!(found.contains("1:def weigh_parcel"), "{found}");
+}
+
+#[test]
+fn what_has_no_room_is_named() {
+    let checkout = Checkout::new();
+    let long = format!("parcel {}\n", "word ".repeat(60)).repeat(5);
+    for name in "abcdefghijklmn".chars() {
+        checkout.write(&format!("{name}.txt"), &long);
+    }
+    let mut served = checkout.serve();
+    let (_, found) = served.calls("search", json!({"pattern": "parcel"}));
+    for name in "abcdefghijklmn".chars() {
+        assert!(found.contains(&format!("{name}.txt")), "{name}: {found}");
+    }
+    assert!(!found.ends_with('…'), "{found}");
+}
+
+#[test]
+fn a_place_that_does_not_exist_is_not_an_empty_one() {
+    let checkout = Checkout::new();
+    checkout.write("a.md", "night shift\n");
+    let mut served = checkout.serve();
+    let below = |path: &str| json!({"pattern": "limit", "path": path});
+    let (failed, found) = served.calls("search", below("nosuch"));
+    assert!(failed && found.contains("no such folder"), "{found}");
+    let (failed, found) = served.calls("search", below("a.md"));
+    assert!(!failed && found.contains("Nothing found"), "{found}");
+    let (_, found) = served.calls("search", json!({"pattern": r"night\ shift"}));
+    assert!(found.contains("1:night shift"), "{found}");
+}
+
+#[test]
+fn the_words_that_were_quoted_are_shown_from_a_long_line() {
+    let checkout = Checkout::new();
+    let before = "word ".repeat(100);
+    checkout.write(
+        "long.md",
+        &format!("{before}exports stop at night {before}\n"),
+    );
+    let repository = Repository::open(&checkout.root()).expect("a repository");
+    let found = repository.passage("long.md", "exports stop at night");
+    let found = found.expect("a passage");
+    assert_eq!(found.line, 1);
+    assert!(
+        found.text.starts_with("…exports stop at night word"),
+        "{}",
+        found.text
+    );
 }
 
 #[test]

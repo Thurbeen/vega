@@ -1569,6 +1569,58 @@ fn the_first_word_after_a_search_is_the_first_word() {
     assert_eq!(reading.asked()[0]["answer"], "Fifty.");
 }
 
+fn finds_its_source(reading: &mut Reading) -> Box<vega::desk::Unsettled> {
+    let mut effects = reading.does(reader_done(1));
+    match effects.pop() {
+        Some(Effect::Settle(unsettled)) => unsettled,
+        other => panic!("the source is looked up apart: {other:?}"),
+    }
+}
+
+fn reading_a_shop(scene: &Scene) -> Reading {
+    let mut reading = Reading::new(scene);
+    let shop = scene.home("shop");
+    fs::create_dir_all(shop.join(".git")).expect("a checkout");
+    let checkout = json!({"workspace": {"host": "local", "dirs": [shop]}});
+    reading.does(with_worker(scene, checkout));
+    reading.asks_in(Scope::Repository, 1, "how many?");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("Fifty.".to_owned())));
+    reading
+}
+
+#[test]
+fn an_answer_outlives_a_reader_that_ends_while_its_source_is_looked_up() {
+    let scene = bare_scene();
+    let mut reading = reading_a_shop(&scene);
+    let unsettled = finds_its_source(&mut reading);
+    let why = "it left".to_owned();
+    reading.does(Msg::Reader(1, Event::Closed { why }));
+    reading.does(unsettled.settle());
+    assert_eq!(reading.stages(), ["said"]);
+    assert_eq!(reading.asked()[0]["answer"], "Fifty.");
+}
+
+#[test]
+fn the_next_question_waits_until_the_source_is_looked_up() {
+    let scene = bare_scene();
+    let mut reading = reading_a_shop(&scene);
+    reading.asks_in(Scope::Repository, 1, "and how long?");
+    let unsettled = finds_its_source(&mut reading);
+    assert_eq!(reading.stages(), ["waiting", "waiting"]);
+    reading.does(unsettled.settle());
+    assert_eq!(reading.stages(), ["said", "waiting"]);
+    reading.does(Msg::Reader(1, Event::Text("A day.".to_owned())));
+    let unsettled = finds_its_source(&mut reading);
+    reading.does(unsettled.settle());
+    let answers: Vec<_> = reading
+        .asked()
+        .iter()
+        .map(|one| one["answer"].clone())
+        .collect();
+    assert_eq!(answers, ["Fifty.", "A day."]);
+}
+
 #[test]
 fn a_checkout_on_another_place_is_named_and_not_offered() {
     let scene = bare_scene();

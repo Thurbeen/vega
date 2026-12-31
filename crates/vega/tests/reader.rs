@@ -462,7 +462,7 @@ fn a_source_in_the_repository_names_its_file_and_line() {
         ("the notes/of may.md", "Exports stop at night, always.\n"),
     ]);
     let given = material_with(Some(shop.path()), &[PLAN], &[]);
-    let source = |written: &str| settled(&given, &format!("A.\nSOURCE: {written}")).source;
+    let source = |written: &str| settled(&given, &format!("A.\nSOURCE: FOUND {written}")).source;
     for written in [
         "src/queue.rs const LARGEST_EXPORT_ROWS: usize = 50_000;",
         "src/queue.rs:2 \"const LARGEST_EXPORT_ROWS: usize = 50_000;\"",
@@ -476,7 +476,7 @@ fn a_source_in_the_repository_names_its_file_and_line() {
     }
     let spaced = source("the notes/of may.md Exports stop at night").expect("a source");
     assert_eq!(spaced.place, "the notes/of may.md:1");
-    let unnamed = "SOURCE: const LARGEST_EXPORT_ROWS: usize = 50_000;";
+    let unnamed = "SOURCE: FOUND const LARGEST_EXPORT_ROWS: usize = 50_000;";
     let named_in = |answer: &str| settled(&given, &format!("{answer}\n{unnamed}")).source;
     let found = named_in("It is 50,000, in `src/queue.rs`.").expect("the file the answer names");
     assert_eq!(found.place, "src/queue.rs:2");
@@ -495,22 +495,22 @@ fn a_source_in_the_repository_names_its_file_and_line() {
 }
 
 #[test]
-fn nothing_backs_an_answer_that_found_none() {
+fn only_an_answer_marked_as_found_is_backed() {
     let shop = repository(&[("src/queue.rs", QUEUE)]);
     let given = material_with(Some(shop.path()), &[PLAN], &[]);
-    let source = |answer: &str| {
-        let line = "SOURCE: src/queue.rs const LARGEST_EXPORT_ROWS: usize = 50_000;";
-        settled(&given, &format!("{answer}\n{line}")).source
-    };
+    let passage = "src/queue.rs const LARGEST_EXPORT_ROWS: usize = 50_000;";
+    let source = |answer: &str, last: &str| settled(&given, &format!("{answer}\n{last}")).source;
     for none in [
-        "I found no limit on the length of a question. The nearest is in src/queue.rs.",
-        "No, I could not find one.",
-        "I didn’t find such a limit.",
-        "There is no limit on it.",
+        "No. I found none; I searched for graphql.",
+        "In src/queue.rs there is no limit on the length.",
+        "Je n'ai trouvé aucune limite.",
     ] {
-        assert_eq!(source(none), None, "{none}");
+        assert_eq!(source(none, "SOURCE: NONE"), None, "{none}");
+        assert_eq!(source(none, &format!("SOURCE: {passage}")), None, "{none}");
     }
-    assert!(source("It is 50,000. I did not find who reads it.").is_some());
+    let marked = format!("SOURCE: FOUND {passage}");
+    let found = source("It answers 404 when the job is not found.", &marked);
+    assert_eq!(found.expect("a source").place, "src/queue.rs:2");
 }
 
 #[test]

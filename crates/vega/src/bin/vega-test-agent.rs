@@ -131,7 +131,12 @@ impl Wire<'_> {
         } else {
             "They wait in a table.\nSOURCE: \"Jobs wait in a table.\""
         };
-        text("agent_message_chunk", answer)?;
+        let answer = if self.has_a_repository {
+            answer.replace("SOURCE: ", "SOURCE: FOUND ")
+        } else {
+            answer.to_owned()
+        };
+        text("agent_message_chunk", &answer)?;
         update(
             json!({"sessionUpdate": "usage_update", "used": 5000, "size": 200_000,
             "cost": {"amount": 0.0015, "currency": "USD"},
