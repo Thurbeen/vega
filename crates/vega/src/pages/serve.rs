@@ -1,5 +1,6 @@
 use std::fmt::Debug;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -121,6 +122,7 @@ impl Server {
             at,
             standing,
             readers: Mutex::default(),
+            closed: AtomicBool::new(false),
         })
     }
 
@@ -261,6 +263,7 @@ pub(super) struct Page {
     at: At,
     standing: Standing,
     readers: Mutex<Readers>,
+    closed: AtomicBool,
 }
 
 #[derive(Debug, Default)]
@@ -326,6 +329,10 @@ impl Opened {
 }
 
 impl Page {
+    pub(super) fn closed(&self) -> &AtomicBool {
+        &self.closed
+    }
+
     fn readers(&self) -> MutexGuard<'_, Readers> {
         self.readers.lock().unwrap_or_else(|held| held.into_inner())
     }

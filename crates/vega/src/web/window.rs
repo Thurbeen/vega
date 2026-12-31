@@ -506,7 +506,12 @@ pub(crate) fn hold_open(
     frame(&mut out, chunked, &format!("id: 1\n{}", event(told)))?;
     out.set_nonblocking(true)?;
     let mut ignored = [0; 64];
+    let mut quiet = Instant::now();
     while goes_on() && !asked.closed.load(Ordering::SeqCst) {
+        if quiet.elapsed() >= KEEP_ALIVE {
+            frame(&mut out, chunked, ":\n\n")?;
+            quiet = Instant::now();
+        }
         match out.read(&mut ignored) {
             Ok(0) => return Ok(()),
             Ok(_) => {}

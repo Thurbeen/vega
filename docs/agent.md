@@ -421,7 +421,9 @@ fleet restart vega
 
 - `--pages` is off until you set it, and `--pages-port` is 8746 when you leave it out. A
   `vega set address` without `--pages` ends it. The two addresses and the two ports must
-  differ. When the second port is taken, VEGA starts without the pages and says so.
+  differ, and both addresses must be `https`: over `http` a browser does not say which site
+  asks, and VEGA cannot tell whether it keeps a page off the network. When the second port is
+  taken, VEGA starts without the pages and says so.
 - Each opened page has a random path there, for as long as you keep it open. Several can be
   open at once. Pictures have a path that holds until VEGA starts again.
 - A page there has no origin of its own (its origin is `null`). Cookies do not tell ports
@@ -430,7 +432,9 @@ fleet restart vega
   - `localStorage`, `sessionStorage`, `indexedDB` and `document.cookie` are not empty there:
     they throw a `SecurityError`. A page that reads one when it starts, without `try`, stops
     at that line.
-  - `new Worker` throws too, and a frame inside the page stays empty.
+  - A `Worker` made from a file of the page throws a `SecurityError`, and a frame that shows
+    a file of the page stays empty. A `Worker` from a `blob:` or `data:` address, and a frame
+    from `srcdoc` or a `blob:` address, work.
   - The page must name its files by relative paths, `app.js` and not `/app.js`.
   - Its own module scripts, fonts, films, pictures and `fetch` work.
 - On the machine VEGA runs on, pages work as [before](#plans-and-pages-of-workers).

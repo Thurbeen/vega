@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::serve::{At, Page, Server};
@@ -33,7 +34,9 @@ pub(super) struct Lent {
 
 impl Drop for Lent {
     fn drop(&mut self) {
-        self.shelf.pages().remove(&self.token);
+        if let Some(page) = self.shelf.pages().remove(&self.token) {
+            page.closed().store(true, Ordering::SeqCst);
+        }
     }
 }
 
@@ -119,6 +122,11 @@ impl Site for Room {
             return web::not_found(exchange);
         };
         let exchange = exchange.ruled_by(page.rules());
+        let closed = page.closed();
+        let asked = |path| Asked {
+            closed,
+            ..asked(path)
+        };
         match path.strip_prefix(PAGE) {
             Some(file) => page.file(exchange, &asked(file)),
             None => page.around(exchange, &asked(path)),

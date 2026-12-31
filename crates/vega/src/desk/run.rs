@@ -343,10 +343,12 @@ pub fn serve(config: Config) -> Result<String, String> {
     window.show_pages_of(Arc::clone(&pages));
     match Address::kept(&config.home.dir) {
         Ok(None) => {}
-        Ok(Some(Address {
-            window: place,
-            pages: made,
-        })) => {
+        Ok(Some(address)) => {
+            let made = address.pages_apart().unwrap_or_else(|why| {
+                note(&format!("Pages of workers do not open: {why}"));
+                None
+            });
+            let place = address.window;
             let outside = made.and_then(|made| {
                 let at = format!("{} (port {})", made.origin, made.port);
                 Outside::open(Arc::clone(&pages), made, &place.origin)

@@ -1680,7 +1680,7 @@ fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
     let here = vega.state().to_string();
     assert!(!here.contains(PAGES), "{here}");
 
-    let (first, told) = opened_at(port, "page/exporter/map/1");
+    let (mut first, told) = opened_at(port, "page/exporter/map/1");
     assert_eq!(told["asks"], json!(["api.example.com"]));
     let one = path_at_pages(&told);
     let (second, told) = opened_at(port, "page-small/exporter/map/1");
@@ -1705,6 +1705,11 @@ fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
     }
     let file = format!("{one}page/vega.json");
     assert_eq!(get_at(pages, PAGES_HOST, &file).status, 200);
+    let mut word = String::new();
+    while !word.starts_with(':') {
+        word.clear();
+        first.read_line(&mut word).expect("a word while it is open");
+    }
     for (host, path, status) in [
         (OUTSIDE_HOST, file.as_str(), 403),
         (PAGES_HOST, "/", 404),
@@ -1766,6 +1771,8 @@ fn the_address_is_kept_as_a_browser_writes_it_and_the_two_never_meet() {
         ],
         vec![OUTSIDE, "--pages", "vega.example.net"],
         vec![OUTSIDE, "--pages-port", "9001"],
+        vec![OUTSIDE, "--pages", "http://vega.example.net:8446"],
+        vec!["http://vega.example.net:8445", "--pages", PAGES],
     ] {
         let said = set_address(&scene, &wrong);
         assert!(said.contains("--pages takes"), "{wrong:?}: {said}");
@@ -1778,7 +1785,35 @@ fn the_page_opens_when_the_port_of_the_pages_is_taken() {
     let scene = scene();
     let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
     let pages = taken.local_addr().expect("its number").port().to_string();
-    let port = free_port().to_string();
+    let port = free_port();
+    let at = port.to_string();
+    set_address(
+        &scene,
+        &[
+            OUTSIDE,
+            "--port",
+            &at,
+            "--pages",
+            PAGES,
+            "--pages-port",
+            &pages,
+        ],
+    );
+    let (_vega, said) = said_at_the_start(&scene);
+    assert!(said.contains(&format!("do not open at {PAGES}")), "{said}");
+    assert!(!said.contains(&format!("does not open at {OUTSIDE}")));
+    assert_eq!(get_at(port, OUTSIDE_HOST, "/").status, 200);
+    let page = get_at(port, OUTSIDE_HOST, "/page/exporter/map/1");
+    assert_eq!(page.status, 404);
+}
+
+#[test]
+fn no_pages_open_without_the_page_that_shows_them() {
+    let scene = scene();
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let port = taken.local_addr().expect("its number").port().to_string();
+    let pages = free_port();
+    let at = pages.to_string();
     set_address(
         &scene,
         &[
@@ -1788,12 +1823,27 @@ fn the_page_opens_when_the_port_of_the_pages_is_taken() {
             "--pages",
             PAGES,
             "--pages-port",
-            &pages,
+            &at,
         ],
     );
-    let said = said_at_the_start(&scene);
-    assert!(said.contains(&format!("do not open at {PAGES}")), "{said}");
-    assert!(!said.contains(&format!("does not open at {OUTSIDE}")));
+    let (_vega, said) = said_at_the_start(&scene);
+    assert!(said.contains(&format!("does not open at {OUTSIDE}")));
+    assert!(TcpStream::connect(("127.0.0.1", pages)).is_err());
+}
+
+#[test]
+fn a_kept_setting_that_mixes_the_two_addresses_opens_no_pages() {
+    let scene = scene();
+    let (port, pages) = (free_port(), free_port());
+    let kept = json!({"origin": OUTSIDE, "port": port,
+        "pages": {"origin": "http://vega.example.net:8446", "port": pages}});
+    set_address(&scene, &["off"]);
+    let file = scene.home("home").join("address");
+    fs::write(file, kept.to_string()).expect("a setting made by hand");
+    let (_vega, said) = said_at_the_start(&scene);
+    assert!(said.contains("--pages takes"), "{said}");
+    assert_eq!(get_at(port, OUTSIDE_HOST, "/").status, 200);
+    assert!(TcpStream::connect(("127.0.0.1", pages)).is_err());
 }
 
 #[test]
@@ -1922,23 +1972,25 @@ fn vega_starts_and_says_why_when_the_address_cannot_open() {
     let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
     let port = taken.local_addr().expect("its number").port().to_string();
     set_address(&scene, &[OUTSIDE, "--port", &port]);
-    assert!(said_at_the_start(&scene).contains(&format!("does not open at {OUTSIDE}")));
+    let (_, said) = said_at_the_start(&scene);
+    assert!(said.contains(&format!("does not open at {OUTSIDE}")));
     fs::write(scene.home("home").join("address"), "{").expect("a broken setting");
-    assert!(said_at_the_start(&scene).contains("vega set address"));
+    assert!(said_at_the_start(&scene).1.contains("vega set address"));
 }
 
-fn said_at_the_start(scene: &Scene) -> String {
+fn said_at_the_start(scene: &Scene) -> (Vega, String) {
     let log = scene.dir.path().join("said.txt");
     let out = fs::File::create(&log).expect("a log");
     let vega = start(scene, |command| {
         command.stdout(out);
     });
     vega.url();
-    soon("the first words", || {
+    let said = soon("the first words", || {
         fs::read_to_string(&log)
             .ok()
             .filter(|said| said.contains("VEGA runs here"))
-    })
+    });
+    (vega, said)
 }
 
 const MERGE_IN_PROSE: &str = "Merge pull request 7 into main at head 4bd5a83? It makes every address a link.\nA: merge it. B: leave it open, and say what to change.\nRecommend A: CI is green and it is up to date with main.\nKnow before you answer:\n1. Two older tests now allow a link.\n2. CI passed on its second run. The cause is not known.\n3. Not checked: Safari, Firefox and a real phone.";

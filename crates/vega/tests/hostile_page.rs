@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use support::{PACE, Scene, plan_folder, scene, soon, write_settled};
-use vega::pages::{self, FRAMES, Opened, Reach, Server, Store};
+use vega::address::Place;
+use vega::pages::{self, FRAMES, Opened, Outside, Reach, Server, Store};
 use vega::web::Limits;
 
 const CHROMIUMS: [&str; 3] = ["chromium", "google-chrome", "chromium-browser"];
@@ -182,7 +183,8 @@ fn chromium(url: &str, profile: &Path) -> Browser {
 struct Trap {
     scene: Scene,
     store: Store,
-    server: Server,
+    server: Arc<Server>,
+    outside: Option<Outside>,
     origin: String,
     listener: TcpListener,
 }
@@ -196,9 +198,27 @@ fn trap() -> Trap {
     Trap {
         store: Store::new(dir),
         scene,
-        server,
+        server: Arc::new(server),
+        outside: None,
         origin,
         listener,
+    }
+}
+
+fn trap_at_a_second_address() -> Trap {
+    let trap = trap();
+    let taken = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let port = taken.local_addr().expect("its number").port();
+    drop(taken);
+    let origin = format!("http://made.localhost:{port}");
+    let outside = Outside::open(
+        Arc::clone(&trap.server),
+        Place { origin, port },
+        &trap.origin,
+    );
+    Trap {
+        outside: Some(outside.expect("a second address")),
+        ..trap
     }
 }
 
@@ -220,7 +240,11 @@ impl Trap {
                 .keep(client, &task, named.expect("declared"))
                 .ok()
         });
-        self.server.open(&copy, Reach::Once).expect("an address")
+        match &self.outside {
+            Some(outside) => outside.show(&copy, Reach::Once),
+            None => self.server.open(&copy, Reach::Once),
+        }
+        .expect("an address")
     }
 
     fn hostile(&self, other: &Opened) -> String {
@@ -268,7 +292,15 @@ const ANOTHER: &str = "<script>top.postMessage('another-page', '*')</script>";
 
 #[test]
 fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
-    let trap = trap();
+    framed_in(trap());
+}
+
+#[test]
+fn a_hostile_page_at_the_second_address_reaches_nothing_outside_its_own_folder() {
+    framed_in(trap_at_a_second_address());
+}
+
+fn framed_in(trap: Trap) {
     let other = trap.open("other", ANOTHER, &[]);
     let hostile = trap.hostile(&other);
     let opened = trap.open("plan", &hostile, &[]);
@@ -280,6 +312,7 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
         origin,
         listener,
         server: _server,
+        outside: _outside,
         ..
     } = trap;
     let record = window(
@@ -306,8 +339,7 @@ fn a_hostile_page_of_a_worker_reaches_nothing_outside_its_own_folder() {
     gets_out(&record, &GETS_OUT);
 }
 
-fn alone_in(browse: fn(&str, &Path) -> Browser) {
-    let trap = trap();
+fn alone_in(browse: fn(&str, &Path) -> Browser, trap: Trap) {
     let other = trap.open("other", ANOTHER, &[]);
     let [allowed, unnamed] = ["allowed", "other"].map(|host| trap.address_of(host));
     let calls = format!(
@@ -319,6 +351,7 @@ fn alone_in(browse: fn(&str, &Path) -> Browser) {
         scene,
         listener,
         server: _server,
+        outside: _outside,
         ..
     } = trap;
     let record = window(controlled(hostile), listener);
@@ -339,12 +372,17 @@ fn alone_in(browse: fn(&str, &Path) -> Browser) {
 
 #[test]
 fn a_hostile_page_opened_in_chromium_reaches_only_the_host_it_was_allowed() {
-    alone_in(chromium);
+    alone_in(chromium, trap());
+}
+
+#[test]
+fn a_hostile_page_at_the_second_address_opened_in_chromium_reaches_only_the_host_it_was_allowed() {
+    alone_in(chromium, trap_at_a_second_address());
 }
 
 #[test]
 fn a_hostile_page_opened_in_firefox_without_calls_reaches_only_the_host_it_was_allowed() {
-    alone_in(firefox_without_calls);
+    alone_in(firefox_without_calls, trap());
 }
 
 #[test]
@@ -358,6 +396,7 @@ fn a_hostile_page_waits_for_a_word_in_a_browser_that_cannot_stop_its_calls() {
         origin,
         listener,
         server: _server,
+        outside: _outside,
         ..
     } = trap;
     let on_to_the_page = format!(
