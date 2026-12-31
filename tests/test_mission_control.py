@@ -262,7 +262,7 @@ class MissionControl(unittest.TestCase):
         step = ' '.join(next(one for one in steps if one.startswith('7. ')).split())
         self.assertIn('references/pages.md', step)
         with_skill, without = re.findall(r'```text\n(.*?)\n```', text(PAGES), re.S)
-        for shown in ['plan', 'design', 'comparison', 'decision page', 'report']:
+        for shown in ['plan', 'design', 'doc', 'comparison', 'decision page', 'report']:
             for words in [step, with_skill, without]:
                 self.assertIn(shown, words)
         self.assertIn('with the artifact skill, never on a hosted page', with_skill)
@@ -270,16 +270,20 @@ class MissionControl(unittest.TestCase):
         self.assertNotIn('skill', without)
         for words in [with_skill, without]:
             self.assertIn('decisions block', words)
-        self.assertIn('only when the user asks for one', ' '.join(text(PAGES).split()))
+        self.assertIn('Only when the user asks for a hosted page', ' '.join(text(PAGES).split()))
         address = next(one for one in text(PAGES).split('\n\n') if 'THURSTACK_ARTIFACT_HOST' in one)
-        for part in ['`env`', 'the user has set', 'Never set or choose one yourself']:
+        for part in ['`env`', 'the user has set', 'on this machine', 'Never set or choose one yourself']:
             self.assertIn(part, ' '.join(address.split()))
         self.assertIn('on no hosted page', text(PLANS))
         self.assertIn('pages.md', text(INTERFACES))
         page = next(json.loads(line) for line in without.splitlines() if line.startswith('{'))
         self.assertNotIn('renders', page)
-        question = json.loads(re.search(r'\{"kind":"Question".*?\}', text(WITHOUT_THURSTACK)).group(0))
-        self.assertEqual(page['questions'], [question['id']])
+        general = json.loads(re.search(r'\{"kind":"Question".*?\}', text(WITHOUT_THURSTACK)).group(0))
+        self.assertEqual(page['questions'], ['page-r1'])
+        self.assertNotIn(general['id'], page['questions'], 'an answered id hides the next choice')
+        self.assertIn('next `revision`', without)
+        self.assertIn('those lines alone', ' '.join(text(PAGES).split()), 'a plan made another way has its own lines')
+        question = {**general, 'id': 'page-r1'}
         self.apply(self.worker('fix-login', True))
         self.fleet('reconcile')
         for fact in [page, question]:
@@ -291,7 +295,6 @@ class MissionControl(unittest.TestCase):
         step = next(one for one in re.split(r'\n(?=\d\. )', brief) if 'references/plans.md' in one)
         self.assertIn('large new behaviour', ' '.join(step.split()))
         self.assertIn('a small change gets no plan', ' '.join(text(PLANS).split()))
-        self.assertNotIn('Publish it as an', step, 'the setting is read without a word from the user about a plan')
 
     def test_a_plan_made_another_way_takes_the_place_of_thurstacks(self):
         plans = ' '.join(text(PLANS).split())

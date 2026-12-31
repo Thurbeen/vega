@@ -475,12 +475,12 @@ HTML file or a folder with an `index.html`, inside its workspace. VEGA copies
 the current revision to `pages/` in its home and serves it, so the page stays as
 it was declared when the worker changes or removes the file.
 
-VEGA's briefs ask for such a local file, made with thurstack's artifact skill where
-the worker has it, and for no page on a hosted service unless you ask for one.
-
 ```text
 pages/<task>.<uid>/<artifact>/r<revision>/
 ```
+
+VEGA's briefs ask for such a local file, made with thurstack's artifact skill where
+the worker has it, and for no page on a hosted service unless you ask for one.
 
 - The store holds copies of what a declaration names. You can delete it: at its
   next start or the next change in Fleet, VEGA makes the copy of the current
