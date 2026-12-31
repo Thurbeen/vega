@@ -12,7 +12,38 @@ use crate::home;
 use crate::text::clean;
 
 #[cfg(target_os = "linux")]
+mod output;
+#[cfg(target_os = "linux")]
 mod programs;
+#[cfg(not(target_os = "linux"))]
+mod output {
+    use std::io;
+
+    use crate::fleet::Task;
+
+    #[derive(Debug)]
+    pub struct Output {
+        pub bytes: u64,
+    }
+
+    impl Output {
+        pub fn name(&self) -> String {
+            String::new()
+        }
+
+        pub fn remove(&self, _is_still_finished: impl Fn() -> bool) -> io::Result<bool> {
+            Ok(false)
+        }
+    }
+
+    pub fn made_by_builds(_task: &Task, _all: &[Task]) -> Vec<Output> {
+        Vec::new()
+    }
+
+    pub fn disk_is_nearly_full(_task: &Task) -> bool {
+        false
+    }
+}
 #[cfg(not(target_os = "linux"))]
 mod programs {
     use crate::fleet::{Client, Result, Task};
@@ -79,6 +110,14 @@ impl Pace {
             Self::Off => None,
         }
     }
+
+    fn build_output_goes_after(self) -> Option<u64> {
+        match self {
+            Self::On => Some(60 * MINUTE),
+            Self::Slower => Some(7 * DAY),
+            Self::Off => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -126,6 +165,11 @@ fn why_it_stays(task: &Task) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn is_finished_and_asleep(task: &Task) -> bool {
+    let is_asleep = task.status.is_paused() || !task.status.has_session();
+    is_asleep && !has_new_work(task) && why_it_stays(task).is_none()
 }
 
 fn last_heard(task: &Task) -> u64 {
@@ -180,6 +224,9 @@ impl Cleaner {
             let is_due = |after| now >= last_heard(&task).saturating_add(after);
             let is_due = self.pace.session_ends_after().is_some_and(is_due);
             first_failure = first_failure.and(self.step(&task, is_due, AskedBy::Nobody));
+            if self.build_output_is_due(&task, now) {
+                first_failure = first_failure.and(self.remove_build_output(&task).map(drop));
+            }
         }
         first_failure
     }
@@ -196,11 +243,15 @@ impl Cleaner {
         }
         self.step(task, true, AskedBy::APerson)
             .map_err(|why| why.to_string())?;
+        let removed = self.remove_build_output(task);
+        let removed = removed.map_err(|why| why.to_string())?;
         let after = self.read_again(task).map_err(|why| why.to_string())?;
-        Ok(format!(
-            "{name}: {}",
-            self.next(after.as_ref().unwrap_or(task), now())
-        ))
+        let next = self.next(after.as_ref().unwrap_or(task), now());
+        Ok(if removed.is_empty() {
+            format!("{name}: {next}")
+        } else {
+            format!("{name}: {}. Then: {next}", removed.join(", "))
+        })
     }
 
     fn step(&self, task: &Task, is_due: bool, asked_by: AskedBy) -> Result<()> {
@@ -248,6 +299,38 @@ impl Cleaner {
             }
         }
         self.client.label(task.name(), CLEANING_LABEL, SETTLED)
+    }
+
+    fn build_output_is_due(&self, task: &Task, now: u64) -> bool {
+        let Some(after) = self.pace.build_output_goes_after() else {
+            return false;
+        };
+        let waited = now >= last_heard(task).saturating_add(after);
+        is_finished_and_asleep(task) && (waited || output::disk_is_nearly_full(task))
+    }
+
+    fn remove_build_output(&self, task: &Task) -> Result<Vec<String>> {
+        let is_still_finished = || {
+            let after = self.read_again(task).ok().flatten();
+            after.is_some_and(|after| {
+                is_finished_and_asleep(&after) && last_heard(&after) == last_heard(task)
+            })
+        };
+        let mut removed = Vec::new();
+        let mut first_failure = Ok(());
+        for made in output::made_by_builds(task, &self.client.tasks()?) {
+            match made.remove(is_still_finished) {
+                Ok(true) => {
+                    let what = format!("removed {} ({})", made.name(), megabytes(made.bytes));
+                    let key = format!("output/{}/{}/{}", task.metadata.uid, now(), made.name());
+                    first_failure = first_failure.and(self.tell(task, &key, &what));
+                    removed.push(what);
+                }
+                Ok(false) => {}
+                Err(why) => first_failure = first_failure.and(Err(why.into())),
+            }
+        }
+        first_failure.map(|()| removed)
     }
 
     fn read_again(&self, task: &Task) -> Result<Option<Task>> {
@@ -333,15 +416,42 @@ impl Cleaner {
         format!("its session ends in {}", span(waits))
     }
 
+    fn next_for_build_output(&self, task: &Task, all: &[Task], now: u64) -> Option<String> {
+        if !is_finished_and_asleep(task) {
+            return None;
+        }
+        let after = self.pace.build_output_goes_after()?;
+        let made = output::made_by_builds(task, all);
+        let names: Vec<_> = made
+            .iter()
+            .map(|one| format!("{}, {}", one.name(), megabytes(one.bytes)))
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        let waits = last_heard(task).saturating_add(after).saturating_sub(now);
+        Some(format!(
+            ". Its build output ({}) goes in {}",
+            names.join("; "),
+            span(waits)
+        ))
+    }
+
     pub fn report(&self) -> Result<String> {
         let mut lines = vec![match self.pace {
             Pace::Off => "Clean up is off. `vega clean --pace on` turns it on.".to_owned(),
             pace => format!("Clean up is {}.", pace.name()),
         }];
         let now = now();
+        let all = self.client.tasks()?;
         let crew = self.crew()?;
         let finished = crew.iter().filter(|task| task.outcome().is_some());
-        lines.extend(finished.map(|task| format!("{}: {}", task.name(), self.next(task, now))));
+        lines.extend(finished.map(|task| {
+            let output = self
+                .next_for_build_output(task, &all, now)
+                .unwrap_or_default();
+            format!("{}: {}{output}", task.name(), self.next(task, now))
+        }));
         let cleaned = match cleaned(&self.client) {
             Ok(cleaned) => cleaned,
             Err(why) => {
@@ -358,6 +468,10 @@ impl Cleaner {
         }));
         Ok(lines.join("\n"))
     }
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{} MB", bytes.div_ceil(1 << 20))
 }
 
 fn span(milliseconds: u64) -> String {

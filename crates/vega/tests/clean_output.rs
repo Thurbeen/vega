@@ -1,0 +1,525 @@
+#![cfg(target_os = "linux")]
+
+mod support;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use support::{Scene, scene};
+use vega::clean::{Cleaner, Pace, cleaned};
+
+const MINUTE: u64 = 60_000;
+const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
+
+struct Work {
+    scene: Scene,
+    checkout: PathBuf,
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+    fs::write(path, text).expect("a file");
+}
+
+fn git(checkout: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .current_dir(checkout)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .expect("git runs");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+fn make_checkout(at: &Path) -> PathBuf {
+    write(&at.join(".gitignore"), "target/\nvendor/\n");
+    write(&at.join("Cargo.toml"), "[workspace]\n");
+    git(at, &["init", "-q"]);
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "-q", "-m", "Start"]);
+    build(at);
+    write(&at.with_file_name(".fleet-workspace.json"), "{}");
+    at.to_owned()
+}
+
+const PROGRAM: &str = "debug/build/site/0123456789abcdef/out/site";
+
+fn build(at: &Path) {
+    write(&at.join("target/CACHEDIR.TAG"), CACHE_TAG);
+    write(&at.join("target/doc/logo.svg"), "from rustdoc");
+    build_profile(&at.join("target"));
+}
+
+fn build_profile(target: &Path) {
+    let program = target.join("debug/site");
+    write(&target.join("debug/.cargo-lock"), "");
+    write(
+        &target.join("debug/deps/libsite-0123456789abcdef.rlib"),
+        "code",
+    );
+    write(
+        &target.join("debug/incremental/site-1znxxg01p6xtg/s/dep-graph.bin"),
+        "graph",
+    );
+    write(
+        &target.join("debug/build/site/0123456789abcdef/fingerprint/lib"),
+        "fresh",
+    );
+    write(&target.join(PROGRAM), "a program");
+    fs::hard_link(target.join(PROGRAM), &program).expect("a link");
+    let hashed = target.join("debug/site-0123456789abcdef");
+    fs::hard_link(target.join(PROGRAM), hashed).expect("a link");
+    let list = format!("{}: src/main.rs", program.display());
+    write(&target.join("debug/site.d"), &list);
+}
+
+fn task_file(folder: &Path) -> Option<PathBuf> {
+    let mut paths = fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path());
+    paths.find_map(|path| {
+        if path.is_dir() {
+            return task_file(&path);
+        }
+        let task: Value = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+        (task["kind"] == "Task" && task["metadata"]["name"] == "docs").then_some(path)
+    })
+}
+
+impl Work {
+    fn new() -> Self {
+        let scene = scene();
+        let uid = scene.client.tasks().expect("Tasks");
+        let uid = uid.iter().find(|task| task.name() == "vega");
+        let uid = uid.expect("VEGA's Task").metadata.uid.clone();
+        let task = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+            "metadata": {"name": "docs", "labels": {"gateway.fleet.dev/parent": "vega",
+                "gateway.fleet.dev/parent-uid": uid}},
+            "spec": {"harness": "claude", "brief": "Do it.", "workspace": [], "dispatch": true}});
+        scene.client.apply(&task).expect("a worker");
+        scene.client.reconcile().expect("reconciled");
+        let checkout = make_checkout(&scene.dir.path().join("key/site"));
+        let work = Self { scene, checkout };
+        work.signal("idle");
+        work.scene
+            .client
+            .result("docs", "shipped", "Done.")
+            .expect("a result");
+        work.scene.client.reconcile().expect("reconciled");
+        let checkout = work.checkout.clone();
+        work.change(|task| {
+            task["spec"]["workspace"] = json!(["git+https://example.invalid/site"]);
+            task["status"]["workspace"] =
+                json!({"key": "key", "host": "local", "dirs": [checkout]});
+        });
+        work.scene.fleet(&["pause", "docs"]);
+        work.scene.client.reconcile().expect("reconciled");
+        work
+    }
+
+    fn signal(&self, state: &str) {
+        let folder = self.scene.client.config().parent().expect("a folder");
+        let raw = fs::read(folder.join("fake-host/state.json")).expect("the fake host");
+        let host: Value = serde_json::from_slice(&raw).expect("JSON");
+        for session in host["sessions"].as_object().expect("sessions").values() {
+            let file = session["env"]["FLEET_SIGNAL_FILE"]
+                .as_str()
+                .expect("a file");
+            let env = [("FLEET_SIGNAL_FILE".to_owned(), file.into())];
+            self.scene
+                .client
+                .signal(state, "{}", &env)
+                .expect("a signal");
+        }
+        self.scene.client.reconcile().expect("reconciled");
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Value)) {
+        let folder = self.scene.client.config().parent().expect("a folder");
+        let path = task_file(folder).expect("the Task");
+        let mut task = serde_json::from_slice(&fs::read(&path).expect("read")).expect("JSON");
+        change(&mut task);
+        fs::write(&path, task.to_string()).expect("written");
+    }
+
+    fn after(&self, minutes: u64) -> u64 {
+        let tasks = self.scene.client.tasks().expect("Tasks");
+        let docs = tasks
+            .iter()
+            .find(|task| task.name() == "docs")
+            .expect("docs");
+        docs.status.concluded_at().max(docs.status.activity.at) + minutes * MINUTE
+    }
+
+    fn look(&self, pace: Pace, now: u64) {
+        let client = Arc::clone(&self.scene.client);
+        Cleaner::new(client, "vega", pace)
+            .pass(now)
+            .expect("a pass");
+    }
+
+    fn has(&self, path: &str) -> bool {
+        self.checkout.join(path).exists()
+    }
+}
+
+fn dirs(work: &Work, dirs: &[PathBuf]) {
+    work.change(|task| {
+        task["status"]["workspace"]["dirs"] = json!(dirs);
+        task["spec"]["workspace"] = json!(vec!["git+https://example.invalid/site"; dirs.len()]);
+    });
+}
+
+#[test]
+fn cargo_output_goes_an_hour_after_the_result_and_nothing_else_does() {
+    let work = Work::new();
+    write(&work.checkout.join("notes.txt"), "not committed");
+    write(&work.checkout.join("node_modules/.package-lock.json"), "{}");
+    work.look(Pace::On, work.after(59));
+    work.look(Pace::Off, work.after(60 * 24 * 90));
+    work.look(Pace::Slower, work.after(60 * 24 * 7 - 1));
+    assert!(work.has("target/debug"));
+    work.look(Pace::On, work.after(60));
+    assert!(!work.has("target/debug"));
+    assert!(work.has("notes.txt") && work.has("node_modules") && work.has(".git"));
+    assert!(work.has("target/doc/logo.svg") && work.has("target/CACHEDIR.TAG"));
+    let told = cleaned(&work.scene.client).expect("the list");
+    let told: Vec<_> = told.iter().map(|one| one.what.as_str()).collect();
+    assert_eq!(told, ["removed target/debug (1 MB)"]);
+}
+
+#[test]
+fn a_target_that_is_not_proven_to_be_only_a_build_stays() {
+    type Change = fn(&Path);
+    let cases: [(&str, Change); 23] = [
+        ("a date and no ending", |at| {
+            write(&at.join("target/debug/deps/run-20261230143000"), "mine");
+        }),
+        ("a folder in build", |at| {
+            write(&at.join("target/debug/build/mine/a.txt"), "mine")
+        }),
+        ("a folder in incremental", |at| {
+            write(&at.join("target/debug/incremental/mine/a.txt"), "mine");
+        }),
+        ("a finer time in a name", |at| {
+            write(
+                &at.join("target/debug/examples/out-1767110400000000.log"),
+                "mine",
+            );
+        }),
+        ("a time in a name", |at| {
+            write(
+                &at.join("target/debug/examples/out-1767110400000.log"),
+                "mine",
+            );
+        }),
+        ("a date in a name", |at| {
+            write(&at.join("target/debug/deps/run-20261230143000.csv"), "mine");
+        }),
+        ("a log beside the program", |at| {
+            write(&at.join("target/debug/site.log"), "mine")
+        }),
+        ("a list of a person", |at| {
+            write(&at.join("target/debug/to-do.d"), "to-do: mine")
+        }),
+        ("a file in examples", |at| {
+            write(&at.join("target/debug/examples/a.txt"), "mine")
+        }),
+        ("a file in deps", |at| {
+            write(&at.join("target/debug/deps/my-measurements.csv"), "1")
+        }),
+        ("a file in a profile", |at| {
+            write(&at.join("target/debug/notes.txt"), "mine")
+        }),
+        ("a folder in a profile", |at| {
+            write(&at.join("target/debug/mine/a.txt"), "mine")
+        }),
+        ("a film deep down", |at| {
+            write(
+                &at.join("target")
+                    .join(PROGRAM)
+                    .with_file_name("doc/film.MP4"),
+                "x",
+            );
+        }),
+        ("a repository inside", |at| {
+            write(
+                &at.join("target")
+                    .join(PROGRAM)
+                    .with_file_name("lib/.git/HEAD"),
+                "ref",
+            );
+        }),
+        ("no tag", |at| {
+            fs::remove_file(at.join("target/CACHEDIR.TAG")).expect("gone")
+        }),
+        ("no crate", |at| {
+            fs::remove_file(at.join("Cargo.toml")).expect("gone")
+        }),
+        ("not ignored", |at| write(&at.join(".gitignore"), "")),
+        ("a tracked file", |at| {
+            git(at, &["add", "-f", "target/debug"])
+        }),
+        ("a source of a person", |at| {
+            fs::remove_file(at.with_file_name(".fleet-workspace.json")).expect("gone");
+        }),
+        ("a link", |at| {
+            fs::rename(at.join("target"), at.join("../shared")).expect("moved");
+            std::os::unix::fs::symlink("../shared", at.join("target")).expect("a link");
+        }),
+        ("a build that runs", |_| ()),
+        ("a nested repository", |at| {
+            fs::rename(at.join("target"), at.join("../aside")).expect("moved");
+            write(&at.join("vendor/lib/Cargo.toml"), "[workspace]\n");
+            git(&at.join("vendor/lib"), &["init", "-q"]);
+            fs::rename(at.join("../aside"), at.join("vendor/lib/target")).expect("moved");
+        }),
+        ("untouched", |_| ()),
+    ];
+    let work = Work::new();
+    let key = work.checkout.parent().expect("a folder").to_owned();
+    let made = cases.map(|(why, change)| {
+        let checkout = make_checkout(&key.join(why.replace(' ', "-")).join("site"));
+        change(&checkout);
+        (why, checkout)
+    });
+    let all: Vec<PathBuf> = made.iter().map(|(_, checkout)| checkout.clone()).collect();
+    dirs(&work, &all);
+    let building = key.join("a-build-that-runs/site/target/debug/.cargo-lock");
+    let lock = fs::File::open(building).expect("the lock of Cargo");
+    lock.lock().expect("locked");
+    work.look(Pace::On, work.after(60 * 24));
+    for (why, checkout) in made {
+        let place = if why == "a nested repository" {
+            "vendor/lib/target"
+        } else {
+            "target"
+        };
+        let code = checkout.join(place).join("debug/site");
+        assert_eq!(code.exists(), why != "untouched", "{why}");
+    }
+}
+
+#[test]
+fn a_checkout_that_another_task_or_a_person_works_in_is_not_touched() {
+    let work = Work::new();
+    work.change(|task| task["spec"]["workspace"] = json!(["file:///srv/site"]));
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(work.has("target/debug"), "a folder of a person");
+    dirs(&work, std::slice::from_ref(&work.checkout));
+    let source = format!("file://{}", work.checkout.display());
+    let other = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+        "metadata": {"name": "guest"},
+        "spec": {"harness": "claude", "brief": "Look.", "workspace": [source], "dispatch": false}});
+    work.scene.client.apply(&other).expect("another Task");
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(work.has("target/debug"), "another Task has it");
+    work.scene.client.delete_now("guest").expect("deleted");
+    work.scene.client.reconcile().expect("reconciled");
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(!work.has("target/debug"));
+}
+
+#[test]
+fn a_program_that_works_in_the_checkout_keeps_its_build_output() {
+    let work = Work::new();
+    let mut server = Command::new("sleep")
+        .arg("300")
+        .current_dir(&work.checkout)
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("a program");
+    work.look(Pace::On, work.after(60 * 24));
+    let kept = work.has("target/debug/site");
+    let _ = server.kill();
+    let _ = server.wait();
+    assert!(kept);
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(!work.has("target/debug"));
+}
+
+#[test]
+fn an_awake_worker_and_one_with_new_work_keep_their_build_output() {
+    let work = Work::new();
+    work.scene
+        .client
+        .send("docs", &[], "One more thing.")
+        .expect("sent");
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(work.has("target/debug"), "a message waits");
+    work.scene.client.reconcile().expect("reconciled");
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(work.has("target/debug"), "it is awake");
+}
+
+#[test]
+fn a_message_that_arrives_just_before_the_removal_stops_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = Work::new();
+    let config = work.scene.client.config().display().to_string();
+    let real = support::fleet_bin();
+    let real = real.to_string_lossy();
+    let script = work.scene.dir.path().join("fleet.sh");
+    let looks = work.scene.dir.path().join("looks");
+    let text = format!(
+        "#!/bin/sh\ncase \"$*\" in *tasks*|*'get task'*|*'list task'*) echo look >> '{0}'; [ \"$(wc -l < '{0}')\" -eq 3 ] && '{real}' --config '{config}' send docs More. >/dev/null;; esac\nexec '{real}' \"$@\"\n",
+        looks.display(),
+    );
+    write(&script, &text);
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("runnable");
+    let client = vega::fleet::Client::new(Path::new(&config), Some(script.into()));
+    Cleaner::new(Arc::new(client.expect("a client")), "vega", Pace::On)
+        .pass(work.after(60))
+        .expect("a pass");
+    let looks = fs::read_to_string(looks).expect("it looked");
+    assert_eq!(
+        looks.lines().count(),
+        3,
+        "crew, all Tasks, and once more before the removal"
+    );
+    assert!(work.has("target/debug/site"));
+}
+
+#[test]
+fn a_removal_that_was_cut_short_goes_on_and_one_that_fails_stops_no_other() {
+    use std::os::unix::fs::PermissionsExt;
+    let work = Work::new();
+    let target = work.checkout.join("target");
+    write(
+        &target.join("x86_64-unknown-linux-musl/CACHEDIR.TAG"),
+        CACHE_TAG,
+    );
+    build_profile(&target.join("x86_64-unknown-linux-musl"));
+    let unit = target.join("debug/build/site/0123456789abcdef");
+    let examples = target.join("debug/examples");
+    let closed = examples.join("held-0123456789abcdef");
+    write(&closed.join("part"), "code");
+    for number in 0..20 {
+        let built = examples.join(format!("demo{number}-0123456789abcdef"));
+        write(&built, "a program");
+        fs::hard_link(&built, examples.join(format!("demo{number}"))).expect("a link");
+    }
+    let allow = |mode| fs::set_permissions(&closed, fs::Permissions::from_mode(mode));
+    allow(0o555).expect("closed");
+    let client = Arc::clone(&work.scene.client);
+    let looked = Cleaner::new(client, "vega", Pace::On).pass(work.after(60));
+    assert!(looked.is_err(), "the failure is told");
+    assert!(!work.has("target/x86_64-unknown-linux-musl/debug"));
+    assert!(work.has("target/debug/.cargo-lock") && closed.join("part").exists());
+    assert!(
+        !unit.join("fingerprint").exists(),
+        "Cargo must not call the rest fresh"
+    );
+    let left = (0..20).filter(|number| examples.join(format!("demo{number}")).exists());
+    assert_eq!(
+        left.count(),
+        0,
+        "a program goes before the file that proves it"
+    );
+    assert!(!work.has("target/debug/site"));
+    allow(0o755).expect("open");
+    work.look(Pace::On, work.after(60));
+    assert!(!work.has("target/debug"));
+}
+
+#[test]
+fn a_program_is_seen_when_the_path_of_the_checkout_holds_a_link() {
+    let work = Work::new();
+    let linked = work.scene.dir.path().join("linked");
+    std::os::unix::fs::symlink(work.scene.dir.path().join("key"), &linked).expect("a link");
+    dirs(&work, &[linked.join("site")]);
+    let mut server = Command::new("sleep")
+        .arg("300")
+        .current_dir(&work.checkout)
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("a program");
+    work.look(Pace::On, work.after(60));
+    let kept = work.has("target/debug/site");
+    let _ = server.kill();
+    let _ = server.wait();
+    assert!(kept);
+    work.look(Pace::On, work.after(60));
+    assert!(!work.has("target/debug"));
+}
+
+#[test]
+fn clean_names_the_build_output_and_removes_it_when_asked() {
+    let work = Work::new();
+    let client = Arc::clone(&work.scene.client);
+    let cleaner = Cleaner::new(client, "vega", Pace::On);
+    let told = cleaner.report().expect("a report");
+    assert!(
+        told.contains("Its build output (target/debug, 1 MB) goes in"),
+        "{told}"
+    );
+    let told = cleaner.clean_now("docs").expect("cleaned");
+    assert!(
+        told.starts_with("docs: removed target/debug (1 MB). Then: "),
+        "{told}"
+    );
+    assert!(!work.has("target/debug"));
+}
+
+fn cargo_build(checkout: &Path, cargo_home: &Path) {
+    let out = Command::new(env!("CARGO"))
+        .args(["build", "--offline", "--quiet"])
+        .current_dir(checkout)
+        .env("CARGO_HOME", cargo_home)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("CARGO_BUILD_TARGET_DIR")
+        .env_remove("RUSTFLAGS")
+        .output()
+        .expect("Cargo runs");
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn what_the_real_cargo_builds_is_recognised_and_built_again() {
+    let work = Work::new();
+    let crate_folder = work.checkout.clone();
+    let cargo_home = work.scene.dir.path().join("cargo");
+    fs::remove_dir_all(crate_folder.join("target")).expect("gone");
+    let manifest =
+        "[package]\nname = \"site\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[workspace]\n";
+    write(&crate_folder.join("Cargo.toml"), manifest);
+    write(&crate_folder.join("src/lib.rs"), "pub fn one() -> u8 { 1 }");
+    write(
+        &crate_folder.join("src/main.rs"),
+        "fn main() { println!(\"{}\", site::one()); }",
+    );
+    cargo_build(&crate_folder, &cargo_home);
+    assert!(work.has("target/debug/site"));
+    work.look(Pace::On, work.after(60));
+    assert!(!work.has("target/debug"));
+    cargo_build(&crate_folder, &cargo_home);
+    assert!(work.has("target/debug/site"));
+}
+
+#[test]
+fn a_link_inside_a_build_leads_nowhere() {
+    let work = Work::new();
+    let person = work.scene.dir.path().join("person");
+    write(&person.join("fingerprint/work.txt"), "mine");
+    let unit = work
+        .checkout
+        .join("target/debug/build/site-0123456789abcdef");
+    fs::create_dir(&unit).expect("a folder");
+    std::os::unix::fs::symlink(&person, unit.join("side")).expect("a link");
+    work.look(Pace::On, work.after(60));
+    assert!(person.join("fingerprint/work.txt").exists());
+    assert!(!work.has("target/debug"));
+}

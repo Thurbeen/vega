@@ -646,7 +646,22 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   VEGA never ends them by itself: a worker can have started a program that you or
   another worker use now. `vega clean NAME --end PID` ends the ones you name. It asks
   them to stop, and kills them 3 seconds later.
-- The checkout, its files and the Task stay.
+- On Linux, build output of Cargo goes 1 hour after the same moment, or 7 days with
+  `slower`, once the session sleeps. When less than 5% or 2 GB of the disk is free, it
+  goes as soon as the session sleeps.
+- It is a `debug` or `release` folder in a `target` that has Cargo's own mark and stands
+  beside a `Cargo.toml`, in a checkout that Fleet made. Git must ignore it and track no
+  file in it. The rest of `target` stays: `doc`, `tmp`, `package` and other profiles.
+- VEGA checks the names. A file or folder that Cargo does not name that way keeps the
+  whole folder. So does a picture, a film, a sound, a repository or a mounted folder at
+  any depth. Any other file that was put by hand inside one of Cargo's own folders with a
+  hash in its name goes with it.
+- A build that runs, another program that works in the checkout, or another Task that uses
+  the checkout or a folder around it keeps it too. VEGA cannot see the programs of another
+  user, such as a container.
+- The next build makes it again. Nothing says when a file in `node_modules` or `.venv`
+  was changed by hand, so those stay.
+- Everything else in the checkout stays, and so does the Task.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
   events.
 
@@ -838,9 +853,9 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega where` | what `vega serve` would be here |
 | `vega look NAME` | shows the session of a worker in this terminal, and takes your keys; `Ctrl+]` leaves it |
 | `vega clean` | says for each finished worker what [cleaning](#clean-up) does next or why it stays, and what was cleaned |
-| `vega clean NAME` | cleans one finished worker now, without the wait; every other check holds |
+| `vega clean NAME` | ends the session of one finished worker now, without the wait; when it already sleeps, its build output goes too; every other check holds |
 | `vega clean NAME --end PID` | ends programs that worker left running; several numbers go with commas |
-| `vega clean --pace on\|slower\|off` | 10 minutes (the default), one day, or no cleaning |
+| `vega clean --pace on\|slower\|off` | a session ends after 10 minutes and build output goes after 1 hour (the default), after 1 day and 7 days, or never |
 | `vega pages prune` | removes the pages of Tasks Fleet no longer knows |
 | `vega version` | the version |
 | `vega post ADDRESS TEXT` | hands one message to a running VEGA; Fleet calls it, you do not |
