@@ -1734,6 +1734,16 @@ fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
     }
     let (_kept, told) = opened_at(port, "page/exporter/map/1");
     assert_eq!(told["reaches"], json!([]));
+    for route in ["page-once", "page-for-task", "page-never"] {
+        let clicked = [
+            ("Host", OUTSIDE_HOST),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Sec-Fetch-Mode", "navigate"),
+        ];
+        let asked = format!("GET /{route}/exporter/map/1");
+        let status = at_port(port, &asked, &clicked);
+        assert_eq!(status, 403, "a clicked link to {route}");
+    }
     let (_allowed, told) = opened_at(port, "page-for-task/exporter/map/1");
     assert_eq!(told["reaches"], json!(["api.example.com"]));
     let allowed = path_at_pages(&told);

@@ -270,7 +270,8 @@ impl Site for Elsewhere {
     fn answer(&self, exchange: Exchange, asked: &Asked<'_>) {
         let from = asked.request.only("Sec-Fetch-Site");
         let from_another_site = from.is_some_and(|from| from != "same-origin");
-        if from_another_site && !asked.path.is_empty() {
+        let is_a_clicked_link = asked.request.only("Sec-Fetch-Mode") == Some("navigate");
+        if (from_another_site || is_a_clicked_link) && !asked.path.is_empty() {
             return refuse(exchange, 403, "not asked by VEGA's own page");
         }
         let is_a_page = asked.path.starts_with("page");
