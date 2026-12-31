@@ -21,6 +21,7 @@ WORKSPACE = ROOT / 'workspace'
 SKILLS = sorted(str(p.relative_to(WORKSPACE)) for p in (WORKSPACE / '.agents/skills').rglob('*.md'))
 PLANS = '.agents/skills/task-intake/references/plans.md'
 INTERFACES = '.agents/skills/task-intake/references/interfaces.md'
+PAGES = '.agents/skills/task-intake/references/pages.md'
 WITHOUT_THURSTACK = '.agents/skills/task-intake/references/without-thurstack.md'
 GUIDANCE = ['AGENTS.md', 'prompts/mission-control.md', *SKILLS]
 
@@ -256,6 +257,32 @@ class MissionControl(unittest.TestCase):
         self.fleet('declare', 'fix-login', '--json', json.dumps(manifest))
         self.assertIn(manifest, self.get('fix-login')['status']['declared'])
 
+    def test_a_page_for_the_user_is_a_local_file_with_its_choices_beside_it(self):
+        steps = re.split(r'\n(?=\d\. )', text('.agents/skills/task-intake/SKILL.md').split('\n## Brief\n', 1)[1])
+        step = ' '.join(next(one for one in steps if one.startswith('7. ')).split())
+        self.assertIn('references/pages.md', step)
+        with_skill, without = re.findall(r'```text\n(.*?)\n```', text(PAGES), re.S)
+        for shown in ['plan', 'design', 'comparison', 'decision page', 'report']:
+            for words in [step, with_skill, without]:
+                self.assertIn(shown, words)
+        self.assertIn('with the artifact skill, never on a hosted page', with_skill)
+        self.assertIn('on no hosted page', without)
+        self.assertNotIn('skill', without)
+        for words in [with_skill, without]:
+            self.assertIn('decisions block', words)
+        self.assertIn('only when the user asks for one', ' '.join(text(PAGES).split()))
+        self.assertIn('on no hosted page', text(PLANS))
+        self.assertIn('pages.md', text(INTERFACES))
+        page = next(json.loads(line) for line in without.splitlines() if line.startswith('{'))
+        self.assertNotIn('renders', page)
+        question = json.loads(re.search(r'\{"kind":"Question".*?\}', text(WITHOUT_THURSTACK)).group(0))
+        self.assertEqual(page['questions'], [question['id']])
+        self.apply(self.worker('fix-login', True))
+        self.fleet('reconcile')
+        for fact in [page, question]:
+            self.fleet('declare', 'fix-login', '--json', json.dumps(fact))
+            self.assertIn(fact, self.get('fix-login')['status']['declared'])
+
     def test_every_brief_whose_work_needs_a_plan_reads_what_makes_it(self):
         brief = text('.agents/skills/task-intake/SKILL.md').split('\n## Brief\n', 1)[1].split('\n## ', 1)[0]
         step = next(one for one in re.split(r'\n(?=\d\. )', brief) if 'references/plans.md' in one)
@@ -415,8 +442,6 @@ class MissionControl(unittest.TestCase):
             relayed = [s for s in ' '.join(text(asset).split()).split('. ') if 'relay' in s and 'Questions' in s]
             self.assertIn('Artifacts', relayed[0], asset)
         self.assertIn('--about', text('../README.md'))
-        self.assertIn('`Publish it as an Artifact declaration.`',
-                      ' '.join(text('.agents/skills/task-intake/SKILL.md').split()))
         for field in ['| `art:ID@REVISION,TYPE,URL` |', '| `thread:t-<n>,ID,AGE,WHO` |']:
             self.assertIn(field, text('.agents/skills/status-digest/SKILL.md'))
         digest = sh_blocks(text('.agents/skills/status-digest/SKILL.md'))[0]

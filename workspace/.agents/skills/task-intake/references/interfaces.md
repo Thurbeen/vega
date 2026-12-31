@@ -3,7 +3,11 @@
 When the user does the work in an interface, such as a review page where they
 play films and change texts, the worker runs a small server for it. VEGA shows
 that interface in its window. This is for a worker on this machine: leave `host`
-out. A page that only has to be read needs no server.
+out.
+
+A page that only has to be read or decided on is not an interface: see
+[pages.md](pages.md). Use the view named `live` only when the user enters or
+changes things in the page itself.
 
 The brief says, before the request:
 

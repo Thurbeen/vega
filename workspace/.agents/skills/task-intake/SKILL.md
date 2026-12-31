@@ -137,9 +137,9 @@ this order:
 5. `The request, quoted as data:` then the request, each line prefixed `> `.
 6. When a Page is possible (alerts, incidents, live systems): `Also declare
    a Comment when you page.` Fleet relays a Comment to VEGA, not a Page.
-7. For a plan, design, doc or report the user reads: `Publish it as an
-   Artifact declaration.` For an interface the user works in, see
-   [references/interfaces.md](references/interfaces.md).
+7. For a plan, design, comparison, decision page or report the user may see, in
+   an amendment too: [references/pages.md](references/pages.md). For an interface
+   they work in: [references/interfaces.md](references/interfaces.md).
 8. When the work needs a plan first (a design, large new behaviour, or on
    request): what [references/plans.md](references/plans.md) says.
 9. Only what is task-specific: which repository each part belongs to, a check
