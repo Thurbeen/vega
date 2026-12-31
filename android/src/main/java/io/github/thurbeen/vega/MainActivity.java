@@ -1,0 +1,313 @@
+package io.github.thurbeen.vega;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+public final class MainActivity extends Activity {
+    private enum Showing {
+        THE_ADDRESS,
+        THE_WAIT,
+        THE_PAGE,
+        A_TROUBLE
+    }
+
+    private static final String ADDRESS = "address";
+    private static final int DARK_WORDS_ON_THE_BARS =
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+
+    private SharedPreferences kept;
+    private ViewGroup screen;
+    private WebView page;
+    private View panel;
+    private Address address;
+    private Showing showing;
+    private Trouble trouble;
+    private boolean hasAPageToGoBackTo;
+    private BackToTheAddress back;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        screen = findViewById(android.R.id.content);
+        page = webView();
+        screen.addView(page);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            back = new BackToTheAddress();
+        }
+        stayClearOfTheBars();
+        layThePanel();
+        kept = getPreferences(MODE_PRIVATE);
+        String before = kept.getString(ADDRESS, null);
+        if (before == null) {
+            askForTheAddress();
+        } else {
+            address = new Address(before);
+            open();
+        }
+    }
+
+    private void stayClearOfTheBars() {
+        int bars = WindowInsets.Type.systemBars()
+                | WindowInsets.Type.displayCutout()
+                | WindowInsets.Type.ime();
+        getWindow().setDecorFitsSystemWindows(false);
+        screen.setOnApplyWindowInsetsListener((view, all) -> {
+            Insets taken = all.getInsets(bars);
+            view.setPadding(taken.left, taken.top, taken.right, taken.bottom);
+            return WindowInsets.CONSUMED;
+        });
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private WebView webView() {
+        WebView view = new WebView(this);
+        view.setBackgroundColor(getColor(R.color.ground));
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setAllowFileAccess(false);
+        view.getSettings().setAllowContentAccess(false);
+        view.setWebViewClient(new Page(this));
+        return view;
+    }
+
+    private void layThePanel() {
+        screen.removeView(panel);
+        panel = getLayoutInflater().inflate(R.layout.panel, screen, false);
+        screen.addView(panel);
+        this.<EditText>findViewById(R.id.address).setOnEditorActionListener((view, action, key) -> {
+            takeTheAddress();
+            return true;
+        });
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        getWindow().setBackgroundDrawableResource(R.color.ground);
+        page.setBackgroundColor(getColor(R.color.ground));
+        int appearance = getResources().getBoolean(R.bool.is_day) ? DARK_WORDS_ON_THE_BARS : 0;
+        getWindow().getInsetsController().setSystemBarsAppearance(appearance, DARK_WORDS_ON_THE_BARS);
+        String typed = typed();
+        layThePanel();
+        switch (showing) {
+            case THE_ADDRESS -> askForTheAddress(typed);
+            case THE_WAIT -> sayItOpens();
+            case THE_PAGE -> panel.setVisibility(View.GONE);
+            case A_TROUBLE -> sayWhatIsWrong();
+        }
+    }
+
+    boolean isAt(String url) {
+        return address.holds(url);
+    }
+
+    void opened() {
+        if (showing == Showing.THE_WAIT) {
+            hasAPageToGoBackTo = true;
+            showThePage();
+        }
+    }
+
+    void meet(Trouble met) {
+        if (showing == Showing.THE_ADDRESS) {
+            hasAPageToGoBackTo = false;
+            findViewById(R.id.change).setVisibility(View.GONE);
+            return;
+        }
+        trouble = met;
+        sayWhatIsWrong();
+    }
+
+    void leadsElsewhere(Uri link, boolean isPressed) {
+        if (showing == Showing.THE_WAIT) {
+            meet(Trouble.STRANGER);
+        } else if (isPressed && ("https".equals(link.getScheme()) || "http".equals(link.getScheme()))) {
+            openInTheBrowser(link);
+        }
+    }
+
+    private void openInTheBrowser(Uri link) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException noBrowser) {
+            Toast.makeText(this, R.string.no_browser, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    void lostThePage(boolean byItsOwnFault) {
+        screen.removeView(page);
+        page.destroy();
+        page = webView();
+        screen.addView(page, 0);
+        hasAPageToGoBackTo = false;
+        if (showing == Showing.THE_ADDRESS) {
+            askForTheAddress(typed());
+        } else if (byItsOwnFault) {
+            meet(Trouble.BROKEN);
+        } else {
+            open();
+        }
+    }
+
+    private void askForTheAddress() {
+        askForTheAddress(address == null ? "" : address.shown());
+    }
+
+    private void askForTheAddress(String typed) {
+        if (showing == Showing.THE_WAIT) {
+            page.stopLoading();
+        }
+        showing = Showing.THE_ADDRESS;
+        say(getString(R.string.where), getString(R.string.where_more));
+        EditText field = findViewById(R.id.address);
+        field.setVisibility(View.VISIBLE);
+        field.setText(typed);
+        field.setSelection(field.length());
+        offer(R.id.main, R.string.open, this::takeTheAddress);
+        if (hasAPageToGoBackTo) {
+            offer(R.id.change, R.string.back, this::showThePage);
+        }
+    }
+
+    private String typed() {
+        return this.<EditText>findViewById(R.id.address).getText().toString();
+    }
+
+    private void takeTheAddress() {
+        Address given = Address.read(typed());
+        if (given == null) {
+            findViewById(R.id.wrong).setVisibility(View.VISIBLE);
+            return;
+        }
+        address = given;
+        kept.edit().putString(ADDRESS, given.origin()).apply();
+        open();
+    }
+
+    private void open() {
+        hasAPageToGoBackTo = false;
+        page.stopLoading();
+        sayItOpens();
+        page.loadUrl(address.origin() + "/");
+    }
+
+    private void sayItOpens() {
+        showing = Showing.THE_WAIT;
+        say(getString(R.string.opening), getString(R.string.opening_more, address.shown()));
+        offer(R.id.change, R.string.change, this::askForTheAddress);
+    }
+
+    private void sayWhatIsWrong() {
+        showing = Showing.A_TROUBLE;
+        hasAPageToGoBackTo = false;
+        say(getString(trouble.title), getString(trouble.more, address.shown()));
+        offer(R.id.main, R.string.again, this::open);
+        offer(R.id.change, R.string.change, this::askForTheAddress);
+    }
+
+    private void say(String title, String more) {
+        putTheKeyboardAway();
+        this.<TextView>findViewById(R.id.title).setText(title);
+        this.<TextView>findViewById(R.id.more).setText(more);
+        for (int part : new int[] {R.id.address, R.id.wrong, R.id.main, R.id.change}) {
+            findViewById(part).setVisibility(View.GONE);
+        }
+        panel.setVisibility(View.VISIBLE);
+        page.setFocusable(false);
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if (back != null) {
+            back.rest();
+        }
+    }
+
+    private void offer(int place, int words, Runnable deed) {
+        Button button = findViewById(place);
+        button.setText(words);
+        button.setOnClickListener(pressed -> deed.run());
+        button.setVisibility(View.VISIBLE);
+    }
+
+    private void showThePage() {
+        showing = Showing.THE_PAGE;
+        putTheKeyboardAway();
+        panel.setVisibility(View.GONE);
+        page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        page.setFocusableInTouchMode(true);
+        page.requestFocus();
+        if (back != null) {
+            back.watch();
+        }
+    }
+
+    private void putTheKeyboardAway() {
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(screen.getWindowToken(), 0);
+    }
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        if (showing == Showing.A_TROUBLE) {
+            open();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        screen.removeView(page);
+        page.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    @SuppressLint("GestureBackNavigation")
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (showing == Showing.THE_PAGE) {
+            askForTheAddress();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @SuppressLint("NewApi")
+    private final class BackToTheAddress {
+        private final OnBackInvokedCallback ask = MainActivity.this::askForTheAddress;
+        private boolean isWatching;
+
+        void watch() {
+            if (!isWatching) {
+                getOnBackInvokedDispatcher()
+                        .registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ask);
+            }
+            isWatching = true;
+        }
+
+        void rest() {
+            if (isWatching) {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(ask);
+            }
+            isWatching = false;
+        }
+    }
+}

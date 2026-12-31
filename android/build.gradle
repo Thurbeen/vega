@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+def released = System.getenv('VEGA_RELEASE_VERSION') ?: '0.0.0'
+def (major, minor, patch) = released.tokenize('.')*.toInteger()
+
+android {
+    namespace = 'io.github.thurbeen.vega'
+    enableKotlin = false
+    compileSdk = 37
+    buildToolsVersion = '37.0.0'
+
+    defaultConfig {
+        minSdk = 30
+        targetSdk = 36
+        versionName = released
+        versionCode = major * 1000000 + minor * 1000 + patch + 1
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    lint {
+        warningsAsErrors = true
+        disable 'OldTargetApi', 'Overdraw', 'GradleDependency', 'AndroidGradlePluginVersion', 'NewerVersionAvailable'
+    }
+}

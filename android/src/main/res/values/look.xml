@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#f6efe7</color>
+    <color name="words">#1f1614</color>
+    <color name="quiet">#5f514c</color>
+    <color name="amber">#8a5600</color>
+    <color name="on_amber">#fffdfa</color>
+    <color name="wrong">#c41a10</color>
+    <color name="plate">#1a080a</color>
+    <bool name="is_day">true</bool>
+    <style name="Vega" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">@color/amber</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/is_day</item>
+        <item name="android:windowLightNavigationBar">@bool/is_day</item>
+    </style>
+</resources>

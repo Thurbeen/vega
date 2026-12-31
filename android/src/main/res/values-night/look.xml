@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#12080a</color>
+    <color name="words">#f5e6e0</color>
+    <color name="quiet">#c2aca5</color>
+    <color name="amber">#ffb627</color>
+    <color name="on_amber">#2a1500</color>
+    <color name="wrong">#ff5c54</color>
+    <bool name="is_day">false</bool>
+</resources>
