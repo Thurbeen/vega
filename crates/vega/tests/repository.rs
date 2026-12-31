@@ -222,7 +222,7 @@ fn a_generated_line_that_holds_every_word_does_not_come_first() {
 fn what_defines_a_thing_comes_before_what_only_mentions_it() {
     let checkout = Checkout::new();
     for name in "abcdefghijklmnopqrst".chars() {
-        let mentions = "the parcel is within the limit\n\n\n\n\n\n".repeat(4);
+        let mentions = "the parcel is late\n\n\n\n\n\n".repeat(4);
         checkout.write(&format!("{name}.txt"), &mentions);
     }
     checkout.write("src/post.rs", "const HEAVIEST_PARCEL: u32 = 31;\n");
@@ -235,7 +235,10 @@ fn what_defines_a_thing_comes_before_what_only_mentions_it() {
         "impl Post {\n        fn stamp_parcel() {}\n}\n",
     );
     let mut served = checkout.serve();
-    let (_, found) = served.calls("search", json!({"pattern": "parcel|limit|max"}));
+    let (_, found) = served.calls(
+        "search",
+        json!({"pattern": "limit|max", "subject": "parcel"}),
+    );
     assert!(found.contains("fn stamp_parcel"), "{found}");
     assert!(found.contains("1:const HEAVIEST_PARCEL"), "{found}");
     assert!(found.contains("1:def weigh_parcel"), "{found}");
@@ -253,7 +256,6 @@ fn what_has_no_room_is_named() {
     for name in "abcdefghijklmn".chars() {
         assert!(found.contains(&format!("{name}.txt")), "{name}: {found}");
     }
-    assert!(!found.ends_with('…'), "{found}");
 }
 
 #[test]

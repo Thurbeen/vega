@@ -19,7 +19,7 @@ const READ: &str = "read";
 const GIT_WAIT: Duration = Duration::from_secs(10);
 const LONGEST_OUTPUT: u64 = 8 * 1024 * 1024;
 const LARGEST_FILE: u64 = 8 * 1024 * 1024;
-const IN_ITS_NAME: usize = 6;
+const IN_ITS_NAME: usize = 3;
 const DEFINED_WITHIN: usize = 8;
 const DEFINES: [&str; 13] = [
     "const",
@@ -52,7 +52,9 @@ pub(crate) const GIT_LOCATION: [&str; 10] = [
 const LONGEST_REPLY: usize = 8_000;
 const ROOM_FOR_PLACES: usize = 7_000;
 const LONGEST_LINE: usize = 240;
-const PLACES_SHOWN: usize = 14;
+const PLACES_SHOWN: usize = 46;
+const SHOWN_WITH_LINES_AROUND: usize = 6;
+const LINE_ALONE: usize = 120;
 const PLACES_IN_A_FILE: usize = 3;
 const LINES_AROUND: usize = 2;
 const SHORTEST_WORD: usize = 3;
@@ -90,7 +92,14 @@ struct Place<'a> {
     file: &'a str,
     line: usize,
     score: usize,
+    own: String,
     text: String,
+}
+
+#[derive(Debug)]
+struct Wanted {
+    words: Vec<String>,
+    subject: Vec<String>,
 }
 
 impl Repository {
@@ -178,16 +187,24 @@ impl Repository {
         Ok(String::from_utf8_lossy(&raw).into_owned())
     }
 
-    pub fn search(&self, pattern: &str, below: &str) -> Result<String, String> {
+    pub fn search(&self, pattern: &str, subject: &str, below: &str) -> Result<String, String> {
         if pattern.is_empty() {
             return Err("The pattern is empty.".to_owned());
         }
-        let words = words_of(pattern);
+        let subject = words_of(subject);
+        let mut words = words_of(pattern);
+        words.extend(subject.iter().cloned());
+        words.sort_unstable();
+        words.dedup();
+        let wanted = Wanted { words, subject };
         let pattern = if pattern.contains('[') {
             pattern.to_owned()
         } else {
             pattern.replace("\\ ", " ").replace(' ', BETWEEN_WORDS)
         };
+        let mut either = vec![pattern.as_str()];
+        either.extend(wanted.subject.iter().map(String::as_str));
+        let pattern = either.join("|");
         let mut find = vec![
             "grep",
             "--untracked",
@@ -220,7 +237,7 @@ impl Repository {
             }
             return Ok(NOTHING.to_owned());
         }
-        let shown = self.best_places(&files, &words);
+        let shown = self.best_places(&files, &wanted);
         Ok(if found.is_whole {
             shown
         } else {
@@ -228,21 +245,24 @@ impl Repository {
         })
     }
 
-    fn best_places(&self, files: &BTreeMap<&str, BTreeSet<usize>>, words: &[String]) -> String {
+    fn best_places(&self, files: &BTreeMap<&str, BTreeSet<usize>>, wanted: &Wanted) -> String {
         let mut places: Vec<Place<'_>> = files
             .iter()
-            .flat_map(|(file, found)| self.places_in(file, found, words))
+            .flat_map(|(file, found)| self.places_in(file, found, wanted))
             .collect();
         places.sort_by_key(|place| Reverse(place.score));
         let mut shown = String::new();
         let mut named = BTreeSet::new();
-        for place in places.iter().take(PLACES_SHOWN) {
-            let place_and_text = format!("{}\n{}\n\n", place.file, place.text);
-            if shown.len() + place_and_text.len() > ROOM_FOR_PLACES {
+        for (at, place) in places.iter().take(PLACES_SHOWN).enumerate() {
+            let fits = |text: &String| shown.len() + text.len() <= ROOM_FOR_PLACES;
+            let around = format!("{}\n{}\n\n", place.file, place.text);
+            let alone = format!("{}:{}:{}\n", place.file, place.line, place.own);
+            let around = Some(around).filter(|_| at < SHOWN_WITH_LINES_AROUND);
+            let Some(text) = around.filter(fits).or(Some(alone).filter(fits)) else {
                 break;
-            }
+            };
             named.insert(place.file);
-            shown.push_str(&place_and_text);
+            shown.push_str(&text);
         }
         let others: Vec<&str> = files
             .keys()
@@ -264,7 +284,7 @@ impl Repository {
         &self,
         file: &'a str,
         found: &BTreeSet<usize>,
-        words: &[String],
+        Wanted { words, subject }: &Wanted,
     ) -> Vec<Place<'a>> {
         let raw = plain_file(&self.root.join(file), LARGEST_FILE).unwrap_or_default();
         let text = String::from_utf8_lossy(&raw);
@@ -274,7 +294,7 @@ impl Repository {
         let own = |line: usize| lines.get(line - 1).copied().unwrap_or_default();
         let mut best: Vec<usize> = found.iter().copied().filter(|line| *line > 0).collect();
         let weight = |line: usize| {
-            3 * meets(words, own(line)) + IN_ITS_NAME * meets(words, defined_in(own(line)))
+            3 * meets(words, own(line)) + IN_ITS_NAME * meets(subject, defined_in(own(line)))
         };
         best.sort_by_cached_key(|line| Reverse(weight(*line)));
         best.truncate(LINES_WEIGHED);
@@ -289,6 +309,7 @@ impl Repository {
                 file,
                 line,
                 score: weight(line) + meets(words, &around.join("\n")) + in_name,
+                own: cut(own(line).trim(), LINE_ALONE),
                 text: numbered(around, from),
             });
         }
@@ -344,7 +365,7 @@ impl Repository {
     fn call(&self, params: &Value) -> Result<String, String> {
         let given = |name: &str| params["arguments"][name].as_str().unwrap_or_default();
         match params["name"].as_str() {
-            Some(SEARCH) => self.search(given("pattern"), given("path")),
+            Some(SEARCH) => self.search(given("pattern"), given("subject"), given("path")),
             Some(READ) => {
                 let from = params["arguments"]["from"].as_u64().unwrap_or(1);
                 self.read(given("path"), usize::try_from(from).unwrap_or(1))
@@ -435,8 +456,9 @@ fn tools() -> Value {
     let read_only = json!({"readOnlyHint": true, "openWorldHint": false});
     json!([
         {"name": SEARCH, "annotations": read_only,
-            "description": "Search the text files that git lists in the repository, without submodules, ignoring case, with an extended regular expression. The places where most of your words meet come first, each with its file, line numbers and two lines around it. Use short single words, since code rarely holds a phrase, and put alternatives in one call: a|b|c. A space also matches _ and -.",
-            "inputSchema": {"type": "object", "required": ["pattern"], "properties": {
+            "description": "Search the text files that git lists in the repository, without submodules, ignoring case, with an extended regular expression. The places where most of your words meet come first: a few with two lines around them, then more as one line each. Use short single words, since code rarely holds a phrase, and put alternatives in one call: a|b|c. A space also matches _ and -.",
+            "inputSchema": {"type": "object", "required": ["pattern", "subject"], "properties": {
+                "subject": {"type": "string", "description": "The thing the question is about, in one or two of its own words: upload, for a question about the largest upload."},
                 "pattern": {"type": "string"},
                 "path": {"type": "string", "description": "Search only this folder or file."}}}},
         {"name": READ, "annotations": read_only,

@@ -405,7 +405,7 @@ question ──▶ reader ──search, read──▶ vega repository FOLDER ─
   so a `CLAUDE.md` of the repository is no instruction.
 - It skips submodules, files that git treats as binary and files over 8 MB.
 - VEGA looks its source up in the file and shows the line as the file has it.
-- It can miss what is there: a search shows the 14 places where most of its words meet,
+- It can miss what is there: a search shows the 46 places at most where most of its words meet,
   and the code may use another word. The reader marks an answer as found, in any
   language, before VEGA shows a source. "I found none", or no mark, is `Unsure`.
 - For a Task on another place the switch names the place and stays off. A Task without a
