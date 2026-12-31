@@ -569,6 +569,21 @@ mod leftovers {
     }
 
     #[test]
+    fn a_program_whose_name_linux_cut_in_the_middle_of_a_letter_is_seen() {
+        let scene = finished("docs");
+        let server = scene.dir.path().join("aaaaaaaaaaaaaaé");
+        std::fs::copy("/bin/sh", &server).expect("a copy");
+        let serve = format!("exec '{}' -c 'while :; do sleep 1; done'", server.display());
+        let left = Left::of(&uid(&scene, "docs"), &serve);
+        soon("its own name", || {
+            let name = std::fs::read(format!("/proc/{}/comm", left.0.id())).ok()?;
+            name.starts_with(b"aaaaaaaaaaaaaa").then_some(())
+        });
+        let listed = told(&scene);
+        assert!(listed.contains(&format!("({})", left.0.id())), "{listed}");
+    }
+
+    #[test]
     fn nothing_ends_once_the_worker_has_new_work() {
         let (scene, mut left) = asleep_with(|docs| Left::of(docs, "exec sleep 300"));
         scene.client.send("docs", &[], "More.").expect("sent");
@@ -599,7 +614,7 @@ mod leftovers {
     }
 
     #[test]
-    fn vega_does_not_name_itself() {
+    fn vega_does_not_offer_to_end_the_shell_it_runs_in() {
         let folder = tempfile::tempdir().expect("a folder");
         let go = folder.path().join("go");
         let wait = format!(
@@ -620,7 +635,8 @@ mod leftovers {
         std::fs::rename(folder.path().join("part"), &go).expect("it starts");
         let listed = soon("vega clean answers", || std::fs::read_to_string(&out).ok());
         assert!(listed.contains("docs: its session has ended"), "{listed}");
-        assert!(!listed.contains(&format!("({})", shell.0.id())), "{listed}");
+        assert!(!listed.contains("--end PID"), "{listed}");
+        assert!(listed.contains(&format!("({})", shell.0.id())), "{listed}");
     }
 }
 

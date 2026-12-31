@@ -24,7 +24,8 @@ pub struct Program {
 
 impl Program {
     fn read(pid: u32) -> Option<Self> {
-        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
+        let stat = String::from_utf8_lossy(&stat);
         let (before, after_name) = stat.rsplit_once(')')?;
         let (_, name) = before.split_once('(')?;
         let fields: Vec<&str> = after_name.split_whitespace().collect();
@@ -92,9 +93,7 @@ pub fn still_run_by(task: &Task) -> Option<Vec<Program>> {
     if uid.is_empty() || !programs.contains_key(&this) {
         return None;
     }
-    let asking = with_ancestors(&programs, this);
-    let of_it =
-        |program: &Program| program.task.as_ref() == Some(uid) && !asking.contains(&program.pid);
+    let of_it = |program: &Program| program.task.as_ref() == Some(uid) && program.pid != this;
     Some(programs.into_values().filter(of_it).collect())
 }
 

@@ -647,7 +647,7 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
     type Change = fn(&Work);
-    let cases: [(&str, Change); 21] = [
+    let cases: [(&str, Change); 22] = [
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
         }),
@@ -691,6 +691,14 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
             });
             let folder = work.scene.client.scratch_workspace("docs");
             write(&folder.join("report.md"), "mine");
+        }),
+        ("VEGA does not know where it worked", |work| {
+            work.change(|task| {
+                task["spec"]["workspace"] = json!([]);
+                let status = task["status"].as_object_mut().expect("a status");
+                status.remove("workspace");
+            });
+            let _ = fs::remove_dir_all(work.scene.client.scratch_workspace("docs"));
         }),
         ("files beside its checkout", |work| {
             write(&work.checkout.with_file_name("notes.md"), "mine");

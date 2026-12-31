@@ -179,8 +179,11 @@ fn lost_with_folders(
             Ok(files) => !files.is_empty(),
             Err(why) => why.kind() != ErrorKind::NotFound,
         };
-        if client.workspace_roots(task).iter().any(holds_files) {
+        let roots = client.workspace_roots(task);
+        if roots.iter().any(holds_files) {
             lost.push("files that are in no repository".to_owned());
+        } else if !roots.iter().any(|root| root.is_dir()) {
+            lost.push("VEGA does not know where it worked".to_owned());
         }
     }
     lost
