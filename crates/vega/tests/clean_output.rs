@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use support::{Scene, scene};
-use vega::clean::{Cleaner, Pace, cleaned};
+use vega::clean::{Cleaner, Pace, Pacing, cleaned};
 
 const MINUTE: u64 = 60_000;
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
@@ -167,6 +167,7 @@ impl Work {
     fn look(&self, pace: Pace, now: u64) {
         let client = Arc::clone(&self.scene.client);
         Cleaner::new(client, "vega", pace)
+            .with_disk(|_| false)
             .pass(now)
             .expect("a pass");
     }
@@ -181,6 +182,25 @@ fn dirs(work: &Work, dirs: &[PathBuf]) {
         task["status"]["workspace"]["dirs"] = json!(dirs);
         task["spec"]["workspace"] = json!(vec!["git+https://example.invalid/site"; dirs.len()]);
     });
+}
+
+#[test]
+fn a_nearly_full_disk_takes_cargo_output_at_once_but_only_of_a_finished_worker() {
+    let work = Work::new();
+    let on_a_full_disk = |pace| {
+        let client = Arc::clone(&work.scene.client);
+        let cleaner = Cleaner::new(client, "vega", pace).with_disk(|_| true);
+        cleaner.pass(work.after(1)).expect("a pass");
+    };
+    let mut result = Value::Null;
+    work.change(|task| result = task["status"]["result"].take());
+    on_a_full_disk(Pace::On);
+    assert!(work.has("target/debug"), "it still works");
+    work.change(|task| task["status"]["result"] = result.clone());
+    on_a_full_disk(Pace::Off);
+    assert!(work.has("target/debug"), "the person said off");
+    on_a_full_disk(Pace::Slower);
+    assert!(!work.has("target/debug"));
 }
 
 #[test]
@@ -365,32 +385,54 @@ fn an_awake_worker_and_one_with_new_work_keep_their_build_output() {
     assert!(work.has("target/debug"), "it is awake");
 }
 
-#[test]
-fn a_message_that_arrives_just_before_the_removal_stops_it() {
+fn when_vega_looks(work: &Work, time: u8, happens: &str) -> (Arc<vega::fleet::Client>, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
-    let work = Work::new();
     let config = work.scene.client.config().display().to_string();
     let real = support::fleet_bin();
     let real = real.to_string_lossy();
     let script = work.scene.dir.path().join("fleet.sh");
     let looks = work.scene.dir.path().join("looks");
+    let happens = happens.replace("FLEET", &format!("'{real}' --config '{config}'"));
     let text = format!(
-        "#!/bin/sh\ncase \"$*\" in *tasks*|*'get task'*|*'list task'*) echo look >> '{0}'; [ \"$(wc -l < '{0}')\" -eq 3 ] && '{real}' --config '{config}' send docs More. >/dev/null;; esac\nexec '{real}' \"$@\"\n",
+        "#!/bin/sh\ncase \"$*\" in *tasks*|*'get task'*|*'list task'*) echo look >> '{0}'; [ \"$(wc -l < '{0}')\" -eq {time} ] && {happens};; esac\nexec '{real}' \"$@\"\n",
         looks.display(),
     );
     write(&script, &text);
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("runnable");
     let client = vega::fleet::Client::new(Path::new(&config), Some(script.into()));
-    Cleaner::new(Arc::new(client.expect("a client")), "vega", Pace::On)
+    (Arc::new(client.expect("a client")), looks)
+}
+
+#[test]
+fn a_message_that_arrives_just_before_the_removal_stops_it() {
+    let work = Work::new();
+    let (client, looks) = when_vega_looks(&work, 2, "FLEET send docs More. >/dev/null");
+    Cleaner::new(client, "vega", Pace::On)
+        .with_disk(|_| false)
         .pass(work.after(60))
         .expect("a pass");
     let looks = fs::read_to_string(looks).expect("it looked");
-    assert_eq!(
-        looks.lines().count(),
-        3,
-        "crew, all Tasks, and once more before the removal"
-    );
+    assert_eq!(looks.lines().count(), 3);
     assert!(work.has("target/debug/site"));
+}
+
+#[test]
+fn a_new_pace_holds_for_a_pass_that_runs_but_not_for_a_person() {
+    for pace in [Pace::Off, Pace::Slower] {
+        let work = Work::new();
+        let home = work.scene.dir.path().join("home");
+        write(&home.join("cleaning"), "on\n");
+        let kept = home.join("cleaning");
+        let happens = format!("echo {} > '{}'", pace.name(), kept.display());
+        let (client, _) = when_vega_looks(&work, 3, &happens);
+        let cleaner =
+            Cleaner::new(client, "vega", Pacing::KeptIn(home.clone())).with_disk(|_| false);
+        cleaner.pass(work.after(60)).expect("a pass");
+        assert_eq!(vega::home::pace(&home), pace, "it was set in the middle");
+        assert!(work.has("target/debug/site"), "{pace:?}");
+        let told = cleaner.clean_now("docs").expect("cleaned");
+        assert!(told.contains("removed target/debug"), "{told}");
+    }
 }
 
 #[test]
@@ -415,7 +457,9 @@ fn a_removal_that_was_cut_short_goes_on_and_one_that_fails_stops_no_other() {
     let allow = |mode| fs::set_permissions(&closed, fs::Permissions::from_mode(mode));
     allow(0o555).expect("closed");
     let client = Arc::clone(&work.scene.client);
-    let looked = Cleaner::new(client, "vega", Pace::On).pass(work.after(60));
+    let looked = Cleaner::new(client, "vega", Pace::On)
+        .with_disk(|_| false)
+        .pass(work.after(60));
     assert!(looked.is_err(), "the failure is told");
     assert!(!work.has("target/x86_64-unknown-linux-musl/debug"));
     assert!(work.has("target/debug/.cargo-lock") && closed.join("part").exists());
@@ -460,7 +504,7 @@ fn a_program_is_seen_when_the_path_of_the_checkout_holds_a_link() {
 fn clean_names_the_build_output_and_removes_it_when_asked() {
     let work = Work::new();
     let client = Arc::clone(&work.scene.client);
-    let cleaner = Cleaner::new(client, "vega", Pace::On);
+    let cleaner = Cleaner::new(client, "vega", Pace::On).with_disk(|_| false);
     let told = cleaner.report().expect("a report");
     assert!(
         told.contains("Its build output (target/debug, 1 MB) goes in"),
@@ -521,5 +565,19 @@ fn a_link_inside_a_build_leads_nowhere() {
     std::os::unix::fs::symlink(&person, unit.join("side")).expect("a link");
     work.look(Pace::On, work.after(60));
     assert!(person.join("fingerprint/work.txt").exists());
+    assert!(!work.has("target/debug"));
+}
+
+#[test]
+fn an_awake_worker_without_new_work_keeps_its_build_output() {
+    let work = Work::new();
+    work.change(|task| {
+        task["status"]["sessionState"] = json!("Idle");
+        task["status"]["agentState"] = json!("idle");
+    });
+    work.look(Pace::On, work.after(60 * 24));
+    assert!(work.has("target/debug/site"));
+    work.change(|task| task["status"]["sessionState"] = json!("Paused"));
+    work.look(Pace::On, work.after(60 * 24));
     assert!(!work.has("target/debug"));
 }

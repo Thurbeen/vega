@@ -206,7 +206,10 @@ body[data-mode="review"] #to-earlier { display: none; }
 #earlier .link, #thing .link, #crew .link { font-size: 12.5px; }
 #earlier summary, #thing summary, #crew summary { cursor: pointer; overflow-wrap: anywhere; }
 #earlier p, #thing p { margin: 6px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
-#earlier-said > summary { color: var(--muted); }
+#earlier-said > summary, #earlier-cleaned > summary { color: var(--muted); }
+#cleaned { padding-top: 8px; }
+#cleaned ul { list-style: none; padding: 0; margin: 8px 0 0; }
+#cleaned li { padding: 5px 0; color: var(--muted); overflow-wrap: anywhere; }
 #earlier-words { list-style: none; padding: 0; margin: 8px 0 0; }
 #earlier-words li { padding: 5px 0 5px 10px; border-left: 2px solid transparent; color: var(--muted); overflow-wrap: anywhere; }
 #earlier-words summary { list-style: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

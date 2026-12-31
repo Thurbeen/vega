@@ -6,6 +6,7 @@ import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { drawCrew, needsStart } from "./crew.ts";
 import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
+import { drawCleaned, openCleaned } from "./cleaned.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
@@ -121,6 +122,11 @@ function showEarlier(): void {
   else shell.show({ what: "earlier" });
 }
 
+function showCleaned(): void {
+  shell.show({ what: "earlier" });
+  openCleaned();
+}
+
 function showWorkers(): void {
   if (open.what === "crew") shell.close();
   else shell.show({ what: "crew", worker: null });
@@ -135,6 +141,7 @@ function deeds(): Deed[] {
     ...(isDeckShown() ? deckDeeds(shell) : []),
     ...(isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }]),
     { name: "Earlier: what was made and said", key: "N", run: () => shell.show({ what: "earlier" }) },
+    { name: "Clean up: how, and what was cleaned", run: showCleaned },
     { name: "Keys", key: "?", run: showKeys },
     ...(state ? lookDeeds(() => state!.look, shell.tell) : []),
     { name: "Open this conversation in Claude's own screen", run: () => askWhy("") },
@@ -239,6 +246,7 @@ function draw(): void {
   drawCrew(state, open.what === "crew" ? open : null, shell);
   drawDeck(state, shell);
   drawEarlier(state, open.what === "earlier", shell);
+  drawCleaned(state, shell.tell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);
   drawShelf(state, shell, showEarlier);
   part("to-earlier").classList.toggle("news", state.news);

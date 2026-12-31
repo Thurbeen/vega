@@ -21,7 +21,7 @@ const today = () => new Date().toLocaleDateString("sv");
 const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], threads: [], paneWidth: null,
-  look: { calm: false, theme: "system" },
+  look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
 };
 const option = (key, label = `label ${key}`) => ({ key, label });
 const plan = (key, items, more = {}) => ({
@@ -73,6 +73,7 @@ async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mi
     if (act.op === "decide" || act.op === "answer") show({ requests: state.requests.filter((one) => one.id !== act.id) });
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
     if (act.op === "pane") show({ paneWidth: act.width });
+    if (act.op === "clean") show({ cleaning: { ...state.cleaning, pace: act.pace } });
     if (act.op === "look") show({ look: { calm: act.calm, theme: act.theme } });
   };
   const server = createServer(async (request, response) => {
@@ -2864,7 +2865,7 @@ test("Earlier has one plain line for a finished request, and the rest on a click
   });
   await page.keyboard.press("n");
   const [sheet, thing] = [page.locator("#earlier"), page.locator("#thing")];
-  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc Changelog Hello world: done What was said");
+  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc Changelog Hello world: done What was said Clean up");
   await sheet.getByText("What was said").click();
   assert.deepEqual(await sheet.locator("#earlier-words > li").allInnerTexts(), ["Done: hello, shipped.", "Two.", "What runs?"]);
   assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), false);
@@ -5930,4 +5931,107 @@ test("a session opens its worker, by click and by Enter", async (t) => {
   await sessions(page).nth(0).focus();
   await page.keyboard.press("Enter");
   assert.equal(await opened(), "csv says so");
+});
+
+test("Earlier sets how VEGA cleans up and lists what it cleaned", async (t) => {
+  const at = new Date(2026, 0, 5, 12).getTime();
+  const done = Array.from({ length: 7 }, (_, one) => ({ task: `worker-${one}`, what: "removed target/debug (2 MB)", at }));
+  const { page, acts, show, told, settled } = await vega(t, { cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done } });
+  await page.keyboard.press("n");
+  const place = page.locator("#earlier-cleaned");
+  const about = place.locator("[role=status]");
+  assert.equal(await about.isVisible(), false);
+  await place.getByText("Clean up", { exact: true }).click();
+  assert.match(await about.innerText(), /ends after 10 minutes.*goes 1 hour after/s);
+  assert.equal(await place.getByRole("button", { name: "On" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await place.locator("li").count(), 7);
+  assert.match(await place.locator("li").first().innerText(), /^worker-0: removed target\/debug \(2 MB\)/);
+  await place.getByRole("button", { name: "Slower" }).click();
+  assert.deepEqual(await told("clean"), { op: "clean", pace: "slower" });
+  await settled();
+  assert.match(await about.innerText(), /ends after 1 day.*goes 7 days after/s);
+  await place.getByRole("button", { name: "Off" }).click();
+  await settled();
+  assert.equal(await about.innerText(), "VEGA cleans nothing by itself.");
+  assert.equal(await place.getByRole("button", { name: "Off" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await place.getByRole("button", { name: "Off" }).evaluate((one) => one === document.activeElement), true);
+  show({ cleaning: { pace: "on", read: true, endsSessions: false, removesOutput: true, done: [] } });
+  await settled();
+  assert.match(await about.innerText(), /ends no session by itself/);
+  assert.match(await place.innerText(), /Nothing was cleaned yet\./);
+  show({ cleaning: { pace: "on", read: false, endsSessions: null, removesOutput: false, done: null } });
+  await settled();
+  assert.equal(await about.innerText(), "Its checkout stays.");
+  assert.match(await place.innerText(), /VEGA reads what was cleaned\./);
+  show({ cleaning: { pace: "on", read: true, endsSessions: null, removesOutput: true, done: null } });
+  await settled();
+  assert.match(await place.innerText(), /What was cleaned cannot be read now\./);
+  assert.equal(acts.filter(({ op }) => op === "clean").length, 2);
+});
+
+test("a pace that VEGA cannot keep is not shown as chosen", async (t) => {
+  const { page, told, settled } = await vega(t, {}, { refuses: ({ op }) => (op === "clean" ? "The disk is full." : "") });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("clean up");
+  await page.keyboard.press("Enter");
+  const place = page.locator("#earlier-cleaned");
+  await place.getByRole("button", { name: "Off" }).click();
+  await told("clean");
+  await settled();
+  assert.equal(await place.getByRole("button", { name: "On" }).getAttribute("aria-pressed"), "true");
+  assert.match(await page.locator("#notice").innerText(), /The disk is full\./);
+});
+
+test("news from the cleaning does not make the list jump under a reader", async (t) => {
+  const done = Array.from({ length: 50 }, (_, one) => ({ task: `worker-${one}`, what: "ended its session", at: 1 }));
+  const cleaning = { pace: "on", read: true, endsSessions: true, removesOutput: true, done };
+  const { page, show, settled } = await vega(t, { cleaning });
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("clean up");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Clean up");
+  await page.locator("#paces").getByRole("button", { name: "Slower" }).click();
+  await settled();
+  const line = async () => (await page.locator("#cleaned-list li").filter({ hasText: /^worker-25:/ }).boundingBox()).y;
+  await page.locator("#earlier").evaluate((sheet) => sheet.scrollTo(0, 600));
+  const before = await line();
+  const means = await page.locator("#pace-means").elementHandle();
+  show({ cleaning: { ...cleaning, pace: "off", done: [{ task: "new", what: "ended its session", at: 2 }, ...done] } });
+  await settled();
+  assert.ok(Math.abs((await line()) - before) < 40, `the line moved from ${before} to ${await line()}`);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Slower");
+  assert.equal(await means.evaluate((one) => one.isConnected && one.textContent), "VEGA cleans nothing by itself.");
+});
+
+test("VEGA reads what was cleaned each time it comes in sight, and only then", async (t) => {
+  const { page, acts, settled } = await vega(t, {});
+  const reads = () => acts.filter(({ op }) => op === "cleaned").length;
+  await page.keyboard.press("n");
+  await settled();
+  assert.equal(reads(), 0);
+  await page.locator("#earlier-cleaned summary").click();
+  await settled();
+  assert.equal(reads(), 1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("n");
+  await settled();
+  assert.equal(reads(), 2);
+});
+
+test("a read of what was cleaned that VEGA refused is asked again", async (t) => {
+  let isOpenElsewhere = true;
+  const refuses = ({ op }) => (op === "cleaned" && isOpenElsewhere ? "The conversation is open elsewhere." : "");
+  const { page, acts, show, settled } = await vega(t, {}, { refuses });
+  const reads = () => acts.filter(({ op }) => op === "cleaned").length;
+  await page.keyboard.press("n");
+  await page.locator("#earlier-cleaned summary").click();
+  await settled();
+  assert.equal(reads(), 1);
+  isOpenElsewhere = false;
+  show({ busy: true });
+  await settled();
+  assert.equal(reads(), 2);
+  show({ busy: false });
+  await settled();
+  assert.equal(reads(), 2);
 });

@@ -359,10 +359,10 @@
     prepared = `${task}/${artifact}/${revision2}`;
     void act({ op: "read", task, artifact, revision: revision2 });
   }
-  function openPane(about) {
+  function openPane(about2) {
     if (!now) return;
-    if (about) {
-      quoted = about;
+    if (about2) {
+      quoted = about2;
       replyTo = "";
     }
     isOpen = true;
@@ -654,13 +654,13 @@ A quick reader answered from the ${kind}: `;
     redraw(part("pane-top"), [kind, threads.length, filter], () => {
       const close = button("link", closePane, "Close");
       close.setAttribute("aria-label", "Close the pane");
-      const chips = h(
+      const chips2 = h(
         "div",
         { class: "chips", role: "group", "aria-label": "What the stream shows" },
         choice("chip", filter === "all", showOnly("all"), "All"),
         choice("chip", filter === "comments", showOnly("comments"), `Comments ${threads.length}`)
       );
-      return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), threads.length > 0 && chips, close];
+      return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), threads.length > 0 && chips2, close];
     });
     drawDealt(now);
     drawQuestion(now);
@@ -693,8 +693,8 @@ A quick reader answered from the ${kind}: `;
         question.focus({ preventScroll: true });
       }, "×");
       forget2.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
-      const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
-      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget2];
+      const about2 = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”`;
+      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about2), forget2];
     });
     const chooses = (wanted2) => () => {
       turnTo(wanted2);
@@ -746,8 +746,8 @@ A quick reader answered from the ${kind}: `;
   }
   function send(text, { task, artifact, revision: revision2 }) {
     if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
-    const about = { task, artifact, revision: revision2, quote: quoted, text };
-    return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
+    const about2 = { task, artifact, revision: revision2, quote: quoted, text };
+    return whom === "worker" ? act({ op: "comment", exchange: null, ...about2 }) : act({ op: "ask", ...about2 });
   }
   async function ask() {
     const text = question.value;
@@ -970,9 +970,9 @@ A quick reader answered from the ${kind}: `;
     );
   }
   async function settle(plan, item, how, desk) {
-    const about = { plan: plan.key, version: plan.version, item: item.id };
+    const about2 = { plan: plan.key, version: plan.version, item: item.id };
     desk.stay(item);
-    const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
+    const why = await act("key" in how ? { op: "pick", ...about2, ...how } : { op: "own", ...about2, ...how });
     desk.tell(why);
     const isBoxUntouched = "key" in how || drafts.get(`${plan.key}/${item.id}`) === how.text;
     if (!why && isBoxUntouched) desk.leadOn(item, "key" in how ? how.key : how.text.trim());
@@ -1588,7 +1588,7 @@ A quick reader answered from the ${kind}: `;
     };
   }
   function approval(state2, plan, item, table) {
-    const about = { plan: plan.key, version: plan.version, item: item.id };
+    const about2 = { plan: plan.key, version: plan.version, item: item.id };
     const settle2 = (action, said2) => table.take(plan.key, plan.request, said2, [action]);
     const own = ownWordsOf(plan, item);
     const choice2 = { then: "", recommended: false };
@@ -1599,11 +1599,11 @@ A quick reader answered from the ${kind}: `;
     return {
       ...card,
       choices: [
-        ...approve ? [{ ...choice2, key: "A", label: approve.label, on: pickOf(plan, item) === approve.key, take: () => settle2({ op: "pick", ...about, key: approve.key }, quoted2(approve.label)) }] : [],
+        ...approve ? [{ ...choice2, key: "A", label: approve.label, on: pickOf(plan, item) === approve.key, take: () => settle2({ op: "pick", ...about2, key: approve.key }, quoted2(approve.label)) }] : [],
         { ...choice2, key: "B", label: "Revise", on: own !== void 0, writes: true, take: () => table.write(plan.key) }
       ],
       note: whole(plan) ? `Your answer: ${answerInWords(plan, item)}. It is not sent yet.` : "",
-      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text) => settle2({ op: "own", ...about, text }, quoted2(text)) }
+      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text) => settle2({ op: "own", ...about2, text }, quoted2(text)) }
     };
   }
   function kindOf(plan, item) {
@@ -1618,7 +1618,7 @@ A quick reader answered from the ${kind}: `;
     const item = plan.items[at2];
     if (!item) return null;
     const isLast = plan.items.every((one) => one === item || answer(plan, one) !== null);
-    const about = { plan: plan.key, version: plan.version, item: item.id };
+    const about2 = { plan: plan.key, version: plan.version, item: item.id };
     const draft = `${plan.key}/${item.id}`;
     const settle2 = (action, said3) => {
       steps.delete(plan.key);
@@ -1651,13 +1651,13 @@ A quick reader answered from the ${kind}: `;
         then: option2.then ?? "",
         recommended: advised(option2.key),
         on: pickOf(plan, item) === option2.key && ownWordsOf(plan, item) === void 0,
-        take: () => settle2({ op: "pick", ...about, key: option2.key }, quoted2(option2.label))
+        take: () => settle2({ op: "pick", ...about2, key: option2.key }, quoted2(option2.label))
       })).toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
       reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option2) => advised(option2.key))] ?? item.recommend}: ${item.reason}` : "",
       note: plan.changing ? CHANGING : said2 && `Your answer: ${said2}. It is not sent yet.`,
       isClosed: plan.changing,
       go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted2(said2), [send2]) } : null,
-      own: { draft, hint: "Your answer, then Enter", take: (text) => settle2({ op: "own", ...about, text }, quoted2(text)) },
+      own: { draft, hint: "Your answer, then Enter", take: (text) => settle2({ op: "own", ...about2, text }, quoted2(text)) },
       links: [...stepping(plan.key, at2, total, !!said2, table), ...behind(state2, plan.task, plan.change, "", table)]
     };
   }
@@ -1754,9 +1754,9 @@ A quick reader answered from the ${kind}: `;
     };
   }
   function stuck(state2, ended, table) {
-    const about = ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
+    const about2 = ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
     const aside2 = { op: "aside", ended: ended.key };
-    const tellVega = (said2, text) => table.take(ended.key, ended.request, said2, [aside2, { op: "say", text: `${about} ${text}` }]);
+    const tellVega = (said2, text) => table.take(ended.key, ended.request, said2, [aside2, { op: "say", text: `${about2} ${text}` }]);
     const [question4, context] = headline(ended.summary || "It gave no reason.", 0);
     return {
       ...plain,
@@ -2711,12 +2711,12 @@ A quick reader answered from the ${kind}: `;
   }
   function drawCall(call, shell3) {
     const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
-    const about = h("span", {}, ...who, ` ${call.asks}`);
-    about.title = call.worker;
+    const about2 = h("span", {}, ...who, ` ${call.asks}`);
+    about2.title = call.worker;
     return h(
       "article",
       { class: "call", "data-kind": call.kind },
-      h("div", { class: "who" }, about, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
+      h("div", { class: "who" }, about2, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
       h("h2", {}, call.question),
       call.context && h("p", {}, call.context),
       call.code && h("div", { class: "code" }, call.code),
@@ -2927,6 +2927,61 @@ A quick reader answered from the ${kind}: `;
     return [...call && shown.length > 1 ? several : [], ...call ? [putAside] : aside.size ? [back] : [], ...call?.own && !call.isClosed ? [own] : []];
   }
 
+  // src/cleaned.ts
+  var PACES = [["on", "On"], ["slower", "Slower"], ["off", "Off"]];
+  var WAITS = { on: ["10 minutes", "1 hour"], slower: ["1 day", "7 days"] };
+  function about({ pace, endsSessions, removesOutput }) {
+    if (pace === "off") return "VEGA cleans nothing by itself.";
+    const [session, output] = WAITS[pace];
+    const lines = [
+      endsSessions && `The session of a finished worker ends after ${session}.`,
+      endsSessions === false && "VEGA ends no session by itself now: the Fleet that runs cannot do it without cutting off a message.",
+      removesOutput && `What Cargo built for a finished worker goes ${output} after its work, or sooner when the disk is nearly full, once its session has ended.`,
+      removesOutput ? "The rest of its checkout stays." : "Its checkout stays."
+    ];
+    return lines.filter(Boolean).join(" ");
+  }
+  function list2({ done, read: read3 }) {
+    if (!done) return h("p", {}, read3 ? "What was cleaned cannot be read now." : "VEGA reads what was cleaned.");
+    if (!done.length) return h("p", {}, "Nothing was cleaned yet.");
+    return h("ul", {}, ...done.map(({ task, what, at: at2 }) => h("li", {}, `${task}: ${what} `, h("small", {}, time(at2)))));
+  }
+  function chips(chosen2, tell2) {
+    return PACES.map(([pace, name4]) => {
+      const chip = button("chip", () => void act({ op: "clean", pace }).then(tell2), name4);
+      chip.setAttribute("aria-pressed", String(pace === chosen2));
+      return chip;
+    });
+  }
+  var wasShown = false;
+  function readWhenShown() {
+    const fold3 = part("earlier-cleaned");
+    const isShown = fold3.open && isInSight(fold3);
+    if (isShown && !wasShown) void askToRead();
+    wasShown = isShown;
+  }
+  async function askToRead() {
+    const refused = await act({ op: "cleaned" });
+    if (refused) wasShown = false;
+  }
+  part("earlier-cleaned").addEventListener("toggle", readWhenShown);
+  function drawCleaned({ cleaning }, tell2) {
+    const paces = part("paces");
+    const at2 = [...paces.children].findIndex((chip) => chip === document.activeElement);
+    const isNew = redraw(paces, cleaning.pace, () => chips(cleaning.pace, tell2));
+    const again = paces.children[at2];
+    if (isNew && again instanceof HTMLElement) again.focus({ preventScroll: true });
+    redraw(part("pace-means"), about(cleaning), () => [about(cleaning)]);
+    readWhenShown();
+    redraw(part("cleaned-list"), [cleaning.done, cleaning.read], () => [list2(cleaning)]);
+  }
+  function openCleaned() {
+    const place = part("earlier-cleaned");
+    place.open = true;
+    place.querySelector("summary")?.focus({ preventScroll: true });
+    place.scrollIntoView({ block: "nearest" });
+  }
+
   // src/earlier.ts
   var ONE_LINE = 120;
   var FEW2 = 5;
@@ -2988,7 +3043,7 @@ A quick reader answered from the ${kind}: `;
     if (!look2.artifact.live && look2.artifact.copies.at(-1)?.picture) return pageButton("main", look2.artifact, "Open the picture", shell3);
     return look2.artifact.copies.length || look2.artifact.live || !link2 ? pageButton("main", look2.artifact, "Open the page", shell3) : outside("main", link2, "Open the page");
   }
-  function list2(title2, lines) {
+  function list3(title2, lines) {
     return fold2(`${title2} · ${lines.length}`, lines.length ? [h("ul", {}, ...lines.map((words3) => h("li", {}, words3)))] : []);
   }
   function sheet2(thing, shell3) {
@@ -3005,8 +3060,8 @@ A quick reader answered from the ${kind}: `;
       mainButton(thing, shell3),
       links.length > 0 && h("div", { class: "links" }, ...links),
       h("small", {}, [thing.ended, thing.at > 0 && time(thing.at), workers].filter(Boolean).join(" · ")),
-      list2("Evidence", thing.evidence),
-      list2("Not checked", thing.unchecked)
+      list3("Evidence", thing.evidence),
+      list3("Not checked", thing.unchecked)
     ];
   }
   function drawThing(state2, request2, shell3) {
@@ -3100,13 +3155,13 @@ A quick reader answered from the ${kind}: `;
     const shown3 = `${key} ${artifact.live}`;
     if (place.querySelector(".live")?.dataset.shown === shown3) return;
     leavePage2();
-    const about = h("div", { class: "about live", "data-shown": shown3 });
-    place.replaceChildren(about);
+    const about2 = h("div", { class: "about live", "data-shown": shown3 });
+    place.replaceChildren(about2);
     const look2 = async () => {
       const answer2 = await openInterface(key);
-      if (!about.isConnected) return;
-      drawAnswer2(about, artifact, answer2);
-      if (answer2.found !== "shows") setTimeout(() => about.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
+      if (!about2.isConnected) return;
+      drawAnswer2(about2, artifact, answer2);
+      if (answer2.found !== "shows") setTimeout(() => about2.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
     };
     void look2();
   }
@@ -3219,7 +3274,7 @@ A quick reader answered from the ${kind}: `;
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
-    const list4 = () => shell3.pop(
+    const list5 = () => shell3.pop(
       h("b", {}, "In this plan"),
       ...plan.items.map((item, at2) => {
         const said2 = answerInWords(plan, item);
@@ -3242,13 +3297,13 @@ A quick reader answered from the ${kind}: `;
       h("span", { class: "marks" }, ...strip),
       withRoomFor(`${done} of ${plan.items.length} answered`, plan.items.map((_, at2) => `${at2 + 1} of ${plan.items.length} answered`)),
       nowStep(plan, now2, jump),
-      button("link", list4, `all ${plan.items.length}`)
+      button("link", list5, `all ${plan.items.length}`)
     ];
   }
   function after(others2, shell3) {
     const [first] = others2;
     if (!first) return null;
-    const list4 = () => shell3.pop(
+    const list5 = () => shell3.pop(
       h("b", {}, "After this plan, in order"),
       ...others2.map(
         (one, at2) => h(
@@ -3263,7 +3318,7 @@ A quick reader answered from the ${kind}: `;
     );
     return button(
       "after",
-      list4,
+      list5,
       h("small", {}, "after this plan"),
       h(
         "span",
@@ -3339,7 +3394,7 @@ A quick reader answered from the ${kind}: `;
     }
     if (place.querySelector("iframe")?.dataset.copy !== copy2.url) {
       const asking = h("div", { class: "about asks" });
-      const about = h("div", { class: "about" });
+      const about2 = h("div", { class: "about" });
       const frame = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
       const open5 = (reach) => {
         closePage();
@@ -3348,11 +3403,11 @@ A quick reader answered from the ${kind}: `;
           if (mine !== latest) return;
           frame.src = current2 ? `${opened.url}#${current2}` : opened.url;
           asking.replaceChildren(...askedBy2(opened, open5));
-          about.replaceChildren(...aboutPage(opened, copy2, open5));
+          about2.replaceChildren(...aboutPage(opened, copy2, open5));
         }, () => shell3.tell("VEGA cannot open this page. Close it and open it again."));
       };
       open5("page");
-      place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
+      place.replaceChildren(asking, frame, h("div", { class: "over" }), about2);
     }
     const over = place.querySelector(".over");
     if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf2(plan, item), shell3, asksAbout(item, canAsk))] : []);
@@ -3574,7 +3629,7 @@ A quick reader answered from the ${kind}: `;
     told = why;
     part("setup-notice").textContent = why;
   }
-  function list3(setup) {
+  function list4(setup) {
     const missing2 = setup.parts.filter((one) => one.by === "vega" && (one.state === "missing" || setup.step === "working"));
     return h("ul", {}, ...missing2.map((one, at2) => row2(one, setup, missing2.slice(0, at2).some((before) => before.command === one.command))));
   }
@@ -3591,12 +3646,12 @@ A quick reader answered from the ${kind}: `;
       return [
         h("h1", {}, "VEGA needs a few things first"),
         h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
-        list3(setup),
+        list4(setup),
         press("Set up")
       ];
     }
     if (step3 === "working") {
-      return [h("h1", {}, "Setting up"), list3(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
+      return [h("h1", {}, "Setting up"), list4(setup), h("p", { class: "dim" }, "You can close the window. It goes on where it stopped.")];
     }
     if (step3 === "person" && named2) {
       const command = named2.run ? code(named2.run) : h("p", {}, named2.command);
@@ -3800,7 +3855,7 @@ ${at2}`;
   function showPalette(deeds2) {
     let marked2 = 0;
     let found = deeds2;
-    const list4 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do" });
+    const list5 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do" });
     const none = h("p", { role: "status" });
     const field2 = h("input", {
       type: "text",
@@ -3808,7 +3863,7 @@ ${at2}`;
       autocomplete: "off",
       placeholder: "Everything else: type what you look for",
       "aria-label": "Search what the window can do",
-      "aria-controls": list4.id,
+      "aria-controls": list5.id,
       input: () => mark(0)
     });
     const run2 = (deed) => {
@@ -3825,14 +3880,14 @@ ${at2}`;
           deed.key && h("kbd", {}, deed.key)
         )
       );
-      list4.replaceChildren(...options);
+      list5.replaceChildren(...options);
       none.textContent = options.length ? "" : "Nothing by that name.";
       field2.setAttribute("aria-expanded", String(options.length > 0));
       field2.setAttribute("aria-activedescendant", options.length ? `deed-${marked2}` : "");
       options[marked2]?.scrollIntoView({ block: "nearest" });
     };
     mark(0);
-    open3("Everything else", h("div", { class: "palette" }, field2, list4, none), (event) => {
+    open3("Everything else", h("div", { class: "palette" }, field2, list5, none), (event) => {
       const moves = {
         ArrowDown: () => mark(marked2 + 1),
         ArrowUp: () => mark(marked2 - 1),
@@ -3939,6 +3994,10 @@ ${at2}`;
     if (open4.what === "earlier") shell2.close();
     else shell2.show({ what: "earlier" });
   }
+  function showCleaned() {
+    shell2.show({ what: "earlier" });
+    openCleaned();
+  }
   function showWorkers() {
     if (open4.what === "crew") shell2.close();
     else shell2.show({ what: "crew", worker: null });
@@ -3951,6 +4010,7 @@ ${at2}`;
       ...isDeckShown() ? deckDeeds(shell2) : [],
       ...isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }],
       { name: "Earlier: what was made and said", key: "N", run: () => shell2.show({ what: "earlier" }) },
+      { name: "Clean up: how, and what was cleaned", run: showCleaned },
       { name: "Keys", key: "?", run: showKeys },
       ...state ? lookDeeds(() => state.look, shell2.tell) : [],
       { name: "Open this conversation in Claude's own screen", run: () => askWhy("") }
@@ -4043,6 +4103,7 @@ ${at2}`;
     drawCrew(state, open4.what === "crew" ? open4 : null, shell2);
     drawDeck(state, shell2);
     drawEarlier(state, open4.what === "earlier", shell2);
+    drawCleaned(state, shell2.tell);
     drawThing(state, open4.what === "thing" ? open4.request : null, shell2);
     drawShelf(state, shell2, showEarlier);
     part("to-earlier").classList.toggle("news", state.news);
@@ -4150,11 +4211,11 @@ ${at2}`;
     return matching(commands(state, OWN), box.value);
   }
   function drawSlash() {
-    const list4 = offered();
-    marked = Math.min(marked, Math.max(0, list4.length - 1));
-    part("slash").hidden = !list4.length;
+    const list5 = offered();
+    marked = Math.min(marked, Math.max(0, list5.length - 1));
+    part("slash").hidden = !list5.length;
     part("slash").replaceChildren(
-      ...list4.map(
+      ...list5.map(
         (command, at2) => button(at2 === marked ? "on" : "", () => run(command), h("b", {}, `/${command.name}`), h("span", {}, command.about))
       )
     );
@@ -4202,11 +4263,11 @@ ${at2}`;
     drawChips();
   });
   box.addEventListener("keydown", (event) => {
-    const list4 = offered();
+    const list5 = offered();
     if (event.isComposing) return;
-    if (list4.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    if (list5.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      marked = (marked + (event.key === "ArrowDown" ? 1 : list4.length - 1)) % list4.length;
+      marked = (marked + (event.key === "ArrowDown" ? 1 : list5.length - 1)) % list5.length;
       drawSlash();
     } else if (event.key === "ArrowUp" && !box.value) {
       event.preventDefault();
@@ -4214,7 +4275,7 @@ ${at2}`;
       fit();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      const command = list4[marked];
+      const command = list5[marked];
       const [ours, said2] = ownCommand(OWN, box.value);
       if (command) run(command);
       else if (ours) {

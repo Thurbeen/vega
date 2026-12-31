@@ -1,4 +1,4 @@
-import type { Block, Change, Finished, Look, State } from "./types.ts";
+import type { Block, Change, Finished, Look, Pace, State } from "./types.ts";
 
 export type Deed = "pause" | "wake" | "again" | "session";
 
@@ -21,6 +21,8 @@ export type Action =
   | { op: "pane"; width: number }
   | { op: "opened"; day: string }
   | ({ op: "look" } & Look)
+  | { op: "clean"; pace: Pace }
+  | { op: "cleaned" }
   | { op: "drop"; exchange: string }
   | { op: "comment"; task: string; artifact: string; revision: number; exchange: string | null; quote: string; text: string }
   | { op: "reply"; task: string; thread: string; text: string }

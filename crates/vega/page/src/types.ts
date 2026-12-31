@@ -221,7 +221,18 @@ export interface Setup {
   signing: Signing;
 }
 
+export type Pace = "on" | "slower" | "off";
+
+export interface Cleaning {
+  pace: Pace;
+  read: boolean;
+  endsSessions: boolean | null;
+  removesOutput: boolean;
+  done: { task: string; what: string; at: number }[] | null;
+}
+
 export interface State {
+  cleaning: Cleaning;
   setup?: Setup;
   log: Entry[];
   agent: "starting" | "ready" | "down" | "raw";
