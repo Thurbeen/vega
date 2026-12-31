@@ -420,14 +420,24 @@
     chosen = wanted2;
     whom = wanted2;
   }
-  function settleWhom({ reads }) {
-    if (!question.value.trim()) whom = reads ? chosen : "worker";
+  function hasRepository({ reads, checkout }) {
+    return reads && !!checkout && !checkout.elsewhere;
+  }
+  function settleWhom(reading2) {
+    if (whom === "repository" && !hasRepository(reading2)) turnTo("reader");
+    if (!question.value.trim()) whom = reading2.reads ? chosen : "worker";
+  }
+  function scope() {
+    return whom === "repository" ? "repository" : "artifact";
+  }
+  function whatIsRead({ task, artifact, revision: revision2 }) {
+    return `${task}/${artifact}/${revision2}/${scope()}`;
   }
   function prepareReader() {
     if (!now?.reads) return;
     const { task, artifact, revision: revision2 } = now;
-    prepared = `${task}/${artifact}/${revision2}`;
-    void act({ op: "read", task, artifact, revision: revision2 });
+    prepared = whatIsRead(now);
+    void act({ op: "read", task, artifact, revision: revision2, scope: scope() });
   }
   function openPane(about2) {
     if (!now) return;
@@ -496,15 +506,21 @@
       }
     });
   }
+  function isFromRepository({ scope: scope2 }) {
+    return scope2 === "repository";
+  }
   function answerOf(kind, exchange) {
-    if (exchange.stage === "waiting") return exchange.answer || `Reading the ${kind}…`;
-    if (exchange.stage === "silent") return `The ${kind} does not say. ${exchange.task}, who wrote it, may know.`;
+    const looked2 = isFromRepository(exchange);
+    if (exchange.stage === "waiting") return exchange.answer || (looked2 ? "Looking in the repository…" : `Reading the ${kind}…`);
+    if (exchange.stage === "silent") return `${looked2 ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
     return exchange.answer;
   }
-  function sourceOf(kind, { stage, source }) {
+  function sourceOf(kind, exchange) {
+    const { stage, source } = exchange;
     if (stage !== "said") return null;
-    if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of the ${kind} backs this answer.`);
-    const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
+    const read3 = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
+    if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read3} backs this answer.`);
+    const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
     const before = `From ${from[source.part]}: `;
     const isShown = source.part === "artifact" || source.part === "decisions";
     return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
@@ -525,15 +541,18 @@
   }
   function asComment(kind, exchange) {
     if (exchange.stage !== "said") return exchange.question;
+    const reader = isFromRepository(exchange) ? "A reader with the repository answered" : `A quick reader answered from the ${kind}`;
     const before = `${exchange.question}
 
-A quick reader answered from the ${kind}: `;
+${reader}: `;
     const room = LONGEST_COMMENT - bytesOf(before);
     return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
   }
-  function whoAnswers(kind, { firstWordMs }) {
+  function whoAnswers(kind, exchange) {
+    const { firstWordMs } = exchange;
+    const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · this ${kind} only`;
     const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1e3).toFixed(1)} s`;
-    return `quick reader · this ${kind} only${waited}`;
+    return `${who}${waited}`;
   }
   function isGone(thread) {
     return !!thread && thread.revision !== searched && searched === now?.revision && gone2.has(thread.id);
@@ -589,6 +608,10 @@ A quick reader answered from the ${kind}: `;
     onTheirWay.delete(id);
     shell?.tell(why);
   }
+  function lookInRepository({ task, artifact, revision: revision2, quote, question: text2 }) {
+    followsTheEnd = true;
+    void act({ op: "ask", task, artifact, revision: revision2, quote, text: text2, scope: "repository" }).then((why) => shell?.tell(why));
+  }
   function replyIn(thread) {
     replyTo = thread;
     quoted = "";
@@ -600,12 +623,14 @@ A quick reader answered from the ${kind}: `;
     const subject = exchange && (decisionAsked(exchange.quote) ?? reading2.decisions.find((one) => one.id === reading2.next));
     const isPrivate = exchange && !exchange.sent && exchange.stage !== "waiting";
     const isSaid = exchange?.stage === "said";
+    const mayLook = isPrivate && exchange.stage === "silent" && !isFromRepository(exchange) && hasRepository(reading2) && exchange.revision === reading2.revision;
     const showCost = (id) => {
       if (!costs.delete(id)) costs.add(id);
       drawStream();
     };
     return [
       isSaid && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
+      mayLook && button("link", () => lookInRepository(exchange), "Look in the repository"),
       isPrivate && button("link", () => void makeComment(kind, exchange), isSaid ? `Make it a comment to ${task}` : `Ask ${task}`),
       thread && thread.state !== "open" && button("link", () => replyIn(thread.id), "Reply"),
       isSaid && button("link", () => showCost(exchange.id), "Cost")
@@ -747,12 +772,13 @@ A quick reader answered from the ${kind}: `;
     ]);
   }
   function drawQuestion(reading2) {
-    const { kind, task, reads } = reading2;
+    const { kind, task, reads, checkout } = reading2;
     settleWhom(reading2);
     const isComment = replyTo !== "" || whom === "worker";
     question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
     question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
-    part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : "Enter asks. It decides and changes nothing.";
+    const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
+    part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : asks;
     const subject = decisionAsked(quoted);
     redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
       if (!quoted && !replyTo) return [];
@@ -768,14 +794,21 @@ A quick reader answered from the ${kind}: `;
     });
     const chooses = (wanted2) => () => {
       turnTo(wanted2);
+      if (wanted2 === "repository") prepareReader();
       drawFrame();
       question.focus({ preventScroll: true });
     };
     part("who").hidden = replyTo !== "" || !reads && whom === "worker";
-    redraw(part("who"), [kind, task, whom], () => [
+    redraw(part("who"), [kind, task, whom, reads, checkout], () => [
       choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+      reads && checkout && repositoryChoice(checkout, chooses("repository")),
       choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment")
     ]);
+  }
+  function repositoryChoice({ elsewhere }, choose) {
+    const one = choice("", whom === "repository", choose, h("b", {}, "Repository reader"), h("br"), elsewhere ? `on ${elsewhere}` : "read only");
+    if (elsewhere) one.setAttribute("disabled", "");
+    return one;
   }
   function setWidth(width) {
     hasWidth = true;
@@ -809,7 +842,7 @@ A quick reader answered from the ${kind}: `;
     const isAbout = (one) => one.task === now?.task && one.artifact === now.artifact;
     asked = all.asked.filter(isAbout);
     threads = all.threads.filter(isAbout);
-    if (isPaneOpen() && now && prepared !== `${now.task}/${now.artifact}/${now.revision}`) prepareReader();
+    if (isPaneOpen() && now && whom !== "worker" && prepared !== whatIsRead(now)) prepareReader();
     drawWidth(width);
     drawFrame();
     if (isPaneOpen()) drawStream();
@@ -817,7 +850,7 @@ A quick reader answered from the ${kind}: `;
   function send(text2, { task, artifact, revision: revision2 }) {
     if (replyTo) return act({ op: "reply", task, thread: replyTo, text: text2 });
     const about2 = { task, artifact, revision: revision2, quote: quoted, text: text2 };
-    return whom === "worker" ? act({ op: "comment", exchange: null, ...about2 }) : act({ op: "ask", ...about2 });
+    return whom === "worker" ? act({ op: "comment", exchange: null, ...about2 }) : act({ op: "ask", scope: scope(), ...about2 });
   }
   async function ask() {
     const text2 = question.value;
@@ -825,7 +858,7 @@ A quick reader answered from the ${kind}: `;
     isAsking = true;
     question.readOnly = true;
     followsTheEnd = true;
-    if (whom === "reader" && !replyTo) filter = "all";
+    if (whom !== "worker" && !replyTo) filter = "all";
     const sent = { quoted, replyTo };
     const why = await send(text2, now);
     isAsking = false;
@@ -3534,6 +3567,7 @@ A quick reader answered from the ${kind}: `;
       kind: plan ? "plan" : "document",
       onPage: isLive || !copy2?.markdown,
       reads: state2.reads && !!copy2,
+      checkout: state2.repositories[artifact.task] ?? null,
       decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
       next: item?.id ?? null,
       propose: (id, text2) => {

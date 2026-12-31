@@ -4,7 +4,7 @@ import { linked } from "./links.ts";
 import { blockWith, light } from "./passage.ts";
 import { act } from "./server.ts";
 import { drawPins } from "./pins.ts";
-import type { Exchange, Source, Thread } from "./types.ts";
+import type { Checkout, Exchange, Scope, Source, Thread } from "./types.ts";
 
 const LONGEST_QUOTE = 600;
 const SHOWN_QUOTE = 160;
@@ -28,6 +28,7 @@ export interface Reading {
   kind: "plan" | "document";
   onPage: boolean;
   reads: boolean;
+  checkout: Checkout | null;
   decisions: Subject[];
   next: string | null;
   propose: (id: string, text: string) => void;
@@ -40,7 +41,7 @@ interface Item {
   thread?: Thread;
 }
 
-type Answerer = "reader" | "worker";
+type Answerer = "reader" | "repository" | "worker";
 type Child = Node | string | null | false | undefined;
 
 interface Document {
@@ -119,15 +120,28 @@ function turnTo(wanted: Answerer): void {
   whom = wanted;
 }
 
-function settleWhom({ reads }: Reading): void {
-  if (!question.value.trim()) whom = reads ? chosen : "worker";
+function hasRepository({ reads, checkout }: Reading): boolean {
+  return reads && !!checkout && !checkout.elsewhere;
+}
+
+function settleWhom(reading: Reading): void {
+  if (whom === "repository" && !hasRepository(reading)) turnTo("reader");
+  if (!question.value.trim()) whom = reading.reads ? chosen : "worker";
+}
+
+function scope(): Scope {
+  return whom === "repository" ? "repository" : "artifact";
+}
+
+function whatIsRead({ task, artifact, revision }: Reading): string {
+  return `${task}/${artifact}/${revision}/${scope()}`;
 }
 
 function prepareReader(): void {
   if (!now?.reads) return;
   const { task, artifact, revision } = now;
-  prepared = `${task}/${artifact}/${revision}`;
-  void act({ op: "read", task, artifact, revision });
+  prepared = whatIsRead(now);
+  void act({ op: "read", task, artifact, revision, scope: scope() });
 }
 
 function openPane(about: string): void {
@@ -208,16 +222,23 @@ function onKeys(field: HTMLTextAreaElement, send: () => void, close: () => void)
   });
 }
 
+function isFromRepository({ scope }: Exchange): boolean {
+  return scope === "repository";
+}
+
 function answerOf(kind: string, exchange: Exchange): string {
-  if (exchange.stage === "waiting") return exchange.answer || `Reading the ${kind}…`;
-  if (exchange.stage === "silent") return `The ${kind} does not say. ${exchange.task}, who wrote it, may know.`;
+  const looked = isFromRepository(exchange);
+  if (exchange.stage === "waiting") return exchange.answer || (looked ? "Looking in the repository…" : `Reading the ${kind}…`);
+  if (exchange.stage === "silent") return `${looked ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
   return exchange.answer;
 }
 
-function sourceOf(kind: string, { stage, source }: Exchange): Node | null {
+function sourceOf(kind: string, exchange: Exchange): Node | null {
+  const { stage, source } = exchange;
   if (stage !== "said") return null;
-  if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of the ${kind} backs this answer.`);
-  const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task" };
+  const read = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
+  if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read} backs this answer.`);
+  const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
   const before = `From ${from[source.part]}: `;
   const isShown = source.part === "artifact" || source.part === "decisions";
   return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
@@ -242,14 +263,17 @@ function fitting(text: string, room: number): string {
 
 function asComment(kind: string, exchange: Exchange): string {
   if (exchange.stage !== "said") return exchange.question;
-  const before = `${exchange.question}\n\nA quick reader answered from the ${kind}: `;
+  const reader = isFromRepository(exchange) ? "A reader with the repository answered" : `A quick reader answered from the ${kind}`;
+  const before = `${exchange.question}\n\n${reader}: `;
   const room = LONGEST_COMMENT - bytesOf(before);
   return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
 }
 
-function whoAnswers(kind: string, { firstWordMs }: Exchange): string {
+function whoAnswers(kind: string, exchange: Exchange): string {
+  const { firstWordMs } = exchange;
+  const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · this ${kind} only`;
   const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1000).toFixed(1)} s`;
-  return `quick reader · this ${kind} only${waited}`;
+  return `${who}${waited}`;
 }
 
 function isGone(thread: Thread | undefined): boolean {
@@ -314,6 +338,11 @@ async function makeComment(kind: string, exchange: Exchange): Promise<void> {
   shell?.tell(why);
 }
 
+function lookInRepository({ task, artifact, revision, quote, question: text }: Exchange): void {
+  followsTheEnd = true;
+  void act({ op: "ask", task, artifact, revision, quote, text, scope: "repository" }).then((why) => shell?.tell(why));
+}
+
 function replyIn(thread: string): void {
   replyTo = thread;
   quoted = "";
@@ -326,12 +355,14 @@ function offers(reading: Reading, { exchange, thread }: Item): Child[] {
   const subject = exchange && (decisionAsked(exchange.quote) ?? reading.decisions.find((one) => one.id === reading.next));
   const isPrivate = exchange && !exchange.sent && exchange.stage !== "waiting";
   const isSaid = exchange?.stage === "said";
+  const mayLook = isPrivate && exchange.stage === "silent" && !isFromRepository(exchange) && hasRepository(reading) && exchange.revision === reading.revision;
   const showCost = (id: string) => {
     if (!costs.delete(id)) costs.add(id);
     drawStream();
   };
   return [
     isSaid && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
+    mayLook && button("link", () => lookInRepository(exchange), "Look in the repository"),
     isPrivate && button("link", () => void makeComment(kind, exchange), isSaid ? `Make it a comment to ${task}` : `Ask ${task}`),
     thread && thread.state !== "open" && button("link", () => replyIn(thread.id), "Reply"),
     isSaid && button("link", () => showCost(exchange.id), "Cost"),
@@ -488,12 +519,13 @@ function drawDealt({ revision }: Reading): void {
 }
 
 function drawQuestion(reading: Reading): void {
-  const { kind, task, reads } = reading;
+  const { kind, task, reads, checkout } = reading;
   settleWhom(reading);
   const isComment = replyTo !== "" || whom === "worker";
   question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
   question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
-  part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : "Enter asks. It decides and changes nothing.";
+  const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
+  part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : asks;
   const subject = decisionAsked(quoted);
   redraw(part("passage"), [quoted, subject?.name, replyTo], () => {
     if (!quoted && !replyTo) return [];
@@ -509,14 +541,22 @@ function drawQuestion(reading: Reading): void {
   });
   const chooses = (wanted: Answerer) => () => {
     turnTo(wanted);
+    if (wanted === "repository") prepareReader();
     drawFrame();
     question.focus({ preventScroll: true });
   };
   part("who").hidden = replyTo !== "" || (!reads && whom === "worker");
-  redraw(part("who"), [kind, task, whom], () => [
+  redraw(part("who"), [kind, task, whom, reads, checkout], () => [
     choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), `this ${kind} only`),
+    reads && checkout && repositoryChoice(checkout, chooses("repository")),
     choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment"),
   ]);
+}
+
+function repositoryChoice({ elsewhere }: Checkout, choose: () => void): HTMLElement {
+  const one = choice("", whom === "repository", choose, h("b", {}, "Repository reader"), h("br"), elsewhere ? `on ${elsewhere}` : "read only");
+  if (elsewhere) one.setAttribute("disabled", "");
+  return one;
 }
 
 function setWidth(width: number): void {
@@ -554,7 +594,7 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
   const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
   asked = all.asked.filter(isAbout);
   threads = all.threads.filter(isAbout);
-  if (isPaneOpen() && now && prepared !== `${now.task}/${now.artifact}/${now.revision}`) prepareReader();
+  if (isPaneOpen() && now && whom !== "worker" && prepared !== whatIsRead(now)) prepareReader();
   drawWidth(width);
   drawFrame();
   if (isPaneOpen()) drawStream();
@@ -563,7 +603,7 @@ export function drawAsked(document: Document | undefined, reading: Reading | nul
 function send(text: string, { task, artifact, revision }: Reading): Promise<string> {
   if (replyTo) return act({ op: "reply", task, thread: replyTo, text });
   const about = { task, artifact, revision, quote: quoted, text };
-  return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", ...about });
+  return whom === "worker" ? act({ op: "comment", exchange: null, ...about }) : act({ op: "ask", scope: scope(), ...about });
 }
 
 async function ask(): Promise<void> {
@@ -572,7 +612,7 @@ async function ask(): Promise<void> {
   isAsking = true;
   question.readOnly = true;
   followsTheEnd = true;
-  if (whom === "reader" && !replyTo) filter = "all";
+  if (whom !== "worker" && !replyTo) filter = "all";
   const sent = { quoted, replyTo };
   const why = await send(text, now);
   isAsking = false;

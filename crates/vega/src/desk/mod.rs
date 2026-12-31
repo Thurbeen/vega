@@ -28,13 +28,14 @@ use crate::home::{self, Home, Look, Theme, Waiting};
 use crate::markdown::{self, Block};
 use crate::pages::{Copy, Interface};
 use crate::plan::{Outgoing, Review};
+use crate::reader::{Exchange, Scope};
 use crate::sign_in::Signing;
 use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
 pub use crew::{Deed, Errand};
-pub use reader::{ASK_MODEL, Read};
+pub use reader::{ASK_MODEL, Read, Unsettled};
 pub use run::{ADDRESS_FILE, Runner, serve};
 pub use threads::{Comment, Place};
 
@@ -182,6 +183,8 @@ pub enum Action {
         task: String,
         artifact: String,
         revision: u64,
+        #[serde(default)]
+        scope: Scope,
     },
     Pane {
         width: u16,
@@ -203,6 +206,8 @@ pub enum Action {
         revision: u64,
         quote: String,
         text: String,
+        #[serde(default)]
+        scope: Scope,
     },
     Leave {
         task: String,
@@ -261,6 +266,7 @@ pub enum Msg {
     ReaderStarted(u64, Box<dyn Agent>),
     ReaderFailed(u64, String),
     Reader(u64, core::Event),
+    Settled(u64, Box<Exchange>),
     Commented {
         key: String,
         sent: Result<String, String>,
@@ -335,6 +341,7 @@ pub enum Effect {
         options: core::Options,
     },
     EndReader(Box<dyn Agent>),
+    Settle(Box<Unsettled>),
     Comment {
         comment: Comment,
         key: String,
@@ -428,7 +435,7 @@ impl Desk {
             fleet_error: String::new(),
             unread_told: BTreeMap::new(),
             reviews: BTreeMap::new(),
-            readers: reader::Readers::default(),
+            readers: reader::Readers::new(),
             comments_on_their_way: BTreeSet::new(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
@@ -512,6 +519,7 @@ impl Desk {
             Msg::ReaderStarted(id, agent) => self.on_reader_started(id, agent, now),
             Msg::ReaderFailed(id, why) => self.on_reader_failed(id, &why),
             Msg::Reader(id, event) => self.on_reader(id, event, now),
+            Msg::Settled(id, answered) => self.on_settled(id, *answered, now),
             Msg::Commented { key, sent, done } => self.on_commented(&key, sent, done),
             Msg::Ran {
                 task,
@@ -567,25 +575,27 @@ impl Desk {
                 revision,
                 quote,
                 text,
+                scope,
             } => {
                 let read = Read {
                     task,
                     artifact,
                     revision,
                 };
-                self.ask(read, &quote, &text, now)
+                self.ask((read, scope), (&quote, &text), now)
             }
             Action::Read {
                 task,
                 artifact,
                 revision,
+                scope,
             } => {
                 let read = Read {
                     task,
                     artifact,
                     revision,
                 };
-                self.prepare(read, now)
+                self.prepare(read, scope, now)
             }
             Action::Pane { width } => {
                 self.pane_width = Some(width);
@@ -695,6 +705,7 @@ impl Desk {
                 "artifacts": self.artifacts,
                 "reads": self.has_a_reader(),
                 "asked": self.asked_view(),
+                "repositories": self.checkouts_view(),
                 "threads": self.threads_view(),
                 "paneWidth": self.pane_width,
                 "opened": self.opened_on,

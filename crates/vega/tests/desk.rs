@@ -16,6 +16,7 @@ use vega::home::Home;
 use vega::markdown;
 use vega::pages::Copy;
 use vega::plan::{QItem, State};
+use vega::reader::Scope;
 use vega::web::Refusal;
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -1310,6 +1311,14 @@ fn the_raw_agent_waits_for_answers_on_their_way_to_fleet() {
 const MINUTE: Duration = Duration::from_secs(60);
 
 fn revisions(scene: &Scene, revisions: &[u64]) -> Msg {
+    plan_of(worker("exporter", json!({})), scene, revisions)
+}
+
+fn with_worker(scene: &Scene, status: Value) -> Msg {
+    plan_of(worker("exporter", status), scene, &[1])
+}
+
+fn plan_of(worker: Task, scene: &Scene, revisions: &[u64]) -> Msg {
     let copies = revisions.iter().map(|revision| {
         let main = scene.home(&format!("pages/plan/r{revision}/plan.md"));
         fs::create_dir_all(main.parent().expect("a folder")).expect("the folder");
@@ -1342,7 +1351,7 @@ fn revisions(scene: &Scene, revisions: &[u64]) -> Msg {
         document: None,
     };
     Msg::Board(Ok(Loaded {
-        board: Board::build(&[worker("exporter", json!({}))], "vega"),
+        board: Board::build(&[worker], "vega"),
         artifacts: vec![shown],
         plans: Vec::new(),
     }))
@@ -1370,6 +1379,10 @@ impl Reading {
     }
 
     fn asks(&mut self, revision: u64, text: &str) -> Vec<Effect> {
+        self.asks_in(Scope::Artifact, revision, text)
+    }
+
+    fn asks_in(&mut self, scope: Scope, revision: u64, text: &str) -> Vec<Effect> {
         let (done, _) = mpsc::channel();
         self.does(Msg::Act(
             Action::Ask {
@@ -1378,6 +1391,7 @@ impl Reading {
                 revision,
                 quote: String::new(),
                 text: text.to_owned(),
+                scope,
             },
             done,
         ))
@@ -1485,6 +1499,7 @@ fn opening_a_pane_ends_no_reader_at_work() {
             task: "exporter".to_owned(),
             artifact: "plan".to_owned(),
             revision: 2,
+            scope: Scope::Artifact,
         };
         reading.does(Msg::Act(read, done))
     };
@@ -1493,6 +1508,129 @@ fn opening_a_pane_ends_no_reader_at_work() {
     reading.does(reader_done(1));
     let effects = opened(&mut reading);
     assert_eq!((ends(&effects), starts(&effects)), (1, 1));
+}
+
+#[test]
+fn a_question_to_the_repository_waits_for_the_quick_answer_before_it() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    let shop = scene.home("shop");
+    fs::create_dir_all(shop.join(".git")).expect("a checkout");
+    let checkout = json!({"workspace": {"host": "local", "dirs": [shop]}});
+    reading.does(with_worker(&scene, checkout));
+    reading.asks(1, "a quick one");
+    reading.begins(1);
+    let effects = reading.asks_in(Scope::Repository, 1, "a deep one");
+    assert_eq!((ends(&effects), starts(&effects)), (0, 0));
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    let effects = reading.does(reader_done(1));
+    assert_eq!((ends(&effects), starts(&effects)), (1, 1));
+    let (agent, _) = reading.begins(2);
+    let [prompt] = &agent.sent()[..] else {
+        panic!("one prompt")
+    };
+    assert!(prompt.contains("a deep one") && prompt.contains("An hour."));
+    assert_eq!(reading.stages(), ["said", "waiting"]);
+}
+
+#[test]
+fn the_first_word_after_a_search_is_the_first_word() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    let shop = scene.home("shop");
+    fs::create_dir_all(shop.join(".git")).expect("a checkout");
+    let checkout = json!({"workspace": {"host": "local", "dirs": [shop]}});
+    reading.does(with_worker(&scene, checkout));
+    reading.asks_in(Scope::Repository, 1, "how many?");
+    reading.begins(1);
+    reading.passes(Duration::from_millis(500));
+    reading.does(Msg::Reader(1, Event::Text("Let me look.".to_owned())));
+    let search = Event::Tool {
+        tool: "mcp__vega__search".to_owned(),
+        detail: String::new(),
+    };
+    reading.does(Msg::Reader(1, search));
+    assert_eq!(reading.asked()[0]["answer"], "");
+    reading.passes(Duration::from_secs(2));
+    reading.does(Msg::Reader(1, Event::Text("Fifty.".to_owned())));
+    let mut effects = reading.does(reader_done(1));
+    assert_eq!(
+        reading.stages(),
+        ["waiting"],
+        "git does not run on the desk"
+    );
+    let Some(Effect::Settle(unsettled)) = effects.pop() else {
+        panic!("the source is looked up apart: {effects:?}")
+    };
+    reading.passes(Duration::from_secs(1));
+    reading.does(unsettled.settle());
+    assert_eq!(reading.stages(), ["said"]);
+    assert_eq!(reading.asked()[0]["firstWordMs"], 2500);
+    assert_eq!(reading.asked()[0]["answer"], "Fifty.");
+}
+
+fn finds_its_source(reading: &mut Reading) -> Box<vega::desk::Unsettled> {
+    let mut effects = reading.does(reader_done(1));
+    match effects.pop() {
+        Some(Effect::Settle(unsettled)) => unsettled,
+        other => panic!("the source is looked up apart: {other:?}"),
+    }
+}
+
+fn reading_a_shop(scene: &Scene) -> Reading {
+    let mut reading = Reading::new(scene);
+    let shop = scene.home("shop");
+    fs::create_dir_all(shop.join(".git")).expect("a checkout");
+    let checkout = json!({"workspace": {"host": "local", "dirs": [shop]}});
+    reading.does(with_worker(scene, checkout));
+    reading.asks_in(Scope::Repository, 1, "how many?");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("Fifty.".to_owned())));
+    reading
+}
+
+#[test]
+fn an_answer_outlives_a_reader_that_ends_while_its_source_is_looked_up() {
+    let scene = bare_scene();
+    let mut reading = reading_a_shop(&scene);
+    let unsettled = finds_its_source(&mut reading);
+    let why = "it left".to_owned();
+    reading.does(Msg::Reader(1, Event::Closed { why }));
+    reading.does(unsettled.settle());
+    assert_eq!(reading.stages(), ["said"]);
+    assert_eq!(reading.asked()[0]["answer"], "Fifty.");
+}
+
+#[test]
+fn the_next_question_waits_until_the_source_is_looked_up() {
+    let scene = bare_scene();
+    let mut reading = reading_a_shop(&scene);
+    reading.asks_in(Scope::Repository, 1, "and how long?");
+    let unsettled = finds_its_source(&mut reading);
+    assert_eq!(reading.stages(), ["waiting", "waiting"]);
+    reading.does(unsettled.settle());
+    assert_eq!(reading.stages(), ["said", "waiting"]);
+    reading.does(Msg::Reader(1, Event::Text("A day.".to_owned())));
+    let unsettled = finds_its_source(&mut reading);
+    reading.does(unsettled.settle());
+    let answers: Vec<_> = reading
+        .asked()
+        .iter()
+        .map(|one| one["answer"].clone())
+        .collect();
+    assert_eq!(answers, ["Fifty.", "A day."]);
+}
+
+#[test]
+fn a_checkout_on_another_place_is_named_and_not_offered() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    let there = json!({"workspace": {"host": "ssh/attic", "dirs": ["/work/shop"]}});
+    reading.does(with_worker(&scene, there));
+    let told = reading.desk.view().rest["repositories"].clone();
+    assert_eq!(told["exporter"]["elsewhere"], "ssh/attic", "{told}");
+    reading.asks_in(Scope::Repository, 1, "how many?");
+    assert_eq!(reading.stages(), Vec::<Value>::new());
 }
 
 #[test]
@@ -1509,6 +1647,7 @@ fn a_reader_that_was_ready_knows_what_was_dropped_before_the_first_question() {
         task: "exporter".to_owned(),
         artifact: "plan".to_owned(),
         revision: 1,
+        scope: Scope::Artifact,
     };
     reading.does(Msg::Act(read, done));
     let (agent, _) = reading.begins(2);

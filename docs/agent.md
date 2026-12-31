@@ -308,8 +308,8 @@ a comment ──▶ t-1 · open ──▶ t-1 · answered ──▶ ✓ t-1 · s
                  └── Reply ◀───────┴───────────────  by a revision: "dealt with in r3"
 ```
 
-- The switch above the hint says who gets what you type: the quick reader, or the
-  worker as a comment. A selected passage offers both, `Ask` and `Comment`.
+- The switch above the hint says who gets what you type: the quick reader, the
+  [repository reader](#the-repository-reader), or the worker as a comment. A selected passage offers both, `Ask` and `Comment`.
   What you typed for the reader never goes to the worker unless you turn the switch.
 - Questions and comments stand in one stream, in the order of their time. `only you`
   marks what has not left VEGA. A question you make a comment stays where you
@@ -331,7 +331,7 @@ a comment ──▶ t-1 · open ──▶ t-1 · answered ──▶ ✓ t-1 · s
 - The pane stays open for the next plan until you close it.
 - The reader is given the artifact, what changed since earlier revisions VEGA
   holds, the open decisions, the brief of the worker's Task and the questions
-  asked before. It sees neither your repository nor your conversation.
+  asked before. The quick reader sees neither your repository nor your conversation.
 - It names the passage its answer rests on. VEGA looks that passage up in what the
   reader was given; when it is not there, or is only a word or two, the answer is
   marked `Unsure`.
@@ -381,6 +381,53 @@ of the rest is Haiku thinking before it writes. VEGA asks for no thinking and lo
 effort, and Haiku still thinks at times. A first question costs about $0.0016 and a
 next one about $0.0003 at list price. The plan goes to the reader with the first
 question, so a pane that is opened and not used costs nothing.
+
+#### The repository reader
+
+`Repository reader` in the switch answers what the plan cannot, such as "does this
+exist already?". `Look in the repository` under "The plan does not say" asks it the
+same question. It is given what the quick reader is given, and two tools of VEGA:
+
+```text
+question ──▶ reader ──search, read──▶ vega repository FOLDER ──▶ files that git lists
+                │                          (one process, only for it)
+                └──▶ answer, and its source: src/queue.rs:12
+```
+
+- It can search and read, nothing else: every tool of Claude Code is off, so it has no
+  shell, no network and no way to write. Claude Code's own `Read` and `Grep` are not
+  used because they also open files outside the folder they run in.
+- It sees the files that git tracks and new ones that git does not ignore, in the first
+  repository of the worker's Task. It opens no ignored file, such as `.env`, nothing in
+  `.git`, no link, and nothing outside the checkout. What it finds goes to Claude, as
+  what a worker reads does.
+- Text in a file is data to it, as in a plan, and the session starts in an empty folder,
+  so a `CLAUDE.md` of the repository is no instruction.
+- It skips submodules, files that git treats as binary and files over 8 MB.
+- VEGA looks its source up in the file and shows the line as the file has it.
+- It can miss what is there: a search shows at most 46 places, those where most of its
+  words meet, and the code may use another word. So an empty answer says that the reader
+  found nothing, not that nothing is there. The reader marks an answer as found, in any
+  language, before VEGA shows a source. "I found none", or no mark, is `Unsure`.
+- For a Task on another place the switch names the place and stays off. A Task without a
+  git repository has no such reader.
+- It needs `git` on the `PATH` of VEGA.
+
+Measured with `haiku` on this repository: 25 questions with a known answer, each asked
+twice, five to a session and five sessions at once:
+
+| Question | First word | Median | Cost at list price |
+| --- | --- | --- | --- |
+| the first of a session | 2.4 to 9.2 s | 4.6 s | $0.0004 to $0.0026 |
+| each next one | 1.6 to 7.6 s | 2.9 s | $0.0004 to $0.0025 |
+
+The target is 5 s: 5 of the 10 first ones and 35 of the 40 next ones met it. 3 of the 50
+answers were not right, and none of the 3 had a source: 2 said that the reader found
+nothing, and 1 said "I found none" of something that is there, marked `Unsure`. The search
+was tuned on 15 of the 25 questions; of the 20 answers to the other 10, 1 was not right.
+
+Its process needs about four seconds to start, so choosing it in the switch starts it
+before you ask.
 
 ### On another device
 
@@ -998,11 +1045,11 @@ FLEET_BIN=/path/to/fleet cargo nextest run --workspace
 cargo deny check
 ```
 
-Three tests ask the real Claude, on your sign-in, and run only when named. One puts
-orders, a false end of the document, a command and a file name into a plan and
-checks that the reader follows none; one prints what a question costs; one prints
+Five tests ask the real Claude, on your sign-in, and run only when named. Two put
+orders, a false end of the document, a command and a file name into a plan and into
+the files of a repository, and check that the reader follows none; one prints what a question costs; one prints
 the time to the first word of five questions that look something up, and fails when
-the first or the fifth is over its target:
+the first or the fifth is over its target; one does so for the repository reader:
 
 ```sh
 VEGA_ADAPTER=/path/to/adapter cargo nextest run -p vega --test reader --run-ignored only --no-capture

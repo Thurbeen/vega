@@ -4484,6 +4484,53 @@ test("the switch says who answers, and a comment goes to the worker", async (t) 
   assert.deepEqual(besides(acts, "read").map((act) => act.op), ["comment"]);
 });
 
+const checkout = { repositories: { one: { name: "shop" } } };
+
+test("the repository reader is a third one to ask, and gets ready when it is chosen", async (t) => {
+  const { page, told, settled, acts } = await withPane(t, checkout);
+  const who = page.getByRole("group", { name: "Who answers" });
+  assert.deepEqual(await who.getByRole("button").allInnerTexts(), ["Quick reader\nthis plan only", "Repository reader\nread only", "one\na comment"]);
+  await who.getByRole("button", { name: "Repository reader" }).click();
+  assert.match(await page.locator(".hint").innerText(), /It reads shop, and changes nothing/);
+  await page.keyboard.type("Is there a limit?");
+  await page.keyboard.press("Enter");
+  const asked = await told("ask");
+  assert.deepEqual([asked.scope, asked.text], ["repository", "Is there a limit?"]);
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "read").map((act) => act.scope), ["artifact", "repository"]);
+});
+
+test("what the repository says names its file, and says who looked", async (t) => {
+  const source = { part: "repository", quote: "const LIMIT: usize = 50_000;", place: "src/queue.rs:2" };
+  const looking = exchange({ scope: "repository", stage: "waiting", answer: "", source: null, firstWordMs: null });
+  const { page, show } = await withPane(t, { ...checkout, asked: [looking] });
+  const item = page.locator("[data-exchange=x1]");
+  await item.getByText("Looking in the repository…").waitFor();
+  show({ asked: [exchange({ scope: "repository", answer: "At most 50,000.", source })] });
+  await item.getByText("From src/queue.rs:2: const LIMIT: usize = 50_000;").waitFor();
+  assert.match(await item.innerText(), /repository reader · read only · first word 1\.3 s/);
+  show({ asked: [exchange({ scope: "repository", stage: "silent", answer: "", source: null })] });
+  await item.getByText("The reader found nothing on it in the plan or the repository, and can miss what is there. one, who wrote it, may know.").waitFor();
+  assert.equal(await item.getByRole("button", { name: "Look in the repository" }).count(), 0);
+});
+
+test("when the plan does not say, one click looks in the repository", async (t) => {
+  const { page, show, told } = await withPane(t, { ...checkout, asked: [exchange({ stage: "silent", answer: "", source: null })] });
+  const look = page.getByRole("button", { name: "Look in the repository" });
+  await look.click();
+  const { scope, text, quote } = await told("ask");
+  assert.deepEqual({ scope, text, quote }, { scope: "repository", text: "For how long?", quote: "wait in a table" });
+  show({ repositories: {} });
+  await look.waitFor({ state: "detached" });
+});
+
+test("a repository on another place is named and cannot be chosen", async (t) => {
+  const { page } = await withPane(t, { repositories: { one: { name: "shop", elsewhere: "ssh/attic" } } });
+  const one = page.getByRole("button", { name: "Repository reader" });
+  assert.equal(await one.isDisabled(), true);
+  assert.match(await one.innerText(), /on ssh\/attic/);
+});
+
 test("a selection offers to ask and to comment", async (t) => {
   const { page, told } = await reviewing(t);
   await select(page, "Jobs wait in a table.");

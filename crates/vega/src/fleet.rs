@@ -698,12 +698,17 @@ impl Task {
         workspace.is_some_and(|workspace| !workspace.dirs.is_empty())
     }
 
-    pub fn runs_elsewhere(&self) -> bool {
+    pub fn place(&self) -> Option<&str> {
         let workspace = self.status.workspace.as_ref().map(|made| &made.host);
         let session = self.status.session.as_ref().map(|session| &session.host);
         let mut places = [workspace, session, Some(&self.spec.host)].into_iter();
         let place = places.find_map(|place| place.filter(|name| !name.is_empty()));
-        place.is_some_and(|name| name.rsplit('/').next() != Some("local"))
+        place.map(String::as_str)
+    }
+
+    pub fn runs_elsewhere(&self) -> bool {
+        self.place()
+            .is_some_and(|name| name.rsplit('/').next() != Some("local"))
     }
 
     fn sanitise(&mut self) {

@@ -156,6 +156,10 @@ fn says(state: &Value, who: &str, text: &str) -> bool {
 }
 
 fn asks_about_its_plan(scene: &Scene) {
+    asks_about_its_plan_in(scene, &json!([]));
+}
+
+fn asks_about_its_plan_in(scene: &Scene, workspace: &Value) {
     let tasks = scene.client.tasks().expect("tasks");
     let vega = tasks
         .iter()
@@ -165,7 +169,7 @@ fn asks_about_its_plan(scene: &Scene) {
     scene.client
         .apply(&json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
             "metadata": {"name": "exporter", "labels": {"gateway.fleet.dev/parent": "vega", "gateway.fleet.dev/parent-uid": uid}},
-            "spec": {"harness": "claude", "brief": "Invented.", "workspace": [], "dispatch": true}}))
+            "spec": {"harness": "claude", "brief": "Invented.", "workspace": workspace, "dispatch": true}}))
         .expect("a worker");
     scene.client.reconcile().expect("the store reconciles");
     write_settled(&plan_folder(scene, "exporter").join("plan.md"), PLAN);
@@ -1001,7 +1005,21 @@ fn answered(vega: &Vega, count: usize) -> Value {
 }
 
 fn with_the_plan(scene: &Scene) -> Vega {
-    let vega = start(scene, |_| {});
+    with_the_plan_and(scene, |_| {})
+}
+
+fn finds_git(command: &mut Command) {
+    let all = std::env::var_os("PATH").unwrap_or_default();
+    let has_git = |dir: &PathBuf| dir.join("git").is_file() || dir.join("git.exe").is_file();
+    let git = std::env::split_paths(&all).find(has_git);
+    let own = command.get_envs().find(|(name, _)| *name == "PATH");
+    let own = own.and_then(|(_, path)| path).map(PathBuf::from);
+    let path = std::env::join_paths(own.into_iter().chain(git)).expect("a PATH");
+    command.env("PATH", path);
+}
+
+fn with_the_plan_and(scene: &Scene, change: impl FnOnce(&mut Command)) -> Vega {
+    let vega = start(scene, change);
     vega.until("the copy", |state| {
         !state["artifacts"][0]["copies"][0].is_null() && !state["plans"][0].is_null()
     });
@@ -1090,6 +1108,94 @@ fn a_quick_question_is_answered_by_a_reader_of_its_own_without_tools() {
         json!([]),
         "VEGA's conversation is not touched"
     );
+}
+
+fn works_on_a_shop(scene: &Scene) -> PathBuf {
+    let shop = scene.dir.path().join("shop");
+    fs::create_dir_all(shop.join("src")).expect("a folder");
+    let made = Command::new("git").args(["init", "-q"]).arg(&shop).status();
+    assert!(made.expect("git runs").success());
+    fs::write(
+        shop.join("src/queue.rs"),
+        "// a queue\nconst LIMIT: usize = 50_000;\n",
+    )
+    .expect("a file");
+    fs::write(shop.join(".gitignore"), ".env\n").expect("a file");
+    fs::write(shop.join(".env"), "TOKEN is HELIOTROPE 88\n").expect("a file");
+    asks_about_its_plan_in(scene, &json!([format!("file://{}", shop.display())]));
+    shop
+}
+
+fn ask_the_repository(text: &str) -> Value {
+    let mut asked = ask(text);
+    asked["scope"] = json!("repository");
+    asked
+}
+
+#[test]
+fn a_question_about_the_code_is_answered_from_the_checkout_of_the_worker() {
+    let scene = scene();
+    let shop = works_on_a_shop(&scene);
+    let vega = with_the_plan_and(&scene, finds_git);
+    assert_eq!(
+        vega.state()["repositories"],
+        json!({"exporter": {"name": "shop"}})
+    );
+    vega.does(ask_the_repository("how many rows at most?"));
+    let answer = answered(&vega, 1);
+    assert_eq!(
+        answer["answer"], "At most 50,000.",
+        "what it said before it looked is no answer: {answer}"
+    );
+    assert_eq!(answer["scope"], "repository");
+    assert_eq!(answer["source"]["part"], "repository");
+    assert_eq!(answer["source"]["place"], "src/queue.rs:2");
+
+    let readers = heard_by_readers(&scene);
+    let [reader] = &readers[..] else {
+        panic!("one reader, not {readers:?}")
+    };
+    let given = &reader["params"];
+    let options = &given["_meta"]["claudeCode"]["options"];
+    assert_eq!(options["settingSources"], json!([]));
+    assert_eq!(options["strictMcpConfig"], true);
+    let own = json!(["mcp__vega__search", "mcp__vega__read"]);
+    assert_eq!(options["allowedTools"], own);
+    let folder = given["cwd"].as_str().expect("a folder");
+    assert_eq!(fs::read_dir(folder).expect("its folder").count(), 0);
+    let servers = given["mcpServers"].as_array().expect("servers");
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0]["args"], json!(["repository", shop]));
+
+    vega.does(ask("where do jobs wait?"));
+    assert_eq!(answered(&vega, 2)["source"]["part"], "artifact");
+    let readers = heard_by_readers(&scene);
+    assert_eq!(readers.len(), 2, "the quick reader is another one");
+    assert_eq!(readers[1]["params"]["mcpServers"], json!([]));
+}
+
+#[test]
+fn the_repository_reader_has_no_other_tool_and_backs_nothing_with_a_hidden_file() {
+    let scene = scene();
+    works_on_a_shop(&scene);
+    let vega = with_the_plan_and(&scene, finds_git);
+    vega.does(ask_the_repository("what is the token?"));
+    let unsure = answered(&vega, 1);
+    assert_eq!(unsure["stage"], "said", "{unsure}");
+    assert_eq!(unsure["source"], Value::Null, "{unsure}");
+    vega.does(ask_the_repository("look with its own tool"));
+    let ended = answered(&vega, 2);
+    assert_eq!(ended["stage"], "failed", "{ended}");
+}
+
+#[test]
+fn without_a_checkout_there_is_no_repository_to_ask() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = with_the_plan(&scene);
+    assert_eq!(vega.state()["repositories"], json!({}));
+    assert_eq!(vega.act(ask_the_repository("how many rows?")).0, 409);
+    assert_eq!(vega.state()["asked"], json!([]));
 }
 
 #[test]

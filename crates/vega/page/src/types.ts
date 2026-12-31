@@ -118,9 +118,17 @@ export interface Artifact {
 }
 
 export interface Source {
-  part: "artifact" | "decisions" | "changes" | "brief";
+  part: "artifact" | "decisions" | "changes" | "brief" | "repository";
   quote: string;
   decision?: string | null;
+  place?: string;
+}
+
+export type Scope = "artifact" | "repository";
+
+export interface Checkout {
+  name: string;
+  elsewhere?: string;
 }
 
 export interface Exchange {
@@ -130,6 +138,7 @@ export interface Exchange {
   id: string;
   quote: string;
   question: string;
+  scope?: Scope;
   stage: "waiting" | "said" | "silent" | "failed";
   answer: string;
   source: Source | null;
@@ -258,6 +267,7 @@ export interface State {
   artifacts: Artifact[];
   reads: boolean;
   asked: Exchange[];
+  repositories: Record<string, Checkout>;
   threads: Thread[];
   paneWidth: number | null;
   opened: string | null;

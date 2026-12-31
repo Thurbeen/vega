@@ -11,7 +11,8 @@ use super::process::{Input, Process, spawn};
 use super::programs::Version;
 use super::replay::Replay;
 use super::{
-    Agent, Answer, Ask, Choice, Command, Error, Event, Options, Result, Usage, Verdict, tool_detail,
+    Agent, Answer, Ask, Choice, Command, Error, Event, OWN_SERVER, Options, Result, Usage, Verdict,
+    tool_detail,
 };
 
 const PROTOCOL: u64 = 1;
@@ -295,11 +296,21 @@ impl Client {
     }
 
     fn sealed_params(&self) -> Value {
-        json!({"cwd": self.options.dir.to_string_lossy(), "mcpServers": [], "_meta": {
-            "systemPrompt": self.options.system,
-            "claudeCode": {"options": {"model": self.options.model, "title": "Quick question", "tools": [],
-                "strictMcpConfig": true, "settingSources": [], "persistSession": false,
-                "thinking": {"type": "disabled"}, "effort": "low", "extraArgs": {"safe-mode": null}}}}})
+        let mut servers = Vec::new();
+        let mut options = json!({"model": self.options.model, "title": "Quick question", "tools": [],
+            "strictMcpConfig": true, "settingSources": [], "persistSession": false,
+            "thinking": {"type": "disabled"}, "effort": "low"});
+        if let Some(own) = &self.options.own_tools {
+            servers.push(
+                json!({"name": OWN_SERVER, "command": own.program.to_string_lossy(),
+                "args": own.args, "env": []}),
+            );
+            options["allowedTools"] = own.full_names().collect::<Vec<_>>().into();
+        } else {
+            options["extraArgs"] = json!({"safe-mode": null});
+        }
+        json!({"cwd": self.options.dir.to_string_lossy(), "mcpServers": servers, "_meta": {
+            "systemPrompt": self.options.system, "claudeCode": {"options": options}}})
     }
 
     fn session_params(&self) -> Value {
