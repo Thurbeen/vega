@@ -41,8 +41,9 @@ for updates by itself.
 Google checks app makers in some countries, and extends this to more from 2027 on. VEGA is not
 registered there, since that needs an account. Where the check applies, set up Android's
 [advanced flow](https://developer.android.com/developer-verification/guides/faq) once: turn
-on developer mode, confirm, and wait one day before you can install. Without the wait,
-install from a computer with `adb install VEGA.apk`.
+on developer mode, confirm, restart the phone, and wait one day before you can install.
+Android then allows such apps for 7 days or indefinitely; updates need it too. Without the
+wait, install from a computer with `adb install VEGA.apk`.
 
 Each release is signed with VEGA's own key. The SHA-256 of its certificate is in
 `android/certificate.sha256`, and `apksigner verify --print-certs VEGA.apk` shows the one of
