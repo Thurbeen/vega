@@ -71,6 +71,7 @@ public final class MainActivity extends Activity {
         int bars = WindowInsets.Type.systemBars()
                 | WindowInsets.Type.displayCutout()
                 | WindowInsets.Type.ime();
+        getWindow().setDecorFitsSystemWindows(false);
         screen.setOnApplyWindowInsetsListener((view, all) -> {
             Insets taken = all.getInsets(bars);
             view.setPadding(taken.left, taken.top, taken.right, taken.bottom);
@@ -233,6 +234,7 @@ public final class MainActivity extends Activity {
             findViewById(part).setVisibility(View.GONE);
         }
         panel.setVisibility(View.VISIBLE);
+        page.setFocusable(false);
         page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if (back != null) {
             back.rest();
@@ -251,6 +253,7 @@ public final class MainActivity extends Activity {
         putTheKeyboardAway();
         panel.setVisibility(View.GONE);
         page.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        page.setFocusableInTouchMode(true);
         page.requestFocus();
         if (back != null) {
             back.watch();

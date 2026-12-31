@@ -13,6 +13,8 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:colorAccent">@color/amber</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">@bool/is_day</item>
         <item name="android:windowLightNavigationBar">@bool/is_day</item>
     </style>

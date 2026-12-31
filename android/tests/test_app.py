@@ -136,7 +136,7 @@ class App(unittest.TestCase):
         picture(self.id().rsplit(".", 1)[-1])
 
     def start(self):
-        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+        adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
 
     def type(self, address):
         tap(until(lambda: by_id("address"), "the field for the address"))
@@ -158,6 +158,7 @@ class App(unittest.TestCase):
     def open_vega(self):
         self.start_with(self.vega.address)
         until(self.vega.shown, "the page")
+        until(the_page_alone, "the page alone")
 
     def test_the_address_is_asked_once_and_remembered(self):
         self.start()
@@ -244,7 +245,6 @@ class App(unittest.TestCase):
 
     def test_the_page_before_is_covered_while_another_address_opens(self):
         self.open_vega()
-        until(the_page_alone, "the first page")
         slow = FakeVega()
         self.addCleanup(slow.stop)
         slow.answers.clear()
@@ -260,7 +260,6 @@ class App(unittest.TestCase):
 
     def test_open_loads_the_page_again_and_the_way_back_does_not(self):
         self.open_vega()
-        until(the_page_alone, "the page")
         loads = self.vega.loads()
         adb("shell", "input", "keyevent", "4")
         tap(until(lambda: by_id("change"), "Back to VEGA"))
@@ -272,7 +271,6 @@ class App(unittest.TestCase):
 
     def test_a_key_does_not_reach_the_page_under_the_address(self):
         self.open_vega()
-        until(the_page_alone, "the page")
 
         def reaches_the_page():
             adb("shell", "input", "keyevent", "29")
@@ -287,7 +285,6 @@ class App(unittest.TestCase):
 
     def test_a_change_to_the_night_keeps_the_page(self):
         self.open_vega()
-        until(the_page_alone, "the page")
         loads = self.vega.loads()
         self.addCleanup(adb, "shell", "cmd", "uimode", "night", "no")
         adb("shell", "cmd", "uimode", "night", "yes")
