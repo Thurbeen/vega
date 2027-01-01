@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { member, rows, three, vega } from "./support.mjs";
+import { member, reviewing, rows, three, vega } from "./support.mjs";
 
 export const LONG_NAME = "cartographer-of-the-outer-orchard-".repeat(4).slice(0, 120);
 const REQUESTS = [
@@ -61,6 +61,9 @@ test("typing in the field leaves the Tasks that match, opens their fold and hide
   await page.getByText("1 finished or asleep").nth(1).click();
   const before = { rows: await rows(page).allInnerTexts(), titles: await titles(page), folds: await folds(page) };
   assert.equal(await finder(page).getAttribute("placeholder"), "Find a Task");
+  const status = await page.locator("#crew [role=status]").elementHandle();
+  await finder(page).fill("   ");
+  assert.deepEqual({ rows: await rows(page).allInnerTexts(), titles: await titles(page), folds: await folds(page) }, before, "spaces are no search");
   await finder(page).fill("tide");
   assert.deepEqual(await named(page), ["tide-tables"], "a Task in a fold, by its name");
   assert.deepEqual(await titles(page), ["Chart the harbour"]);
@@ -73,6 +76,7 @@ test("typing in the field leaves the Tasks that match, opens their fold and hide
   await finder(page).fill("zzz");
   assert.deepEqual([await named(page), await titles(page)], [[], []]);
   assert.equal(await crew(page).getByRole("status").innerText(), "No Task is named so.");
+  assert.equal(await status.evaluate((one) => one.isConnected && one.innerText), "No Task is named so.", "one element says it, and its text changes");
   await finder(page).fill("");
   assert.deepEqual({ rows: await rows(page).allInnerTexts(), titles: await titles(page), folds: await folds(page) }, before, "the list is as it was");
   assert.equal(await crew(page).getByText("No Task is named so.").count(), 0);
@@ -81,7 +85,7 @@ test("typing in the field leaves the Tasks that match, opens their fold and hide
 test("the field is there for more than eight workers only", async (t) => {
   const { page, show, until } = await open(t, DESKTOP, { workers: TASKS.slice(0, 8) });
   assert.equal(await rows(page).first().isVisible(), true);
-  assert.equal(await crew(page).locator("input").count(), 0);
+  assert.equal(await finder(page).count(), 0);
   show({ workers: TASKS.slice(0, 9) });
   await until("the field", () => finder(page).isVisible());
 });
@@ -113,7 +117,7 @@ test("Escape empties the field first, and closes the workers from an empty field
   assert.equal(await finder(page).inputValue(), "");
 });
 
-test("Ctrl K finds a Task by its name or its request, after what the window can do, and opens its worker", async (t) => {
+test("Ctrl K finds a Task by its name, after what the window can do, and opens its worker", async (t) => {
   const { page, acts } = await vega(t, { workers: TASKS }, { how: DESKTOP });
   const isTask = (option) => option.includes(" · ");
   await page.keyboard.press("Control+k");
@@ -124,14 +128,56 @@ test("Ctrl K finds a Task by its name or its request, after what the window can 
   const firstTask = found.findIndex(isTask);
   assert.ok(firstTask > 0 && found.slice(firstTask).every(isTask), `what the window can do comes first: ${found}`);
   assert.ok(found.includes("wicks · at work") && found.some((one) => one.startsWith("Workers")), `${found}`);
+  assert.equal(await page.getByRole("combobox", { name: /Tasks/ }).count(), 1, "the field says that it finds Tasks");
+  assert.equal(await page.getByRole("listbox", { name: /Tasks/ }).count(), 1);
   await field.fill("the LANT");
-  assert.deepEqual(await options(page), ["lanterns · waits for you", "wicks · at work", "oil · asleep"], "by the title of the request");
+  assert.deepEqual(await options(page), [], "a Task is listed for its name alone, which the entry shows");
   await field.fill("Wick");
   assert.deepEqual(await options(page), ["wicks · at work"]);
   await page.keyboard.press("Enter");
   assert.equal(await page.locator("dialog[open]").count(), 0);
   assert.match(await crew(page).locator(".about").innerText(), /^wicks · at work · Light the lanterns/);
+  assert.equal(await isFocused(crew(page)), true, "the keyboard is in the worker");
   await crew(page).getByText("‹ Workers").click();
   assert.equal((await named(page)).length, IN_FRONT.length, "the list behind it is whole");
   assert.deepEqual(acts, []);
+});
+
+test("the list narrows while an Android keyboard or an IME still composes the word", async (t) => {
+  const { page } = await open(t, PHONE);
+  await finder(page).tap();
+  const keyboard = await page.context().newCDPSession(page);
+  await keyboard.send("Input.imeSetComposition", { text: "net", selectionStart: 3, selectionEnd: 3 });
+  assert.equal(await finder(page).inputValue(), "net");
+  assert.deepEqual(await named(page), ["nets", "floats", "knots"]);
+});
+
+test("news of the workers leaves the field as it is: the same element, its words and the keyboard in it", async (t) => {
+  const { page, show, until } = await open(t, DESKTOP);
+  const field = await finder(page).elementHandle();
+  await field.focus();
+  await page.keyboard.type("net");
+  show({ workers: TASKS.map((one) => (one.name === "knots" ? { ...one, line: "Ties the last one" } : one)) });
+  await until("the news", () => crew(page).getByText("Ties the last one").isVisible());
+  assert.deepEqual(await field.evaluate((one) => [one.isConnected, one.value, one === document.activeElement]), [true, "net", true]);
+  await page.keyboard.type("s");
+  assert.deepEqual(await named(page), ["nets", "floats", "knots"]);
+});
+
+test("a search is still there after a look at one of the workers it found", async (t) => {
+  const { page } = await open(t, DESKTOP);
+  await finder(page).fill("nets");
+  await rows(page).nth(1).click();
+  assert.match(await crew(page).locator(".about").innerText(), /^floats · at work/);
+  await crew(page).getByText("‹ Workers").click();
+  assert.equal(await finder(page).inputValue(), "nets");
+  assert.deepEqual(await named(page), ["nets", "floats", "knots"]);
+});
+
+test("Ctrl K lists no Task while a plan is open", async (t) => {
+  const { page } = await reviewing(t, { workers: TASKS });
+  await page.keyboard.press("Control+k");
+  await page.locator("dialog[open] input").fill("wicks");
+  assert.deepEqual(await options(page), []);
+  await page.locator("dialog[open]").getByText("Nothing by that name.").waitFor();
 });
