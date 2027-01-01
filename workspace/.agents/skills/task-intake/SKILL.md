@@ -63,8 +63,8 @@ git+https://forge.example/acme/app.git        repository, default branch
   is and isolates nothing, so never give one to two live Tasks.
 
 Read [references/workspace.md](references/workspace.md) for several
-repositories in one Task, which checkout may be mapped, or what deleting a
-Task keeps.
+repositories in one Task, attached files, a mapped checkout, or what deleting
+a Task keeps.
 
 ## Manifest
 

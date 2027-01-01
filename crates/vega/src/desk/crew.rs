@@ -338,7 +338,7 @@ impl Desk {
             } else {
                 self.hear(&format!(
                     "Fleet has a problem with the session of {task}, which serves “{request}”, and I want that work to go on. Look at why. If Fleet still tries, tell me what helps it. Only if Fleet cannot go on with it, make sure that Task does no more work, then start a new worker in its place."
-                ))
+                ), &[])
             };
             if answer.is_ok() {
                 self.aside.insert(ended.clone());

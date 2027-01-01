@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::files::LARGEST;
+
 mod http;
 mod window;
 
@@ -198,7 +200,7 @@ fn accept<S: Site>(shared: &Arc<Shared<S>>, listener: &TcpListener) {
 }
 
 fn serve<S: Site>(shared: &Shared<S>, mut exchange: Exchange) {
-    let request = match exchange.head(BODY_LIMIT) {
+    let request = match exchange.head(LARGEST) {
         Ok(request) => request,
         Err(Some(refusal)) => return refuse(exchange, refusal.status, refusal.why),
         Err(None) => return,
@@ -237,7 +239,7 @@ pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-fn path_of(url: &str) -> Option<String> {
+pub(crate) fn path_of(url: &str) -> Option<String> {
     let raw = url.split(['?', '#']).next().unwrap_or_default().as_bytes();
     let mut path = Vec::with_capacity(raw.len());
     let mut i = 0;

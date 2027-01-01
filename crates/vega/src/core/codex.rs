@@ -1,4 +1,6 @@
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -9,6 +11,7 @@ use serde_json::Value;
 
 use super::{Agent, Error, Event, Options, Result, Verdict};
 
+const CODEX_SPLITS_PATHS_AT: char = ',';
 const MODEL: &str = "codex default";
 const MODE: &str = "sandbox read-only";
 
@@ -83,6 +86,10 @@ impl Agent for Codex {
     }
 
     fn send(&mut self, text: &str) -> Result<()> {
+        self.send_with(text, &[])
+    }
+
+    fn send_with(&mut self, text: &str, pictures: &[PathBuf]) -> Result<()> {
         if self.turn.as_ref().is_some_and(running) {
             return Err(Error::Unsupported(
                 "codex is still on the previous turn: wait for it to end",
@@ -100,6 +107,12 @@ impl Agent for Codex {
             .unwrap_or_default();
         if !thread_id.is_empty() {
             command.args(["resume", &thread_id]);
+        }
+        let splits = |path: &&PathBuf| path.to_string_lossy().contains(CODEX_SPLITS_PATHS_AT);
+        for picture in pictures.iter().filter(|path| !splits(path)) {
+            let mut named = OsString::from("--image=");
+            named.push(picture);
+            command.arg(named);
         }
         command.args(["--", text]);
         if !self.options.dir.as_os_str().is_empty() {

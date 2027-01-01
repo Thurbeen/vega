@@ -20,6 +20,8 @@ PATIENCE = 60
 SHOTS = os.environ.get("VEGA_SHOTS")
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width">
 <body style="margin:0"><a id="out" href="http://localhost:9/elsewhere" style="display:block;height:100vh">out</a>
+<input id="files" type="file" multiple hidden onchange="for (const f of this.files) fetch('/took?' + f.name, {method: 'POST', body: f})">
+<button onclick="files.click()" style="position:fixed;bottom:0;left:0;width:200px;height:80px">add</button>
 <script>fetch("/shown?" + innerWidth + "x" + innerHeight)
 document.onkeydown = () => fetch("/key")</script>"""
 
@@ -83,6 +85,19 @@ def tap(node):
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
+def tap_words(*words):
+    def found():
+        wanted = [word.lower() for word in words]
+        return next((n for n in nodes() if (n.get("text") or n.get("content-desc") or "").lower() in wanted), None)
+
+    tap(until(found, " or ".join(words)))
+
+
+def app_on_top():
+    shown = re.search(r"topResumedActivity.*", adb("shell", "dumpsys", "activity", "activities"))
+    return shown.group(0) if shown else ""
+
+
 def says(words):
     return until(lambda: any(words in text for text in texts()), words)
 
@@ -90,6 +105,7 @@ def says(words):
 class FakeVega:
     def __init__(self, port=0, tls=None):
         self.asked = []
+        self.took = {}
         self.status = 200
         self.leads_to = None
         self.answers = threading.Event()
@@ -106,6 +122,11 @@ class FakeVega:
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
                 self.wfile.write(PAGE)
+
+            def do_POST(self):
+                fake.took[self.path] = self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(204)
+                self.end_headers()
 
             def log_message(self, *_):
                 pass
@@ -286,6 +307,49 @@ class App(unittest.TestCase):
         tap(until(lambda: by_id("main"), "Open"))
         until(lambda: self.vega.loads() > loads, "the page loaded again")
 
+    def test_files_of_the_phone_are_given_to_the_page(self):
+        note = "/sdcard/Download/vega-note.txt"
+        adb("shell", f"echo from the phone > {note}")
+        adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", note)
+        self.addCleanup(adb, "shell", "rm", "-f", note)
+        self.open_vega()
+        tap_words("add")
+        says("Camera")
+        picture("the_chooser")
+        adb("shell", "input", "keyevent", "4")
+        until(the_page_alone, "the page after nothing was chosen")
+        self.assertEqual(self.vega.took, {})
+        tap_words("add")
+        tap_words("Files")
+        tap_words("Show roots")
+        tap_words("Downloads")
+        tap_words("vega-note.txt")
+        until(lambda: self.vega.took, "the file")
+        self.assertEqual(self.vega.took, {"/took?vega-note.txt": b"from the phone\n"})
+        until(the_page_alone, "the page as it was")
+
+    def test_a_photo_is_taken_and_given_to_the_page(self):
+        camera = "com.android.camera2"
+        for permission in ("CAMERA", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"):
+            adb("shell", "pm", "grant", camera, f"android.permission.{permission}", check=False)
+        self.open_vega()
+        tap_words("add")
+        tap_words("Camera")
+        until(lambda: camera in app_on_top(), "the camera")
+
+        def done():
+            button = next((n for n in nodes() if n.get("resource-id", "").endswith("id/done_button")), None)
+            if not button:
+                adb("shell", "input", "keyevent", "27")
+                time.sleep(3)
+            return button
+
+        tap(until(done, "the photo"))
+        until(lambda: self.vega.took, "the photo in the page")
+        [(name, photo)] = self.vega.took.items()
+        self.assertRegex(name, r"^/took\?photo-\d+\.jpg$")
+        self.assertTrue(photo.startswith(b"\xff\xd8\xff"))
+
     def test_a_key_does_not_reach_the_page_under_the_address(self):
         self.open_vega()
 
@@ -316,7 +380,7 @@ class App(unittest.TestCase):
         self.assertIn(str(self.vega.port), field.get("text"))
         for _ in range(2):
             adb("shell", "input", "keyevent", "4")
-        until(lambda: APP not in adb("shell", "dumpsys activity activities | grep -i topResumedActivity"), "the app left")
+        until(lambda: (top := app_on_top()) and APP not in top, "the app left")
 
     def test_the_page_stays_clear_of_the_bars(self):
         self.open_vega()

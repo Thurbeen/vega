@@ -2,6 +2,7 @@ use super::agent::{DIGEST_CLOSE, DIGEST_OPEN, MESSAGE_CLOSE};
 use super::asks::titled;
 use super::{Entry, Who};
 use crate::core::Past;
+use crate::files;
 use crate::text::{clean, clean_lines, clean_typed};
 
 const INTERRUPTED: &str = "[Request interrupted by user";
@@ -14,9 +15,12 @@ pub(super) fn entries(past: Vec<Past>, is_a_task: bool) -> Vec<Entry> {
     let mut log: Vec<Entry> = Vec::new();
     let mut is_yours = false;
     for one in past {
+        let mut files = Vec::new();
         let (who, text) = match one {
             Past::Typed(text) => {
-                let (mut who, text) = typed(&text);
+                let (text, attached) = files::apart(&text);
+                files = attached;
+                let (mut who, text) = typed(text);
                 if is_a_task && who == Who::You && is_typed_by_fleet(&text) {
                     who = Who::Fleet;
                 }
@@ -49,8 +53,10 @@ pub(super) fn entries(past: Vec<Past>, is_a_task: bool) -> Vec<Entry> {
                 format!("VEGA asked, and got no answer: {}", clean(&question)),
             ),
         };
-        if !text.trim().is_empty() {
-            log.push(Entry::new(who, text));
+        if !text.trim().is_empty() || !files.is_empty() {
+            let mut entry = Entry::new(who, text);
+            entry.files = files;
+            log.push(entry);
         }
     }
     keep_the_last_words(&mut log, is_yours);

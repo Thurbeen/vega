@@ -1,24 +1,28 @@
 {
  "behind-sheet": {
   "earlier": {
+   "#attach": "390x844",
    "#box": "390x844",
    "#shelf button.link \"and 0 more\"": "390x844",
    "#shelf button.tile \"Request 0: done. Request\"": "390x844",
    "#to-earlier": "390x844"
   },
   "result": {
+   "#attach": "390x844",
    "#box": "390x844",
    "#shelf button.link \"and 0 more\"": "390x844",
    "#shelf button.tile \"Request 0: done. Request\"": "390x844",
    "#to-earlier": "390x844"
   },
   "session": {
+   "#attach": "390x844",
    "#box": "390x844",
    "#heavens button.star.work \"Request 0, s0-0: at work\"": "390x844",
    "#heavens button.vega \"Workers: 0 at work\"": "390x844",
    "#to-earlier": "390x844"
   },
   "worker": {
+   "#attach": "390x844",
    "#box": "390x844",
    "#calls button.choice \"A label A\"": "390x844",
    "#calls button.choice \"B label B\"": "390x844",
@@ -30,6 +34,7 @@
    "#workers": "390x844"
   },
   "workers": {
+   "#attach": "390x844",
    "#box": "390x844",
    "#calls button.choice \"A label A\"": "390x844",
    "#calls button.choice \"B label B\"": "390x844",
@@ -101,6 +106,9 @@
    "#box": "1180x820 390x844"
   },
   "earlier": {
+   "#box": "1180x820 390x844"
+  },
+  "files": {
    "#box": "1180x820 390x844"
   },
   "keys": {
@@ -214,6 +222,9 @@
    "#earlier-work button.tile \"Request 0: done. Request\"": "1180x820 390x844",
    "#shelf button.link \"and 0 more\"": "1180x820 390x844",
    "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "files": {
    "#to-earlier": "1180x820 390x844"
   },
   "keys": {
@@ -424,6 +435,9 @@
    "#earlier-work span": "1180x820 390x844",
    "#shelf b": "1180x820 390x844",
    "#shelf span": "1180x820",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "files": {
    "#to-earlier": "1180x820 390x844"
   },
   "keys": {

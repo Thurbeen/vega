@@ -1,5 +1,6 @@
 import { draw, words } from "./blocks.ts";
 import { button, h, type Child, part, redraw } from "./dom.ts";
+import { sentFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { outside, pageButton, picture, type Shell, type Thing, thingOf, tile, time, wentWell } from "./things.ts";
 import type { Entry, State } from "./types.ts";
@@ -20,7 +21,8 @@ function whole(entry: Entry): Node[] {
 function said(entry: Entry): HTMLElement {
   const line = firstLine(entry);
   const isWhole = line === entry.text.trim();
-  return h("li", { "data-who": entry.who }, ...(isWhole ? linked(line) : [h("details", {}, h("summary", {}, line), ...whole(entry))]));
+  const files = entry.files?.length ? [sentFiles(entry.files)] : [];
+  return h("li", { "data-who": entry.who }, ...(isWhole ? linked(line) : [h("details", {}, h("summary", {}, line), ...whole(entry))]), ...files);
 }
 
 function line(thing: Thing, shell: Shell): HTMLElement {

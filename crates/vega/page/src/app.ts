@@ -8,6 +8,7 @@ import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys,
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
+import { filesHere, forgetFiles, hasFiles, idsOfFiles, showWhatIsOpened, takeFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
@@ -254,6 +255,7 @@ function draw(): void {
   part("to-earlier").title = state.news ? "VEGA wrote something here" : "";
   drawStrip(state);
   drawAnswers(state);
+  showWhatIsOpened(state.opens);
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
@@ -405,9 +407,30 @@ function empty(): void {
   drawSlash();
 }
 
+function holdWords(isHeld: boolean): void {
+  box.readOnly = part("chips").inert = isHeld;
+}
+
+function holdFiles(isHeld: boolean): void {
+  part("files").inert = part<HTMLButtonElement>("attach").disabled = isHeld;
+}
+
+async function waitForFiles(): Promise<string> {
+  holdWords(true);
+  shell.tell("");
+  const why = await filesHere();
+  holdWords(false);
+  return why;
+}
+
 async function say(typed: string): Promise<void> {
+  if (box.readOnly) return;
   const text = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
-  if (!text) return;
+  if (!text && !hasFiles()) return;
+  const missing = hasFiles() ? await waitForFiles() : "";
+  const files = idsOfFiles();
+  if (missing || (!text && !files.length)) return shell.tell(missing);
+  if (files.length) return sayWithFiles(text, files);
   const kept = { typed, pasted };
   empty();
   const why = await act({ op: "say", text });
@@ -420,14 +443,27 @@ async function say(typed: string): Promise<void> {
   }
 }
 
+async function sayWithFiles(text: string, files: string[]): Promise<void> {
+  holdWords(true);
+  holdFiles(true);
+  const why = await act({ op: "say", text, files });
+  holdWords(false);
+  holdFiles(false);
+  shell.tell(why);
+  if (why) return;
+  forgetFiles(files);
+  empty();
+}
+
 box.addEventListener("input", () => {
   marked = 0;
   fit();
   drawSlash();
 });
+takeFiles((why) => shell.tell(why));
 box.addEventListener("paste", (event) => {
   const text = event.clipboardData?.getData("text") ?? "";
-  if (text.length <= LONG_PASTE) return;
+  if (box.readOnly || event.defaultPrevented || text.length <= LONG_PASTE) return;
   event.preventDefault();
   pasted.push(text);
   drawChips();

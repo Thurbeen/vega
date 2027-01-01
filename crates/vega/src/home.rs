@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::clean::Pace;
+use crate::files::Files;
 
 const PACE: &str = "cleaning";
 
@@ -240,6 +241,10 @@ impl Home {
         let dir = self.dir.join("reader");
         make_private(&dir)?;
         Ok(dir)
+    }
+
+    pub fn files(&self) -> io::Result<Files> {
+        Files::open(self.dir.join("files"))
     }
 
     pub fn adapters(&self) -> PathBuf {

@@ -3,7 +3,8 @@ import type { Block, Change, Finished, Look, Pace, Scope, State } from "./types.
 export type Deed = "pause" | "wake" | "again" | "session";
 
 export type Action =
-  | { op: "say"; text: string }
+  | { op: "say"; text: string; files?: string[] }
+  | { op: "detach"; file: string }
   | { op: "dismiss"; answer: number }
   | { op: "looked"; seen: Pick<Finished, "request" | "at" | "limits">[]; earlier: boolean }
   | { op: "stop" | "start" | "install" | "signin" | "terminal" }

@@ -3,6 +3,7 @@ package io.github.thurbeen.vega;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -10,6 +11,8 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -22,6 +25,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class MainActivity extends Activity {
     private enum Showing {
@@ -32,6 +37,8 @@ public final class MainActivity extends Activity {
     }
 
     private static final String ADDRESS = "address";
+    private static final int FILES = 1;
+    private static final int MOST_PICTURES = 10;
     private static final int DARK_WORDS_ON_THE_BARS =
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -45,10 +52,15 @@ public final class MainActivity extends Activity {
     private Trouble trouble;
     private boolean hasAPageToGoBackTo;
     private BackToTheAddress back;
+    private final Chooser chooser = new Chooser(this);
+    private Uri photo;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state == null) {
+            Photos.forget(this);
+        }
         screen = findViewById(android.R.id.content);
         page = webView();
         screen.addView(page);
@@ -88,6 +100,7 @@ public final class MainActivity extends Activity {
         view.getSettings().setAllowFileAccess(false);
         view.getSettings().setAllowContentAccess(false);
         view.setWebViewClient(new Page(this));
+        view.setWebChromeClient(chooser);
         return view;
     }
 
@@ -155,7 +168,64 @@ public final class MainActivity extends Activity {
         }
     }
 
+    void askForFiles(boolean several) {
+        photo = Photos.next(this);
+        Intent files = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several);
+        List<Intent> more = new ArrayList<>();
+        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(MediaStore.EXTRA_OUTPUT, photo)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        camera.setClipData(ClipData.newRawUri(null, photo));
+        more.add(camera);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent pictures = new Intent(MediaStore.ACTION_PICK_IMAGES);
+            if (several) {
+                pictures.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MOST_PICTURES);
+            }
+            more.add(pictures);
+        }
+        Intent all = Intent.createChooser(files, getString(R.string.add_files))
+                .putExtra(Intent.EXTRA_INITIAL_INTENTS, more.toArray(new Parcelable[0]));
+        try {
+            startActivityForResult(all, FILES);
+        } catch (ActivityNotFoundException noChooser) {
+            chooser.give(null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int asked, int result, Intent data) {
+        super.onActivityResult(asked, result, data);
+        if (asked == FILES) {
+            List<Uri> chosen = result == RESULT_OK ? chosenIn(data) : new ArrayList<>();
+            boolean isGiven = chooser.give(chosen.isEmpty() ? null : chosen.toArray(new Uri[0]));
+            if (result == RESULT_OK && !isGiven) {
+                Toast.makeText(this, R.string.add_again, Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private List<Uri> chosenIn(Intent data) {
+        List<Uri> chosen = new ArrayList<>();
+        ClipData several = data == null ? null : data.getClipData();
+        for (int at = 0; several != null && at < several.getItemCount(); at++) {
+            chosen.add(several.getItemAt(at).getUri());
+        }
+        if (chosen.isEmpty() && data != null && data.getData() != null) {
+            chosen.add(data.getData());
+        }
+        if (chosen.isEmpty() && Photos.isTaken(this, photo)) {
+            chosen.add(photo);
+        }
+        chosen.removeIf(file -> file == null || !"content".equals(file.getScheme()));
+        return chosen;
+    }
+
     void lostThePage(boolean byItsOwnFault) {
+        chooser.give(null);
         screen.removeView(page);
         page.destroy();
         page = webView();

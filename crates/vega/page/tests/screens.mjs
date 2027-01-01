@@ -1,4 +1,4 @@
-import { ASK, OPEN, atWork, crowd, decision, ended, exchange, four, fullShelf, htmlPlan, login, long, member, option, permission, plan, reviewing, rows, running, said, sessions, setup, several, stuck, thread, three, vega, word } from "./support.mjs";
+import { ASK, OPEN, aFile, atWork, crowd, decision, ended, exchange, four, fullShelf, htmlPlan, login, long, member, option, permission, plan, reviewing, rows, running, said, sessions, setup, several, stuck, thread, three, vega, word } from "./support.mjs";
 
 const LONG_WORDS = "Make the export of the yearly report faster, and tell me first what you would change before you change it. ";
 const longAnswer = {
@@ -44,6 +44,7 @@ export const SCREENS = {
   permission: (t, on) => then(vega(t, { requests: [permission, several] }, on)),
   stuck: (t, on) => then(vega(t, { ended: [stuck("csv")], plans: [three[0]] }, on)),
   typing: (t, on) => then(vega(t, { ...longAnswer, plans: [bigCard] }, on), pressOn("the message box", box), type(LONG_WORDS.repeat(3))),
+  files: (t, on) => then(vega(t, {}, { ...on, takes: (name) => (name.includes("late") ? 500 : 200) }), (page) => page.locator("#chooser").setInputFiles(["login.png", "the report of the year.pdf", "clip.mp4", "late.txt"].map((name) => aFile(name))), (page) => page.locator(".file.failed").waitFor(), pressOn("the message box", box), type("Look at these")),
   slash: (t, on) => then(vega(t, { commands }, on), pressOn("the message box", box), type("/")),
   workers: (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers)),
   worker: (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers), pressOn("a worker", (page) => rows(page).first())),

@@ -210,7 +210,14 @@ fn act(desk: &mut Desk, action: Action) -> Answered {
 
 fn say(desk: &mut Desk, text: &str) {
     let text = text.to_owned();
-    act(desk, Action::Say { text }).expect("the message is taken");
+    act(
+        desk,
+        Action::Say {
+            text,
+            files: Vec::new(),
+        },
+    )
+    .expect("the message is taken");
 }
 
 fn decide(desk: &mut Desk, id: &str, verdict: Verdict) -> Answered {
@@ -281,6 +288,7 @@ fn what_the_user_types_during_a_turn_waits_in_order_and_goes_before_fleets_messa
     assert_eq!(said(&desk, Who::You), ["first", "second", "/compact"]);
     let empty = Action::Say {
         text: " \n ".to_owned(),
+        files: Vec::new(),
     };
     assert_eq!(
         act(&mut desk, empty).expect_err("nothing to say").status,
@@ -432,7 +440,13 @@ fn what_the_user_types_is_never_given_to_fleet_as_a_delivered_message() {
     let (mut desk, _, _) = attached(task_desk(&scene));
     let (tx, _answers) = mpsc::channel();
     let text = "typed here".to_owned();
-    let effects = desk.update(Msg::Act(Action::Say { text }, tx));
+    let effects = desk.update(Msg::Act(
+        Action::Say {
+            text,
+            files: Vec::new(),
+        },
+        tx,
+    ));
     assert!(proofs(&effects).is_empty(), "{effects:?}");
     assert!(effects.iter().any(|effect| matches!(
         effect,
@@ -2055,6 +2069,7 @@ fn vega_is_not_told_of_a_worker_that_moved_on() {
     };
     let say = Action::Say {
         text: "Look at it.".to_owned(),
+        files: Vec::new(),
     };
     let now = Instant::now();
     hold(&mut desk, "gone.1", vec![aside, say], now).expect_err("it moved on");

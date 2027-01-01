@@ -13,6 +13,8 @@ use std::sync::mpsc::Receiver;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::files::Kind;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Ready {
@@ -153,6 +155,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub trait Agent: Send + std::fmt::Debug {
     fn name(&self) -> &'static str;
     fn send(&mut self, text: &str) -> Result<()>;
+    fn send_with(&mut self, text: &str, _pictures: &[PathBuf]) -> Result<()> {
+        self.send(text)
+    }
     fn show(&mut self, _picture: &str, _text: &str) -> Result<()> {
         Err(Error::Unsupported("this agent sees no pictures"))
     }
@@ -198,6 +203,7 @@ pub struct Options {
     pub tools: Vec<String>,
     pub sealed: bool,
     pub own_tools: Option<OwnTools>,
+    pub may_read: Vec<PathBuf>,
     pub programs: Programs,
 }
 
@@ -224,6 +230,14 @@ pub fn start(name: &str, options: Options) -> Result<(Box<dyn Agent>, Receiver<E
         "codex" => Ok(codex::start(options)),
         "stand-in" => Ok(stand_in::start(options)),
         other => Err(Error::Unknown(other.to_owned())),
+    }
+}
+
+pub fn opens(name: &str) -> &'static [Kind] {
+    match name {
+        "claude" => &[Kind::Picture, Kind::Pdf, Kind::Text],
+        "codex" => &[Kind::Picture, Kind::Text],
+        _ => &[],
     }
 }
 
