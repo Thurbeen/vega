@@ -151,6 +151,46 @@ describe("a question to the worker stays what and where it was typed", { concurr
     assert.equal(acts.some(({ op }) => op === "hold"), false);
   });
 
+  test("typed and not sent, it takes no words that are meant for VEGA while the answer is on its way", async (t) => {
+    const { page, acts } = await opened(t, [berth], DESK);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.keyboard.insertText("How heavy is the load?");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.route("**/act", async (route) => {
+      await new Promise((done) => setTimeout(done, 700));
+      await route.continue();
+    });
+    await page.locator(".choice").first().click();
+    const line = page.locator("#line textarea, #line input").first();
+    await line.click();
+    await page.keyboard.type("please stop the export", { delay: 60 });
+    assert.equal(await line.inputValue(), "please stop the export");
+    assert.match(await page.locator("#notice").innerText(), /question to the worker is not sent/);
+    assert.equal(acts.some(({ op }) => op === "hold" || op === "query"), false);
+  });
+
+  test("typed and not sent, a second Enter does not send it", async (t) => {
+    const { page, acts, until } = await opened(t, [berth], DESK);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.keyboard.insertText("How heavy is the load?");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.locator(".choice").first().click();
+    await until("the question in view", () => page.evaluate(() => document.activeElement.matches("#calls input.own")));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    assert.equal(acts.some(({ op }) => op === "query" || op === "hold"), false);
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.keyboard.press("Enter");
+    await until("the question to go", () => acts.some(({ op }) => op === "query"));
+  });
+
   test("typed on one of two decisions, it goes with that one and not with the one in view", async (t) => {
     const window = await opened(t, [both], DESK);
     const { page, told } = window;

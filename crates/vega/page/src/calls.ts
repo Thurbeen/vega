@@ -1,4 +1,5 @@
 import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, THEN_ENTER, WHAT_TO_CHANGE, whole } from "./cards.ts";
+import { isField } from "./dom.ts";
 import { type Action, act } from "./server.ts";
 import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Removals, Said, Signing, State } from "./types.ts";
 
@@ -183,8 +184,9 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
   const draft = `${plan.key}/${item.id}`;
   const unasked = () => plan.items.findIndex((one) => table.hasQuestion(`${plan.key}/${one.id}`));
   const goToTheQuestion = () => {
-    steps.set(plan.key, unasked());
     table.tell("Your question to the worker is not sent yet. Send it, or empty its field.");
+    if (isField(document.activeElement)) return table.redraw();
+    steps.set(plan.key, unasked());
     table.showQuestion(plan.key);
   };
   const settle = (action: Action, said: string) => {

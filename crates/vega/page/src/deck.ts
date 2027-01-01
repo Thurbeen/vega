@@ -82,7 +82,7 @@ function withKey(verb: string, key: string): string {
 }
 
 function tableOf(shell: Shell): Table {
-  return { ...shell, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => write(card, shell, "ask"), write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
+  return { ...shell, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => showQuestion(card, shell), write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
 }
 
 export function calls(state: State, shell: Shell): Call[] {
@@ -226,6 +226,11 @@ function write(card: string, shell: Shell, how: Words = "own"): void {
   else hearNoKeys();
 }
 
+function showQuestion(card: string, shell: Shell): void {
+  changedAt = performance.now();
+  write(card, shell, "ask");
+}
+
 function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
   const press = button(
     `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
@@ -273,11 +278,11 @@ function wordsField({ card, kind, words, draft, name, hint, label, enter }: Fiel
     },
     input: () => void words.set(draft, input.value),
     keydown: (event) => {
-      const { key, isComposing } = event as KeyboardEvent;
+      const { key, isComposing, repeat } = event as KeyboardEvent;
       const text = input.value.trim();
       if (key !== "Enter" || isComposing || !text) return;
       event.preventDefault();
-      if (isSeen()) enter(text);
+      if (!repeat && isSeen()) enter(text);
     },
   });
   input.value = words.get(draft) ?? "";

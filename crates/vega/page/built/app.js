@@ -1972,8 +1972,9 @@ ${reader}: `;
     const draft = `${plan.key}/${item.id}`;
     const unasked = () => plan.items.findIndex((one) => table.hasQuestion(`${plan.key}/${one.id}`));
     const goToTheQuestion = () => {
-      steps.set(plan.key, unasked());
       table.tell("Your question to the worker is not sent yet. Send it, or empty its field.");
+      if (isField(document.activeElement)) return table.redraw();
+      steps.set(plan.key, unasked());
       table.showQuestion(plan.key);
     };
     const settle3 = (action, said3) => {
@@ -3100,7 +3101,7 @@ ${reader}: `;
     return IS_TOUCH ? verb : `${verb} · ${key}`;
   }
   function tableOf(shell3) {
-    return { ...shell3, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => write(card, shell3, "ask"), write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
+    return { ...shell3, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => showQuestion(card, shell3), write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
   }
   function calls(state2, shell3) {
     const open5 = callsOf(state2, tableOf(shell3));
@@ -3223,6 +3224,10 @@ ${reader}: `;
     if (field2 && !field2.disabled && shown2[at]?.key === card) field2.focus();
     else hearNoKeys();
   }
+  function showQuestion(card, shell3) {
+    changedAt2 = performance.now();
+    write(card, shell3, "ask");
+  }
   function drawChoice(choice2, isClosed) {
     const press2 = button(
       `choice${choice2.recommended ? " advised" : ""}${choice2.on ? " on" : ""}`,
@@ -3256,11 +3261,11 @@ ${reader}: `;
       },
       input: () => void words3.set(draft, input.value),
       keydown: (event) => {
-        const { key, isComposing } = event;
+        const { key, isComposing, repeat } = event;
         const text2 = input.value.trim();
         if (key !== "Enter" || isComposing || !text2) return;
         event.preventDefault();
-        if (isSeen()) enter(text2);
+        if (!repeat && isSeen()) enter(text2);
       }
     });
     input.value = words3.get(draft) ?? "";
