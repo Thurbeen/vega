@@ -5203,6 +5203,20 @@ test("the viewer shows only the controls that do something", async (t) => {
   assert.deepEqual(await seen("img", { viewport: { width: 1800, height: 1000 } }), []);
 });
 
+test("new marks do not take the keyboard from a text box outside the film", async (t) => {
+  const { page, frame, say, shown } = await viewing(t, "img");
+  await say(marksOf({ id: "t-1", state: "open", x: 0.5, y: 0.5 }));
+  await frame.getByRole("button", { name: "Comment t-1, open" }).click();
+  await shown.evaluate(() => Object.defineProperty(document, "activeElement", { get: () => document.querySelector(".mark") }));
+  await page.evaluate(() => document.body.append(document.createElement("textarea")));
+  await page.locator("textarea").click();
+  await page.keyboard.type("Is this ");
+  await say(marksOf({ id: "t-1", state: "answered", x: 0.5, y: 0.5 }));
+  await frame.getByRole("button", { name: "Comment t-1, answered" }).waitFor();
+  await page.keyboard.type("right?");
+  assert.equal(await page.locator("textarea").inputValue(), "Is this right?");
+});
+
 test("a dot after the first hour has the time as a comment writes it", async (t) => {
   const { frame, say, shown } = await viewing(t, "video");
   await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
@@ -5224,6 +5238,15 @@ test("a place that is taken back in the pane leaves the film too", async (t) => 
   const { page, viewer } = await withFilm(t, `<button>spot</button><p></p><script>addEventListener("message", ({ data }) => data.vega === "show" && (document.querySelector("p").textContent = JSON.stringify(data))); document.querySelector("button").onclick = () => top.postMessage(${JSON.stringify(aSpot)}, "*")</script>`);
   await viewer.locator("button").click();
   await page.getByRole("button", { name: "Ask without this passage" }).click();
+  await viewer.getByText('{"vega":"show"}', { exact: true }).waitFor();
+});
+
+test("a place goes from the film when the pane is closed without a word", async (t) => {
+  const { page, viewer } = await withFilm(t, `<button>spot</button><p></p><script>addEventListener("message", ({ data }) => data.vega === "show" && (document.querySelector("p").textContent = JSON.stringify(data))); document.querySelector("button").onclick = () => top.postMessage(${JSON.stringify(aSpot)}, "*")</script>`);
+  await viewer.locator("button").click();
+  await page.locator("#passage").getByText("at 0:42").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#pane").waitFor({ state: "hidden" });
   await viewer.getByText('{"vega":"show"}', { exact: true }).waitFor();
 });
 

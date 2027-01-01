@@ -131,6 +131,7 @@ function seenIn(revision: number): (typeof SEEN)["img"] | null {
 
 function forgetIdlePassage(): void {
   if (question.value.trim()) return;
+  if (quoted && places) forgetPlace();
   quoted = "";
   replyTo = "";
 }

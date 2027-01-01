@@ -77,7 +77,7 @@ const markButton = (kind, comments, nameWith) => {
   return made;
 };
 const replaceMarks = (holder, made) => {
-  const held = holder.contains(document.activeElement) ? document.activeElement.dataset.comments.split(" ") : [];
+  const held = document.hasFocus() && holder.contains(document.activeElement) ? document.activeElement.dataset.comments.split(" ") : [];
   holder.replaceChildren(...made);
   made.find((one) => one.dataset.comments.split(" ").some((id) => held.includes(id)))?.focus({ preventScroll: true });
 };

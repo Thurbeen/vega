@@ -526,6 +526,7 @@
   }
   function forgetIdlePassage() {
     if (question.value.trim()) return;
+    if (quoted && places) forgetPlace();
     quoted = "";
     replyTo = "";
   }
