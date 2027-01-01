@@ -242,6 +242,60 @@ fn the_workers_of_a_worker_stand_under_the_same_request() {
 }
 
 #[test]
+fn the_label_of_a_lead_ties_a_worker_to_it_and_changes_nothing_else() {
+    let scene = scene();
+    for name in [
+        "sails", "ropes", "mast", "lost", "alone", "one", "two", "beside",
+    ] {
+        hire(&scene, name, "vega", "", BRIEF);
+    }
+    hire(&scene, "helper", "sails", "", "Measure the sails.");
+    hire(&scene, "moved", "sails", "", "Measure the mast.");
+    for (name, lead) in [
+        ("ropes", "sails"),
+        ("moved", "mast"),
+        ("lost", "a-task-that-is-gone"),
+        ("alone", "alone"),
+        ("one", "two"),
+        ("two", "one"),
+        ("beside", "one"),
+        ("mast", "vega"),
+    ] {
+        scene.fleet(&[
+            "label",
+            "task",
+            name,
+            &format!("vega.fleet.dev/lead={lead}"),
+        ]);
+    }
+    scene
+        .client
+        .declare(
+            "ropes",
+            &json!({"kind": "Question", "id": "gate-x", "text": "Which size?"}),
+        )
+        .expect("a Question");
+    let vega = Vega::start(&scene);
+    for (name, leader) in [
+        ("ropes", "sails"),
+        ("helper", "sails"),
+        ("moved", "mast"),
+        ("sails", ""),
+        ("mast", ""),
+        ("lost", ""),
+        ("alone", ""),
+        ("one", ""),
+        ("two", ""),
+        ("beside", "one"),
+    ] {
+        let worker = vega.worker(name, "the worker", |_| true);
+        assert_eq!(worker["leader"], leader, "{name}");
+    }
+    let ropes = vega.worker("ropes", "its question is yours", |one| one["mark"] == "you");
+    assert_eq!(ropes["lead"], "", "VEGA started it, so you answer it");
+}
+
+#[test]
 #[cfg(unix)]
 fn a_session_that_no_terminal_can_show_is_given_as_a_command() {
     let scene = scene();

@@ -34,6 +34,8 @@ Record the user's ordering and limits on the Tasks, not in your memory:
 - A decision only the user can make before the work starts: create the Task
   with `dispatch` false and label `vega.fleet.dev/needs`, then ask.
 - Label `vega.fleet.dev/request` with a short title, shared by its Tasks.
+- When another Task leads this one, its design or its parts, label
+  `vega.fleet.dev/lead` with that Task's name: the window ties the two.
 
 status-digest shows these labels and how to change them.
 

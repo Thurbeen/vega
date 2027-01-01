@@ -216,6 +216,24 @@ impl Desk {
         crew.find(|one| is_helper && one.name() == task.lead())
     }
 
+    fn named_lead_of(&self, task: &Task) -> Option<&Task> {
+        let named = task.named_lead();
+        self.board.crew().find(|one| one.name() == named)
+    }
+
+    fn leader_of(&self, task: &Task) -> Option<&Task> {
+        let leader = self.named_lead_of(task)?;
+        let mut above = Some(leader);
+        for _ in self.board.crew() {
+            match above {
+                Some(one) if one.name() == task.name() => return None,
+                Some(one) => above = self.named_lead_of(one),
+                None => break,
+            }
+        }
+        Some(leader)
+    }
+
     fn wait_of(&self, task: &Task) -> Option<Wait> {
         if !task.spec.dispatch {
             return Some(Wait::ItsStart);
@@ -303,7 +321,8 @@ impl Desk {
                 .unwrap_or_else(|| root.name().to_owned())
         };
         let lead = self.lead_of(task).map(Task::name).unwrap_or_default();
-        json!({"name": task.name(), "request": root.request(), "title": title, "lead": lead,
+        let leader = self.leader_of(task).map(Task::name).unwrap_or_default();
+        json!({"name": task.name(), "request": root.request(), "title": title, "lead": lead, "leader": leader,
             "repository": task.repository(), "merges": task.merges(), "mark": mark,
             "waits": wait.as_ref().map(Wait::is_for).unwrap_or_default(),
             "line": line(task, self.asks_for_trust(task)), "order": cut(&task.order(), LONGEST_ORDER),

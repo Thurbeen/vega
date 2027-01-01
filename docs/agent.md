@@ -91,8 +91,8 @@ never removed for you.
 
 ```text
 the deck          only what needs you, one card on top; else "Nothing needs you."
-the sky           there while no card is: each request a figure of stars around VEGA,
-                  each session a star you can open. Without sessions, the sign of VEGA
+the sky           there while no card is: each session a star around VEGA with
+                  its name, tied to the one it follows. Without sessions, the sign of VEGA
 a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
 your order        a strip above the input while VEGA works on it, then one answer
@@ -269,18 +269,22 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   the [app for Android](android.md) it names the app too, and says so when the app is
   older than VEGA: `VEGA 0.68.0 · app 0.61.0, older than VEGA`.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
-  finished, the replaced and those you set aside. Lines join the sessions of one
-  request. A green star works, an amber diamond waits for you, a red one is stuck, a
-  hollow one waits, a dim point is asleep. A figure keeps its place while its request
-  has a session. It moves a little when a session joins or leaves it, and takes another
-  size or a turn when the sky gets fuller or emptier. A reload lays the sky anew.
+  finished, the replaced and those you set aside. Each star has the name of its Task and
+  opens by either. A green star works, an amber diamond waits for you, a red one is stuck, a
+  hollow one waits, a dim point is asleep. A star keeps its place until the sky has to
+  make room for a new one, or has much more room than before. A reload lays the sky anew.
+- A line means "follows". A worker that another one leads stands beyond it and is tied to
+  it, all others are tied to VEGA. The lead is the Task that the label
+  `vega.fleet.dev/lead` names, else the worker that started it. VEGA only reads the label.
+  It changes what is drawn, not who answers a question. A lead that is gone, a Task that
+  names itself and a circle of leads draw no line to a lead. A lead that is done stays as
+  a quiet star while one that follows it is there.
+- No two names lie over each other, and a long name is cut. When they do not all fit,
+  those that wait for you, are stuck or lead others keep theirs, then as many as fit.
 - In the sky a session that starts comes out of the star of VEGA and its line is drawn.
   One that ends drifts away, or falls onto the shelf when its request has something
   there. The sessions of a finished request leave together. None of it plays beside a
   card, in Calm or with reduced motion.
-- While a session works, the sky turns once in an hour, in steps of about a pixel two
-  seconds apart. It rests while you point at it, walk it by key or type, while something lies over
-  it or the window is not in front, and always in Calm and with reduced motion.
 - Point at a star, or reach it by key, to read its request and state under the sky; a
   click or Enter opens the worker, and `Esc` goes back to a star opened by Enter. The
   sessions are one stop for Tab, and the arrows, Home and End walk them. A low window has no

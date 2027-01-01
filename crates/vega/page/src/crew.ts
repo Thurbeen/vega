@@ -108,8 +108,12 @@ export function stateOf({ mark, waits }: Worker): string {
   return waits ? `waits for ${waits}` : WORDS[mark];
 }
 
+export function tieOf({ leader }: Worker): string {
+  return leader && ` · follows ${leader}`;
+}
+
 function row(worker: Worker, crew: Crew, shell: Shell): HTMLElement {
-  const made = button("worker", () => look(worker.name, crew, shell), markOf(worker), h("b", {}, worker.name), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
+  const made = button("worker", () => look(worker.name, crew, shell), markOf(worker), h("b", {}, worker.name), h("small", { class: worker.mark }, stateOf(worker), h("i", {}, tieOf(worker))), h("span", {}, worker.line));
   made.dataset.key = worker.name;
   return made;
 }
