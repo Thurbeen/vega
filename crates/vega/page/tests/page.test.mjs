@@ -5986,7 +5986,7 @@ test("W opens the workers under their requests, and Escape leaves no trace of th
   await page.keyboard.press("w");
   assert.deepEqual(await page.locator("#crew h3:visible").allInnerTexts(), ["Request theme", "Faster exports"], "what needs you comes first");
   const seen = (await rows(page).allInnerTexts()).map((row) => row.split(/\s*\n\s*/));
-  assert.deepEqual(seen, [["waits for you", "Which blue?"], ["at work", "Builds the queue"], ["waits for checks", "measure says so"]]);
+  assert.deepEqual(seen, [["theme", "waits for you", "Which blue?"], ["pipeline", "at work", "Builds the queue"], ["measure", "waits for checks", "measure says so"]]);
   assert.equal(await page.locator("#crew h3 + .marks").nth(1).locator("svg").count(), 2, "one mark for each worker in front");
   const drawn = await page.locator("#crew svg").first().evaluate((mark) => {
     const { width, height, borderStyle, backgroundColor } = getComputedStyle(mark);

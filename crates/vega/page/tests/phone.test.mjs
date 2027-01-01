@@ -10,7 +10,7 @@ const SIZES_OF_TARGETS = ["390x844", "1180x820"];
 const SIZES_OF_A_PHONE = ["360x640", "390x844", "844x390", "390x508", "844x190"];
 const PHONE = "390x844";
 const WALKS = SIZES.flatMap((size) => Object.entries(SCREENS).filter(([screen]) => SIZES_OF_A_PHONE.includes(size) || !ON_A_PHONE_ONLY.has(screen)).map(([screen, open]) => [size, screen, open]));
-const SHEETS = { session: "#crew", workers: "#crew", worker: "#crew", earlier: "#earlier", result: "#thing" };
+const SHEETS = { session: "#crew", workers: "#crew", "workers-filtered": "#crew", worker: "#crew", earlier: "#earlier", result: "#thing" };
 const found = new Set();
 let walked = 0;
 
