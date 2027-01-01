@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { NoWay, SCREENS } from "./screens.mjs";
+import { NoWay, ON_A_PHONE_ONLY, SCREENS } from "./screens.mjs";
 import { ASK, said, vega, word } from "./support.mjs";
 
 const LIST = new URL("phone-faults.json", import.meta.url);
@@ -9,6 +9,7 @@ const SIZES = ["360x640", "390x844", "844x390", "820x1180", "1180x820", "390x508
 const SIZES_OF_TARGETS = ["390x844", "1180x820"];
 const SIZES_OF_A_PHONE = ["360x640", "390x844", "844x390", "390x508", "844x190"];
 const PHONE = "390x844";
+const WALKS = SIZES.flatMap((size) => Object.entries(SCREENS).filter(([screen]) => SIZES_OF_A_PHONE.includes(size) || !ON_A_PHONE_ONLY.has(screen)).map(([screen, open]) => [size, screen, open]));
 const SHEETS = { session: "#crew", workers: "#crew", worker: "#crew", earlier: "#earlier", result: "#thing" };
 const found = new Set();
 let walked = 0;
@@ -68,17 +69,15 @@ const kindsAt = (size) => [
 ];
 
 describe("the screens of the window on a phone and a tablet", { concurrency: 4 }, () => {
-  for (const size of SIZES) {
-    for (const [screen, open] of Object.entries(SCREENS)) {
-      test(`${screen} at ${size}`, async (t) => {
-        const { page, noWay } = await open(t, touch(size)).catch((why) => (why instanceof NoWay ? { noWay: why.message } : Promise.reject(why)));
-        const seen = noWay ? null : await measure(page, SHEETS[screen]);
-        if (seen && size === PHONE && SHEETS[screen]) assert.ok(seen.isCovering, `${SHEETS[screen]} covers the screen`);
-        if (noWay) found.add(["no-way", screen, noWay, size].join("\t"));
-        for (const kind of seen ? kindsAt(size) : []) for (const what of seen[kind]) found.add([kind, screen, what, size].join("\t"));
-        walked += 1;
-      });
-    }
+  for (const [size, screen, open] of WALKS) {
+    test(`${screen} at ${size}`, async (t) => {
+      const { page, noWay } = await open(t, touch(size)).catch((why) => (why instanceof NoWay ? { noWay: why.message } : Promise.reject(why)));
+      const seen = noWay ? null : await measure(page, SHEETS[screen]);
+      if (seen && size === PHONE && SHEETS[screen]) assert.ok(seen.isCovering, `${SHEETS[screen]} covers the screen`);
+      if (noWay) found.add(["no-way", screen, noWay, size].join("\t"));
+      for (const kind of seen ? kindsAt(size) : []) for (const what of seen[kind]) found.add([kind, screen, what, size].join("\t"));
+      walked += 1;
+    });
   }
 });
 
@@ -166,7 +165,7 @@ const asList = (faults) => {
 };
 
 test("the faults on a phone are the listed ones: none is new, and none is listed that is gone", async (t) => {
-  const all = SIZES.length * Object.keys(SCREENS).length + Object.keys(BY_KEY).length;
+  const all = WALKS.length + Object.keys(BY_KEY).length;
   if (walked !== all) return t.skip(`${walked} of ${all} walks were made`);
   const unsure = (await listed()).filter(isUnsure);
   const either = new Set(unsure.map(sure));

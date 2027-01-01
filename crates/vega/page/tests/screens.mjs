@@ -37,6 +37,8 @@ const box = (page) => page.locator("#box");
 const workers = (page) => page.locator("#workers");
 const askButton = (page) => page.getByRole("button", { name: ASK });
 
+export const ON_A_PHONE_ONLY = new Set(["plan-page-folded"]);
+
 export const SCREENS = {
   quiet: (t, on) => then(vega(t, { log: [word("Hello")], finished: [ended("Hello world")] }, on)),
   sky: (t, on) => then(vega(t, { workers: crowd(3, 2, 4, 1) }, on)),
