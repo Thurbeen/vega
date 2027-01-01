@@ -314,6 +314,7 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew input { width: 100%; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 #crew input::placeholder { color: var(--muted); }
 #crew .rows { display: contents; }
+#crew .versions { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #crew .find span:not(:empty) { display: block; margin-top: 14px; }
 @media (pointer: coarse) { #crew input[name="find"] { min-height: 44px; font-size: 16px; } }
 #crew .note { margin: 0; padding-left: 9px; border-left: 3px solid var(--green); color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }

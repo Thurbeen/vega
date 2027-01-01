@@ -733,6 +733,7 @@ impl Desk {
                 "refusal": self.refusal,
                 "name": self.agent_name(),
                 "task": self.cfg.parent,
+                "version": crate::version(),
                 "mode": self.mode,
                 "busy": self.busy,
                 "stopping": self.stopping,

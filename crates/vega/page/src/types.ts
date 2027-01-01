@@ -262,6 +262,7 @@ export interface State {
   refusal?: string;
   name: string;
   task: string;
+  version: string;
   busy: boolean;
   stopping: boolean;
   asking: string;

@@ -87,5 +87,13 @@
             android:textAllCaps="false"
             android:textColor="@color/words"
             android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/version"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:textColor="@color/quiet"
+            android:textSize="14sp" />
     </LinearLayout>
 </ScrollView>
