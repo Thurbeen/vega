@@ -35,7 +35,7 @@ export const stuck = (task, more = {}) => ({
 });
 
 export const member = (name, mark, more = {}) => ({
-  name, mark, request: `Request ${name}`, title: `Request ${name}`, lead: "", repository: "", merges: "", waits: mark === "waits" ? "checks" : "", line: `${name} says so`,
+  name, mark, request: `Request ${name}`, title: `Request ${name}`, lead: "", leader: "", repository: "", merges: "", waits: mark === "waits" ? "checks" : "", line: `${name} says so`,
   order: `Do ${name}.`, additions: 0, last: "", next: "", change: "", broken: false, handed: false, paused: mark === "asleep", hasSession: !["done", "stuck"].includes(mark), aside: false, ...more,
 });
 

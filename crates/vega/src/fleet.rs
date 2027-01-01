@@ -504,6 +504,7 @@ impl Watch {
 
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 pub const OPENED_LABEL: &str = "vega.fleet.dev/opened";
+const LEAD_LABEL: &str = "vega.fleet.dev/lead";
 const REQUEST_LABEL: &str = "vega.fleet.dev/request";
 const WORKFLOW_LABEL: &str = "workflow.fleet.dev/uid";
 const ONLY_IF_IDLE: &str = "--if-idle";
@@ -650,6 +651,12 @@ impl Task {
     pub fn lead(&self) -> &str {
         let lead = self.metadata.labels.get(PARENT_LABEL);
         lead.map(String::as_str).unwrap_or_default()
+    }
+
+    pub fn named_lead(&self) -> &str {
+        let named = self.metadata.labels.get(LEAD_LABEL);
+        let named = named.map(|name| name.trim()).unwrap_or_default();
+        if named.is_empty() { self.lead() } else { named }
     }
 
     pub fn has_a_request(&self) -> bool {

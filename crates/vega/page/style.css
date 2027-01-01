@@ -136,26 +136,27 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #sent .unsent { color: var(--accent); }
 .nothing { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 22px; color: var(--muted); font-family: var(--display); font-size: 13px; letter-spacing: .04em; }
 .nothing > span, .nothing > .link { flex: none; }
-#heavens { position: relative; flex: 0 1 auto; min-height: 0; width: min(var(--widest, 580px), 100cqw - 12px, (100cqh - 90px) * 1.72); aspect-ratio: 580 / 337; }
-#heavens.crowded { --widest: 740px; }
+#heavens { position: relative; flex: 0 1 auto; min-height: 0; width: min(820px, 100cqw); height: min(520px, 100cqh - 90px); }
 #heavens.tiny > * { visibility: hidden; }
-#heavens .disc { position: absolute; inset: 50% auto auto 50%; width: 100%; aspect-ratio: 1; translate: -50% -50%; fill: none; overflow: visible; pointer-events: none; }
+#heavens .disc { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; overflow: visible; pointer-events: none; }
 #heavens .disc stop { stop-color: var(--amber); }
-#heavens .disc line { stroke: var(--accent); stroke-linecap: round; opacity: .62; }
-#heavens .disc .leash { stroke: var(--muted); stroke-width: .7; stroke-dasharray: 1.5 5; opacity: .26; }
+#heavens .disc line { stroke: var(--accent); stroke-width: 1.3; stroke-linecap: round; opacity: .7; }
+#heavens .disc .leash { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 1.5 5; opacity: .5; }
 #heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--green); cursor: pointer; }
 #heavens .core { width: 100%; height: 100%; } #heavens .core path, #workers .core path { fill: currentColor; stroke: none; }
-#heavens .star { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
-#heavens .star .glyph { flex: none; pointer-events: none; width: 15px; height: 15px; transform: scale(var(--size)); opacity: var(--light); }
-#heavens .work .glyph { transform: rotate(var(--spin)) scale(var(--size)); }
+#heavens .star { position: absolute; inset: 50% auto auto 50%; display: grid; grid-template: 30px 14px / 100%; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--display); font-size: 12px; line-height: 14px; letter-spacing: 0; cursor: pointer; }
+#heavens .star > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#heavens .bare { grid-template: 100% / 100%; border-radius: 50%; } #heavens .bare > span { display: none; }
+#heavens .star .glyph { pointer-events: none; width: 15px; height: 15px; }
 #heavens .waits .glyph { width: 12px; height: 12px; }
+#heavens .leads .glyph { scale: 1.3; }
 body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you, .stuck)::before { content: ""; position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--glow) 50%, transparent), color-mix(in srgb, var(--glow) 20%, transparent) 38%, color-mix(in srgb, var(--glow) 6%, transparent) 68%, transparent); }
 #heavens::before { --glow: var(--green); width: 84px; height: 84px; } #heavens .you::before { --glow: var(--amber); } #heavens .stuck::before { --glow: var(--accent); }
-#heavens :is(.you, .stuck)::before { width: 44px; height: 44px; }
+#heavens :is(.you, .stuck)::before { width: 44px; height: 44px; } body[data-look="sky"] #heavens :is(.you, .stuck):not(.bare)::before { top: 15px; }
 #heavens.tiny::before { visibility: hidden; }
-#heavens .asleep .glyph { width: 9px; height: 9px; } #heavens .asleep .glyph path { fill: var(--muted); }
-#heavens .you, #heavens .stuck { z-index: 1; } #heavens .you .glyph, #heavens .stuck .glyph { width: 17px; height: 17px; }
-#heavens .star:is(:hover, :focus-visible) .glyph { opacity: 1; scale: 1.3; }
+#heavens .asleep .glyph { width: 9px; height: 9px; opacity: .6; } #heavens .asleep .glyph path { fill: var(--muted); } #heavens .asleep > span { opacity: .75; }
+#heavens .you .glyph, #heavens .stuck .glyph { width: 17px; height: 17px; }
+#heavens .star:is(:hover, :focus-visible) { color: var(--text); } #heavens .star:is(:hover, :focus-visible) .glyph { opacity: 1; scale: 1.3; }
 #session-name { min-height: 1.4em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .nothing:has(#heavens) { gap: 4px; }
 .sign { position: relative; width: 120px; height: 133px; }
@@ -279,8 +280,7 @@ body[data-mode="review"] #shelf { display: none; }
 #workers { width: 76px; height: 46px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--green); cursor: pointer; }
 #top #workers svg { display: block; width: 76px; height: 46px; overflow: visible; }
 #top #workers .core { width: 16px; height: 16px; }
-#workers line { stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; opacity: .5; }
-#workers .glow { fill: var(--amber); opacity: .045; }
+#workers line { stroke: var(--accent); stroke-width: .5; stroke-linecap: round; opacity: .5; }
 #workers circle { fill: var(--muted); } #workers circle.work { fill: var(--green); }
 body[data-look="sky"] #workers .core { filter: drop-shadow(0 0 4px currentColor); }
 #loud button { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
@@ -299,7 +299,7 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew .marks { display: flex; flex-wrap: wrap; gap: 3px; }
 #crew .worker { display: grid; grid-template-columns: 13px fit-content(62%) minmax(0, 1fr); gap: 0 8px; align-items: baseline; width: 100%; padding: 5px 4px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; cursor: pointer; }
 #crew .worker:hover { background: var(--sunk); }
-#crew .worker small { color: var(--muted); font-size: 12px; }
+#crew .worker small { color: var(--muted); font-size: 12px; } #crew .worker i { font-style: normal; color: var(--muted); }
 #crew .worker .you { color: var(--amber); } #crew .worker .stuck { color: var(--accent); } #crew .worker .work { color: var(--green); }
 #crew .worker b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #crew .worker span { grid-column: 2 / -1; overflow-wrap: anywhere; }

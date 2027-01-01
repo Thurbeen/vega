@@ -202,6 +202,7 @@ export interface Worker {
   request: string;
   title: string;
   lead: string;
+  leader: string;
   repository: string;
   merges: string;
   mark: Mark;
