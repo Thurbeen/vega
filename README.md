@@ -49,8 +49,7 @@ and VEGA installs it in your home folder. You do two things yourself: install sy
 packages, and sign in to Claude Code.
 
 Paste the same line again to update. `vega remove` takes VEGA away, after it shows you
-the list. Read [what the line does](docs/agent.md#install-and-update) before you run it, if
-you like.
+the list. You can read [what the line does](docs/agent.md#install-and-update) first.
 
 ### Windows
 
@@ -83,15 +82,19 @@ Name your repository and say what you need:
 
 VEGA starts the agents, each on a branch of its own. When one needs a decision, you get a
 card with the choices. When the work is done, it waits above the message field. VEGA tells
-its agents to ask before they merge, unless you say otherwise.
+its agents to ask before they merge, unless you say otherwise. An agent that runs Claude
+Code follows your own Claude Code permission settings.
 
 ## How it works
 
 ```text
-      what you need        one piece each
-you ────────────────▶ VEGA ─────────────▶ agents
-you ◀──────────────── VEGA ◀───────────── agents
-      what needs you       questions, results
+             you
+ what you  │     ▲  only what
+ need      ▼     │  needs you
+            VEGA
+ one piece │     ▲  questions,
+ each      ▼     │  results
+           agents
 ```
 
 VEGA never does the work itself, so it stays free to talk to you. Underneath,
