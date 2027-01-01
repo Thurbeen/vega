@@ -207,6 +207,7 @@ const goTo = ({ at, x, y }) => {
 const WIDEST = 1568;
 const LONGEST = 700_000;
 const SEEKS_WITHIN = 4000;
+const PAINTS_WITHIN = 500;
 const ring = (paper, { x, y }) => {
   const { width, height } = paper.canvas;
   const size = Math.max(width, height);
@@ -218,7 +219,7 @@ const ring = (paper, { x, y }) => {
     paper.stroke();
   }
 };
-const drawn = (spot) => {
+const drawn = (spot, source = shown) => {
   const isThere = plays ? shown.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !shown.seeking : shown.complete;
   if (!isThere) return "";
   const [width, height] = [shown.videoWidth || shown.naturalWidth || 0, shown.videoHeight || shown.naturalHeight || 0];
@@ -228,7 +229,7 @@ const drawn = (spot) => {
   const paper = canvas.getContext("2d");
   paper.fillStyle = "#fff";
   paper.fillRect(0, 0, canvas.width, canvas.height);
-  paper.drawImage(shown, 0, 0, canvas.width, canvas.height);
+  paper.drawImage(source, 0, 0, canvas.width, canvas.height);
   if (typeof spot.x === "number") ring(paper, spot);
   return [0.85, 0.6, 0.3].map((quality) => canvas.toDataURL("image/jpeg", quality)).find((one) => one.length < LONGEST) ?? "";
 };
@@ -237,12 +238,38 @@ const isStill = () => new Promise((still) => {
   shown.addEventListener("seeked", still, { once: true });
   setTimeout(still, SEEKS_WITHIN);
 });
+const paintedFrame = () => {
+  try {
+    return new VideoFrame(shown);
+  } catch {
+    return null;
+  }
+};
+const nextPaint = () => new Promise((painted) => {
+  shown.requestVideoFrameCallback?.(painted);
+  setTimeout(painted, 50);
+});
+const isOfNow = (frame) => frame.timestamp / 1e6 > shown.currentTime - 1 && frame.timestamp / 1e6 < shown.currentTime + 0.1;
+const drawnWhenPainted = async (at, spot) => {
+  const began = performance.now();
+  while (isAtMoment(at)) {
+    const frame = paintedFrame();
+    if (!frame) return drawn(spot);
+    try {
+      if (isOfNow(frame) || performance.now() - began > PAINTS_WITHIN) return drawn(spot, frame);
+    } finally {
+      frame.close();
+    }
+    await nextPaint();
+  }
+  return "";
+};
 const pictureAt = async ({ at, ...spot }) => {
   if (!plays) return drawn(spot);
   shown.pause();
   if (typeof at === "number" && Math.floor(shown.currentTime) !== at) shown.currentTime = at;
   await isStill();
-  return typeof at !== "number" || isAtMoment(at) ? drawn(spot) : "";
+  return typeof at === "number" ? drawnWhenPainted(at, spot) : drawn(spot);
 };
 let handedOver = Promise.resolve();
 const handOver = ({ id, ...wanted }) => {
