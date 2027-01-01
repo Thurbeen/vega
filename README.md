@@ -73,7 +73,8 @@ Name your repository and say what you need:
 > on phones.
 
 When an agent needs a decision, you get a card with the choices. VEGA tells its agents not
-to merge without your yes. What else they may do follows your own Claude Code settings.
+to merge without your yes. An agent on Claude Code
+otherwise follows your own permission settings there.
 
 ## How it works
 
