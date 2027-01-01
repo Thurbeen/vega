@@ -141,8 +141,8 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #heavens.tiny > * { visibility: hidden; }
 #heavens .disc { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; overflow: visible; pointer-events: none; }
 #heavens .disc stop { stop-color: var(--amber); }
-#heavens .disc line { stroke: var(--accent); stroke-width: 1.3; stroke-linecap: round; opacity: .7; }
-#heavens .disc .leash { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 1.5 5; opacity: .5; }
+#heavens .disc line { stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; opacity: .8; }
+#heavens .disc .leash { stroke-width: 1; stroke-dasharray: 1.5 5; opacity: .5; }
 #heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--green); cursor: pointer; }
 #heavens .core { width: 100%; height: 100%; } #heavens .core path, #workers .core path { fill: currentColor; stroke: none; }
 #heavens .star { position: absolute; inset: 50% auto auto 50%; display: grid; grid-template: 30px 14px / 100%; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--display); font-size: 12px; line-height: 14px; letter-spacing: 0; cursor: pointer; }
@@ -281,7 +281,7 @@ body[data-mode="review"] #shelf { display: none; }
 #workers { width: 76px; height: 46px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--green); cursor: pointer; }
 #top #workers svg { display: block; width: 76px; height: 46px; overflow: visible; }
 #top #workers .core { width: 16px; height: 16px; }
-#workers line { stroke: var(--accent); stroke-width: .5; stroke-linecap: round; opacity: .5; }
+#workers line { stroke: var(--muted); stroke-width: .5; stroke-linecap: round; opacity: .5; }
 #workers circle { fill: var(--muted); } #workers circle.work { fill: var(--green); }
 body[data-look="sky"] #workers .core { filter: drop-shadow(0 0 4px currentColor); }
 #loud button { position: absolute; inset: 50% auto auto 50%; display: grid; place-items: center; width: var(--target); height: var(--target); margin: calc(var(--target) / -2); padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
