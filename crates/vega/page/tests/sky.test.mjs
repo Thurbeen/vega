@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { member, rows, sessions, vega } from "./support.mjs";
+
+const SIZES = [[360, 740], [390, 844], [1440, 900]];
+const TASKS = ["lantern-north", "lantern-count", "ferry-winter", "harbour", "moorings-of-the-old-harbour-wall", "nets", "orchard", "cartographer-of-the-outer-orchard", "ledger-import", "ledger-reconcile"];
+const MARKS = ["work", "work", "waits", "you", "asleep", "work", "stuck"];
+const many = (count) => Array.from({ length: count }, (_, at) => {
+  const round = Math.floor(at / TASKS.length);
+  const name = round ? `${TASKS[at % TASKS.length]}-${round + 1}` : TASKS[at];
+  return member(name, MARKS[at % MARKS.length], { request: `r${Math.floor(at / 3)}`, title: `Request ${Math.floor(at / 3)}` });
+});
+const led = (workers, ties) => workers.map((one) => ({ ...one, leader: ties[one.name] ?? "" }));
+const TIES = { "lantern-count": "lantern-north", "ferry-winter": "lantern-north", nets: "harbour", "ledger-import": "ledger-reconcile" };
+const ten = led(many(10), TIES);
+const on = ([width, height], more = {}) => ({ how: { viewport: { width, height }, hasTouch: width < 500, isMobile: width < 500, ...more } });
+
+const look = (page) => page.evaluate(() => {
+  const box = (one) => {
+    const { left, top, right, bottom, width, height } = one.getBoundingClientRect();
+    return { left, top, right, bottom, width, height, x: left + width / 2, y: top + height / 2 };
+  };
+  const seen = [...document.querySelectorAll("#heavens .star")].map((star) => {
+    const name = star.querySelector("span");
+    return {
+      name: star.getAttribute("aria-label").split(/[,:] /)[1], button: box(star), glyph: box(star.querySelector(".glyph")),
+      words: name?.checkVisibility() ? { ...box(name), text: name.textContent, size: parseFloat(getComputedStyle(name).fontSize), light: Number(getComputedStyle(name).opacity) } : null,
+    };
+  });
+  const lines = [...document.querySelectorAll("#heavens .disc line")].map((line) => {
+    const end = (x, y) => new DOMPoint(line[x].baseVal.value, line[y].baseVal.value).matrixTransform(line.getScreenCTM());
+    return { of: line.dataset.of, from: end("x1", "y1"), to: end("x2", "y2") };
+  }).map(({ of, from, to }) => ({ of, from: [from.x, from.y], to: [to.x, to.y] }));
+  return { seen, lines, vega: box(document.querySelector("#heavens .vega")), said: box(document.querySelector(".nothing > span:last-child")), wide: innerWidth };
+});
+
+const meets = (one, other) => one.left < other.right - 0.5 && other.left < one.right - 0.5 && one.top < other.bottom - 0.5 && other.top < one.bottom - 0.5;
+const far = (one, other) => Math.hypot(one.x - other.x, one.y - other.y);
+
+function tiesOf({ seen, lines, vega }) {
+  const owner = ([x, y]) => {
+    const near = [{ name: "VEGA", glyph: vega }, ...seen].map(({ name, glyph, words }) => {
+      const onName = words && x >= words.left - 3 && x <= words.right + 3 && y >= words.top - 4 && y <= words.bottom + 4;
+      return [onName ? 0 : Math.hypot(glyph.x - x, glyph.y - y), name];
+    });
+    return near.sort(([one], [other]) => one - other)[0][1];
+  };
+  return Object.fromEntries(lines.map(({ from, to }) => [owner(to), owner(from)]));
+}
+
+describe("the names in the sky", { concurrency: 4 }, () => {
+  for (const size of SIZES) for (const count of [1, 3, 10, 17, 25]) test(`${count} workers at ${size.join(" by ")}: no name lies over a name or a star`, async (t) => {
+    const workers = count === 10 ? ten : many(count);
+    const { page } = await vega(t, { workers }, on(size));
+    const { seen, vega: middle, said, wide } = await look(page);
+    assert.equal(seen.length, count);
+    const named = seen.filter(({ words }) => words);
+    t.diagnostic(`${named.length} of ${count} are named`);
+    assert.ok(named.length >= Math.min(count, 17), `${named.length} of ${count} have their name`);
+    for (const { name, words, button } of named) {
+      assert.equal(words.text, name);
+      assert.ok(words.size >= 12 && button.width >= 43.9 && button.height >= 43.9, `${name}: ${words.size}px on ${button.width} by ${button.height}`);
+      assert.ok(words.left >= 0 && words.right <= wide && words.bottom <= said.top + 1 && !meets(words, middle), `${name} is in the sky`);
+    }
+    for (const [at, one] of seen.entries()) {
+      for (const other of seen.slice(at + 1)) {
+        assert.ok(!meets(one.button, other.button), `${one.name} and ${other.name} share a place to press`);
+        for (const [words, body] of [[one.words, other.words], [one.words, other.glyph], [other.words, one.glyph]]) assert.ok(!words || !body || !meets(words, body), `a name of ${one.name} and ${other.name} lies over the other`);
+      }
+    }
+    for (const { name, mark } of workers) if (["you", "stuck"].includes(mark)) assert.ok(named.some((one) => one.name === name), `${name} needs you and has its name`);
+  });
+
+  test("a tap on a name opens that worker", async (t) => {
+    const { page } = await vega(t, { workers: ten }, on([390, 844]));
+    const { seen } = await look(page);
+    for (const { name, words } of seen.slice(0, 4)) {
+      await page.touchscreen.tap(words.x, words.y);
+      assert.match(await page.locator("#crew .head b").innerText(), new RegExp(`^\\s*${name} says so`));
+      await page.locator("#crew .head .link").click();
+    }
+  });
+
+  test("names that a low window took come back as it grows step by step", async (t) => {
+    const { page, settled } = await vega(t, { workers: many(17) }, { how: { viewport: { width: 1180, height: 760 } } });
+    const count = async () => (await look(page)).seen.filter(({ words }) => words).length;
+    const to = async (height) => {
+      await page.setViewportSize({ width: 400, height });
+      await settled();
+    };
+    await to(460);
+    assert.ok((await count()) < 17, "a low window takes some");
+    for (let height = 480; height <= 760; height += 20) await to(height);
+    assert.equal(await count(), 17);
+  });
+
+  test("a star without a name gets it when it leads, also in a full sky", async (t) => {
+    const workers = many(25).map((one) => ({ ...one, mark: "work" }));
+    const { page, show, settled } = await vega(t, { workers }, on([360, 640]));
+    const bare = (await look(page)).seen.find(({ words }) => !words).name;
+    show({ workers: led(workers, { [workers.find(({ name }) => name !== bare).name]: bare }) });
+    await settled();
+    assert.ok((await look(page)).seen.find(({ name }) => name === bare).words, `${bare} leads and has its name`);
+  });
+
+  test("a paused worker is dimmer than one at work, its name too", async (t) => {
+    const { page } = await vega(t, { workers: [member("awake", "work"), member("paused", "asleep")] }, on([390, 844]));
+    const { seen } = await look(page);
+    const [awake, paused] = ["awake", "paused"].map((name) => seen.find((one) => one.name === name));
+    assert.ok(paused.words.light < awake.words.light && paused.glyph.width < awake.glyph.width);
+  });
+
+  test("the sky stands still while workers work", async (t) => {
+    const { page } = await vega(t, { workers: ten }, { ...on([1440, 900], { reducedMotion: "no-preference" }), before: (page) => page.clock.install() });
+    const before = (await look(page)).seen.map(({ glyph }) => [glyph.x, glyph.y]);
+    await page.clock.runFor(60_000);
+    assert.deepEqual((await look(page)).seen.map(({ glyph }) => [glyph.x, glyph.y]), before);
+  });
+});
+
+describe("who leads whom", { concurrency: 4 }, () => {
+  for (const size of SIZES) for (const workers of [ten, led(many(17), TIES)]) test(`a follower is tied to its lead and stands further out, ${workers.length} workers at ${size.join(" by ")}`, async (t) => {
+    const { page } = await vega(t, { workers }, on(size));
+    const sky = await look(page);
+    assert.deepEqual(tiesOf(sky), Object.fromEntries(workers.map(({ name, leader }) => [name, leader || "VEGA"])));
+    const at = Object.fromEntries(sky.seen.map((one) => [one.name, one.glyph]));
+    for (const [follower, lead] of Object.entries(TIES)) {
+      assert.ok(far(at[follower], sky.vega) > far(at[lead], sky.vega), `${follower} stands further out than ${lead}`);
+      assert.ok(far(at[follower], at[lead]) < 200, `${follower} is ${far(at[follower], at[lead])} from ${lead}`);
+    }
+    assert.ok(at["lantern-north"].width > at.nets.width, "a lead is one step larger");
+    const named = Object.fromEntries(sky.seen.map(({ name, words }) => [name, words]));
+    for (const { of, from, to } of sky.lines) for (const words of [named[of], named[TIES[of]]].filter(Boolean)) {
+      const passes = Array.from({ length: 41 }, (_, step) => [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * step) / 40));
+      assert.ok(!passes.some(([x, y]) => x > words.left + 2 && x < words.right - 2 && y > words.top + 3 && y < words.bottom - 3), `the line of ${of} runs through the name at one of its ends`);
+    }
+  });
+
+  for (const colorScheme of ["light", "dark"]) test(`a tie is solid and as quiet as the dotted lines to VEGA, never red, ${colorScheme}`, async (t) => {
+    const { page } = await vega(t, { workers: ten }, on([390, 844], { colorScheme }));
+    const [tie, leash, stuck] = await page.evaluate(() => ["#heavens .disc line:not(.leash)", "#heavens .disc .leash", "#heavens .stuck .glyph path"].map((place) => {
+      const { stroke, fill, strokeDasharray, opacity } = getComputedStyle(document.querySelector(place));
+      return { stroke, fill, strokeDasharray, opacity: Number(opacity) };
+    }));
+    assert.equal(tie.stroke, leash.stroke);
+    assert.ok(![stuck.fill, stuck.stroke].includes(tie.stroke), "red is for trouble");
+    assert.equal(tie.strokeDasharray, "none");
+    assert.notEqual(leash.strokeDasharray, "none");
+    assert.ok(tie.opacity > leash.opacity);
+  });
+
+  test("workers of one request without a lead are each tied to VEGA", async (t) => {
+    const { page } = await vega(t, { workers: many(3) });
+    assert.deepEqual(new Set(Object.values(tiesOf(await look(page)))), new Set(["VEGA"]));
+  });
+
+  test("a lead that is done stays as a quiet star while a follower runs, and leaves after it", async (t) => {
+    const workers = led([member("lead", "done"), member("helper", "work"), member("other", "work")], { helper: "lead" });
+    const { page, show, until } = await vega(t, { workers });
+    assert.equal(tiesOf(await look(page)).helper, "lead");
+    assert.match(await page.locator('#heavens .star[aria-label*="lead: "]').getAttribute("class"), /asleep/);
+    show({ workers: [workers[0], { ...workers[1], mark: "done" }, workers[2]] });
+    await until("only the other", async () => (await sessions(page).count()) === 1);
+  });
+
+  test("a lead that is not in the list leaves its follower at VEGA", async (t) => {
+    const { page } = await vega(t, { workers: led([member("helper", "work")], { helper: "gone" }) });
+    assert.deepEqual(tiesOf(await look(page)), { helper: "VEGA" });
+  });
+
+  test("a worker that gets a lead moves to it, and the others stay", async (t) => {
+    const workers = many(5);
+    const { page, show, settled } = await vega(t, { workers });
+    const places = async () => Object.fromEntries((await look(page)).seen.map(({ name, glyph }) => [name, [glyph.x, glyph.y].map(Math.round)]));
+    const before = await places();
+    show({ workers: led(workers, { nets: "harbour", "moorings-of-the-old-harbour-wall": "harbour" }) });
+    await settled();
+    const after = await places();
+    for (const name of ["lantern-north", "lantern-count", "ferry-winter", "harbour"]) assert.deepEqual(after[name], before[name], name);
+  });
+
+  test("news that moves no star leaves the lines as they are, so a line goes on being drawn", async (t) => {
+    const { page, show, until } = await vega(t, { workers: ten });
+    await page.locator("#heavens .disc line").first().evaluate((one) => (one.dataset.mine = "yes"));
+    show({ workers: ten.map((one) => (one.name === "nets" ? { ...one, mark: "waits" } : one)) });
+    await until("the news", () => page.locator('#heavens .star.waits[aria-label*="nets: "]').count());
+    assert.equal(await page.locator('#heavens .disc line[data-mine="yes"]').count(), 1);
+  });
+
+  test("the star, its words and the list say whom a worker follows", async (t) => {
+    const { page } = await vega(t, { workers: ten });
+    const star = page.locator('#heavens .star[aria-label*="nets: "]');
+    assert.equal(await star.getAttribute("aria-label"), "Request 1, nets: at work · follows harbour");
+    await star.hover();
+    assert.equal(await page.locator("#session-name").innerText(), "Request 1 · at work · follows harbour");
+    await page.keyboard.press("w");
+    const nets = rows(page).filter({ hasText: "nets says so" });
+    assert.match(await nets.innerText(), /at work · follows harbour/);
+    assert.doesNotMatch(await rows(page).filter({ hasText: "harbour says so" }).innerText(), /follows/);
+  });
+});

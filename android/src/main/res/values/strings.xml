@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app">VEGA</string>
+    <string name="version">App %s</string>
     <string name="where">Where does your VEGA run?</string>
     <string name="where_more">The address you gave to “vega set address”. Your phone must reach it, for example over your private network.</string>
     <string name="example" translatable="false">vega.example.net:8445</string>

@@ -214,10 +214,12 @@ impl Desk {
 
     pub(super) fn ended_view(&self) -> Vec<Value> {
         let view = |task: &Task| {
+            let asked = self.asks_for_trust(task).cloned();
             let (outcome, summary) = match (&task.status.result, task.outcome()) {
                 (Some(result), Some(outcome)) if ended_badly(task) => {
                     (outcome, result.summary.clone())
                 }
+                (_, None) if asked.is_some() => ("trust", String::new()),
                 (_, None) => ("broken", clean(&task.status.broken()?.message)),
                 _ => return None,
             };
@@ -225,6 +227,8 @@ impl Desk {
                 json!({"key": ended_key(task), "task": task.name(), "repository": task.repository(),
                     "request": task.request(), "change": task.change(),
                     "outcome": outcome, "summary": summary,
+                    "trust": asked.map(|asked| json!({"agent": asked.agent, "name": asked.name, "folders": asked.folders, "settings": asked.settings,
+                        "grant": asked.grant, "isGiven": asked.is_given, "hasSession": task.status.has_session()})),
                     "holds": self.held_up_by(task.name())})
             })
         };
@@ -323,7 +327,10 @@ pub(super) fn ended_key(task: &Task) -> String {
             "{uid}.{generation}.{}.{}",
             why.reason, why.last_transition_time
         ),
-        None => format!("{uid}.{generation}"),
+        None => match task.status.dialog_since() {
+            Some(since) if task.outcome().is_none() => format!("{uid}.{generation}.dialog.{since}"),
+            _ => format!("{uid}.{generation}"),
+        },
     }
 }
 

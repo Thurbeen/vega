@@ -13,11 +13,32 @@ function isDark({ theme }: Look): boolean {
   return theme === "system" ? matchMedia(DARK).matches : theme === "dark";
 }
 
+let worn: Look = { calm: false, theme: "system" };
+
+function tellLook(frame: HTMLIFrameElement): void {
+  const look = { vega: "look", theme: isDark(worn) ? "dark" : "light", ground: getComputedStyle(document.body).backgroundColor };
+  frame.contentWindow?.[0]?.postMessage(look, "*");
+}
+
+function tellFrames(): void {
+  part("page").querySelectorAll("iframe").forEach(tellLook);
+}
+
+part("page").addEventListener("load", ({ target }) => {
+  if (!(target instanceof HTMLIFrameElement) || !target.hasAttribute("src")) return;
+  target.classList.add("loaded");
+  tellLook(target);
+}, true);
+matchMedia(DARK).addEventListener("change", tellFrames);
+
 export function wear(look: Look): void {
   document.body.dataset.look = look.calm ? "calm" : "sky";
   document.documentElement.style.colorScheme = look.theme === "system" ? "" : look.theme;
   const shownWhen = { system: DARK, dark: "all", light: "not all" }[look.theme];
   for (const { media } of darkRules) if (media.mediaText !== shownWhen) media.mediaText = shownWhen;
+  const isChanged = look.theme !== worn.theme;
+  worn = look;
+  if (isChanged) tellFrames();
 }
 
 export function lookDeeds(current: () => Look, tell: (why: string) => void): Deed[] {

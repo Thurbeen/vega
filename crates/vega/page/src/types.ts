@@ -75,6 +75,7 @@ export interface Ended {
   repository: string;
   outcome: string;
   summary: string;
+  trust?: { agent: string; name: string; folders: string[]; settings: string; grant: string | null; isGiven: boolean; hasSession: boolean } | null;
   holds: number;
 }
 
@@ -202,6 +203,7 @@ export interface Worker {
   request: string;
   title: string;
   lead: string;
+  leader: string;
   repository: string;
   merges: string;
   mark: Mark;
@@ -262,6 +264,7 @@ export interface State {
   refusal?: string;
   name: string;
   task: string;
+  version: string;
   busy: boolean;
   stopping: boolean;
   asking: string;

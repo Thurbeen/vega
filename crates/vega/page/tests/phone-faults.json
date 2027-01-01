@@ -87,7 +87,7 @@
    "#calls button.choice \"B Deny VEGA is told no a\"": "844x190 844x390"
   },
   "plan-page": {
-   "#page iframe": "844x190"
+   "#page iframe.loaded": "844x190"
   },
   "stuck": {
    "#calls button.choice \"A label A\"": "844x190 844x390",
@@ -139,12 +139,12 @@
    "#sheet input[role=combobox] \"Search what the window c\"": "1180x820 390x844"
   },
   "pane": {
-   "#box": "1180x820 390x844",
+   "#box": "1180x820",
    "#document input.own \"Your own answer\"": "1180x820",
    "#question": "1180x820 390x844"
   },
   "pane-typing": {
-   "#box": "1180x820 390x844",
+   "#box": "1180x820",
    "#document input.own \"Your own answer\"": "1180x820",
    "#question": "1180x820 390x844"
   },
@@ -152,15 +152,12 @@
    "#box": "1180x820 390x844"
   },
   "plan": {
-   "#box": "1180x820 390x844",
+   "#box": "1180x820",
    "#document input.own \"Your own answer\"": "1180x820 390x844"
   },
   "plan-page": {
-   "#box": "1180x820 390x844",
+   "#box": "1180x820",
    "#page input.own \"Your own answer\"": "1180x820 390x844"
-  },
-  "plan-page-folded": {
-   "#box": "390x844"
   },
   "quiet": {
    "#box": "1180x820 390x844"
@@ -286,7 +283,7 @@
    "#pane-top button.link \"Close the pane\"": "1180x820 390x844",
    "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
    "#steps button.link.close \"Close\"": "1180x820 390x844",
-   "#steps button.step.now \"0 · Size\"": "1180x820 390x844",
+   "#steps button.step.now \"0 · Size\"": "1180x820",
    "#stream button.link \"Cost\"": "1180x820 390x844",
    "#stream button.link \"Make it a comment to one\"": "1180x820 390x844",
    "#stream button.link \"Use as my own words for \"": "1180x820 390x844",
@@ -310,7 +307,7 @@
    "#pane-top button.link \"Close the pane\"": "1180x820 390x844",
    "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
    "#steps button.link.close \"Close\"": "1180x820 390x844",
-   "#steps button.step.now \"0 · Size\"": "1180x820 390x844",
+   "#steps button.step.now \"0 · Size\"": "1180x820",
    "#stream button.link \"Cost\"": "1180x820 390x844",
    "#stream button.link \"Make it a comment to one\"": "1180x820 390x844",
    "#stream button.link \"Use as my own words for \"": "1180x820 390x844",
@@ -335,10 +332,9 @@
    "#document input.own \"Your own answer\"": "1180x820 390x844",
    "#steps button.ask-open \"Ask?\"": "1180x820 390x844",
    "#steps button.link.close \"Close\"": "1180x820 390x844",
-   "#steps button.step.now \"0 · Size\"": "1180x820 390x844"
+   "#steps button.step.now \"0 · Size\"": "1180x820"
   },
   "plan-page": {
-   "#page a \"Open in your browser\"": "1180x820 390x844",
    "#page button.link.ask-decision \"Ask about this decision\"": "1180x820 390x844",
    "#page button.opt \"A label A\"": "1180x820 390x844",
    "#page button.opt \"B label B\"": "1180x820 390x844",
@@ -350,18 +346,16 @@
    "#steps button.link \"all 0\"": "1180x820 390x844",
    "#steps button.link.close \"Close\"": "1180x820 390x844",
    "#steps button.now \"Decision 0, A0\"": "1180x820 390x844",
-   "#steps button.step.now \"now 0 · A0\"": "1180x820 390x844"
+   "#steps button.step.now \"now 0 · A0\"": "1180x820"
   },
   "plan-page-folded": {
-   "#page a \"Open in your browser\"": "390x844",
    "#steps button \"Decision 0, B0\"": "390x844",
    "#steps button \"Decision 0, C0\"": "390x844",
    "#steps button \"Decision 0, D0\"": "390x844",
    "#steps button.ask-open \"Ask?\"": "390x844",
    "#steps button.link \"all 0\"": "390x844",
    "#steps button.link.close \"Close\"": "390x844",
-   "#steps button.now \"Decision 0, A0\"": "390x844",
-   "#steps button.step.now \"now 0 · A0\"": "390x844"
+   "#steps button.now \"Decision 0, A0\"": "390x844"
   },
   "quiet": {
    "#to-earlier": "1180x820 390x844"
@@ -379,7 +373,6 @@
    "#crew button.link \"Close · Esc\"": "1180x820 390x844",
    "#crew button.link \"‹ Workers\"": "1180x820 390x844",
    "#crew input \"Ask or tell this worker \"": "1180x820 390x844",
-   "#heavens button.star.work \"Request 0, s0-0: at work\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "setup": {
@@ -390,7 +383,6 @@
    "#setup button.go-send \"Set up\"": "1180x820 390x844"
   },
   "sky": {
-   "#heavens button.star.work \"Request 0, s0-0: at work\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "slash": {

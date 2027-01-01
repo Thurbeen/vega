@@ -259,10 +259,9 @@ function aboutPage({ url, reaches }: Opened, copy: Copy, reopen: (reach: Reach) 
     const close = closePage;
     closePage = () => void setTimeout(close, BROWSER_STARTS_WITHIN);
   });
-  const own = "The worker's own page, in a frame that has no access to the window.";
-  return [
-    h("p", {}, h("span", {}, own, ...(copy.summary ? linked(` r${copy.revision}: ${copy.summary}`) : [])), ...(reaches.length ? [h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop")] : []), outside),
-  ];
+  const words = ["The worker's own page, in a frame that has no access to the window.", ...(copy.summary ? linked(` r${copy.revision}: ${copy.summary}`) : [])];
+  if (!reaches.length) return [h("p", {}, h("details", {}, h("summary", {}, ...words)), outside)];
+  return [h("p", {}, h("span", {}, ...words), h("span", {}, `It may reach ${reaches.join(", ")}.`), button("link", () => reopen("page-never"), "Stop"), outside)];
 }
 
 const NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
@@ -453,7 +452,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
 
   const asked = reading(state, plan, artifact, copy, !!live, shell);
   drawAsked(artifact, asked, state, state.paneWidth, shell);
-  redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, revision, !!live, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
+  const hasNewSteps = redraw(part("steps"), [plan, artifact, open, others.map(({ key, question }) => [key, question]), copy?.revision, revision, !!live, from?.key, asked?.reads, !!asked, isPaneOpen()], () => [
     h("span", { class: "group" }, h("b", {}, task), plan ? `${artifact ? "plan" : "question"} ${plan.revision ? `r${plan.revision}` : ""}` : (artifact?.title ?? "")),
     ...(artifact ? revisions(artifact, copy, !plan && isInterface(artifact), shell) : []),
     plan && h("span", { class: "group" }, ...steps(plan, shell, jump)),
@@ -463,6 +462,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
     from && button("link", () => shell.show({ what: "plan", key: from.key }), "Back to the plan"),
     h("span", { class: "ends" }, askButton(), button("link close", () => shell.close(), "Close")),
   ]);
+  if (hasNewSteps) requestAnimationFrame(() => part("steps").querySelector(".group > .step.now")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
 
   redraw(part("done"), [plan, others[0]?.from], () => (plan ? sendBar(plan, others[0], shell) : []));
 

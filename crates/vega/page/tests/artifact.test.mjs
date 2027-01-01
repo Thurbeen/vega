@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, root, said, vega } from "./support.mjs";
+import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, reviewing, root, said, vega } from "./support.mjs";
 
 const NARROW = [[360, 740], [390, 844], [768, 1024]];
 const TALL_ENOUGH_FOR_THE_WHOLE_BAR = { width: 390, height: 1600 };
@@ -157,21 +157,22 @@ describe("the choices of a page take room beside or under it and never lie over 
     assert.equal((await told("pick")).key, "B");
   });
 
-  test("a press beside the one that unfolded the bar lands on no choice that came under the finger", async (t) => {
+  test("a press right after the one that unfolded the bar lands on no choice that came under the finger", async (t) => {
     const { page, acts, told, settled } = await onPage(t, NARROW[0], true);
+    const choice = await card(page).locator(".opt").nth(1).boundingBox();
+    const onChoice = [choice.x + choice.width / 2, choice.y + choice.height / 2];
     await fold(page).tap();
     await settled();
     await page.waitForTimeout(TIME_TO_SEE);
-    const { x, y, width, height } = await fold(page).boundingBox();
-    const beside = [x + width - 60, y + height / 2];
+    const { x, y, height } = await fold(page).boundingBox();
     await page.touchscreen.tap(x + 30, y + height / 2);
-    await page.touchscreen.tap(...beside);
+    await page.touchscreen.tap(...onChoice);
     await settled();
     assert.equal(await fold(page).getAttribute("aria-expanded"), "true");
-    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".opt"), beside), true, "a choice came under the finger");
+    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".opt"), onChoice), true, "a choice came under the finger");
     assert.deepEqual(acts, []);
     await page.waitForTimeout(TIME_TO_SEE);
-    await page.touchscreen.tap(...beside);
+    await page.touchscreen.tap(...onChoice);
     assert.equal((await told("pick")).item, "who-counts");
   });
 
@@ -261,4 +262,63 @@ describe("the choices of a page take room beside or under it and never lie over 
       assert.ok(!meet(over, frame), JSON.stringify({ over, frame }));
     });
   }
+});
+
+const send = (page) => page.locator("#done .go-send");
+const THEN_ENTER = "Or answer in your own words, then Enter";
+const look = (page) => send(page).evaluate((press) => {
+  const main = document.body.appendChild(document.createElement("i"));
+  main.style.background = "var(--accent)";
+  const colours = { background: getComputedStyle(press).backgroundColor, main: getComputedStyle(main).backgroundColor, opacity: getComputedStyle(press).opacity };
+  main.remove();
+  return { ...colours, isDisabled: press.hasAttribute("disabled") };
+});
+
+describe("the button that sends is the next step only when every decision has an answer", { concurrency: 2 }, () => {
+  test("with none of three answered on a phone it is disabled and quiet, and with all three it is the main button and sends", async (t) => {
+    const { page, told, settled } = await onPage(t, NARROW[1], true);
+    assert.equal(await page.locator("#done .said > span:not(.later)").innerText(), "0 of 3 answered.");
+    const open = await look(page);
+    assert.equal(open.isDisabled, true);
+    assert.notEqual(open.background, open.main, "it has the colour of the main button");
+    assert.equal(open.opacity, "1", "its words are faded");
+    for (const at of [1, 2, 3]) {
+      await page.waitForTimeout(TIME_TO_SEE);
+      await card(page).locator(".opt").first().tap();
+      await told("pick", at);
+      await settled();
+      if (at < 3) await card(page).getByRole("button", { name: "Next decision" }).tap();
+      if (at < 3) await card(page).getByRole("button", { name: new RegExp(`^Decision ${at + 1} of 3`) }).waitFor();
+    }
+    await page.locator("#done .go-send:enabled").waitFor();
+    const done = await look(page);
+    assert.equal(done.isDisabled, false);
+    assert.equal(done.background, done.main);
+    await page.waitForTimeout(TIME_TO_SEE);
+    await send(page).tap();
+    assert.deepEqual((await told("hold")).actions, [{ op: "send", plan: "one", version: "v1", answers: { "who-counts": "A", when: "A", where: "A" } }]);
+  });
+
+  test("a written plan at a desk has the same quiet button until its decision is answered", async (t) => {
+    const { page, told, settled } = await reviewing(t);
+    const open = await look(page);
+    assert.equal(open.isDisabled, true);
+    assert.notEqual(open.background, open.main, "it has the colour of the main button");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.locator("#review .opt").first().click();
+    await told("pick");
+    await page.locator("#done .go-send:enabled").waitFor();
+    await settled();
+    assert.equal((await look(page)).background, open.main);
+  });
+
+  test("the field for own words does not name Enter on a touch screen", async (t) => {
+    const { page } = await onPage(t, NARROW[1], true);
+    assert.equal(await card(page).locator("input.own").getAttribute("placeholder"), "Or answer in your own words");
+  });
+
+  test("the field for own words names Enter at a desk", async (t) => {
+    const { page } = await onPage(t, WIDE[0], false);
+    assert.equal(await card(page).locator("input.own").getAttribute("placeholder"), THEN_ENTER);
+  });
 });

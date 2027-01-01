@@ -25,15 +25,15 @@ DNS-like Task name.
 
 Record the user's ordering and limits on the Tasks, not in your memory:
 
-- Serial work: create every Task in the lane now. Dispatch the first; create
-  each later one with `dispatch` false and label `vega.fleet.dev/after` naming
-  its predecessor. Parallel lanes are Tasks without `after`. Skipped work gets
-  no Task.
+- Serial work: create every Task now. Dispatch the first; later ones have
+  `dispatch` false and label `vega.fleet.dev/after` naming their predecessor.
+  Parallel lanes are Tasks without `after`. Skipped work gets no Task.
 - Limits such as `draft-only no-merge`: label `vega.fleet.dev/limits` and state
   them in the brief.
-- A decision only the user can make before the work starts: create the Task
-  with `dispatch` false and label `vega.fleet.dev/needs`, then ask.
-- Label `vega.fleet.dev/request` with a short title, shared by its Tasks.
+- A decision only the user can make first: create the Task with
+  `dispatch` false and label `vega.fleet.dev/needs`, then ask.
+- Label `vega.fleet.dev/request` with a short title, shared by its Tasks, and
+  `vega.fleet.dev/lead` with the Task leading it, if any.
 
 status-digest shows these labels and how to change them.
 
@@ -182,19 +182,20 @@ Tasks should share a harness or environment values.
 
 1. Check `fleet get task NAME` first. If it exists, inspect it; never reuse a
    name for a different request. Only exit code 3 means not found.
-2. Run `fleet apply -f dispatch/NAME.json --create-only` to create the
-   suspended Task.
-3. When its prerequisites are met, the work is authorized and it is not held,
-   set only `spec.dispatch` to `true` in that file and run
-   `fleet apply -f dispatch/NAME.json`.
-4. Reply at once with `Under way.` Never wait for the spawn, poll
-   `fleet list` or read the result in the same turn: the running `fleet up`
-   reconciles it and Fleet delivers the worker's messages into your session.
+2. Run `vega dispatch dispatch/NAME.json --create-only` to create the
+   suspended Task. On an untrusted folder, read
+   [references/trust.md](references/trust.md).
+3. When it is authorized, not held and its prerequisites are met, set only
+   `spec.dispatch` to `true` in that file and run
+   `vega dispatch dispatch/NAME.json`.
+4. Reply at once with `Starting.` Never say a worker is under way before its
+   `Briefed` condition is True. Never wait for the spawn, poll `fleet list` or
+   read the result in the same turn: Fleet delivers the worker's messages into
+   your session.
 
 If the engine, authentication, resources or another prerequisite blocks dispatch,
-report that exact blocker and create a bounded recovery Task when possible. If no
-dispatch is possible, say so plainly. Never take over the requested assignment
-inline or claim that it started.
+report that exact blocker and create a bounded recovery Task when possible. Never
+take over the requested assignment inline or claim that it started.
 
 ## Follow-ups and overlapping work
 

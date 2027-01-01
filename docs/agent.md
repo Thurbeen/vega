@@ -91,8 +91,8 @@ never removed for you.
 
 ```text
 the deck          only what needs you, one card on top; else "Nothing needs you."
-the sky           there while no card is: each request a figure of stars around VEGA,
-                  each session a star you can open. Without sessions, the sign of VEGA
+the sky           there while no card is: each session a star around VEGA with
+                  its name, tied to the one it follows. Without sessions, the sign of VEGA
 a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
 your order        a strip above the input while VEGA works on it, then one answer
@@ -124,7 +124,7 @@ What VEGA's agent reads and does stays out of the window:
 | Text | Where |
 | --- | --- |
 | your own words | the strip while VEGA works on them, then Earlier |
-| the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
+| the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Starting.` leaves by itself |
 | a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it. If something of a failed request is on the shelf, its picture has the mark too |
 | an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
@@ -243,6 +243,7 @@ or the corner           a mark, its Task's name, a state in words,    its reques
 | --- | --- | --- |
 | green star | `at work` | its agent works, or nothing below holds |
 | amber diamond | `waits for you` | a Question of it is open, whatever else it waits for; the deck has the card |
+| amber diamond | `waits for you` | its agent asks whether to trust its folder, at its start or after a pause. The deck has the card, for a scheduled run too. For Claude Code, `Trust it` on the card writes that folder into the settings of its account, and the worker starts or starts again. The card names every folder and the settings file. Only your press does this: no command of VEGA gives trust. A held worker whose folder is trusted by then has `Start it` in its place. When VEGA cannot tell which account the worker uses, the card has no `Trust it` |
 | hollow diamond | `waits for …` | its agent rests, and it waits for checks on its change, for its own workers, for the plan of its request, for the worker that started it, for input or for its start |
 | red diamond | `stuck` | its result is `stuck` or `failed`, or Fleet reports a problem with its session. The deck has the card, except for a worker that another worker started |
 | tick | `done` | it has a result for the last thing it was asked |
@@ -264,19 +265,26 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   Tab reaches the field; no key of its own does, since `/` is for the input of VEGA.
   `Ctrl K` finds a worker by the name of its Task too, after what the window can do,
   and opens it.
+- The foot of the list says which VEGA runs, as `vega version` does: `VEGA 0.68.0`. In
+  the [app for Android](android.md) it names the app too, and says so when the app is
+  older than VEGA: `VEGA 0.68.0 · app 0.61.0, older than VEGA`.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
-  finished, the replaced and those you set aside. Lines join the sessions of one
-  request. A green star works, an amber diamond waits for you, a red one is stuck, a
-  hollow one waits, a dim point is asleep. A figure keeps its place while its request
-  has a session. It moves a little when a session joins or leaves it, and takes another
-  size or a turn when the sky gets fuller or emptier. A reload lays the sky anew.
+  finished, the replaced and those you set aside. Each star has the name of its Task and
+  opens by either. A green star works, an amber diamond waits for you, a red one is stuck, a
+  hollow one waits, a dim point is asleep. A star keeps its place until the sky has to
+  make room for a new one, or has much more room than before. A reload lays the sky anew.
+- A line means "follows". A worker that another one leads stands beyond it and is tied to
+  it, all others are tied to VEGA. The lead is the Task that the label
+  `vega.fleet.dev/lead` names, else the worker that started it. VEGA only reads the label.
+  It changes what is drawn, not who answers a question. A lead that is gone, a Task that
+  names itself and a circle of leads draw no line to a lead. A lead that is done stays as
+  a quiet star while one that follows it is there.
+- No two names lie over each other, and a long name is cut. When they do not all fit,
+  those that wait for you, are stuck or lead others come first, then as many as fit.
 - In the sky a session that starts comes out of the star of VEGA and its line is drawn.
   One that ends drifts away, or falls onto the shelf when its request has something
   there. The sessions of a finished request leave together. None of it plays beside a
   card, in Calm or with reduced motion.
-- While a session works, the sky turns once in an hour, in steps of about a pixel two
-  seconds apart. It rests while you point at it, walk it by key or type, while something lies over
-  it or the window is not in front, and always in Calm and with reduced motion.
 - Point at a star, or reach it by key, to read its request and state under the sky; a
   click or Enter opens the worker, and `Esc` goes back to a star opened by Enter. The
   sessions are one stop for Tab, and the arrows, Home and End walk them. A low window has no
@@ -633,6 +641,17 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   another decision opens it. The bar moves with what grows under it, a reply or
   a notice, and choices that just moved take no answer for 0.4 seconds. A
   Markdown plan keeps its decisions in the text.
+- On a phone the page gets the room. In a window of 640 px or less, the steps of
+  a plan are one row that scrolls sideways, and the step that waits is scrolled
+  into view. Where the page has less than 900 px of width, the line under it is
+  one line that ends in `…`, with `Open in your browser` whole at its end: a
+  tap on the line shows all of it, and a second tap folds it. The line of a page
+  that may reach the network stays whole, with its `Stop`. In a window of 640 px
+  or less that is under 900 px high, the message field is away while a plan or
+  a page is open, and it is back when you close it. The two lines of a notice
+  keep their room, so a refusal moves no button, and a reply of VEGA or what it
+  works on still shows there. `Ask` has its own field, and `Earlier` is there
+  again after `Close`.
 - A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
@@ -650,6 +669,12 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   of its words. The viewer gives the window numbers, a time and a place, and one picture
   when you ask. The
   window writes the text, so a page of a worker can put no words of its own into a comment.
+- Until a page, a film or a picture has loaded, its frame has the ground of the window,
+  dark or light, and shows no white. Once it has loaded, a page stands on white as before,
+  unless it paints a ground of its own. When the frame has loaded, and when you change the
+  theme, the window tells what is inside `{ vega: "look", theme: "light" | "dark", ground:
+  "rgb(…)" }`. The viewer wears both. A page of a worker may listen for the message or
+  leave it aside, and the window reads nothing back.
 - The quick reader sees a picture, or the one frame of a film at the moment that you chose.
   It sees no motion and hears no sound, and the pane says so. The viewer draws the frame
   and makes it small, at most 1,568 pixels wide or high, so small print can be lost. It
@@ -1132,6 +1157,8 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
 | `vega setup --yes --only PART,PART` | the yes covers only these parts, named as in the JSON list |
 | `vega where` | what `vega serve` would be here |
+| `vega dispatch FILE` | gives a manifest of a Task, a CronTask or a Workflow to Fleet, once its agent trusts every folder it works in. Else it starts nothing and names the folder, the agent and where the agent keeps its trust. `-` reads stdin, `--create-only` changes nothing that exists |
+| `vega trust` | names each scheduled job with a folder that its agent does not trust |
 | `vega look NAME` | shows the session of a worker in this terminal, and takes your keys; `Ctrl+]` leaves it |
 | `vega clean` | says for each finished worker what [cleaning](#clean-up) does next or why it stays, and what was cleaned |
 | `vega clean NAME` | ends the session of one finished worker now, without the wait; when it already sleeps, its build output goes too; every other check holds |

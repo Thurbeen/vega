@@ -558,7 +558,7 @@ document.addEventListener("pointerdown", actInWindow, true);
 followPulls(shell);
 whenSheetCloses(render);
 scatterStars();
-followSessions(() => isSheetOpen() || open.what !== "nothing" || !part("pop").hidden || !part("slash").hidden, showWorkers);
+followSessions(showWorkers);
 
 follow(
   (now) => {

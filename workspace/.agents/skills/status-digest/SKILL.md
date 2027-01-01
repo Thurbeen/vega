@@ -42,10 +42,11 @@ fleet label task NAME "vega.fleet.dev/needs=choose a base branch"
 ```
 
 Release a held Task only when its `after` Task concluded with a verified
-`shipped` result and nothing is needed; any other outcome goes to the user:
+`shipped` result and nothing is needed; any other outcome goes to the user.
+`needs=trust` does not hold this release: `vega dispatch` checks trust again.
 
 ```sh
-fleet get task NAME | jq '.spec.dispatch = true | .metadata.labels |= del(.["vega.fleet.dev/after"], .["vega.fleet.dev/needs"]) | del(.status)' | fleet apply -f -
+fleet get task NAME | jq '.spec.dispatch = true | .metadata.labels |= del(.["vega.fleet.dev/after"], .["vega.fleet.dev/needs"]) | del(.status)' | vega dispatch -
 ```
 
 A `Concluded` line with no `ask:`, no `thread:` waiting on `worker` and no

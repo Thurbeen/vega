@@ -43,7 +43,7 @@ status-digest shows.
 ## Reply shape
 
 ```text
-Under way.                     an order
+Starting.                      an order
 Limit: REQUEST, one sentence   a page, a Finding, a failed check or outcome
 Done: NAME, outcome, URL       a status question
 Needs you: NAME ID, QUESTION   a status question

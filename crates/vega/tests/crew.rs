@@ -37,6 +37,8 @@ impl Vega {
             .env("FLEET_BIN", fleet_bin())
             .env("FLEET_CONFIG", scene.client.config())
             .env("VEGA_HOME", &home)
+            .env("HOME", scene.home("person"))
+            .env("USERPROFILE", scene.home("person"))
             .env("VEGA_TEST_OUT", scene.dir.path().join("heard.jsonl"))
             .env_remove("FLEET_TASK")
             .env_remove("VEGA_TASK")
@@ -240,6 +242,60 @@ fn the_workers_of_a_worker_stand_under_the_same_request() {
 }
 
 #[test]
+fn the_label_of_a_lead_ties_a_worker_to_it_and_changes_nothing_else() {
+    let scene = scene();
+    for name in [
+        "sails", "ropes", "mast", "lost", "alone", "one", "two", "beside",
+    ] {
+        hire(&scene, name, "vega", "", BRIEF);
+    }
+    hire(&scene, "helper", "sails", "", "Measure the sails.");
+    hire(&scene, "moved", "sails", "", "Measure the mast.");
+    for (name, lead) in [
+        ("ropes", "sails"),
+        ("moved", "mast"),
+        ("lost", "a-task-that-is-gone"),
+        ("alone", "alone"),
+        ("one", "two"),
+        ("two", "one"),
+        ("beside", "one"),
+        ("mast", "vega"),
+    ] {
+        scene.fleet(&[
+            "label",
+            "task",
+            name,
+            &format!("vega.fleet.dev/lead={lead}"),
+        ]);
+    }
+    scene
+        .client
+        .declare(
+            "ropes",
+            &json!({"kind": "Question", "id": "gate-x", "text": "Which size?"}),
+        )
+        .expect("a Question");
+    let vega = Vega::start(&scene);
+    for (name, leader) in [
+        ("ropes", "sails"),
+        ("helper", "sails"),
+        ("moved", "mast"),
+        ("sails", ""),
+        ("mast", ""),
+        ("lost", ""),
+        ("alone", ""),
+        ("one", ""),
+        ("two", ""),
+        ("beside", "one"),
+    ] {
+        let worker = vega.worker(name, "the worker", |_| true);
+        assert_eq!(worker["leader"], leader, "{name}");
+    }
+    let ropes = vega.worker("ropes", "its question is yours", |one| one["mark"] == "you");
+    assert_eq!(ropes["lead"], "", "VEGA started it, so you answer it");
+}
+
+#[test]
 #[cfg(unix)]
 fn a_session_that_no_terminal_can_show_is_given_as_a_command() {
     let scene = scene();
@@ -335,6 +391,324 @@ fn vega_is_told_once_about_a_broken_session() {
     assert!(twice.contains("VEGA was told"), "{twice}");
     let seen = sees(&mut desk, &[breaks_at(2)], &[]);
     assert_eq!(seen["workers"][0]["handed"], false, "a new break");
+}
+
+const TWO_REPOSITORIES: [&str; 2] = [
+    "git+https://forge.example/acme/one.git",
+    "git+https://forge.example/acme/two.git",
+];
+
+fn in_an_account_that_trusts_nothing(scene: &Scene, mut task: Value) -> Value {
+    task["spec"]["harness"] = json!("claude");
+    task["spec"]["workspace"] = json!(TWO_REPOSITORIES);
+    task["spec"]["env"] = json!({"CLAUDE_CONFIG_DIR": scene.home("account")});
+    task
+}
+
+#[test]
+fn a_worker_and_a_scheduled_run_that_ask_for_trust_wait_for_the_person() {
+    let scene = scene();
+    agents_ask_for_trust(&scene);
+    for (name, label) in [
+        ("docs", "gateway.fleet.dev/parent"),
+        ("nightly-1", "vega.fleet.dev/by"),
+    ] {
+        let worker = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+            "metadata": {"name": name, "labels": {label: "vega", "vega.fleet.dev/request": "Install guide"}},
+            "spec": {"brief": BRIEF, "dispatch": true}});
+        let mut worker = in_an_account_that_trusts_nothing(&scene, worker);
+        if label == "gateway.fleet.dev/parent" {
+            worker["metadata"]["labels"]["gateway.fleet.dev/parent-uid"] = uid_of_vega(&scene);
+        }
+        scene.client.apply(&worker).expect("a worker");
+    }
+    scene.client.reconcile().expect("the store reconciles");
+    let vega = Vega::start(&scene);
+    for name in ["docs", "nightly-1"] {
+        let worker = vega.worker(name, "a worker that waits", |one| one["mark"] == "you");
+        assert_eq!(
+            worker["line"],
+            "Waits for you to trust acme/one and acme/two"
+        );
+        assert_eq!(worker["broken"], false);
+    }
+    let state = page(&vega.url(), "GET", "state", "")
+        .expect("the state")
+        .body;
+    let state: Value = serde_json::from_str(&state).expect("JSON");
+    let ended = state["ended"].as_array().expect("cards");
+    assert_eq!(ended.len(), 2, "{state}");
+    for card in ended {
+        assert_eq!(card["outcome"], "trust");
+        assert_eq!(card["trust"]["agent"], "Claude Code");
+        assert_eq!(
+            card["trust"]["folders"],
+            json!([
+                "https://forge.example/acme/one.git",
+                "https://forge.example/acme/two.git"
+            ])
+        );
+    }
+}
+
+fn agents_ask_for_trust(scene: &Scene) {
+    let file = scene
+        .client
+        .config()
+        .with_file_name("fake-host")
+        .join("state.json");
+    let text = fs::read_to_string(&file).expect("the host");
+    let mut state: Value = serde_json::from_str(&text).expect("JSON");
+    state["spawnUntrusted"] = json!(true);
+    fs::write(&file, state.to_string()).expect("agents ask from now on");
+}
+
+fn settings_of_the_account(scene: &Scene) -> std::path::PathBuf {
+    let account = scene.home("account");
+    fs::create_dir_all(&account).expect("the account");
+    let settings = account.join(".claude.json");
+    let text = r#"{"theme":"dark","projects":{"/other":{"kept":1}}}"#;
+    fs::write(&settings, text).expect("settings");
+    settings
+}
+
+fn a_worker_in_the_account(scene: &Scene, name: &str, labels: &Value, dispatch: bool) {
+    let mut worker = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+        "metadata": {"name": name, "labels": labels}, "spec": {"brief": BRIEF, "dispatch": dispatch}});
+    worker["metadata"]["labels"]["gateway.fleet.dev/parent"] = json!("vega");
+    worker["metadata"]["labels"]["gateway.fleet.dev/parent-uid"] = uid_of_vega(scene);
+    let worker = in_an_account_that_trusts_nothing(scene, worker);
+    scene.client.apply(&worker).expect("a worker");
+}
+
+fn card_of(vega: &Vega, name: &str) -> Value {
+    let seen = page(&vega.url(), "GET", "state", "").expect("the state");
+    let seen: Value = serde_json::from_str(&seen.body).expect("JSON");
+    let mut cards = seen["ended"].as_array().expect("cards").iter();
+    let card = cards.rfind(|card| card["task"] == name);
+    card.map_or(Value::Null, |card| card["trust"].clone())
+}
+
+fn press_trust(vega: &Vega, name: &str, grant: &str) -> bool {
+    let action = json!({"op": "trust", "task": name, "grant": grant}).to_string();
+    let answer = page(&vega.url(), "POST", "act", &action).expect("an answer");
+    answer.status < 300
+}
+
+fn uid_of_vega(scene: &Scene) -> Value {
+    told_to_fleet(scene, "vega")["metadata"]["uid"].clone()
+}
+
+fn told_to_fleet(scene: &Scene, name: &str) -> Value {
+    serde_json::from_str(&scene.fleet(&["get", "task", name])).expect("a Task")
+}
+
+#[test]
+fn only_the_press_on_the_card_gives_trust_and_it_starts_a_held_worker() {
+    let scene = scene();
+    let settings = settings_of_the_account(&scene);
+    let held = json!({"vega.fleet.dev/needs": "trust"});
+    a_worker_in_the_account(&scene, "docs", &held, false);
+    a_worker_in_the_account(&scene, "tests", &held, false);
+    let mut later = held.clone();
+    later["vega.fleet.dev/after"] = json!("docs");
+    a_worker_in_the_account(&scene, "later", &later, false);
+    let vega = Vega::start(&scene);
+    vega.worker("docs", "a worker that waits", |one| one["mark"] == "you");
+    let grant = card_of(&vega, "docs")["grant"]
+        .as_str()
+        .expect("a grant")
+        .to_owned();
+    assert!(!press_trust(&vega, "docs", "another\nkey"));
+    let text = fs::read_to_string(&settings).expect("settings");
+    assert!(!text.contains("hasTrust"), "{text}");
+
+    assert!(press_trust(&vega, "later", &grant));
+    let text = fs::read_to_string(&settings).expect("settings");
+    let kept: Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(
+        (&kept["theme"], &kept["projects"]["/other"]["kept"]),
+        (&json!("dark"), &json!(1))
+    );
+    let projects = kept["projects"].as_object().expect("projects");
+    let trusted = projects
+        .values()
+        .filter(|one| one["hasTrustDialogAccepted"] == true);
+    assert_eq!(trusted.count(), 2, "{kept}");
+    assert!(!settings.with_file_name(".claude.json.lock").exists());
+    let later = told_to_fleet(&scene, "later");
+    assert_ne!(later["spec"]["dispatch"], true, "its turn has not come");
+    assert_eq!(
+        later["metadata"]["labels"]["vega.fleet.dev/needs"],
+        Value::Null
+    );
+
+    for name in ["docs", "tests"] {
+        vega.worker(name, "a worker to start", |one| {
+            one["line"] == "Waits for you to start it"
+        });
+        assert_eq!(card_of(&vega, name)["isGiven"], true);
+        assert!(press_trust(&vega, name, ""));
+        let started = told_to_fleet(&scene, name);
+        assert_eq!(started["spec"]["dispatch"], true);
+        assert_eq!(
+            started["metadata"]["labels"]["vega.fleet.dev/needs"],
+            Value::Null
+        );
+    }
+}
+
+fn restart_asked_at(scene: &Scene) -> Value {
+    let task = told_to_fleet(scene, "docs");
+    json!([
+        task["status"]["restartRequested"],
+        task["status"]["intents"]
+    ])
+}
+
+#[test]
+fn a_press_starts_a_running_worker_anew_only_while_it_still_asks() {
+    let scene = scene();
+    settings_of_the_account(&scene);
+    agents_ask_for_trust(&scene);
+    a_worker_in_the_account(&scene, "docs", &json!({}), true);
+    scene.client.reconcile().expect("the store reconciles");
+    let task: Task = serde_json::from_value(told_to_fleet(&scene, "docs")).expect("a Task");
+    let mut board = Board::build(std::slice::from_ref(&task), "vega");
+    vega::trust::find_who_asks(&scene.client, &[task], "vega", &mut board);
+    let shown = board.asks_for_trust.get("docs").expect("it asks").clone();
+    let before = restart_asked_at(&scene);
+
+    let mut of_another_account = shown.clone();
+    of_another_account.grant = Some("another\nkey".to_owned());
+    assert!(vega::trust::give(&scene.client, "docs", &of_another_account).is_err());
+    assert_eq!(restart_asked_at(&scene), before);
+
+    vega::trust::give(&scene.client, "docs", &shown).expect("trust");
+    let after = restart_asked_at(&scene);
+    assert_ne!(after, before, "it starts again");
+    assert!(vega::trust::give(&scene.client, "docs", &shown).is_err());
+    assert_eq!(
+        restart_asked_at(&scene),
+        after,
+        "a second press does nothing"
+    );
+}
+
+fn question_of(scene: &Scene, task: &Value) -> Option<vega::fleet::AskedTrust> {
+    let tasks: Vec<Task> = vec![serde_json::from_value(task.clone()).expect("a Task")];
+    let mut board = Board::build(&tasks, "vega");
+    vega::trust::find_who_asks(&scene.client, &tasks, "vega", &mut board);
+    board.asks_for_trust.remove("docs")
+}
+
+fn shared_defaults(scene: &Scene, name: &str, spec: &Value) -> Value {
+    let made = json!({"apiVersion": "fleet/v1alpha1", "kind": "TaskConfig", "metadata": {"name": name}, "spec": spec});
+    scene.client.apply(&made).expect("shared defaults");
+    serde_json::from_str(&scene.fleet(&["get", "taskconfig", name])).expect("JSON")
+}
+
+#[test]
+fn a_running_worker_has_a_trust_button_only_while_its_account_is_certain() {
+    let scene = scene();
+    let asks = json!([{"type": "NeedsAttention", "status": "True", "reason": "WorkspaceUntrusted", "lastTransitionTime": 60}]);
+    let status = json!({"sessionState": "Running", "conditions": asks, "execution": {"harness": "claude", "host": "local"}});
+    let mut task = in_an_account_that_trusts_nothing(&scene, task("docs", "vega", &status));
+    task["metadata"]["creationTimestamp"] = json!(4_102_444_800_000_u64);
+    let has_button = |task: &Value| question_of(&scene, task).expect("it asks").grant.is_some();
+    assert!(has_button(&task));
+
+    let account = json!({"harness": "claude", "env": {"CLAUDE_CONFIG_DIR": scene.home("account")}});
+    let made = shared_defaults(&scene, "default", &account);
+    assert!(!has_button(&task), "defaults made after its start");
+    task["status"]["sessionState"] = json!("Lost");
+    assert!(!has_button(&task), "its session is lost by now");
+    task["status"]["sessionState"] = json!("Running");
+
+    task["spec"]
+        .as_object_mut()
+        .expect("a spec")
+        .retain(|key, _| key != "env" && key != "harness");
+    let source = json!({"kind": "TaskConfig", "name": "default", "uid": made["metadata"]["uid"], "generation": made["metadata"]["generation"]});
+    task["status"]["execution"]["sources"] = json!([source]);
+    let asked = question_of(&scene, &task).expect("it asks");
+    assert!(asked.settings.contains("account"), "{}", asked.settings);
+    shared_defaults(&scene, "default", &json!({"harness": "claude"}));
+    assert!(!has_button(&task), "defaults changed after its start");
+}
+
+#[test]
+fn a_profile_that_changed_after_the_start_leaves_no_trust_button() {
+    let scene = scene();
+    let asks = json!([{"type": "NeedsAttention", "status": "True", "reason": "WorkspaceUntrusted", "lastTransitionTime": 60}]);
+    let status = json!({"sessionState": "Running", "conditions": asks, "execution": {"harness": "second", "host": "local"}});
+    let mut task = in_an_account_that_trusts_nothing(&scene, task("docs", "vega", &status));
+    let harnesses = scene.client.config().with_file_name("harnesses");
+    fs::create_dir_all(&harnesses).expect("a folder");
+    fs::write(
+        harnesses.join("second.toml"),
+        "name = \"second\"\nprogram = \"/opt/bin/claude\"\nauthority = \"full\"\n",
+    )
+    .expect("a profile");
+    task["metadata"]["creationTimestamp"] = json!(4_102_444_800_000_u64);
+    let asked = question_of(&scene, &task).expect("it asks");
+    assert!(asked.grant.is_some());
+    assert_eq!(asked.agent, "Claude Code (second)");
+    task["metadata"]["creationTimestamp"] = json!(1);
+    assert!(question_of(&scene, &task).expect("it asks").grant.is_none());
+
+    fs::remove_file(harnesses.join("second.toml")).expect("the profile goes");
+    task["status"]["execution"]["harness"] = json!("claude");
+    assert!(question_of(&scene, &task).expect("it asks").grant.is_none());
+    fs::remove_dir_all(&harnesses).expect("every profile goes");
+    let asked = question_of(&scene, &task).expect("it asks");
+    assert!(asked.grant.is_none());
+    assert_eq!(asked.folders.len(), 2, "the card still names the folders");
+}
+
+#[test]
+fn a_held_worker_keeps_its_card_when_the_settings_cannot_be_read() {
+    let scene = scene();
+    fs::write(settings_of_the_account(&scene), "{ half").expect("broken settings");
+    let mut task = in_an_account_that_trusts_nothing(&scene, task("docs", "vega", &json!({})));
+    task["spec"]["dispatch"] = json!(false);
+    task["metadata"]["labels"]["vega.fleet.dev/needs"] = json!("trust");
+    let asked = question_of(&scene, &task).expect("it asks");
+    assert!(asked.grant.is_none() && !asked.is_given);
+}
+
+#[test]
+fn a_resumed_worker_that_asks_anew_waits_for_the_person_and_one_that_works_does_not() {
+    let scene = scene();
+    let asks_after = |began: &str, reason: &str, active: u64| {
+        let status = json!({"sessionState": "Running", "activity": {"at": active}, "conditions": [
+            {"type": "Paused", "status": "False", "reason": began, "lastTransitionTime": 50},
+            {"type": "MessageHeld", "status": "True", "reason": reason, "lastTransitionTime": 60}]});
+        let one = in_an_account_that_trusts_nothing(&scene, task("one", "vega", &status));
+        let tasks: Vec<Task> = vec![serde_json::from_value(one).expect("a Task")];
+        let mut board = Board::build(&tasks, "vega");
+        vega::trust::find_who_asks(&scene.client, &tasks, "vega", &mut board);
+        let mut desk = a_desk(&scene);
+        let loaded = vega::follow::Loaded {
+            board,
+            ..Default::default()
+        };
+        let _ = desk.update(Msg::Board(Ok(loaded)));
+        let seen = desk.view().rest;
+        (
+            seen["workers"][0]["mark"].clone(),
+            seen["ended"].as_array().expect("cards").len(),
+        )
+    };
+    let asks = |reason: &str, active: u64| asks_after("Resumed", reason, active);
+    assert_eq!(asks("DialogOpen", 40), (json!("you"), 1));
+    assert_eq!(asks("DialogOpen", 70), (json!("work"), 0), "a later dialog");
+    assert_eq!(asks("NothingHeld", 40), (json!("work"), 0));
+    assert_eq!(
+        asks_after("PauseFailed", "DialogOpen", 40),
+        (json!("work"), 0),
+        "a pause that failed is no new start"
+    );
 }
 
 #[test]

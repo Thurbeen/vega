@@ -16,7 +16,7 @@ drawn in.
 | --- | --- | --- |
 | The sign | VEGA runs your coding agents. You talk to one. | The sign of VEGA is drawn in a night sky: a green star with three lines, each to a diamond. |
 | The order | Say what you need, in plain words. | A person types "Let shops export their orders as CSV. And fix the login loop on phones." The order stands above the input while VEGA works on it. |
-| The sky | Each piece of work goes to a worker of its own. | Four small green stars come out of the star of VEGA: three joined by lines for the export, one alone for the login. VEGA answers "Under way." |
+| The sky | Each piece of work goes to a worker of its own. | Four small green stars come out of the star of VEGA: three joined by lines for the export, one alone for the login. VEGA answers "Starting." |
 | One worker | Open a star to see what its worker does now. | The star of the login worker opens a panel. It runs the login tests on a small screen, and it found that the login forgets which page you came from. |
 | The decision | A worker needs a decision? You get one card. | A card comes up: the plan of the CSV export is ready, with two decisions inside. |
 | | Read the plan, and choose where the choice stands. | The plan fills the window. Exports above 50,000 orders are written in the background, and the old export stays until March. |

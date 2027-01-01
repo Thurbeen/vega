@@ -26,6 +26,11 @@ Android 11 or newer is needed.
   else. The app keeps a photo you take there until it starts again.
 - **It may use the network**, and nothing else of the phone. The camera is Android's own camera
   app, so VEGA needs no permission for it. The scripts of the page get no way into the app.
+- **The versions**: the screen with the address, and the ones that wait or name a trouble,
+  say `App 0.67.0` at their foot. In VEGA, the foot of the workers (the button in the
+  corner) says which VEGA runs and which app shows it. The app puts its version after a
+  `#` in the address of the page, which stays on the phone: neither your computer nor a
+  page of a worker gets it.
 
 There is no login yet: whoever reaches the address can steer your agents, with this app or
 with any browser.

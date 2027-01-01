@@ -23,13 +23,13 @@ export function leaverOf(name: string, request: string, star: Element): Leaver |
   const { width, opacity, transform } = getComputedStyle(glyph);
   const picture = glyph.cloneNode(true) as SVGElement;
   picture.style.transform = transform;
-  return { name, request, picture, size: parseFloat(width), light: Number(opacity), at: centreOf(star) };
+  return { name, request, picture, size: parseFloat(width), light: Number(opacity), at: centreOf(glyph) };
 }
 
 export function comeOut(star: Element, lines: Element[], delay: number): void {
   const glyph = star.querySelector(".glyph");
   if (isStill() || !glyph) return;
-  const [from, to] = [centreOf(starOfVega()), centreOf(star)];
+  const [from, to] = [centreOf(starOfVega()), centreOf(glyph)];
   glyph.animate([{ transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(.2)`, opacity: 0 }, {}], { ...COMES_OUT, delay });
   star.animate([{ opacity: 0 }, {}], { ...GLOWS, delay });
   for (const line of lines) line.animate([{ opacity: 0 }, {}], { ...DRAWS, delay: delay + Number(COMES_OUT.duration) / 2 });

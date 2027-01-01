@@ -205,18 +205,8 @@ pub fn heard(client: Client, task: String) -> Result<String, String> {
         .unwrap_or_else(|_| Err("Fleet is slow: the plan is checked when it comes back".to_owned()))
 }
 
-fn harnesses(client: &Client) -> PathBuf {
-    let config = client.config();
-    config.parent().unwrap_or(Path::new(".")).join("harnesses")
-}
-
 fn base(client: &Client, name: &str) -> Result<Table, String> {
-    let files = fs::read_dir(harnesses(client)).into_iter().flatten();
-    let yours = files
-        .flatten()
-        .filter(|file| file.path().extension().is_some_and(|ext| ext == "toml"))
-        .filter_map(|file| fs::read_to_string(file.path()).ok()?.parse::<Table>().ok())
-        .find(|profile| profile.get("name").and_then(toml::Value::as_str) == Some(name));
+    let yours = client.harness_profile(name);
     match (yours, name) {
         (Some(yours), _) => Ok(yours),
         (None, "claude" | "claude-code") => CLAUDE.parse().map_err(|_| unfit(name)),
@@ -275,7 +265,9 @@ pub fn harnesses_that_run(client: &Client, program: &Path) -> Vec<String> {
             .iter()
             .any(|hook| text.contains(hook))
     };
-    let files = fs::read_dir(harnesses(client)).into_iter().flatten();
+    let files = fs::read_dir(client.harnesses_folder())
+        .into_iter()
+        .flatten();
     let mut on: Vec<String> = files
         .flatten()
         .filter(|file| {
@@ -353,7 +345,7 @@ fn users(client: &Client, name: &str) -> String {
 
 pub fn turn(client: &Client, way: &str, harness: &str) -> Result<String, String> {
     let name = format!("{harness}-plans");
-    let file = harnesses(client).join(format!("{name}.toml"));
+    let file = client.harnesses_folder().join(format!("{name}.toml"));
     let before = ours(&file)?;
     let failed = |why: std::io::Error| format!("{}: {why}", file.display());
     if way == "off" {
@@ -367,7 +359,7 @@ pub fn turn(client: &Client, way: &str, harness: &str) -> Result<String, String>
     }
     let made =
         with_hooks(base(client, harness)?, &name, &this_vega()?).ok_or_else(|| unfit(harness))?;
-    fs::create_dir_all(harnesses(client)).map_err(failed)?;
+    fs::create_dir_all(client.harnesses_folder()).map_err(failed)?;
     fs::write(&file, format!("{MARK}{made}")).map_err(failed)?;
     let refused = match client.harnesses() {
         Ok(known) if known.contains(&name) => None,

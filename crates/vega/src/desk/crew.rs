@@ -6,10 +6,11 @@ use serde_json::{Value, json};
 use super::finished::was_replaced;
 use super::plans::{ended_badly, ended_key};
 use super::{Desk, Done, Effect, Who, conflict};
-use crate::fleet::{Client, Decl, Task};
+use crate::fleet::{AskedTrust, Client, Decl, Task};
 use crate::paths;
 use crate::terminal_window;
 use crate::text::{clean, clean_typed, cut, tidy, tidy_line};
+use crate::trust;
 
 const LONGEST_LINE: usize = 160;
 const LONGEST_FACT: usize = 400;
@@ -80,11 +81,13 @@ pub enum Errand {
     Wake,
     Amend,
     Look,
+    Trust(AskedTrust),
 }
 
 impl Errand {
     pub(super) fn run(&self, fleet: &Client, task: &str) -> Result<(), String> {
         let ran = match self {
+            Self::Trust(asked) => return trust::give(fleet, task, asked),
             Self::Tell(text) => fleet.send(task, &[], text),
             Self::Pause => fleet.pause(task),
             Self::Wake => fleet.beside_the_others().wake(task),
@@ -103,6 +106,11 @@ impl Errand {
         match self {
             Self::Tell(text) => Some(format!("You told {task}: {text}")),
             Self::Amend => Some(format!("You started {task} again.")),
+            Self::Trust(asked) if asked.is_given => Some(format!("You started {task}.")),
+            Self::Trust(asked) => Some(format!(
+                "You trusted {} for {task}.",
+                asked.folders.join(" and ")
+            )),
             Self::Pause | Self::Wake | Self::Look => None,
         }
     }
@@ -137,7 +145,13 @@ fn is_a_word_of_it(fact: &&Decl) -> bool {
     ["Comment", "Decision"].contains(&fact.kind.as_str()) && !fact.text.trim().is_empty()
 }
 
-fn line(task: &Task) -> String {
+fn line(task: &Task, trust: Option<&AskedTrust>) -> String {
+    if trust.is_some_and(|asked| asked.is_given) {
+        return "Waits for you to start it".to_owned();
+    }
+    if let Some(asked) = trust {
+        return first_line(&format!("Waits for you to trust {}", asked.name));
+    }
     let told = || {
         let result = task.status.result.as_ref();
         let result = result.filter(|_| task.outcome().is_some())?;
@@ -202,6 +216,24 @@ impl Desk {
         crew.find(|one| is_helper && one.name() == task.lead())
     }
 
+    fn named_lead_of(&self, task: &Task) -> Option<&Task> {
+        let named = task.named_lead();
+        self.board.crew().find(|one| one.name() == named)
+    }
+
+    fn leader_of(&self, task: &Task) -> Option<&Task> {
+        let leader = self.named_lead_of(task)?;
+        let mut above = Some(leader);
+        for _ in self.board.crew() {
+            match above {
+                Some(one) if one.name() == task.name() => return None,
+                Some(one) => above = self.named_lead_of(one),
+                None => break,
+            }
+        }
+        Some(leader)
+    }
+
     fn wait_of(&self, task: &Task) -> Option<Wait> {
         if !task.spec.dispatch {
             return Some(Wait::ItsStart);
@@ -244,6 +276,10 @@ impl Desk {
         self.lead_of(task).is_none() && was_replaced(task, &same)
     }
 
+    pub(super) fn asks_for_trust(&self, task: &Task) -> Option<&AskedTrust> {
+        self.board.asks_for_trust.get(task.name())
+    }
+
     fn mark_of(&self, task: &Task, wait: Option<&Wait>) -> Mark {
         if self.is_replaced(task) {
             Mark::Replaced
@@ -251,6 +287,8 @@ impl Desk {
             Mark::Stuck
         } else if task.outcome().is_some() {
             Mark::Done
+        } else if self.asks_for_trust(task).is_some() {
+            Mark::You
         } else if task.status.broken().is_some() {
             Mark::Stuck
         } else if self.lead_of(task).is_none() && !task.open_questions().is_empty() {
@@ -283,13 +321,14 @@ impl Desk {
                 .unwrap_or_else(|| root.name().to_owned())
         };
         let lead = self.lead_of(task).map(Task::name).unwrap_or_default();
-        json!({"name": task.name(), "request": root.request(), "title": title, "lead": lead,
+        let leader = self.leader_of(task).map(Task::name).unwrap_or_default();
+        json!({"name": task.name(), "request": root.request(), "title": title, "lead": lead, "leader": leader,
             "repository": task.repository(), "merges": task.merges(), "mark": mark,
             "waits": wait.as_ref().map(Wait::is_for).unwrap_or_default(),
-            "line": line(task), "order": cut(&task.order(), LONGEST_ORDER),
+            "line": line(task, self.asks_for_trust(task)), "order": cut(&task.order(), LONGEST_ORDER),
             "additions": task.spec.amendments.len(), "last": last_fact(task), "next": next,
             "change": task.change(),
-            "broken": is_broken(task), "handed": handed, "paused": task.status.is_paused(), "hasSession": task.status.has_session(),
+            "broken": is_broken(task) && self.asks_for_trust(task).is_none(), "handed": handed, "paused": task.status.is_paused(), "hasSession": task.status.has_session(),
             "aside": self.is_aside(task)})
     }
 
@@ -326,6 +365,18 @@ impl Desk {
         } else {
             Ok(Errand::Tell(text))
         };
+        self.send_out(task, errand, done);
+    }
+
+    pub(super) fn trust(&mut self, task: String, grant: &str, done: Done) {
+        let asked = self.board.asks_for_trust.get(&task);
+        let is_as_shown = |asked: &&AskedTrust| {
+            asked.grant.as_deref() == Some(grant) || (asked.is_given && grant.is_empty())
+        };
+        let errand = asked
+            .filter(is_as_shown)
+            .map(|asked| Errand::Trust(asked.clone()))
+            .ok_or("this worker asks for no such trust now");
         self.send_out(task, errand, done);
     }
 

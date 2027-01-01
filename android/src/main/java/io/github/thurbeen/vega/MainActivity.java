@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -108,6 +109,7 @@ public final class MainActivity extends Activity {
         screen.removeView(panel);
         panel = getLayoutInflater().inflate(R.layout.panel, screen, false);
         screen.addView(panel);
+        this.<TextView>findViewById(R.id.version).setText(getString(R.string.version, version()));
         this.<EditText>findViewById(R.id.address).setOnEditorActionListener((view, action, key) -> {
             takeTheAddress();
             return true;
@@ -128,6 +130,14 @@ public final class MainActivity extends Activity {
             case THE_WAIT -> sayItOpens();
             case THE_PAGE -> panel.setVisibility(View.GONE);
             case A_TROUBLE -> sayWhatIsWrong();
+        }
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException notInstalled) {
+            return "";
         }
     }
 
@@ -279,7 +289,12 @@ public final class MainActivity extends Activity {
         hasAPageToGoBackTo = false;
         page.stopLoading();
         sayItOpens();
-        page.loadUrl(address.origin() + "/");
+        String url = address.origin() + "/#app=" + version();
+        if (url.equals(page.getUrl())) {
+            page.reload();
+        } else {
+            page.loadUrl(url);
+        }
     }
 
     private void sayItOpens() {

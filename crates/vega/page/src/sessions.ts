@@ -1,48 +1,41 @@
-import { type Figure, figuresOf, LINE_GAP, type Point, type Seen, seen, SKY, type Star, tilted } from "./constellations.ts";
+import { type Area, type Figure, figuresOf, layAnew, type Star } from "./constellations.ts";
 import { type Body, drawCorner, loudInCorner } from "./corner.ts";
-import { byRequest, countInWords, isInFront, markOf, stateOf } from "./crew.ts";
+import { byRequest, countInWords, isInFront, markOf, stateOf, tieOf } from "./crew.ts";
 import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, starOfVega, svg } from "./dom.ts";
 import { clearTheAir, comeOut, leave, type Leaver, leaverOf } from "./moments.ts";
 import { aimAnew, isStill } from "./motion.ts";
-import type { Worker } from "./types.ts";
+import type { Mark, Worker } from "./types.ts";
 
 type Open = (worker: string) => void;
 
 interface Session {
   worker: Worker;
+  mark: Mark;
   button: HTMLButtonElement;
-  at?: Point;
+  open: () => void;
 }
 
 const GLOW: [string, number][] = [["0", 1], [".55", 0.6], ["1", 0]];
 const CROWD = 25;
-const CROWD_HOLDS_TO = 22;
-const SMALLEST = 0.4;
-const TARGET = 24;
-const STEP_MS = 2000;
-const WHOLE_TURN_MS = 3_600_000;
-const WHOLE_SPIN_MS = 400_000;
-const TYPING_LASTS_MS = 5000;
+const PRESSING: Mark[] = ["you", "stuck"];
+const SMALLEST: Area = { width: 232, height: 135 };
 
 const sessions = new Map<string, Session>();
 const sky = h("div", { id: "heavens", role: "group", "aria-label": "Workers" });
 const title = h("span", { id: "session-name", "aria-hidden": "true" });
-const disc = svg("svg", { class: "disc", viewBox: `${-SKY.half} ${-SKY.half} ${2 * SKY.half} ${2 * SKY.half}`, "aria-hidden": "true" });
+const disc = svg("svg", { class: "disc", "aria-hidden": "true" });
 const vega = button("vega", openAllFrom, drawing("core", STAR));
 sky.append(disc, vega);
 
 let stars: Star[] = [];
 let leavers: Leaver[] = [];
 let greeted = new Set<string>();
-let placed = "";
+let arranged = "";
+let isMeasured = false;
 let named: Element | null = null;
 let lastReached: EventTarget | null = null;
 let wayBack: (() => Element | undefined) | null = null;
-let steps = 0;
-let turning = 0;
-let scale = 0;
-let typedAt = -Infinity;
-let isCovered = () => false;
+let area: Area = { width: 580, height: 420 };
 let openAll = () => {};
 let figures: Figure[] = [];
 
@@ -54,38 +47,26 @@ export function heavens(): HTMLElement[] {
   return [sky, title];
 }
 
-function turnNow(): number {
-  return ((steps * STEP_MS) / WHOLE_TURN_MS) * 2 * Math.PI;
-}
-
 function drawFigures(): void {
   const brightest = 0.1 * Math.min(1, CROWD / Math.max(1, stars.length));
   const light = GLOW.map(([offset, share]) => svg("stop", { offset, "stop-opacity": (brightest * share).toFixed(3) }));
   const glow = svg("radialGradient", { id: "glow" }, ...light);
-  const art = figures.flatMap(({ centre, glow, leash, lines, stars }) => [
+  const art = figures.flatMap(({ centre, glow, leash, lines }) => [
     svg("circle", { cx: centre.x.toFixed(1), cy: centre.y.toFixed(1), r: glow.toFixed(0), fill: "url(#glow)" }),
-    line(leash, { class: "leash" }),
-    ...lines.map((one) => line(one, { "stroke-width": (1.15 * stars[0]!.size).toFixed(2) })),
+    line(leash.ends, { class: "leash", "data-of": leash.of }),
+    ...lines.map(({ of, ends }) => line(ends, { "data-of": of })),
   ]);
+  disc.setAttribute("viewBox", `${-area.width / 2} ${-area.height / 2} ${area.width} ${area.height}`);
   disc.replaceChildren(svg("defs", {}, glow), ...art);
 }
 
-function put(session: Session, { x, y, size, light }: Seen): void {
-  const { button, worker } = session;
-  session.at = { x: x * scale, y: y * scale };
-  button.style.transform = `translate(${(x * scale).toFixed(2)}px, ${(y * scale).toFixed(2)}px)`;
-  button.style.setProperty("--size", size.toFixed(3));
-  button.style.setProperty("--light", worker.mark === "asleep" ? (light * 0.6).toFixed(2) : light.toFixed(2));
-}
-
-function move(): void {
-  const turn = turnNow();
-  disc.style.transform = tilted(turn);
-  sky.style.setProperty("--spin", `${(((steps * STEP_MS) / WHOLE_SPIN_MS) * 360).toFixed(2)}deg`);
-  for (const star of stars) {
-    const session = sessions.get(star.name);
-    if (session) put(session, seen(star, turn, ["you", "stuck"].includes(session.worker.mark)));
-  }
+function put({ name, x, y, width, height, above, isNamed }: Star): void {
+  const button = sessions.get(name)?.button;
+  if (!button) return;
+  button.style.transform = `translate(${x - width / 2}px, ${y - above}px)`;
+  button.style.width = `${width}px`;
+  button.style.height = `${height}px`;
+  button.classList.toggle("bare", !isNamed);
 }
 
 export function placeSky(): void {
@@ -95,46 +76,33 @@ export function placeSky(): void {
 }
 
 function fitSky(): void {
-  scale = Math.min(sky.clientWidth / (2 * SKY.half), sky.clientHeight / (2 * SKY.tall));
-  sky.classList.toggle("tiny", scale < SMALLEST);
-  const isShown = scale >= SMALLEST || !!document.querySelector(".sign")?.getClientRects().length;
+  const { clientWidth: width, clientHeight: height } = sky;
+  const isLarge = width >= SMALLEST.width && height >= SMALLEST.height;
+  sky.classList.toggle("tiny", !isLarge);
+  const isShown = isLarge || !!document.querySelector(".sign")?.getClientRects().length;
   document.body.classList.toggle("in-sky", isShown);
-  if (!scale) return;
-  disc.style.width = `${(2 * SKY.half * scale).toFixed(1)}px`;
-  move();
-  keepApart();
+  if (!isLarge || (width === area.width && height === area.height)) return;
+  area = { width, height };
+  if (!isMeasured) layAnew();
+  isMeasured = true;
+  arrange();
 }
 
-function keepApart(): void {
-  const all = [...sessions.values()];
-  for (const { button, at } of all) {
-    const apart = all.map((other) => (other.at && at && other.at !== at ? Math.hypot(other.at.x - at.x, other.at.y - at.y) : TARGET));
-    button.style.setProperty("--target", `${Math.min(TARGET, ...apart).toFixed(1)}px`);
+function arrange(): void {
+  const workers = [...sessions.values()].map(({ worker }) => worker);
+  const leads = new Set(workers.map(({ leader }) => leader));
+  const members = workers.map(({ name, request, leader, mark }) => ({ name, request, leader: sessions.has(leader) ? leader : "", isFirst: PRESSING.includes(mark) || leads.has(name) }));
+  const shape = JSON.stringify([members, area]);
+  if (shape !== arranged) {
+    arranged = shape;
+    figures = figuresOf(members, area);
+    stars = figures.flatMap((figure) => figure.stars);
+    drawFigures();
   }
-}
-
-function mayTurn(): boolean {
-  return sky.isConnected && !isStill() && [...sessions.values()].some(({ worker }) => worker.mark === "work");
-}
-
-function isAtRest(): boolean {
-  const isLookedAt = sky.matches(":hover, :focus-within");
-  const isTyping = performance.now() - typedAt < TYPING_LASTS_MS;
-  return !document.hasFocus() || !isInSight(sky) || isCovered() || isLookedAt || isTyping;
-}
-
-function step(): void {
-  if (!mayTurn()) {
-    window.clearInterval(turning);
-    turning = 0;
-  } else if (!isAtRest()) {
-    steps += 1;
-    move();
-  }
-}
-
-function startTurning(): void {
-  turning ||= window.setInterval(step, STEP_MS);
+  for (const [name, { button }] of sessions) button.classList.toggle("leads", leads.has(name));
+  stars.forEach(put);
+  const bodies = [...sessions].map(([name, { worker, mark, button, open }]): [string, Body] => [name, { name, mark, words: button.getAttribute("aria-label")!, glyph: () => markOf({ ...worker, mark }), open }]);
+  drawCorner(figures, new Map(bodies), area);
 }
 
 function stops(): HTMLElement[] {
@@ -150,12 +118,12 @@ function name(session: Element | null): void {
   title.textContent = (session instanceof HTMLElement && session.dataset.name) || "";
 }
 
-function show({ button, worker }: Session): void {
+function show({ button, worker, mark }: Session): void {
   const state = stateOf(worker);
-  if (!button.classList.contains(worker.mark)) button.replaceChildren(markOf(worker));
-  button.className = `star ${worker.mark}`;
-  button.dataset.name = `${worker.title} · ${state}`;
-  button.setAttribute("aria-label", `${worker.title}, ${worker.name}: ${state}`);
+  if (!button.classList.contains(mark)) button.replaceChildren(markOf({ ...worker, mark }), h("span", {}, worker.name));
+  button.className = `star ${mark}`;
+  button.dataset.name = `${worker.title} · ${state}${tieOf(worker)}`;
+  button.setAttribute("aria-label", `${worker.title}, ${worker.name}: ${state}${tieOf(worker)}`);
 }
 
 function star(name: string, open: Open): HTMLButtonElement {
@@ -192,9 +160,22 @@ export function keepingTheStar(change: () => void): void {
   else if (document.activeElement !== star) focusOn(star);
 }
 
+const isAwakeOrAsleep = (worker: Worker) => isInFront(worker) || worker.mark === "asleep";
+
+function withTheirLeads(workers: Worker[]): Worker[] {
+  const shown = new Set(workers.filter(isAwakeOrAsleep));
+  for (const { leader } of shown) {
+    const lead = workers.find(({ name }) => name === leader);
+    if (lead) shown.add(lead);
+  }
+  return workers.filter((worker) => shown.has(worker));
+}
+
 export function drawSessions(workers: Worker[], open: Open): void {
-  const requests = byRequest(workers.filter((worker) => isInFront(worker) || worker.mark === "asleep"));
-  const running = new Map(requests.flat().map((worker) => [worker.name, worker]));
+  const before = [...sessions.keys()];
+  const placeOf = ({ name }: Worker) => (before.includes(name) ? before.indexOf(name) : before.length);
+  const shown = withTheirLeads(workers).sort((one, other) => placeOf(one) - placeOf(other));
+  const running = new Map(byRequest(shown).flat().map((worker) => [worker.name, worker]));
   const isShown = isSkyInSight() && isInSight(sky);
   leavers = [];
   for (const [key, { button, worker }] of sessions) {
@@ -206,22 +187,16 @@ export function drawSessions(workers: Worker[], open: Open): void {
     sessions.delete(key);
     if (next instanceof HTMLElement) next.focus();
   }
-  const shape = JSON.stringify(requests.map((some) => some.map(({ request, name }) => [request, name])));
-  if (shape !== placed) {
-    placed = shape;
-    figures = figuresOf(requests.map((some) => ({ key: some[0]!.request, sessions: some.map((worker) => worker.name) })));
-    stars = figures.flatMap((figure) => figure.stars);
-    sky.classList.toggle("crowded", stars.length > (sky.classList.contains("crowded") ? CROWD_HOLDS_TO : CROWD));
-    drawFigures();
+  for (const [name, worker] of running) {
+    const session = sessions.get(name) ?? { button: star(name, open), open: () => open(name) };
+    sessions.delete(name);
+    sessions.set(name, { ...session, worker, mark: isAwakeOrAsleep(worker) ? worker.mark : "asleep" });
   }
-  stars.forEach(({ name }, at) => {
-    const worker = running.get(name)!;
-    const session = sessions.get(name) ?? { worker, button: star(name, open) };
-    session.worker = worker;
-    sessions.set(name, session);
-    show(session);
+  sessions.forEach(show);
+  arrange();
+  [...sessions.values()].forEach(({ button }, at) => {
     const there = stops()[at];
-    if (there !== session.button) sky.insertBefore(session.button, there ?? null);
+    if (there !== button) sky.insertBefore(button, there ?? null);
   });
   const all = stops();
   stopAt(all.find((one) => one.tabIndex === 0) ?? all[0]);
@@ -231,26 +206,17 @@ export function drawSessions(workers: Worker[], open: Open): void {
     star.title = words;
     star.setAttribute("aria-label", `Workers: ${words}`);
   }
-  const bodies = [...sessions.values()].map(({ worker, button }): [string, Body] => {
-    const { name, mark } = worker;
-    return [name, { name, mark, words: button.getAttribute("aria-label")!, glyph: () => markOf(worker), open: () => open(name) }];
-  });
-  drawCorner(figures, new Map(bodies), turnNow());
-  startTurning();
 }
 
-function linesTo({ x, y }: Star): Element[] {
-  return [...disc.querySelectorAll("line:not(.leash)")].filter((one) => {
-    const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((end) => Number(one.getAttribute(end))) as [number, number, number, number];
-    return Math.min(Math.hypot(x1 - x, y1 - y), Math.hypot(x2 - x, y2 - y)) < LINE_GAP + 1;
-  });
+function linesTo(name: string): Element[] {
+  return [...disc.querySelectorAll<SVGElement>("line")].filter(({ dataset }) => dataset.of === name);
 }
 
 export function showMoments(isWatched: boolean, delay: number, tileOf: (request: string) => Element | undefined): void {
   if (isWatched && isSkyInSight()) {
     for (const star of stars) {
       const session = sessions.get(star.name);
-      if (session && !greeted.has(star.name)) comeOut(session.button, linesTo(star), delay);
+      if (session && !greeted.has(star.name)) comeOut(session.button, linesTo(star.name), delay);
     }
     for (const leaver of leavers) leave(leaver, tileOf(leaver.request));
   }
@@ -274,8 +240,7 @@ function next(key: string, at: number, count: number): number | null {
   return key === "End" ? count - 1 : null;
 }
 
-export function followSessions(isSomethingOver: () => boolean, showAll: () => void): void {
-  isCovered = isSomethingOver;
+export function followSessions(showAll: () => void): void {
   openAll = showAll;
   const sessionAt = (target: EventTarget | null) => (target instanceof Element ? target.closest("#heavens .star") : null);
   part("workers").addEventListener("click", openAllFrom);
@@ -283,9 +248,6 @@ export function followSessions(isSomethingOver: () => boolean, showAll: () => vo
   document.addEventListener("pointerdown", () => (lastReached = null), true);
   const size = new ResizeObserver(() => keepingTheStar(placeSky));
   for (const place of [sky, part("deck")]) size.observe(place);
-  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", startTurning);
-  document.addEventListener("input", () => (typedAt = performance.now()));
-  for (const look of ["pointerenter", "focusin"]) sky.addEventListener(look, keepApart);
   sky.addEventListener("pointerover", ({ target }) => name(sessionAt(target) ?? sessionAt(document.activeElement)));
   sky.addEventListener("pointerleave", () => name(sessionAt(document.activeElement)));
   sky.addEventListener("focusin", ({ target }) => {

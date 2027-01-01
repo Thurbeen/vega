@@ -6111,6 +6111,56 @@ test("a worker whose session broke is handed to VEGA once, from the sheet or its
   assert.match(actions.at(-1).text, /^Fleet has a problem with the session of docs\./);
 });
 
+for (const [width, height] of [[1440, 844], [390, 844], [360, 740]]) {
+  test(`a worker that asks for trust says what it waits for and where to answer at ${width} pixels`, async (t) => {
+    const folders = ["https://forge.example/a-long-organisation-name/a-platform-group/one.git", "https://forge.example/acme/two.git"];
+    const trust = { agent: "Claude Code", name: "a-long-organisation-name/one and acme/two", folders, settings: "/home/person/accounts/a-second-account/.claude.json", grant: null, isGiven: false, hasSession: true };
+    const asks = (more) => ({ ended: [stuck("docs", { outcome: "trust", summary: "", trust: { ...trust, ...more } })] });
+    const { page, told, show, settled } = await vega(t, { workers: [member("docs", "you")], ...asks({}) }, { how: { viewport: { width, height } } });
+    await canAnswer(page);
+    const words = await card(page).innerText();
+    assert.match(words, /waits for you to trust its folder/);
+    assert.match(words, /Claude Code asks whether to trust these 2 folders\./);
+    assert.match(words, /their settings and can run their code without asking\./);
+    for (const folder of folders) assert.ok(words.includes(folder), "no folder is cut");
+    assert.doesNotMatch(words, /Kept in/);
+    assert.deepEqual(await card(page).locator(".choice b").allInnerTexts(), ["Open its session", "Ask VEGA what to do", "Set it aside"]);
+    assert.equal(await card(page).getAttribute("data-kind"), "question");
+    await page.keyboard.press("a");
+    assert.deepEqual(await told("worker"), { op: "worker", task: "docs", deed: "session" });
+    show(asks({ grant: "settings\nkey" }));
+    await settled();
+    assert.match(await card(page).innerText(), /Trust these 2 folders for Claude Code\?/);
+    assert.match(await card(page).innerText(), /Kept in \/home\/person\/accounts\/a-second-account\/\.claude\.json/);
+    assert.ok(await card(page).evaluate((one) => one.scrollWidth <= one.clientWidth), "nothing is cut at the side");
+    assert.deepEqual(await card(page).locator(".choice b").allInnerTexts(), ["Trust it", "Open its session", "Ask VEGA what to do", "Set it aside"]);
+    const cut = await card(page).evaluate((one) => {
+      const edge = one.getBoundingClientRect();
+      const isCut = (part) => part.getBoundingClientRect().bottom > edge.bottom || part.scrollHeight > part.clientHeight + 1;
+      return [...one.querySelectorAll("p, .code, .choice")].filter(isCut).map((part) => part.textContent);
+    });
+    assert.deepEqual(cut, [], "every word and every choice is on the card without scrolling");
+    await canAnswer(page);
+    await page.keyboard.press("a");
+    assert.deepEqual(await told("trust"), { op: "trust", task: "docs", grant: "settings\nkey" });
+    await page.keyboard.press("c");
+    const { actions } = await told("hold");
+    assert.match(actions.at(-1).text, /^docs waits: Claude Code asks whether to trust https:/);
+  });
+}
+
+test("a held worker whose folder was trusted elsewhere waits for the person to start it", async (t) => {
+  const trust = { agent: "Its agent", name: "one", folders: [], settings: "", grant: null, isGiven: true, hasSession: false };
+  const { page, told } = await vega(t, { workers: [member("docs", "you")], ended: [stuck("docs", { outcome: "trust", summary: "", trust })] });
+  await canAnswer(page);
+  const words = await card(page).innerText();
+  assert.match(words, /waits for you to start it/);
+  assert.match(words, /Its agent trusts one now\./);
+  assert.doesNotMatch(words, /whether to trust/);
+  await page.keyboard.press("a");
+  assert.deepEqual(await told("trust"), { op: "trust", task: "docs", grant: "" });
+});
+
 test("the keyboard keeps its place on a worker while Fleet is asked and when news comes", async (t) => {
   const one = member("a", "work", { change: "https://forge.test/1" });
   const { page, show, settled } = await vega(t, { workers: [one] });
@@ -6240,7 +6290,7 @@ test("a failed worker leads to the result of its request, and one that was repla
 });
 
 const starInFocus = (page) => page.evaluate(() => document.activeElement.getAttribute("aria-label"));
-const places = (page) => sessions(page).evaluateAll((all) => Object.fromEntries(all.map((one) => [one.getAttribute("aria-label").split(/[,:] /)[1], one.getBoundingClientRect().toJSON()])));
+const places = (page) => sessions(page).evaluateAll((all) => Object.fromEntries(all.map((one) => [one.getAttribute("aria-label").split(/[,:] /)[1], one.querySelector(".glyph").getBoundingClientRect().toJSON()])));
 
 test("when nothing needs you each running session is a button in the sky, by request, and says what it does", async (t) => {
   const { page, show, until } = await vega(t, { workers: [...running, member("old", "done"), member("nap", "asleep"), member("gone", "stuck", { aside: true })] });
@@ -6273,8 +6323,7 @@ for (const [name, viewport, figures, apart] of [
   test(`each of ${name} has a place of its own, in the window and clear of the star of VEGA`, async (t) => {
     const { page } = await vega(t, { workers: crowd(...figures) }, { how: { viewport } });
     const all = Object.values(await places(page)).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
-    assert.equal(await page.locator("#heavens .disc circle").count(), figures.length);
-    assert.equal(await page.locator("#heavens .disc line:not(.leash)").count(), all.length - figures.length);
+    assert.equal(await page.locator("#heavens .disc line").count(), all.length, "each has one line");
     assert.equal(all.length, figures.reduce((sum, size) => sum + size));
     const [starX, starY] = await middle(page.locator("#heavens > .vega"));
     const words = await page.locator(".nothing > span").last().boundingBox();
@@ -6288,159 +6337,6 @@ for (const [name, viewport, figures, apart] of [
 }
 
 const turnsFor = (page, ms) => page.clock.runFor(ms);
-const turning = async (t, state) => {
-  const how = { reducedMotion: "no-preference" };
-  const made = await vega(t, { opened: today(), ...state }, { how, before: (page) => page.clock.install() });
-  await made.page.locator(".nothing").waitFor();
-  await made.page.mouse.move(5, 5);
-  return made;
-};
-
-test("the sky turns once in an hour, and each line stays with its two stars", async (t) => {
-  const { page } = await turning(t, { workers: crowd(4, 3, 2) });
-  const joints = () => page.evaluate(() => {
-    const stars = [...document.querySelectorAll("#heavens .star")].map((one) => one.getBoundingClientRect()).map(({ x, y, width, height }) => [x + width / 2, y + height / 2]);
-    return [...document.querySelectorAll("#heavens .disc line:not(.leash)")].flatMap((line) => [["x1", "y1"], ["x2", "y2"]].map(([x, y]) => {
-      const end = new DOMPoint(line[x].baseVal.value, line[y].baseVal.value).matrixTransform(line.getScreenCTM());
-      return Math.min(...stars.map(([a, b]) => Math.hypot(a - end.x, b - end.y)));
-    }));
-  });
-  const start = await centres(page);
-  for (let quarter = 1; quarter <= 4; quarter += 1) {
-    await turnsFor(page, 900_000);
-    assert.ok((await joints()).every((far) => far < 11), `a line lost its star in quarter ${quarter}`);
-    const far = apart((await centres(page))["s0-0"], start["s0-0"]);
-    assert.ok(quarter === 4 ? far < 3 : far > 40, `after quarter ${quarter} it is ${far.toFixed(1)} from its start`);
-  }
-});
-
-test("the sky rests while you point, walk it, type or read, and when nothing works", async (t) => {
-  const { page, show, until } = await turning(t, { workers: running });
-  const moved = async () => {
-    const before = await centres(page);
-    await turnsFor(page, 20_000);
-    return apart((await centres(page)).csv, before.csv) > 1;
-  };
-  assert.equal(await moved(), true, "it turns");
-  await sessions(page).nth(1).hover();
-  assert.equal(await moved(), false, "while you point");
-  await page.mouse.move(5, 5);
-  assert.equal(await moved(), true, "it goes on");
-  await sessions(page).nth(1).focus();
-  assert.equal(await moved(), false, "while you walk it by key");
-  await page.locator("#box").focus();
-  assert.equal(await moved(), true, "a box without typing does not stop it");
-  await page.keyboard.type("m");
-  const typed = await centres(page);
-  await turnsFor(page, 4500);
-  assert.deepEqual(await centres(page), typed, "while you type");
-  await page.locator("#box").fill("");
-  await page.evaluate(() => document.activeElement.blur());
-  await page.keyboard.press("w");
-  assert.equal(await moved(), false, "while the workers are open");
-  await page.keyboard.press("Escape");
-  assert.equal(await moved(), true, "it goes on after them");
-  await page.locator("#box").focus();
-  await page.keyboard.type("/");
-  await page.locator("#slash").waitFor();
-  await turnsFor(page, 6000);
-  assert.equal(await moved(), false, "while the list of commands is open");
-  await page.locator("#box").fill("");
-  await page.locator("#slash").waitFor({ state: "hidden" });
-  await page.evaluate(() => document.activeElement.blur());
-  await turnsFor(page, 6000);
-  await page.evaluate(() => (document.getElementById("pop").hidden = false));
-  assert.equal(await moved(), false, "while a small panel is open");
-  await page.evaluate(() => (document.getElementById("pop").hidden = true));
-  await page.evaluate(() => (document.hasFocus = () => false));
-  assert.equal(await moved(), false, "while the window is not in front");
-  await page.evaluate(() => delete document.hasFocus);
-  show({ look: calm });
-  await until("calm", () => page.evaluate(() => document.body.dataset.look === "calm"));
-  assert.equal(await moved(), false, "in Calm");
-  show({ look: { ...calm, calm: false } });
-  await until("the sky", () => page.evaluate(() => document.body.dataset.look === "sky"));
-  assert.equal(await moved(), true, "after Calm");
-  show({ workers: running.map((one) => ({ ...one, mark: "waits" })) });
-  await until("the wait", () => page.locator("#heavens .work").count().then((count) => !count));
-  assert.equal(await moved(), false, "when nothing works");
-});
-
-for (const [width, figures] of [[1180, [6, 5, 4, 3, 3, 2, 1, 1]], [1600, [8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1]]]) {
-  test(`one step of the sky moves no star so far that you see it jump, ${figures.length} requests`, async (t) => {
-    const { page } = await turning(t, { workers: crowd(...figures) });
-    await page.setViewportSize({ width, height: 900 });
-    await turnsFor(page, 100);
-    const before = await centres(page);
-    await turnsFor(page, 2000);
-    const steps = Object.entries(await centres(page)).map(([name, place]) => apart(place, before[name]));
-    assert.ok(Math.max(...steps) > 0.3 && Math.max(...steps) <= 1.25, `the longest step is ${Math.max(...steps)}`);
-  });
-}
-
-test("the sky keeps its pace after it stood still", async (t) => {
-  const { page, show, until } = await turning(t, { workers: crowd(3, 2) });
-  const path = async () => {
-    const before = await centres(page);
-    await turnsFor(page, 60_000);
-    return apart((await centres(page))["s0-0"], before["s0-0"]);
-  };
-  const first = await path();
-  for (const isCalm of [true, false, true, false]) {
-    show({ look: { ...calm, calm: isCalm } });
-    await until("the look", () => page.evaluate((look) => document.body.dataset.look === look, isCalm ? "calm" : "sky"));
-    await turnsFor(page, 2500);
-  }
-  const later = await path();
-  assert.ok(first > 5 && later < first * 1.5, `${first.toFixed(1)} a minute became ${later.toFixed(1)}`);
-});
-
-test("the sky turns again once the system allows motion again", async (t) => {
-  const { page, until } = await turning(t, { workers: crowd(3, 2) });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await turnsFor(page, 5000);
-  const still = await centres(page);
-  await turnsFor(page, 20_000);
-  assert.deepEqual(await centres(page), still);
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await until("the turning", async () => {
-    await turnsFor(page, 4000);
-    return apart((await centres(page))["s0-0"], still["s0-0"]) > 1;
-  });
-});
-
-test("pointing at a turned sky gives each star the room it has now", async (t) => {
-  const { page } = await turning(t, { workers: crowd(8, 6, 5, 4, 4, 3, 3, 3, 2, 1, 1) });
-  await turnsFor(page, 900_000);
-  await page.mouse.move(...(await middle(page.locator("#heavens > .vega"))));
-  const all = Object.values(await places(page)).map(({ x, y, width, height }) => ({ width, place: [x + width / 2, y + height / 2] }));
-  for (const [at, { width, place }] of all.entries()) {
-    const near = Math.min(24, ...all.filter((_, other) => other !== at).map((other) => apart(place, other.place)));
-    assert.ok(Math.abs(width - near) < 0.3, `a star has ${width.toFixed(1)} of ${near.toFixed(1)}`);
-  }
-});
-
-test("the sky keeps its width while a 26th session comes and goes", async (t) => {
-  const many = crowd(6, 6, 6, 5, 3);
-  const { page, show, until } = await vega(t, { workers: many });
-  const width = () => page.locator("#heavens").evaluate((sky) => sky.clientWidth);
-  const wide = await width();
-  for (const count of [25, 26, 24]) {
-    show({ workers: many.slice(0, count) });
-    await until(`${count} sessions`, async () => (await sessions(page).count()) === count);
-    assert.equal(await width(), wide, `with ${count}`);
-  }
-  show({ workers: many.slice(0, 20) });
-  await until("a smaller crowd", async () => (await width()) < wide);
-});
-
-test("the sky does not turn with reduced motion", async (t) => {
-  const { page } = await vega(t, { workers: running }, { before: (page) => page.clock.install() });
-  const before = await centres(page);
-  await turnsFor(page, 60_000);
-  assert.deepEqual(await centres(page), before);
-});
-
 const centres = async (page) => Object.fromEntries(Object.entries(await places(page)).map(([name, { x, y, width, height }]) => [name, [x + width / 2, y + height / 2]]));
 const apart = ([a, b], [c, d]) => Math.hypot(a - c, b - d);
 test("a figure keeps its place when other requests come and go, and when one of its sessions ends", async (t) => {
@@ -6515,7 +6411,7 @@ test("a new request in a freed place takes the Tab stop from nobody", async (t) 
   await until("the end", async () => (await sessions(page).count()) === 1);
   show({ workers: [three, two] });
   await until("the new one", async () => (await sessions(page).count()) === 2);
-  assert.deepEqual(await sessions(page).evaluateAll((all) => all.map((one) => [one.getAttribute("aria-label"), one.tabIndex])), [["Three, c1: at work", -1], ["Two, b1: at work", 0]]);
+  assert.deepEqual(await sessions(page).evaluateAll((all) => all.map((one) => [one.getAttribute("aria-label"), one.tabIndex])), [["Two, b1: at work", 0], ["Three, c1: at work", -1]]);
 });
 
 test("closing Earlier does not put the keyboard on the star opened before it", async (t) => {
@@ -6641,7 +6537,7 @@ for (const [count, quiet] of Object.entries(manyInTheCorner)) {
     const { page, show, until } = await vega(t, { workers });
     const large = count === "0" ? {} : await places(page);
     const [vx, vy] = count === "0" ? [0, 0] : await middle(page.locator("#heavens .vega"));
-    const width = count === "0" ? 1 : await page.locator("#heavens").evaluate((sky) => sky.clientWidth);
+    const size = count === "0" ? [1, 1] : await page.locator("#heavens").evaluate((sky) => [sky.clientWidth, sky.clientHeight]);
     assert.equal(await page.locator("#corner").evaluate((one) => getComputedStyle(one).visibility), "hidden", "one sky at a time");
     show({ plans: three });
     await until("a card", () => card(page).count());
@@ -6655,7 +6551,7 @@ for (const [count, quiet] of Object.entries(manyInTheCorner)) {
     const [cx, cy] = await middle(page.locator("#workers"));
     for (const [name, { x, y, width: wide, height }] of small) {
       const there = large[name];
-      const should = [there.x + there.width / 2 - vx, there.y + there.height / 2 - vy].map((far) => (far * 76) / width);
+      const should = [there.x + there.width / 2 - vx, there.y + there.height / 2 - vy].map((far, axis) => (far * [76, 46][axis]) / size[axis]);
       [x + wide / 2 - cx, y + height / 2 - cy].forEach((far, axis) => assert.ok(Math.abs(far - should[axis]) < 1, `${name} is ${far} from VEGA, not ${should[axis]}`));
       assert.ok(wide <= 24.1 && x >= box.x - 12 && y >= -12 && y + height <= box.y + 58, name);
     }
@@ -6744,13 +6640,13 @@ test("a name flies to the star in the middle while the sky is shown", async (t) 
 });
 
 test("in the corner two that stand too close together open the list", async (t) => {
-  const close = crowd(3, 2, 2).map((one) => (/^s0-[12]$/.test(one.name) ? { ...one, mark: "you" } : one));
-  const { page } = await vega(t, { plans: three, workers: close });
-  assert.equal(await loud(page).count(), 2);
+  const { page } = await vega(t, { plans: three, workers: crowd(5, 5, 5, 5, 5).map((one) => ({ ...one, mark: "you" })) });
+  const close = page.locator("#loud button[inert]");
+  assert.ok((await close.count()) >= 2);
   for (const at of [0, 1]) {
-    await page.mouse.click(...(await middle(loud(page).nth(at))));
+    await page.mouse.click(...(await middle(close.nth(at))));
     await crew(page).waitFor();
-    assert.equal(await rows(page).count(), 7, "all of them");
+    assert.equal(await rows(page).count(), 25, "all of them");
     await page.keyboard.press("Escape");
   }
 });
@@ -6840,7 +6736,7 @@ test("a session that starts comes out of the star of VEGA to its place, and no o
   assert.equal(await page.evaluate(() => window.moved.filter((name) => name === "drawn").length), 1, "one line is drawn");
   const [there] = await atMoment(page, "born", "end");
   const star = page.locator('#heavens .star[aria-label*="new:"]');
-  assert.ok(apart(there.at, await middle(star)) < 4, `it ends at ${there.at}`);
+  assert.ok(apart(there.at, await middle(star.locator(".glyph"))) < 4, `it ends at ${there.at}`);
 });
 
 test("no star comes out when the window opens, beside a card, in Calm, or when Fleet was away", async (t) => {
@@ -6991,7 +6887,7 @@ for (const count of [2, 1]) {
     await until("the next screen", async () => (count === 2 ? (await asks(page)) === "What about name?" : page.locator(".nothing").count()));
     await atMoment(page, "flight", "end");
     const body = page.locator(count === 2 ? '#loud button[aria-label*="one:"]' : '#heavens .star[aria-label*="one:"]');
-    const [landed, there] = [await middle(flying(page).first()), await middle(body)];
+    const [landed, there] = [await middle(flying(page).first()), await middle(body.locator(".glyph"))];
     assert.ok(apart(landed, there) < 12, `lands at ${landed}, the session is at ${there}`);
   });
 }
