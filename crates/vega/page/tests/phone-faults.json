@@ -224,7 +224,6 @@
    "#to-earlier": "1180x820 390x844"
   },
   "card-full": {
-   "#answer button.link \"Dismiss\"": "1180x820 390x844",
    "#calls button.link \"In your own words · O\"": "1180x820 390x844",
    "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#place button \"Next\"": "1180x820 390x844",
@@ -236,12 +235,6 @@
    "#to-earlier": "1180x820 390x844"
   },
   "earlier": {
-   "#earlier-cleaned summary \"Clean up\"": "1180x820 390x844",
-   "#earlier-close": "1180x820 390x844",
-   "#earlier-said summary \"What was said\"": "1180x820 390x844",
-   "#earlier-work button.past-line \"Hello world: done\"": "1180x820 390x844",
-   "#earlier-work button.tile \"Export faster: done. Exp\"": "1180x820 390x844",
-   "#earlier-work button.tile \"Request 0: done. Request\"": "1180x820 390x844",
    "#shelf button.link \"and 0 more\"": "1180x820 390x844",
    "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
@@ -364,13 +357,11 @@
    "#shelf button.link \"and 0 more\"": "1180x820 390x844",
    "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
    "#thing a.main \"Open the change (example\"": "1180x820 390x844",
-   "#thing button.link \"Close · Esc\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "session": {
    "#crew button \"Open its session\"": "1180x820 390x844",
    "#crew button \"Pause\"": "1180x820 390x844",
-   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
    "#crew button.link \"‹ Workers\"": "1180x820 390x844",
    "#crew input \"Ask or tell this worker \"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
@@ -404,7 +395,6 @@
    "#to-earlier": "1180x820 390x844"
   },
   "typing": {
-   "#answer button.link \"Dismiss\"": "1180x820 390x844",
    "#calls button.link \"In your own words · O\"": "1180x820 390x844",
    "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#strip button.link \"Stop · Esc\"": "1180x820 390x844",
@@ -415,7 +405,6 @@
    "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#crew button \"Open its session\"": "1180x820 390x844",
    "#crew button \"Pause\"": "1180x820 390x844",
-   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
    "#crew button.link \"‹ Workers\"": "1180x820 390x844",
    "#crew input \"Ask or tell this worker \"": "1180x820 390x844",
    "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
@@ -425,7 +414,6 @@
   "workers": {
    "#calls button.link \"In your own words · O\"": "1180x820 390x844",
    "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
    "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
@@ -433,7 +421,6 @@
   "workers-filtered": {
    "#calls button.link \"In your own words · O\"": "1180x820 390x844",
    "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
    "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
@@ -462,8 +449,6 @@
    "#to-earlier": "1180x820 390x844"
   },
   "earlier": {
-   "#earlier-work b": "1180x820 390x844",
-   "#earlier-work span": "1180x820 390x844",
    "#shelf b": "1180x820 390x844",
    "#shelf span": "1180x820",
    "#to-earlier": "1180x820 390x844"
