@@ -54,7 +54,10 @@ the card is answered, anywhere ──▶ the notice goes, or counts one less
   whatever the phone shows there of other apps, and the same while a screen saver runs. Unlocked, it says who asks and the question.
 - **It sounds once for each card** that comes while the app is closed. All cards share one notice.
   There is none while the app is in front; a card that came then is shown without a sound when
-  you leave the app. Do Not Disturb of the phone applies as to any app.
+  you leave the app. Do Not Disturb of the phone applies as to any app. So do Android's own
+  limits: cards that come within a second of each other sound once, and a newer Android makes
+  sounds that follow soon after another quieter or silent. Its settings call that
+  `Notification cooldown`.
 - **A card that you put aside** with Not now still waits, so it still counts.
 - **One connection stays open** to your VEGA, and to nothing else: no service of another company is
   in between. Android shows a silent line for it, `Tells you when a card waits`; you may

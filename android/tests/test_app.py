@@ -98,6 +98,10 @@ def tap_words(*words):
     tap(until(found, " or ".join(words)))
 
 
+def answer_the_dialog(button):
+    tap(until(lambda: next((n for n in nodes() if n.get("resource-id", "").endswith(f":id/{button}")), None), button))
+
+
 def app_on_top():
     shown = re.search(r"topResumedActivity.*", adb("shell", "dumpsys", "activity", "activities"))
     return shown.group(0) if shown else ""
@@ -262,6 +266,8 @@ class App(Phone):
         self.start()
         self.type(self.vega.address)
         until(self.vega.shown, "the page")
+        answer_the_dialog("permission_deny_button")
+        until(the_page_alone, "the page after the question about notices")
         adb("shell", "am", "force-stop", APP)
         self.vega.asked.clear()
         self.start()

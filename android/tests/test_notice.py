@@ -2,7 +2,7 @@ import re
 import time
 import unittest
 
-from test_app import APK, APP, NOTIFY, FakeVega, Phone, adb, nodes, picture, the_page_alone, until
+from test_app import APK, APP, NOTIFY, FakeVega, Phone, adb, answer_the_dialog, picture, the_page_alone, until
 
 HOME, BACK, SLEEP, WAKE = "3", "4", "223", "224"
 FERRY = ("ferry.1", "ferry", "Which berth for the ferry?")
@@ -11,6 +11,7 @@ CRANE = ("crane.1", "crane", "Trust harbour?")
 HOST_SEEN_FROM_THE_EMULATOR = "10.0.2.2"
 AFTER_A_RESTART = 240
 WHILE_ANDROID_MUTES_A_SECOND_SOUND = 3
+QUIETER_AFTER_A_SOUND = "notification_cooldown_enabled"
 
 
 def key(code):
@@ -79,17 +80,11 @@ def what_the_phone_keeps_of_the_app():
     return "\n".join(re.findall(rf".*(?:stopped=|{re.escape(NOTIFY)}: granted=).*", package))
 
 
-def answer_the_dialog(button):
-    def found():
-        return next((n for n in nodes() if n.get("resource-id", "").endswith(f":id/{button}")), None)
-
-    left, top, right, bottom = map(int, re.findall(r"\d+", until(found, button).get("bounds")))
-    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
-
-
 class Watched(Phone):
     def setUp(self):
         super().setUp()
+        self.addCleanup(adb, "shell", "settings", "delete", "system", QUIETER_AFTER_A_SOUND)
+        adb("shell", "settings", "put", "system", QUIETER_AFTER_A_SOUND, "0")
         adb("logcat", "-b", "events", "-c")
 
     def watch(self, address=None):
