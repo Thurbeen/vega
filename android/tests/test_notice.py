@@ -1,0 +1,258 @@
+import re
+import time
+import unittest
+
+from test_app import APK, APP, NOTIFY, FakeVega, Phone, adb, nodes, picture, the_page_alone, until
+
+HOME, BACK, SLEEP, WAKE = "3", "4", "223", "224"
+FERRY = ("ferry.1", "ferry", "Which berth for the ferry?")
+TUG = ("tug.1", "tug", "Merge the new tide table?")
+CRANE = ("crane.1", "crane", "Trust harbour?")
+HOST_SEEN_FROM_THE_EMULATOR = "10.0.2.2"
+AFTER_A_RESTART = 240
+
+
+def key(code):
+    adb("shell", "input", "keyevent", code)
+
+
+def notice():
+    told = adb("shell", "dumpsys", "notification", "--noredact")
+    for record in told.split("NotificationRecord(")[1:]:
+        if re.match(rf"\S+ pkg={re.escape(APP)} user=\S+ id=2 ", record):
+            found = (re.search(rf"android\.{name}=\S+ \((.*)\)", record) for name in ("title", "text", "subText"))
+            return tuple(words.group(1) if words else "" for words in found)
+    return None
+
+
+def sounds():
+    told = adb("logcat", "-b", "events", "-d", "-s", "notification_alert")
+    beeps = re.findall(rf"notification_alert\S*\s*: \[0\|{re.escape(APP)}\|2\|[^,]*,\d,(\d)", told)
+    return beeps.count("1")
+
+
+def shows(words):
+    until(lambda: notice() == words, f"the notice {words}")
+
+
+def is_gone():
+    until(lambda: notice() is None, "no notice")
+
+
+def watches():
+    return f"{APP}/.Watch" in adb("shell", "dumpsys", "activity", "services", APP)
+
+
+def answer_the_dialog(button):
+    def found():
+        return next((n for n in nodes() if n.get("resource-id", "").endswith(f":id/{button}")), None)
+
+    left, top, right, bottom = map(int, re.findall(r"\d+", until(found, button).get("bounds")))
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+class Watched(Phone):
+    def setUp(self):
+        super().setUp()
+        adb("logcat", "-b", "events", "-c")
+
+    def watch(self, address=None):
+        adb("shell", "pm", "grant", APP, NOTIFY)
+        self.start_with(address or self.vega.address)
+        until(self.vega.shown, "the page")
+        until(lambda: self.vega.lines == 1, "the connection")
+
+    def watch_from_behind(self, address=None):
+        self.watch(address)
+        key(HOME)
+
+
+class Notices(Watched):
+    def test_the_phone_asks_once_and_a_no_leaves_nothing_running(self):
+        self.start()
+        self.type(self.vega.address)
+        until(self.vega.shown, "the page")
+        answer_the_dialog("permission_deny_button")
+        until(the_page_alone, "the page after a no")
+        key(HOME)
+        adb("shell", "am", "force-stop", APP)
+        self.start()
+        until(the_page_alone, "the page without a second question")
+        self.assertFalse(watches())
+        self.assertEqual(self.vega.calls(), 0)
+
+    def test_after_a_yes_a_card_is_told_while_the_app_is_closed(self):
+        self.start()
+        self.type(self.vega.address)
+        until(self.vega.shown, "the page")
+        answer_the_dialog("permission_allow_button")
+        until(lambda: self.vega.lines == 1, "the connection")
+        key(HOME)
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+
+    def test_one_notice_holds_all_cards_and_sounds_for_a_new_one_alone(self):
+        self.watch_from_behind()
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+        until(lambda: sounds() == 1, "a sound for the first card")
+        self.vega.tell(FERRY, TUG, CRANE)
+        shows(("crane asks", "Trust harbour?", "and 2 more"))
+        adb("shell", "cmd", "statusbar", "expand-notifications")
+        time.sleep(2)
+        picture("the_notice")
+        adb("shell", "cmd", "statusbar", "collapse")
+        until(lambda: sounds() == 2, "a sound for the new cards")
+        self.vega.tell(TUG, CRANE)
+        shows(("crane asks", "Trust harbour?", "and 1 more"))
+        self.vega.tell(TUG)
+        shows(("tug asks", "Merge the new tide table?", ""))
+        self.vega.tell()
+        is_gone()
+        self.vega.tell(TUG)
+        shows(("tug asks", "Merge the new tide table?", ""))
+        time.sleep(2)
+        self.assertEqual(sounds(), 2)
+
+    def test_there_is_no_notice_while_the_app_is_in_front(self):
+        self.watch()
+        self.vega.tell(FERRY)
+        time.sleep(3)
+        self.assertIsNone(notice())
+        key(HOME)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+        self.start()
+        is_gone()
+        self.assertEqual(sounds(), 0)
+
+    def test_a_locked_phone_shows_how_many_and_no_words_of_a_card(self):
+        before = adb("shell", "locksettings", "get-disabled").strip()
+        adb("shell", "locksettings", "set-disabled", "false")
+        self.addCleanup(adb, "shell", "locksettings", "set-disabled", before)
+        self.addCleanup(adb, "shell", "wm", "dismiss-keyguard")
+        self.addCleanup(key, WAKE)
+        self.watch_from_behind()
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+        key(SLEEP)
+        shows(("1 card waits for you", "", ""))
+        self.vega.tell(FERRY, TUG, CRANE)
+        shows(("3 cards wait for you", "", ""))
+        key(WAKE)
+        time.sleep(3)
+        picture("the_locked_screen")
+        self.assertEqual(notice(), ("3 cards wait for you", "", ""))
+        adb("shell", "wm", "dismiss-keyguard")
+        shows(("crane asks", "Trust harbour?", "and 2 more"))
+        self.assertEqual(sounds(), 2)
+
+    def test_a_killed_app_comes_back_and_does_not_tell_a_card_twice(self):
+        self.watch_from_behind()
+        self.vega.tell(FERRY)
+        until(lambda: sounds() == 1, "a sound for the first card")
+        calls = self.vega.calls()
+        adb("shell", f"su 0 kill -9 $(pidof {APP})")
+        until(lambda: self.vega.calls() > calls, "the connection of a new start", AFTER_A_RESTART)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+        time.sleep(2)
+        self.assertEqual(sounds(), 1)
+
+    def test_a_connection_that_breaks_is_made_again(self):
+        self.watch_from_behind()
+        self.vega.hang_up()
+        until(lambda: self.vega.calls() > 1 and self.vega.lines == 1, "the second connection")
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+
+    def test_the_network_coming_back_ends_a_long_pause(self):
+        self.watch_from_behind()
+        port = self.vega.port
+        self.vega.stop()
+        time.sleep(70)
+        back = FakeVega(port)
+        self.addCleanup(back.stop)
+        self.addCleanup(adb, "shell", "cmd", "connectivity", "airplane-mode", "disable")
+        adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+        time.sleep(3)
+        adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+        until(lambda: back.lines == 1, "the connection with the network", 30)
+
+    def test_a_sleeping_phone_still_tells(self):
+        if adb("shell", "getprop", "ro.boot.qemu").strip() != "1":
+            self.skipTest("only an emulator reaches this computer without adb")
+        self.addCleanup(key, WAKE)
+        self.addCleanup(adb, "shell", "dumpsys", "battery", "reset")
+        self.addCleanup(adb, "shell", "dumpsys", "deviceidle", "unforce")
+        self.watch_from_behind(f"http://{HOST_SEEN_FROM_THE_EMULATOR}:{self.vega.port}")
+        adb("shell", "dumpsys", "battery", "unplug")
+        key(SLEEP)
+        adb("shell", "dumpsys", "deviceidle", "force-idle")
+        self.assertEqual(adb("shell", "dumpsys", "deviceidle", "get", "deep").strip(), "IDLE")
+        self.vega.tell(FERRY)
+        shows(("1 card waits for you", "", ""))
+        self.vega.hang_up()
+        until(lambda: self.vega.calls() > 1 and self.vega.lines == 1, "the connection in Doze")
+        self.assertEqual(adb("shell", "dumpsys", "deviceidle", "get", "deep").strip(), "IDLE")
+
+    def test_another_address_moves_the_connection(self):
+        self.watch()
+        self.vega.tell(FERRY)
+        other = FakeVega()
+        self.addCleanup(other.stop)
+        key(BACK)
+        self.type(other.address)
+        until(lambda: other.lines == 1, "the connection to the other VEGA")
+        until(lambda: self.vega.lines == 0, "the end of the first connection")
+        key(HOME)
+        time.sleep(2)
+        self.assertIsNone(notice())
+
+    def test_notices_turned_off_end_the_connection(self):
+        self.watch_from_behind()
+        adb("shell", "pm", "revoke", APP, NOTIFY)
+        until(lambda: self.vega.lines == 0, "the end of the connection")
+        until(lambda: not watches(), "the end of the service")
+
+    def test_the_connection_follows_no_other_address(self):
+        other = FakeVega()
+        self.addCleanup(other.stop)
+        self.vega.waiting_leads_to = f"{other.address}/waiting"
+        adb("shell", "pm", "grant", APP, NOTIFY)
+        self.start_with(self.vega.address)
+        until(lambda: self.vega.calls() > 1, "a second try")
+        self.assertEqual(other.asked, [])
+
+    def test_words_that_are_no_cards_change_nothing(self):
+        self.watch_from_behind()
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+        self.vega.cards = [{"id": "x"}]
+        time.sleep(2)
+        self.vega.cards = [{"id": "long", "who": "ferry", "asks": "x" * 70_000}]
+        until(lambda: self.vega.calls() > 1, "a new connection after a line without end")
+        self.assertEqual(notice(), ("ferry asks", "Which berth for the ferry?", ""))
+        self.vega.tell()
+        is_gone()
+
+    def test_an_update_of_the_app_keeps_it_telling(self):
+        self.watch_from_behind()
+        calls = self.vega.calls()
+        adb("install", "-r", str(APK))
+        until(lambda: self.vega.calls() > calls, "the connection after the update")
+
+
+class Restart(Watched):
+    def test_a_restarted_phone_tells_without_the_app_being_opened(self):
+        self.watch_from_behind()
+        calls = self.vega.calls()
+        adb("reboot")
+        adb("wait-for-device")
+        until(lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1", "the phone again", AFTER_A_RESTART)
+        adb("reverse", f"tcp:{self.vega.port}", f"tcp:{self.vega.port}")
+        until(lambda: self.vega.calls() > calls, "the connection after the restart", AFTER_A_RESTART)
+        self.vega.tell(FERRY)
+        until(lambda: notice() is not None, "a notice after the restart")
+
+
+if __name__ == "__main__":
+    unittest.main()

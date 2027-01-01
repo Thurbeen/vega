@@ -24,7 +24,8 @@ Android 11 or newer is needed.
 - **Files** go to a message with the paperclip. Android asks where from: its files, its
   pictures (Android 13 or newer) or its camera. VEGA gets what you choose and sees nothing
   else. The app keeps a photo you take there until it starts again.
-- **It may use the network**, and nothing else of the phone. The camera is Android's own camera
+- **It may use the network** and, if you allow it, [show a notice](#a-notice-when-a-card-waits).
+  It may use nothing else of the phone. The camera is Android's own camera
   app, so VEGA needs no permission for it. The scripts of the page get no way into the app.
 - **The versions**: the screen with the address, and the ones that wait or name a trouble,
   say `App 0.67.0` at their foot. In VEGA, the foot of the workers (the button in the
@@ -34,6 +35,34 @@ Android 11 or newer is needed.
 
 There is no login yet: whoever reaches the address can steer your agents, with this app or
 with any browser.
+
+## A notice when a card waits
+
+While the app is closed, one notice tells you that a card waits for you. A tap opens VEGA,
+whose deck shows the card.
+
+```text
+a card waits ──▶ is VEGA in use on any screen? ──no──▶ the phone shows the notice
+                              └─yes─▶ held back until 2 minutes after ──▶ it still waits: the notice
+the card is answered, anywhere ──▶ the notice goes, or counts one less
+```
+
+- **Android asks once**, after the app has opened a VEGA for the first time (Android 13 or
+  newer; before that, notices are on). After a no, nothing runs while the app is closed.
+  Android's settings of the app turn notices on and off. Once they are on again, open VEGA.
+- **On the locked screen** it says only `1 card waits for you` or `3 cards wait for you`,
+  whatever the phone shows there of other apps. Unlocked, it says who asks and the question.
+- **It sounds once for each card.** All cards share one notice. There is none while the app is in
+  front. Do Not Disturb of the phone applies as to any app.
+- **A card that you put aside** with Not now still waits, so it still counts.
+- **One connection stays open** to your VEGA, and to nothing else: no service of another company is
+  in between. Android shows a silent line for it, `Tells you when a card waits`; you may
+  swipe it away. It starts again after a restart of the phone and an update of the app.
+- **When the connection breaks**, the app tries again after longer and longer pauses, 5 minutes
+  at most, and at once when the network returns. A connection that has died without a word is
+  noticed after 9 minutes of silence. A sleeping phone may look later than that.
+- **Some phones stop apps** that run while closed, whatever Android says. The silent line is then
+  gone, and no notice comes until you open VEGA again.
 
 ## Install
 
@@ -71,11 +100,12 @@ With JDK 17 or newer and an Android SDK in `ANDROID_HOME`:
 cd android
 ./gradlew lintRelease assembleDebug assembleRelease
 python3 -m unittest discover -s tests -p test_apk.py -v
-python3 -m unittest discover -s tests -p test_app.py -v
+cd tests && python3 -m unittest -v test_app test_notice
 ```
 
-`test_app.py` drives the app on the phone or emulator that `adb` finds, against a fake VEGA
-on this computer. It clears the app's own data there. Only the debug build opens
-`http://localhost`, for these tests. CI does the same on emulators with
+`test_app.py` and `test_notice.py` drive the app on the phone or emulator that `adb` finds,
+against a fake VEGA on this computer. They clear the app's own data there; `test_notice.py` also
+locks and restarts it, turns its network off and on, and needs an emulator with root. Only the debug
+build opens `http://localhost`, and this computer as an emulator sees it, for these tests. CI does the same on emulators with
 Android 14 and 17. The app targets Android 16: from 17 on, Android asks for one more
 permission before an app may reach an address in the home network.

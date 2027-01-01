@@ -28,4 +28,5 @@ until [ "$(timeout 10 "$ADB" shell getprop sys.boot_completed 2>/dev/null)" = 1 
   fi
   sleep 1
 done
-python3 -m unittest discover -s "$root/android/tests" -p test_app.py -v
+cd "$root/android/tests"
+python3 -m unittest -v test_app test_notice

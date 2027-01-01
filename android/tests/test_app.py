@@ -1,8 +1,11 @@
 import contextlib
 import http.server
+import json
 import os
 import re
+import select
 import shutil
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -16,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APK = Path(os.environ.get("VEGA_APK", ROOT / "build/outputs/apk/debug/vega-debug.apk"))
 ADB = os.environ.get("ADB", "adb")
 APP = "io.github.thurbeen.vega"
+NOTIFY = "android.permission.POST_NOTIFICATIONS"
 PATIENCE = 60
 SHOTS = os.environ.get("VEGA_SHOTS")
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width">
@@ -34,8 +38,8 @@ def adb(*args, check=True, typed=None):
     return ran.stdout
 
 
-def until(found, what):
-    end = time.monotonic() + PATIENCE
+def until(found, what, patience=PATIENCE):
+    end = time.monotonic() + patience
     while time.monotonic() < end:
         value = found()
         if value:
@@ -118,6 +122,12 @@ class FakeVega:
         self.took = {}
         self.status = 200
         self.leads_to = None
+        self.waiting_leads_to = None
+        self.cards = []
+        self.news = threading.Condition()
+        self.lines = 0
+        self.hung_up = 0
+        self.is_over = False
         self.answers = threading.Event()
         self.answers.set()
         fake = self
@@ -126,12 +136,37 @@ class FakeVega:
             def do_GET(self):
                 fake.asked.append(self.path)
                 fake.answers.wait(PATIENCE)
+                if self.path == "/waiting":
+                    return self.tell_what_waits()
                 self.send_response(302 if fake.leads_to else fake.status)
                 if fake.leads_to:
                     self.send_header("Location", fake.leads_to)
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
                 self.wfile.write(PAGE)
+
+            def tell_what_waits(self):
+                if fake.waiting_leads_to:
+                    self.send_response(302)
+                    self.send_header("Location", fake.waiting_leads_to)
+                    return self.end_headers()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                hung_up, told = fake.hung_up, None
+                fake.lines += 1
+                with contextlib.suppress(OSError):
+                    while not fake.is_over and fake.hung_up == hung_up and not self.has_left():
+                        if told is not fake.cards:
+                            told = fake.cards
+                            self.wfile.write(f"data: {json.dumps({'cards': told})}\n\n".encode())
+                        with fake.news:
+                            fake.news.wait(0.2)
+                fake.lines -= 1
+
+            def has_left(self):
+                is_readable = select.select([self.connection], [], [], 0)[0]
+                return bool(is_readable) and not self.connection.recv(1, socket.MSG_PEEK)
 
             def do_POST(self):
                 fake.took[self.path] = self.rfile.read(int(self.headers["Content-Length"]))
@@ -151,7 +186,19 @@ class FakeVega:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         adb("reverse", f"tcp:{self.port}", f"tcp:{self.port}")
 
+    def tell(self, *cards):
+        self.cards = [{"id": name, "who": who, "asks": asks} for name, who, asks in cards]
+        with self.news:
+            self.news.notify_all()
+
+    def hang_up(self):
+        self.hung_up += 1
+
+    def calls(self):
+        return self.asked.count("/waiting")
+
     def stop(self):
+        self.is_over = True
         self.answers.set()
         self.server.shutdown()
         self.server.server_close()
@@ -163,7 +210,7 @@ class FakeVega:
         return self.asked.count("/")
 
 
-class App(unittest.TestCase):
+class Phone(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         adb("install", "-r", str(APK))
@@ -178,6 +225,8 @@ class App(unittest.TestCase):
     def forget_everything(self):
         adb("shell", "am", "force-stop", APP)
         adb("shell", "run-as", APP, "rm", "-rf", "shared_prefs", "app_webview", "cache")
+        adb("shell", "pm", "revoke", APP, NOTIFY)
+        adb("shell", "pm", "clear-permission-flags", APP, NOTIFY, "user-set", "user-fixed")
 
     def tearDown(self):
         picture(self.id().rsplit(".", 1)[-1])
@@ -198,7 +247,7 @@ class App(unittest.TestCase):
         adb("shell", "input", "keyevent", "66")
 
     def start_with(self, address):
-        kept = f"<map><string name='address'>{address}</string></map>"
+        kept = f"<map><string name='address'>{address}</string><boolean name='asked_to_notify' value='true' /></map>"
         adb("shell", f"run-as {APP} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/MainActivity.xml'", typed=kept)
         self.start()
 
@@ -207,6 +256,8 @@ class App(unittest.TestCase):
         until(self.vega.shown, "the page")
         until(the_page_alone, "the page alone")
 
+
+class App(Phone):
     def test_the_address_is_asked_once_and_remembered(self):
         self.start()
         self.type(self.vega.address)

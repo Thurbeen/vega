@@ -1,5 +1,6 @@
 package io.github.thurbeen.vega;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -37,14 +38,14 @@ public final class MainActivity extends Activity {
         A_TROUBLE
     }
 
-    private static final String ADDRESS = "address";
+    private static final String ASKED_TO_NOTIFY = "asked_to_notify";
     private static final int FILES = 1;
+    private static final int NOTICES = 2;
     private static final int MOST_PICTURES = 10;
     private static final int DARK_WORDS_ON_THE_BARS =
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
 
-    private SharedPreferences kept;
     private ViewGroup screen;
     private WebView page;
     private View panel;
@@ -70,12 +71,10 @@ public final class MainActivity extends Activity {
         }
         stayClearOfTheBars();
         layThePanel();
-        kept = getPreferences(MODE_PRIVATE);
-        String before = kept.getString(ADDRESS, null);
-        if (before == null) {
+        address = Address.kept(this);
+        if (address == null) {
             askForTheAddress();
         } else {
-            address = new Address(before);
             open();
         }
     }
@@ -149,7 +148,26 @@ public final class MainActivity extends Activity {
         if (showing == Showing.THE_WAIT) {
             hasAPageToGoBackTo = true;
             showThePage();
+            askOnceToNotify();
+            Watch.keep(this);
         }
+    }
+
+    private void askOnceToNotify() {
+        SharedPreferences kept = Address.store(this);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || kept.getBoolean(ASKED_TO_NOTIFY, false)
+                || Notice.isWanted(this)) {
+            return;
+        }
+        kept.edit().putBoolean(ASKED_TO_NOTIFY, true).apply();
+        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTICES);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int asked, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(asked, permissions, results);
+        Watch.keep(this);
     }
 
     void meet(Trouble met) {
@@ -281,7 +299,8 @@ public final class MainActivity extends Activity {
             return;
         }
         address = given;
-        kept.edit().putString(ADDRESS, given.origin()).apply();
+        given.keep(this);
+        Watch.keep(this);
         open();
     }
 
@@ -347,6 +366,20 @@ public final class MainActivity extends Activity {
 
     private void putTheKeyboardAway() {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(screen.getWindowToken(), 0);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Watch.isAppInFront = true;
+        Watch.keep(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Watch.isAppInFront = false;
+        Watch.keep(this);
     }
 
     @Override
