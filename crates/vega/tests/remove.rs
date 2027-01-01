@@ -172,6 +172,10 @@ fn one_yes_takes_vega_away_and_leaves_the_rest() {
         &vega.folder().join("workspace/private/INSTRUCTIONS.md"),
         "mine",
     );
+    let of_vega = ["asks/w.json", "drafts/w.json", "kept-workers.json"];
+    for file in of_vega {
+        write(&vega.settings().join(file), "{}");
+    }
 
     let (listed, said) = vega.remove(&[]);
     assert!(!listed, "a script must not take this for done: {said}");
@@ -200,6 +204,9 @@ fn one_yes_takes_vega_away_and_leaves_the_rest() {
     assert!(!vega.settings().join("from-fleet.json").exists());
     assert!(vega.settings().join("tasks/vega-next/kept").exists());
     assert!(vega.scene.client.config().exists());
+    for file in of_vega {
+        assert!(!vega.settings().join(file).exists(), "{file}: {said}");
+    }
     let kept = vega.kept().expect("the person's own files");
     assert!(said.contains(&kept.display().to_string()), "{said}");
     let own =
