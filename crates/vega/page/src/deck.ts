@@ -186,7 +186,7 @@ function later(shell: Shell): void {
   if (!call) return;
   order = [...order.filter((key) => key !== call.key), call.key];
   aside.set(call.key, askedBy(call));
-  if (call.isVega || call.kind === "stuck" || call.kind === "trust") comesBackOnReload.add(call.key);
+  if (call.isVega || !call.version) comesBackOnReload.add(call.key);
   wanted = others(1).filter((key) => !aside.has(key));
   leaveWords();
   shell.redraw();

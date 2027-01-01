@@ -110,9 +110,10 @@ words` where the card takes them, then the card's own links. While a card is asi
 row under the deck says `Waiting for you · 2`, beside the arrows; a press on it brings
 them back, the one put aside first on top. With every card aside the sky is there with
 that line under it, and `S` brings them back too. A new card comes up by itself, and so
-does one that changed. A worker's question that is aside stays aside when the window loads again in the same
-tab; a new tab starts with every card. A card of VEGA's own, a stuck worker and a
-folder to trust come back on every load, and whenever they come again. `?` lists the keys, and `Ctrl K` (`⌘ K` on a Mac)
+does one that changed. A worker's question that is aside stays aside when the window
+loads again in the same tab. Every other card comes back on every load, and whenever it
+comes again: a card of VEGA's own, a permission, a stuck worker, a folder to trust and
+a worker that waits to be started. `?` lists the keys, and `Ctrl K` (`⌘ K` on a Mac)
 finds what else the window can do by its name.
 
 On a phone the deck rests on the message field, so the choices and the foot row are
