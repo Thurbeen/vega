@@ -1180,7 +1180,9 @@ virtual screen, where `ffmpeg` makes the video and the sound they play:
 Chromium, as many at once as the machine has processors; `VEGA_TESTS_AT_ONCE`
 names another number, and `1` runs them one after another. Each test has its
 own fake VEGA and its own page, so none may keep what it changes in a variable
-of the file. To run some of them by name:
+of the file. `VEGA_PART=1/2` runs every second test and `VEGA_PART=2/2` the
+others, which is how CI runs them on two machines: the first machine runs only
+this file, the second also the other test files. To run some of them by name:
 
 ```sh
 (cd crates/vega/page && node --test --test-name-pattern='the viewer' tests/side-by-side.test.mjs)

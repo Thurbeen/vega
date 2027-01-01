@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { test } from "node:test";
+import { test } from "./part.mjs";
 import { chromium } from "playwright-core";
 import { aFile, attached, root, EVENT_LAG, today, quiet, option, plan, decision, permission, TIME_TO_SEE, OPEN, stuck, member, browser, vega, several, three, word, ended, fullShelf, htmlPlan, atWork, four, said, written, plannedBlocks, planned, exchange, you, worker, thread, reviewing, ASK, long, part, setup, login, rows, sessions, running, crowd } from "./support.mjs";
 
@@ -1429,10 +1429,19 @@ test("a new question on the same card is not answered by the key that was on its
   await page.keyboard.press("a");
   await settled();
   assert.deepEqual(acts.map((act) => act.op), ["pick"]);
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      const choice = [...document.querySelectorAll("#calls button")].find((one) => one.textContent.includes("label A"));
+      if (!document.querySelector("#calls").textContent.includes("What about limit?") || !choice) return;
+      seen.disconnect();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
+      choice.click();
+      document.body.dataset.pressedAsItCame = "yes";
+    });
+    seen.observe(document.querySelector("#calls"), { childList: true, subtree: true, characterData: true });
+  });
   show({ plans: [plan("one", [decision("limit")], { version: "v2" })] });
-  await page.getByText("What about limit?").waitFor();
-  await page.keyboard.press("a");
-  await page.getByRole("button", { name: "label A" }).click();
+  await page.locator("body[data-pressed-as-it-came]").waitFor();
   await settled();
   assert.deepEqual(acts.map((act) => act.op), ["pick"]);
 });
@@ -5144,6 +5153,15 @@ test("the viewer hands over the frame of the moment that is asked for", async (t
   const all = await told(3);
   const seen = Object.fromEntries(await Promise.all(all.map(async ({ id, picture }) => [id, await colourOf(page, picture)])));
   assert.deepEqual(seen, { q1: "010", q2: "010", q3: "100" });
+});
+
+test("the viewer hands over the frame of each moment through many jumps back and forth", async (t) => {
+  const { page, say, told, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  const moments = Array.from({ length: 24 }, (_, turn) => (turn % 2 ? 0 : 2));
+  for (const [turn, at] of moments.entries()) await say({ vega: "look at", id: `q${turn}`, at });
+  const seen = await Promise.all((await told(moments.length)).map(({ picture }) => colourOf(page, picture)));
+  assert.deepEqual(seen, moments.map((at) => (at ? "010" : "100")));
 });
 
 test("a question right after a step to another moment gets no blank picture", async (t) => {

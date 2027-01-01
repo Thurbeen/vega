@@ -160,11 +160,17 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
   page:
-    name: Window page
+    name: Window page, part ${{ matrix.part }}
     needs: changes
     if: needs.changes.outputs.page == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1/2, files: tests/side-by-side.test.mjs }
+          - { part: 2/2, files: "" }
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -174,13 +180,16 @@ jobs:
         working-directory: crates/vega/page
         env:
           CHROME_BIN: /usr/bin/google-chrome
+          VEGA_PART: ${{ matrix.part }}
+          VEGA_TESTS_AT_ONCE: 3
+          FILES: ${{ matrix.files }}
         run: |
           npm install --global pnpm@11.24.0
           pnpm install --frozen-lockfile
           pnpm check
           pnpm build
           git diff --exit-code -- built
-          pnpm test
+          pnpm test $FILES
 
   window:
     name: Desktop shell
