@@ -1956,6 +1956,139 @@ fn the_next_answer_and_the_end_of_vega_send_the_one_before() {
     assert_eq!(agent.decided.lock().expect("the record").len(), 2);
 }
 
+fn finds(what: &str) -> Msg {
+    Msg::Removals(vec![vega::clean::Ask {
+        uid: "u1-docs".to_owned(),
+        task: "docs".to_owned(),
+        lines: vec![(
+            vega::clean::Loss::NotCommitted,
+            format!("{what} is not committed"),
+        )],
+        print: what.to_owned(),
+    }])
+}
+
+fn removal(desk: &Desk, remove: bool) -> Vec<Action> {
+    let version = &desk.view().rest["removals"]["version"];
+    let version = version.as_str().expect("a version").to_owned();
+    vec![Action::Removal { version, remove }]
+}
+
+fn ordered(effects: Vec<Effect>) -> Vec<vega::clean::Order> {
+    let orders = effects.into_iter().filter_map(|effect| match effect {
+        Effect::Order(order) => Some(order),
+        _ => None,
+    });
+    orders.collect()
+}
+
+#[test]
+fn what_you_remove_or_keep_goes_to_the_cleaning_after_the_time_to_undo() {
+    let scene = bare_scene();
+    for remove in [true, false] {
+        let mut desk = task_desk(&scene);
+        assert_eq!(desk.view().rest["removals"], Value::Null);
+        desk.update(finds("notes.txt"));
+        assert_eq!(
+            desk.view().rest["removals"]["lines"],
+            json!(["docs · notes.txt is not committed"])
+        );
+        let now = Instant::now();
+        let answer = removal(&desk, remove);
+        hold(&mut desk, "removal", answer.clone(), now).expect("held");
+        undo(&mut desk, "removal").expect("taken back");
+        assert!(ordered(desk.update_at(Msg::Tick, now + TIME_TO_UNDO * 2)).is_empty());
+        hold(&mut desk, "removal", answer, now).expect("held");
+        let orders = ordered(desk.update_at(Msg::Tick, now + TIME_TO_UNDO));
+        let is_as_said = match &orders[..] {
+            [vega::clean::Order::Remove(asks)] => remove && asks[0].print == "notes.txt",
+            [vega::clean::Order::Keep(asks)] => !remove && asks[0].print == "notes.txt",
+            _ => false,
+        };
+        assert!(is_as_said, "{orders:?}");
+        assert_eq!(desk.view().rest["removals"], Value::Null);
+    }
+}
+
+#[test]
+fn what_is_gone_for_good_is_named_first_whoever_has_it() {
+    use vega::clean::{Ask, Loss};
+    let of = |task: &str, lines: Vec<(Loss, String)>| Ask {
+        uid: format!("u-{task}"),
+        task: task.to_owned(),
+        lines,
+        print: "p".to_owned(),
+    };
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    desk.update(Msg::Removals(vec![
+        of(
+            "docs",
+            vec![(Loss::NotCommitted, "a is not committed".to_owned())],
+        ),
+        of(
+            "site",
+            vec![
+                (Loss::NotCommitted, "b is not committed".to_owned()),
+                (Loss::Ignored, "c is ignored by git".to_owned()),
+                (Loss::OnNoRemote, "1 commit is on no remote".to_owned()),
+            ],
+        ),
+    ]));
+    let removals = desk.view().rest["removals"].clone();
+    assert_eq!(removals["workers"], json!(["docs", "site"]));
+    assert_eq!(
+        removals["lines"],
+        json!([
+            "site · c is ignored by git",
+            "site · 1 commit is on no remote",
+            "docs · a is not committed",
+            "site · b is not committed"
+        ])
+    );
+}
+
+#[test]
+fn a_removal_of_what_you_were_not_shown_is_refused() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    desk.update(finds("notes.txt"));
+    let now = Instant::now();
+    let answer = removal(&desk, true);
+    hold(&mut desk, "removal", answer.clone(), now).expect("held");
+    desk.update(finds("more.txt"));
+    let orders = ordered(desk.update_at(Msg::Tick, now + TIME_TO_UNDO));
+    assert!(orders.is_empty(), "{orders:?}");
+    let why = &desk.view().rest["unsent"][0]["why"];
+    assert_eq!(why, "What would be removed has changed.");
+    hold(&mut desk, "removal", answer, now).expect_err("an old card");
+}
+
+#[test]
+fn vega_that_stops_forgets_a_removal_you_can_still_undo() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    desk.update(finds("notes.txt"));
+    let answer = removal(&desk, true);
+    hold(&mut desk, "removal", answer, Instant::now()).expect("held");
+    assert!(ordered(desk.update(Msg::Stop)).is_empty());
+}
+
+#[test]
+fn clean_up_that_is_off_shows_no_removal() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    desk.update(finds("notes.txt"));
+    act(
+        &mut desk,
+        Action::Clean {
+            pace: vega::clean::Pace::Off,
+        },
+    )
+    .expect("off");
+    assert_eq!(desk.view().rest["removals"], Value::Null);
+}
+
 #[test]
 fn a_held_answer_that_was_refused_says_why_until_it_is_dismissed() {
     let scene = bare_scene();

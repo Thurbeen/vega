@@ -267,8 +267,15 @@ export interface Cleaning {
   done: { task: string; what: string; at: number }[] | null;
 }
 
+export interface Removals {
+  version: string;
+  workers: string[];
+  lines: string[];
+}
+
 export interface State {
   cleaning: Cleaning;
+  removals?: Removals | null;
   setup?: Setup;
   log: Entry[];
   agent: "starting" | "ready" | "down" | "raw";

@@ -174,7 +174,8 @@ failed and what the evidence shows.
 The program `vega` cleans up after a finished worker; a message still wakes its
 session. On Linux it also removes a finished Task and its checkout 7 days after
 its work, or 30 when the user set `slower`, when nothing is lost with them, and
-never when the user turned cleaning off. `vega clean`
+never when the user turned cleaning off. When only unsaved work holds such a
+worker, one card in the window asks the user. `vega clean`
 says what was cleaned and why something stays. A Concluded
 Task keeps its workspace until deletion. You yourself delete only
 when the user authorizes cleanup and the conversation no longer needs it:

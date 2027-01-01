@@ -1870,10 +1870,14 @@ ${reader}: `;
   // src/calls.ts
   var LONG_LINE = 140;
   var SHORT_WORDS = 60;
+  var FEW_LINES = 3;
+  var MOST_NAMED = 3;
+  var NAMES_THAT_FIT = 75;
   var CHANGING = "The worker is changing this question. The new text comes in a moment.";
   var LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
   var steps = /* @__PURE__ */ new Map();
   var given2 = /* @__PURE__ */ new Map();
+  var opened = "";
   var plain = { version: "", task: "", words: "", since: null, context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, ask: null, asked: [], links: [] };
   function lettersOf2(keys) {
     const isLetter2 = (key) => key.length === 1 && LETTERS.includes(key);
@@ -2199,6 +2203,39 @@ ${reader}: `;
     if (plan.approves && item) return approval(state2, plan, item, table);
     return isReview(plan) ? wholePlan(state2, plan, table) : smallQuestion(state2, plan, table);
   }
+  function whoGoes(workers) {
+    const names = `${workers.slice(0, -1).join(", ")} and ${workers.at(-1)}`;
+    return workers.length <= MOST_NAMED && names.length <= NAMES_THAT_FIT ? names : `${workers.length} finished workers`;
+  }
+  function removal({ version, workers, lines }, table) {
+    const [one, ...others2] = workers;
+    const isOne = !others2.length;
+    const more = opened === version ? 0 : Math.max(0, lines.length - FEW_LINES);
+    const settle3 = (label, remove) => () => table.take("removal", "VEGA", quoted2(label), [{ op: "removal", version, remove }]);
+    const them = isOne ? "it" : "them";
+    const showAll = () => {
+      opened = version;
+      table.redraw();
+    };
+    return {
+      ...plain,
+      key: "removal",
+      version,
+      kind: "question",
+      holds: 0,
+      isVega: true,
+      from: "VEGA",
+      worker: "",
+      asks: "asks",
+      question: isOne ? `Remove ${one}? It has work that is saved nowhere else.` : `Remove ${whoGoes(workers)}? They have work that is saved nowhere else.`,
+      context: lines.slice(0, lines.length - more).join("\n"),
+      choices: [
+        { key: "A", label: `Keep ${them}`, then: "VEGA asks again only when something changes.", recommended: true, on: false, take: settle3(`Keep ${them}`, false) },
+        { key: "B", label: `Remove ${them}`, then: "Files that git ignores are gone for good. Fleet keeps the other files for a while, and the branch stays.", recommended: false, on: false, take: settle3(`Remove ${them}`, true) }
+      ],
+      links: more ? [{ label: `and ${more} more ${more === 1 ? "line" : "lines"}`, act: showAll }] : []
+    };
+  }
   function callsOf(state2, table) {
     const ofVega = state2.requests.map((ask3) => ask3.kind === "permission" ? permission(ask3, table) : agentQuestion(ask3, table));
     const ofPlans = state2.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state2, plan, table));
@@ -2206,7 +2243,8 @@ ${reader}: `;
     return [
       ...state2.agent === "down" ? [state2.signing ? signedOut(state2, state2.signing, table) : down(state2, table)] : [],
       ...ofVega.filter((call) => call !== null),
-      ...ofWorkers.sort((a, b) => b.holds - a.holds)
+      ...ofWorkers.sort((a, b) => b.holds - a.holds),
+      ...state2.removals ? [removal(state2.removals, table)] : []
     ];
   }
 
@@ -3964,12 +4002,12 @@ ${reader}: `;
       const mine = last2 = Symbol(yes);
       const place2 = about2.parentElement;
       const clear = () => place2?.querySelector("iframe")?.remove();
-      close = openOutside(keyOf(artifact.task, artifact.id), host, yes, (opened) => {
+      close = openOutside(keyOf(artifact.task, artifact.id), host, yes, (opened2) => {
         if (mine !== last2 || !about2.isConnected) return;
         clear();
-        if (opened.url) {
+        if (opened2.url) {
           about2.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame. Stop ends all that this Task may reach.", button("link", () => open5("live-never"), "Stop")));
-          about2.after(framed(opened.url, SANDBOX));
+          about2.after(framed(opened2.url, SANDBOX));
           return;
         }
         const why = `VEGA has not contacted ${host}. Shown here, it reaches what a browser tab reaches, but not this window.`;
@@ -4312,11 +4350,11 @@ ${reader}: `;
       const open5 = (reach) => {
         closePage();
         const mine = latest = Symbol(reach);
-        closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened) => {
+        closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened2) => {
           if (mine !== latest) return;
-          frame2.src = current2 ? `${opened.url}#${current2}` : opened.url;
-          asking2.replaceChildren(...askedBy2(opened, open5));
-          about2.replaceChildren(...aboutPage(opened, copy2, open5));
+          frame2.src = current2 ? `${opened2.url}#${current2}` : opened2.url;
+          asking2.replaceChildren(...askedBy2(opened2, open5));
+          about2.replaceChildren(...aboutPage(opened2, copy2, open5));
         }, () => {
           if (mine !== latest) return;
           const wasShown2 = frame2.hasAttribute("src");

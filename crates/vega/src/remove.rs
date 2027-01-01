@@ -16,14 +16,16 @@ const PROGRAM: &str = "vega";
 const PROFILE: &str = include_str!("../harness/vega.toml");
 const BEING_REMOVED: &str = ".being-removed";
 const NOTES_OF_VEGA: [&str; 2] = [BEING_REMOVED, ".restart-due"];
-const SETTINGS_OF_VEGA: [&str; 19] = [
+const SETTINGS_OF_VEGA: [&str; 21] = [
     "adapter",
     "address",
+    "asks",
     "cleaning",
     "drafts",
     "files",
     "first.lock",
     "from-fleet.json",
+    "kept-workers.json",
     "look",
     "open.lock",
     "opened-on",
