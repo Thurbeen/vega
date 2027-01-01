@@ -13,6 +13,7 @@
     <string name="broken_more">Your workers go on. Try again opens the page anew.\n\n%s</string>
     <string name="again">Try again</string>
     <string name="change">Change the address</string>
+    <string name="add_files">Add files</string>
     <string name="no_browser">No browser on this phone can open this link.</string>
     <string name="gone">Your computer cannot be reached</string>
     <string name="gone_more">Is the private network on, on this phone? Is the computer awake and online?\n\n%s</string>

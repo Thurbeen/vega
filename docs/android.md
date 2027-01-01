@@ -21,8 +21,11 @@ Android 11 or newer is needed.
 - **A certificate** that is not valid has no way on. One from an authority that you added to
   the phone yourself counts as not valid too, as Android has it for apps.
 - **Links** to another place open in the browser of the phone.
-- **It may use the network**, and nothing else of the phone. The scripts of the page get no
-  way into the app.
+- **Files** go to a message with the paperclip. Android asks where from: its files, its
+  pictures (Android 13 or newer) or its camera. VEGA gets what you choose and sees nothing
+  else. The app keeps a photo you take there until it starts again.
+- **It may use the network**, and nothing else of the phone. The camera is Android's own camera
+  app, so VEGA needs no permission for it. The scripts of the page get no way into the app.
 
 There is no login yet: whoever reaches the address can steer your agents, with this app or
 with any browser.
