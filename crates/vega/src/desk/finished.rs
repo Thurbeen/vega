@@ -6,7 +6,8 @@ use sha2::{Digest, Sha256};
 
 use super::told::limit_about;
 use super::{Desk, Effect, Who};
-use crate::fleet::{OPENED_LABEL, Outcome, Task};
+use crate::fleet::{Board, OPENED_LABEL, Outcome, Task};
+use crate::pages::Store;
 use crate::text::{clean, cut};
 
 const LONGEST_LINE: usize = 300;
@@ -143,6 +144,7 @@ pub struct Seen {
 }
 
 struct Finished<'a> {
+    board: &'a Board,
     request: String,
     tasks: Vec<&'a Task>,
     limits: Vec<String>,
@@ -160,7 +162,7 @@ impl Finished<'_> {
             .collect();
         let results = well.iter().filter_map(|task| task.status.result.as_ref());
         let changes = well.iter().map(|task| task.change());
-        json!({"tasks": well.iter().map(|task| task.name()).collect::<Vec<_>>(),
+        json!({"tasks": well.iter().map(|task| self.board.shown_name(task)).collect::<Vec<_>>(),
             "results": results.map(|result| &result.summary).collect::<Vec<_>>(),
             "changes": changes.filter(|change| !change.is_empty()).collect::<Vec<_>>()})
     }
@@ -178,12 +180,20 @@ impl Finished<'_> {
         let changes = self.tasks.iter().map(|task| task.change());
         json!({"request": self.request, "ended": ended_as(&self.tasks),
             "at": ended_at(&self.tasks), "opened": was_opened, "marked": is_marked,
-            "tasks": self.tasks.iter().map(|task| task.name()).collect::<Vec<_>>(),
+            "tasks": self.tasks.iter().map(|task| self.board.shown_name(task)).collect::<Vec<_>>(),
             "results": told, "limits": self.limits, "made": self.made(),
             "evidence": results.iter().flat_map(|result| evidence(result)).collect::<Vec<_>>(),
             "unchecked": unchecked.into_iter().flatten().collect::<Vec<_>>(),
             "changes": changes.filter(|change| !change.is_empty()).collect::<Vec<_>>()})
     }
+}
+
+fn limit_among(requests: &[String], line: &str) -> Option<(String, String)> {
+    let named = requests.iter().filter_map(|request| {
+        let limit = limit_about(line, request)?;
+        Some((request.clone(), limit))
+    });
+    named.max_by_key(|(request, _)| request.len())
 }
 
 fn generation(task: &Task) -> Option<u64> {
@@ -193,15 +203,22 @@ fn generation(task: &Task) -> Option<u64> {
 impl Desk {
     fn finished(&self) -> Vec<Finished<'_>> {
         let mut requests: BTreeMap<String, Vec<&Task>> = BTreeMap::new();
-        for task in &self.board.workers {
-            requests.entry(task.request()).or_default().push(task);
+        for task in self.board.workers_ever() {
+            requests
+                .entry(self.board.request_of(task))
+                .or_default()
+                .push(task);
         }
         requests.retain(|_, tasks| tasks.iter().all(|task| task.outcome().is_some()));
+        let said = self.limits_said();
         let mut finished: Vec<Finished> = requests
             .into_iter()
             .map(|(request, tasks)| {
-                let limits = without_repeats(found(&tasks), self.limits_said_about(&request));
+                let about = said.iter().filter(|(about, _)| *about == request);
+                let about = about.map(|(_, limit)| limit.clone()).collect();
+                let limits = without_repeats(found(&tasks), about);
                 Finished {
+                    board: &self.board,
                     request,
                     tasks,
                     limits,
@@ -212,23 +229,22 @@ impl Desk {
         finished
     }
 
-    fn limits_said_about(&self, request: &str) -> Vec<String> {
+    fn requests(&self) -> Vec<String> {
+        let workers = self.board.workers_ever();
+        workers.map(|task| self.board.request_of(task)).collect()
+    }
+
+    fn limits_said(&self) -> Vec<(String, String)> {
+        let requests = self.requests();
         let said = self.log.iter().filter(|entry| entry.who == Who::Report);
         let lines = said.flat_map(|entry| entry.text.lines());
-        let limits = lines.filter_map(|line| self.limit_of(line));
-        limits
-            .filter(|(about, _)| about == request)
-            .map(|(_, limit)| limit)
+        lines
+            .filter_map(|line| limit_among(&requests, line))
             .collect()
     }
 
     fn limit_of(&self, line: &str) -> Option<(String, String)> {
-        let requests = self.board.workers.iter().map(Task::request);
-        let named = requests.filter_map(|request| {
-            let limit = limit_about(line, &request)?;
-            Some((request, limit))
-        });
-        named.max_by_key(|(request, _)| request.len())
+        limit_among(&self.requests(), line)
     }
 
     pub(super) fn carried(&self) -> impl Fn(&str) -> bool {
@@ -293,8 +309,8 @@ impl Desk {
         let Some((request, limit)) = self.limit_of(line) else {
             return;
         };
-        let about = self.board.workers.iter();
-        let about = about.filter(|task| task.request() == request);
+        let about = self.board.workers_ever();
+        let about = about.filter(|task| self.board.request_of(task) == request);
         let looks = about.map(|task| {
             let mut opened = self.opened(task);
             let mark = mark_of(&limit);
@@ -347,10 +363,28 @@ impl Desk {
         if looks.is_empty() {
             return;
         }
-        let labels = looks
-            .iter()
-            .map(|(name, _, opened)| (name.clone(), opened.label()));
-        self.out.push(Effect::Opened(labels.collect()));
+        let removed = self.board.removed.iter();
+        let removed: BTreeMap<&str, &Task> = removed
+            .map(|task| (task.metadata.uid.as_str(), task))
+            .collect();
+        let store = Store::new(self.cfg.home.pages());
+        let mut labels = Vec::new();
+        let mut failed = None;
+        for (name, uid, opened) in &looks {
+            match removed.get(uid.as_str()) {
+                Some(task) => failed = store.keep_opened(task, &opened.label()).err().or(failed),
+                None => labels.push((name.clone(), opened.label())),
+            }
+        }
+        if !labels.is_empty() {
+            self.out.push(Effect::Opened(labels));
+        }
+        if let Some(why) = failed {
+            self.say(
+                Who::Error,
+                &format!("VEGA did not keep what you opened: {why}"),
+            );
+        }
         let here = looks.into_iter().map(|(_, uid, opened)| (uid, opened));
         self.opened_requests.extend(here);
     }

@@ -237,7 +237,7 @@ impl Desk {
     }
 
     pub(super) fn is_replaced(&self, task: &Task) -> bool {
-        let workers = self.board.workers.iter();
+        let workers = self.board.workers_ever();
         let same: Vec<&Task> = workers
             .filter(|one| one.request() == task.request())
             .collect();

@@ -145,6 +145,8 @@ impl Pace {
 pub struct Cleaned {
     pub task: String,
     pub what: String,
+    #[serde(skip_serializing)]
+    pub uid: String,
     #[serde(skip_deserializing)]
     pub at: u64,
 }
@@ -159,7 +161,7 @@ pub fn cleaning(client: &Client) -> Cleaning {
     let in_plain_words = |one: Cleaned| Cleaned {
         task: clean(&one.task),
         what: clean(&one.what),
-        at: one.at,
+        ..one
     };
     let newest_first = |all: Vec<Cleaned>| {
         let newest = all.into_iter().rev().take(LISTED_IN_WINDOW);
@@ -178,6 +180,11 @@ pub fn cleaned(client: &Client) -> Result<Vec<Cleaned>> {
         ..Cleaned::deserialize(&event["data"]).unwrap_or_default()
     });
     Ok(read.collect())
+}
+
+pub fn noted_removals(client: &Client) -> Result<Vec<String>> {
+    let newest_first = cleaned(client)?.into_iter().rev().map(|one| one.uid);
+    Ok(newest_first.filter(|uid| !uid.is_empty()).collect())
 }
 
 fn now() -> u64 {

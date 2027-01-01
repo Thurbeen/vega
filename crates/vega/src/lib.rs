@@ -22,6 +22,7 @@ pub mod plans_with;
 pub mod reader;
 #[cfg(target_os = "linux")]
 mod remove;
+mod removed;
 pub mod repository;
 pub mod setup;
 mod sign_in;

@@ -11,14 +11,16 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::fleet::{Board, Client, Decl, Task, is_link};
+use crate::fleet::{Board, Client, Decl, OPENED_LABEL, Task, is_link};
 use crate::markdown;
 use crate::pages::{self, Copy, Interface, Server, Store};
 use crate::plan::{self, APPROVE, Choice, QItem, Source, State, WHOLE_QUESTION};
+use crate::removed::Removed;
 use crate::text::{clean, clean_lines, clean_typed, cut};
 
 const PARTLY_READ: &str =
     "VEGA could not read all of this question: its worker may ask more than you see here.";
+const NO_COPY: &str = "its worker is gone, and VEGA kept no copy of it";
 const NOT_READ: &str = "A question VEGA could not read";
 const AGAIN: Duration = Duration::from_secs(2);
 
@@ -35,6 +37,8 @@ pub struct Shown {
     #[serde(skip_serializing_if = "Option::is_none", serialize_with = "address")]
     pub live: Option<Interface>,
     pub done: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
     pub copies: Vec<Page>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub missing: String,
@@ -116,6 +120,15 @@ fn decisions(question: &Decl, in_plan: Vec<QItem>) -> (Vec<QItem>, Source) {
 impl Reader {
     fn shown(&self, task: &Task, latest: &Decl) -> Shown {
         let kept = self.store.keep(&self.client, task, latest);
+        self.shown_with(task, latest, kept)
+    }
+
+    fn shown_with(
+        &self,
+        task: &Task,
+        latest: &Decl,
+        kept: Result<pages::Copy, pages::Error>,
+    ) -> Shown {
         let copies = task
             .status
             .declared
@@ -150,6 +163,7 @@ impl Reader {
             links: links.filter(|url| is_link(url)).collect(),
             live: Interface::of(task, latest),
             done: false,
+            gone: false,
             copies,
             may_come: match kept {
                 Err(pages::Error::Unsettled) => true,
@@ -171,6 +185,22 @@ impl Reader {
                 _ => String::new(),
             },
         }
+    }
+
+    fn shown_without_its_worker(&self, board: &Board, task: &Task, latest: &Decl) -> Shown {
+        let found = self.store.find(task, latest);
+        let kept = found.and_then(|copy| copy.ok_or(pages::Error::NoWorkspace));
+        let mut shown = self.shown_with(task, latest, kept);
+        shown.task = board.shown_name(task);
+        shown.gone = true;
+        shown.may_come = false;
+        if shown.live.take().is_some() {
+            shown.links.clear();
+        }
+        if !shown.missing.is_empty() {
+            NO_COPY.clone_into(&mut shown.missing);
+        }
+        shown
     }
 
     fn opened(&self, task: &Task, question: &Decl, before: &[Opened]) -> Option<Opened> {
@@ -252,11 +282,21 @@ impl Reader {
         Some(Opened { key, state })
     }
 
-    pub fn read(&self, board: Board, before: &[Opened]) -> Loaded {
+    pub fn read(&self, mut board: Board, before: &[Opened]) -> Loaded {
+        for task in &mut board.removed {
+            if let Some(opened) = self.store.opened(task) {
+                let label = OPENED_LABEL.to_owned();
+                task.metadata.labels.insert(label, opened);
+            }
+        }
         let mut artifacts = Vec::new();
         for task in &board.workers {
             let latest = task.artifacts().into_iter().filter(|d| !d.altered);
             artifacts.extend(latest.map(|d| self.shown(task, d)));
+        }
+        for task in &board.removed {
+            let latest = task.artifacts().into_iter().filter(|d| !d.altered);
+            artifacts.extend(latest.map(|d| self.shown_without_its_worker(&board, task, d)));
         }
         let plans = board
             .workers
@@ -317,6 +357,7 @@ impl Drop for Following {
 
 enum News {
     Changed(Board),
+    ReadWhatIsRemoved,
     Trouble(String),
 }
 
@@ -342,7 +383,13 @@ impl Checks {
     }
 }
 
-fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> String {
+fn watch(
+    client: &Client,
+    parent: &str,
+    held: &Held,
+    news: &Sender<News>,
+    (removed, wake): (&Removed, &Sender<()>),
+) -> String {
     let started = match client.watch() {
         Ok(started) => started,
         Err(why) => return why.to_string(),
@@ -360,6 +407,7 @@ fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> Str
     });
     let mut watch = started.watch;
     let mut checks = Checks::default();
+    let mut is_first = true;
     loop {
         let tasks = match watch.next_change() {
             Ok(Some(tasks)) => tasks,
@@ -368,14 +416,25 @@ fn watch(client: &Client, parent: &str, held: &Held, news: &Sender<News>) -> Str
         };
         let mut board = Board::build(&tasks, parent);
         board.checked_by(checks.pending(client, &board));
+        let is_to_be_read = removed.has_lost_one(&tasks, &board) || is_first;
+        is_first = false;
         if news.send(News::Changed(board)).is_err() {
+            return String::new();
+        }
+        if is_to_be_read && wake.send(()).is_err() {
             return String::new();
         }
     }
 }
 
-fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded, String>) -> bool) {
+fn tell_all(
+    reader: &Reader,
+    news: &Receiver<News>,
+    removed: &Removed,
+    tell: impl Fn(Result<Loaded, String>) -> bool,
+) {
     let mut last: Option<Loaded> = None;
+    let mut last_from_fleet: Option<Board> = None;
     let mut trouble: Option<String> = None;
     let mut look_again = Instant::now();
     loop {
@@ -385,7 +444,8 @@ fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded,
         } else {
             news.recv().map_err(RecvTimeoutError::from)
         };
-        let board = match (next, &last) {
+        let is_from_fleet = matches!(next, Ok(News::Changed(_)));
+        let mut board = match (next, &last) {
             (Ok(News::Trouble(why)), _) => {
                 let why = cut(&clean(&why), 300);
                 if trouble.as_ref() != Some(&why) && !tell(Err(why.clone())) {
@@ -394,10 +454,9 @@ fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded,
                 trouble = Some(why);
                 continue;
             }
-            (Ok(News::Changed(board)), Some(last)) if trouble.is_none() && last.board == board => {
-                continue;
-            }
             (Ok(News::Changed(board)), _) => board,
+            (Ok(News::ReadWhatIsRemoved), Some(last)) if trouble.is_none() => last.board.clone(),
+            (Ok(News::ReadWhatIsRemoved), _) => continue,
             (Err(RecvTimeoutError::Timeout), Some(last)) if trouble.is_none() => last.board.clone(),
             (Err(RecvTimeoutError::Timeout), _) => {
                 look_again = Instant::now() + AGAIN;
@@ -405,6 +464,12 @@ fn tell_all(reader: &Reader, news: &Receiver<News>, tell: impl Fn(Result<Loaded,
             }
             (Err(RecvTimeoutError::Disconnected), _) => return,
         };
+        board.removed = removed.shown_beside(&board);
+        let is_known = last_from_fleet.as_ref() == Some(&board);
+        if is_from_fleet && trouble.is_none() && is_known {
+            continue;
+        }
+        last_from_fleet = Some(board.clone());
         let loaded = reader.read(board, last.as_ref().map_or(&[], |last| &last.plans));
         look_again = Instant::now() + AGAIN;
         let news = trouble.take().is_some() || last.as_ref() != Some(&loaded);
@@ -422,12 +487,23 @@ pub fn follow(
     let held = Held::default();
     let (news, told) = mpsc::channel();
     let (client, parent) = (Arc::clone(&reader.client), reader.parent.clone());
+    let removed = Removed::default();
+    let (wake, woken) = mpsc::channel();
+    let (archive, of, read) = (client.beside_the_others(), parent.clone(), news.clone());
+    let reading = removed.clone();
+    thread::Builder::new()
+        .name("vega-removed".to_owned())
+        .spawn(move || {
+            let tell = || read.send(News::ReadWhatIsRemoved).is_ok();
+            reading.keep_read(&archive, &of, &woken, tell);
+        })?;
     let watching = held.clone();
+    let seen = removed.clone();
     thread::Builder::new()
         .name("vega-watch".to_owned())
         .spawn(move || {
             loop {
-                let why = watch(&client, &parent, &watching, &news);
+                let why = watch(&client, &parent, &watching, &news, (&seen, &wake));
                 watching.end();
                 if watching.lock().stopped || news.send(News::Trouble(why)).is_err() {
                     return;
@@ -439,7 +515,7 @@ pub fn follow(
     thread::Builder::new()
         .name("vega-follow".to_owned())
         .spawn(move || {
-            tell_all(&reader, &told, tell);
+            tell_all(&reader, &told, &removed, tell);
             telling.lock().stopped = true;
             telling.end();
         })?;

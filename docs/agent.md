@@ -150,6 +150,12 @@ What VEGA's agent reads and does stays out of the window:
 - What you opened is the label `vega.fleet.dev/opened` on the worker's Task, so every
   window agrees: the generation of its result and a short hash of each limit you saw.
   Opening Earlier counts for all that has no unseen limit.
+- A worker whose removal is noted on the Board `vega-cleaned` stays in Earlier and on the
+  shelf. VEGA reads its Task from Fleet's archive, and shows the copies it kept of what
+  the worker made. Nobody is left to answer a comment there; what was said stays, and
+  the quick reader still reads it. When VEGA starts it reads the newest 100 notes, for as
+  long as Fleet keeps the note and the archived Task. When a read fails, VEGA hides
+  nothing and tries again. A Task that you delete yourself goes from both.
 - `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to

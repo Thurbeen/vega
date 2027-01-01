@@ -2749,6 +2749,76 @@ test("Earlier has one plain line for a finished request, and the rest on a click
   assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
 });
 
+const openFinished = async (page) => {
+  await page.keyboard.press("n");
+  await page.locator("#earlier").getByRole("button", { name: /done/ }).first().click();
+  await page.locator("#thing").getByRole("button", { name: "Open the page" }).click();
+};
+
+test("a page whose worker is gone can be asked about, and offers nobody to comment to", async (t) => {
+  const asked = [exchange({ task: "log", artifact: "page", revision: 1 }), exchange({ task: "log", artifact: "page", revision: 1, id: "x2", stage: "silent", answer: "" })];
+  const threads = [thread({ task: "log", artifact: "page", revision: 1, state: "answered" })];
+  const state = { finished: [ended("Changelog", { tasks: ["log"] })], artifacts: [made("log", { gone: true })], asked, threads };
+  const { page, told } = await vega(t, state);
+  await openFinished(page);
+  await openPane(page);
+  await page.getByText("Its worker is gone; the quick reader can still read it.").waitFor();
+  const pane = page.locator("#pane");
+  assert.equal(await pane.getByRole("button", { name: /comment|Reply|Ask log/ }).count(), 0);
+  assert.equal(await pane.getByText("may know").count(), 0);
+  assert.equal(await page.locator("#who button").count(), 1);
+  await page.keyboard.type("What changed?");
+  await page.keyboard.press("Enter");
+  assert.equal((await told("ask")).task, "log");
+});
+
+test("a page whose worker is gone has no pane when nobody can answer", async (t) => {
+  const state = { finished: [ended("Changelog", { tasks: ["log"] })], artifacts: [made("log", { gone: true })], reads: false };
+  const { page, settled } = await vega(t, state);
+  await openFinished(page);
+  await settled();
+  assert.equal(await page.getByRole("button", { name: /^(Ask|Comment)/ }).count(), 0);
+  await page.keyboard.press("?");
+  assert.equal(await page.locator("#pane").isVisible(), false);
+});
+
+const whileTyping = async (t, more) => {
+  const state = { finished: [ended("Changelog", { tasks: ["log"] })], artifacts: [made("log")], threads: [thread({ task: "log", artifact: "page", revision: 1, state: "answered" })], ...more };
+  const opened = await vega(t, state);
+  await openFinished(opened.page);
+  await opened.page.locator(".ask-open").click();
+  await opened.page.locator("#stream").getByRole("button", { name: "Reply" }).click();
+  await opened.page.keyboard.type("And the older one?");
+  opened.show({ ...state, artifacts: [made("log", { gone: true })] });
+  await opened.settled();
+  return opened;
+};
+
+test("a reply that is being typed becomes a question when its worker goes", async (t) => {
+  const { page, told, acts } = await whileTyping(t);
+  await page.getByText("Its worker is gone; the quick reader can still read it.").waitFor();
+  assert.equal(await page.locator("#question").inputValue(), "And the older one?");
+  await page.locator("#question").press("Enter");
+  assert.equal((await told("ask")).text, "And the older one?");
+  assert.equal(acts.some(({ op }) => op === "reply"), false);
+});
+
+test("what was said on a page stays to be read when its worker goes and nobody else can answer", async (t) => {
+  const { page } = await whileTyping(t, { reads: false });
+  await page.getByText("Its worker is gone, so nobody can answer here.").waitFor();
+  const pane = page.locator("#pane");
+  assert.equal(await page.locator("#stream .item, #stream > *").first().isVisible(), true);
+  assert.equal(await page.locator("#question").isVisible(), false);
+  assert.equal(await pane.getByRole("button", { name: /^(Reply|Ask|Comment$)/ }).count(), 0);
+  await pane.getByRole("button", { name: "Close the pane" }).click();
+  await pane.waitFor({ state: "hidden" });
+  await page.keyboard.press("?");
+  await pane.waitFor();
+  await page.keyboard.press("Escape");
+  await pane.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.body.dataset.mode), "review");
+});
+
 test("news leaves an open line of Earlier open", async (t) => {
   const long = { ...word("Two."), text: "Two.\n\nBoth write.", blocks: [said("Two."), said("Both write.")] };
   const { page, show, settled } = await vega(t, { log: [long] });
