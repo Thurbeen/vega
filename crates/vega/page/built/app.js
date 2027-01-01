@@ -934,7 +934,8 @@ ${reader}: `;
       drawFrame();
       question.focus({ preventScroll: true });
     };
-    part("who").hidden = question.hidden || replyTo !== "" || !reads && whom === "worker";
+    const hasOneChoice = isWorkerGone && !(reads && checkout);
+    part("who").hidden = question.hidden || hasOneChoice || replyTo !== "" || !reads && whom === "worker";
     redraw(part("who"), [kind, places, task, whom, reads, checkout, isWorkerGone], () => [
       choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), seenIn(reading2.revision)?.only ?? `this ${kind} only`),
       reads && checkout && repositoryChoice(checkout, chooses("repository")),
@@ -3341,15 +3342,16 @@ ${reader}: `;
 
   // src/cleaned.ts
   var PACES = [["on", "On"], ["slower", "Slower"], ["off", "Off"]];
-  var WAITS = { on: ["10 minutes", "1 hour"], slower: ["1 day", "7 days"] };
-  function about({ pace, endsSessions, removesOutput }) {
+  var WAITS = { on: ["10 minutes", "1 hour", "7 days"], slower: ["1 day", "7 days", "30 days"] };
+  function about({ pace, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }) {
     if (pace === "off") return "VEGA cleans nothing by itself.";
-    const [session, output] = WAITS[pace];
+    const [session, output, worker] = WAITS[pace];
+    const goes = `A finished worker and its checkout go ${worker} after its work, when nothing is lost with them.`;
     const lines = [
       endsSessions && `The session of a finished worker ends after ${session}.`,
       endsSessions === false && "VEGA ends no session by itself now: the Fleet that runs cannot do it without cutting off a message.",
       removesOutput && `What Cargo built for a finished worker goes ${output} after its work, or sooner when the disk is nearly full, once its session has ended.`,
-      removesOutput ? "The rest of its checkout stays." : "Its checkout stays."
+      !removesOutput ? "Its checkout stays." : removesWorkers ? goes : whyNoWorkerGoes
     ];
     return lines.filter(Boolean).join(" ");
   }
