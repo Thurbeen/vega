@@ -157,21 +157,22 @@ describe("the choices of a page take room beside or under it and never lie over 
     assert.equal((await told("pick")).key, "B");
   });
 
-  test("a press beside the one that unfolded the bar lands on no choice that came under the finger", async (t) => {
+  test("a press right after the one that unfolded the bar lands on no choice that came under the finger", async (t) => {
     const { page, acts, told, settled } = await onPage(t, NARROW[0], true);
+    const choice = await card(page).locator(".opt").nth(1).boundingBox();
+    const onChoice = [choice.x + choice.width / 2, choice.y + choice.height / 2];
     await fold(page).tap();
     await settled();
     await page.waitForTimeout(TIME_TO_SEE);
-    const { x, y, width, height } = await fold(page).boundingBox();
-    const beside = [x + width - 60, y + height / 2];
+    const { x, y, height } = await fold(page).boundingBox();
     await page.touchscreen.tap(x + 30, y + height / 2);
-    await page.touchscreen.tap(...beside);
+    await page.touchscreen.tap(...onChoice);
     await settled();
     assert.equal(await fold(page).getAttribute("aria-expanded"), "true");
-    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".opt"), beside), true, "a choice came under the finger");
+    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".opt"), onChoice), true, "a choice came under the finger");
     assert.deepEqual(acts, []);
     await page.waitForTimeout(TIME_TO_SEE);
-    await page.touchscreen.tap(...beside);
+    await page.touchscreen.tap(...onChoice);
     assert.equal((await told("pick")).item, "who-counts");
   });
 
