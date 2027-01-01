@@ -90,7 +90,8 @@ function fitSky(): void {
 
 function arrange(): void {
   const workers = [...sessions.values()].map(({ worker }) => worker);
-  const members = workers.map(({ name, request, leader, mark }) => ({ name, request, leader: sessions.has(leader) ? leader : "", isPressing: PRESSING.includes(mark) }));
+  const leads = new Set(workers.map(({ leader }) => leader));
+  const members = workers.map(({ name, request, leader, mark }) => ({ name, request, leader: sessions.has(leader) ? leader : "", isFirst: PRESSING.includes(mark) || leads.has(name) }));
   const shape = JSON.stringify([members, area]);
   if (shape !== arranged) {
     arranged = shape;
@@ -98,7 +99,6 @@ function arrange(): void {
     stars = figures.flatMap((figure) => figure.stars);
     drawFigures();
   }
-  const leads = new Set(stars.map(({ leader }) => leader));
   for (const [name, { button }] of sessions) button.classList.toggle("leads", leads.has(name));
   stars.forEach(put);
   const bodies = [...sessions].map(([name, { worker, mark, button, open }]): [string, Body] => [name, { name, mark, words: button.getAttribute("aria-label")!, glyph: () => markOf({ ...worker, mark }), open }]);
