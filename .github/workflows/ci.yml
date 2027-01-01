@@ -213,12 +213,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes libwebkit2gtk-4.1-dev xvfb ffmpeg gstreamer1.0-libav gstreamer1.0-plugins-good
-      - name: The real window, on a virtual screen
+      - name: The real window, on a virtual screen with a session bus
         working-directory: window
         run: |
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked -- -D warnings
-          xvfb-run --auto-servernum cargo test --locked
+          dbus-run-session -- xvfb-run --auto-servernum cargo test --locked
 
   window-on-windows:
     name: Window for Windows, with WSL
