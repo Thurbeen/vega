@@ -290,7 +290,7 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   `vega.fleet.dev/lead` names, else the worker that started it. VEGA only reads the label.
   It changes what is drawn, not who answers a question. A lead that is gone, a Task that
   names itself and a circle of leads draw no line to a lead. A lead that is done stays as
-  a quiet star while one that follows it is there.
+  a quiet star while one that follows it is there, until VEGA removes it.
 - A star shows the name of its Task only when that helps. One that waits for you or is
   stuck always has it. Point at a star, reach it by key or press it, and it shows its
   name when it has a place for one, with the names of the worker it follows and of those
