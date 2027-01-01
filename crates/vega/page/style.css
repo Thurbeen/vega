@@ -195,7 +195,8 @@ body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you,
 .opt .rec { font-family: var(--display); font-size: 10px; color: var(--green); border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
 .opt.on { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
 .opt:disabled { cursor: default; opacity: .6; }
-.own { width: 100%; font-size: 13px; color: var(--text); background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 6px 9px; scroll-margin-bottom: 120px; }
+.own { width: 100%; font-size: 13px; color: var(--text); background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 6px 9px; }
+#calls .own { scroll-margin-bottom: 120px; }
 .own::placeholder { color: var(--muted); }
 .state { display: flex; gap: 12px; height: 18px; font-size: 12px; line-height: 18px; color: var(--green); white-space: nowrap; }
 .over .state:has(.next-open) { position: sticky; bottom: 0; flex: none; background: var(--card); }

@@ -29,6 +29,9 @@ type Shell = Omit<Table, "take" | "write">;
 let order: string[] = [];
 const NONE = -1;
 const aside = asideInThisTab();
+const comesBackOnReload = new Set<string>();
+let asideAsKept = JSON.stringify([...aside]);
+let hasKnownCards = false;
 let top: string | null = null;
 let wanted: string[] = [];
 let returning: string | null = null;
@@ -53,8 +56,11 @@ function asideInThisTab(): Map<string, string> {
 }
 
 function keepAside(): void {
+  const toKeep = JSON.stringify([...aside].filter(([key]) => !comesBackOnReload.has(key)));
+  if (toKeep === asideAsKept) return;
+  asideAsKept = toKeep;
   try {
-    sessionStorage.setItem(ASIDE_IN_THIS_TAB, JSON.stringify([...aside]));
+    sessionStorage.setItem(ASIDE_IN_THIS_TAB, toKeep);
   } catch {
     return;
   }
@@ -180,6 +186,7 @@ function later(shell: Shell): void {
   if (!call) return;
   order = [...order.filter((key) => key !== call.key), call.key];
   aside.set(call.key, askedBy(call));
+  if (call.isVega || call.kind === "stuck" || call.kind === "trust") comesBackOnReload.add(call.key);
   wanted = others(1).filter((key) => !aside.has(key));
   leaveWords();
   shell.redraw();
@@ -308,6 +315,15 @@ function drawSent(state: State, shell: Shell): Node[] {
   ];
 }
 
+function waitingLine(waits: number, isAllAside: boolean, shell: Shell): HTMLElement {
+  const says = `Waiting for you · ${waits}`;
+  const does = `Bring back the ${waits === 1 ? "card" : `${waits} cards`} put aside`;
+  const line = button("link", () => bringBack(shell), says);
+  line.title = isAllAside ? withKey(does, "S") : does;
+  line.setAttribute("aria-label", `${says}. ${does}`);
+  return line;
+}
+
 function nothing(): Node[] {
   return [h("div", { class: "nothing" }, ...(hasSessions() ? heavens() : [sign()]), !waiting() && h("span", { class: "rest" }, "Nothing needs you."))];
 }
@@ -320,7 +336,8 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const isFirst = !known;
   heardFrom(state);
   const open = calls(state, shell);
-  if (isKnown(state)) for (const [key, asked] of aside) if (!open.some((call) => call.key === key && askedBy(call) === asked)) aside.delete(key);
+  hasKnownCards ||= isKnown(state);
+  if (hasKnownCards) for (const [key, asked] of aside) if (!open.some((call) => call.key === key && askedBy(call) === asked)) aside.delete(key);
   const next = wanted.find((key) => open.some((call) => call.key === key));
   if (next) aside.delete(next);
   top = next ?? top;
@@ -360,7 +377,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();
   redraw(part("place"), [at, shown.length, waits], () => {
-    const line = waits > 0 && button("link", () => bringBack(shell), `Waiting for you · ${waits}`);
+    const line = waits > 0 && waitingLine(waits, !call, shell);
     if (!call) return [line];
     if (isAlone) return [!IS_TOUCH && h("span", {}, "the only one")];
     const arrow = (by: number, sign: string, name: string) => {
@@ -496,8 +513,8 @@ export function deckDeeds(shell: Shell): Deed[] {
     { name: "Next call", key: "→", run: () => step(1, shell) },
     { name: "Previous call", key: "←", run: () => step(-1, shell) },
   ];
-  const putAside = { name: "Put this call aside", key: "S", run: () => later(shell) };
-  const back = { name: "Bring back what is put aside", key: "S", run: () => bringBack(shell) };
+  const putAside = { name: "Not now: put this card aside", key: "S", run: () => later(shell) };
+  const back = { name: "Waiting for you: bring back what is aside", key: "S", run: () => bringBack(shell) };
   const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell) };
   return [...(call && shown.length > 1 ? several : []), ...(call ? [putAside] : waiting() ? [back] : []), ...(call?.own && !call.isClosed ? [own] : [])];
 }
