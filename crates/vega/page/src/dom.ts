@@ -31,6 +31,8 @@ export function button(kind: string, act: (event: UIEvent) => void, ...children:
   return h("button", { type: "button", class: kind, click: (event) => act(event as UIEvent) }, ...children);
 }
 
+export const CLOSE = matchMedia("(pointer: coarse)").matches ? "Close" : "Close · Esc";
+
 export function letGoOf({ currentTarget }: Event): void {
   if (currentTarget instanceof HTMLElement) currentTarget.blur();
 }

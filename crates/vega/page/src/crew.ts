@@ -1,5 +1,5 @@
 import { drafts } from "./cards.ts";
-import { button, type Child, drawing, h, part, redraw } from "./dom.ts";
+import { button, type Child, CLOSE, drawing, h, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
 import { type Action, act, type Deed } from "./server.ts";
 import { outside, pageButton, type Shell } from "./things.ts";
@@ -182,7 +182,7 @@ function drawList(state: State, crew: Crew, shell: Table): boolean {
   versions.textContent = versionsOf(state);
   find.hidden = state.workers.length <= FEW;
   if (find.hidden) field.value = "";
-  const isOpened = redraw(place, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, "Close · Esc")), find, rows, versions]);
+  const isOpened = redraw(place, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, CLOSE)), find, rows, versions]);
   return redraw(rows, [state.workers, sought()], () => list(state, crew, shell, none)) || isOpened;
 }
 
@@ -272,7 +272,7 @@ function sheet(worker: Worker, state: State, crew: Crew, shell: Table): Child[] 
     return made;
   });
   return [
-    h("div", { class: "head" }, h("b", {}, markOf(worker), " ", ...linked(worker.line)), button("link", shell.close, "Close · Esc")),
+    h("div", { class: "head" }, h("b", {}, markOf(worker), " ", ...linked(worker.line)), button("link", shell.close, CLOSE)),
     button("link", () => look(null, crew, shell), "‹ Workers"),
     h("div", { class: "about" }, ...linked([name, stateOf(worker), worker.title, worker.repository, worker.merges].filter(Boolean).join(" · "))),
     h(
