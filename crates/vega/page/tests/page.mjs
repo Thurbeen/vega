@@ -607,7 +607,7 @@ test("with reduced motion an answer and its Undo move nothing", async (t) => {
   assert.deepEqual(await page.evaluate(() => window.moved), []);
 });
 
-test("the arrows, J and K go through the deck, and Later puts a card at its back", async (t) => {
+test("the arrows, J and K go through the deck, and Not now puts a card at its back", async (t) => {
   const { page, acts } = await vega(t, { plans: three });
   const after = async (key) => {
     await page.keyboard.press(key);
@@ -616,7 +616,11 @@ test("the arrows, J and K go through the deck, and Later puts a card at its back
   assert.deepEqual([await after("ArrowRight"), await after("j"), await after("ArrowRight")], ["name", "link", "size"]);
   assert.deepEqual([await after("ArrowLeft"), await after("k")], ["link", "name"]);
   assert.equal(await after("s"), "link");
-  assert.match(await place(page), /2 of 3/);
+  assert.match(await place(page), /2 of 3\s+›\s+Waiting for you · 1$/);
+  await page.keyboard.press("ArrowLeft");
+  await page.getByRole("button", { name: "Not now" }).click();
+  assert.equal(await asks(page), "What about link?");
+  assert.match(await place(page), /1 of 3\s+›\s+Waiting for you · 2$/);
   assert.deepEqual([await after("ArrowRight"), await after("ArrowRight")], ["name", "size"]);
   await page.getByRole("button", { name: "Next" }).click();
   assert.equal(await asks(page), "What about link?");
@@ -624,6 +628,7 @@ test("the arrows, J and K go through the deck, and Later puts a card at its back
 });
 
 const words = (page) => page.locator(".nothing > :last-child").innerText();
+const underTheSky = async (page) => ((await page.locator(".nothing").count()) ? place(page) : "a card is up");
 
 test("S puts one card after the other aside, then the sky is there, and S brings them back", async (t) => {
   const { page, acts, until } = await vega(t, { plans: three, workers: running });
@@ -633,8 +638,8 @@ test("S puts one card after the other aside, then the sky is there, and S brings
   }
   await page.keyboard.press("s");
   await until("the sky", () => page.locator("#heavens").isVisible());
-  assert.equal(await words(page), "Put aside: 3. S brings them back.");
-  assert.equal(await page.locator("#place").innerText(), "");
+  assert.equal(await underTheSky(page), "Waiting for you · 3");
+  assert.equal(await page.locator(".nothing > .rest").count(), 0, "the sky does not say that nothing needs you");
   await canAnswer(page);
   for (const key of ["a", "Enter", "ArrowRight", "o"]) await page.keyboard.press(key);
   assert.equal(await card(page).count(), 0);
@@ -646,27 +651,27 @@ test("S puts one card after the other aside, then the sky is there, and S brings
 
 test("the only card can be put aside, and comes back by a click on the words", async (t) => {
   const { page } = await vega(t, { plans: three.slice(0, 1) });
-  await page.getByRole("button", { name: "Later" }).click();
-  assert.equal(await words(page), "Put aside: 1. S brings it back.");
-  await page.getByRole("button", { name: "Put aside" }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
+  assert.equal(await underTheSky(page), "Waiting for you · 1");
+  await page.getByRole("button", { name: "Waiting for you" }).click();
   assert.equal(await asks(page), "What about size?");
 });
 
 test("a new card comes up while others are aside, and so does one whose question changed", async (t) => {
   const { page, show, until } = await vega(t, { plans: three.slice(0, 2) });
   for (const _ of [1, 2]) await page.keyboard.press("s");
-  assert.equal(await words(page), "Put aside: 2. S brings them back.");
+  assert.equal(await underTheSky(page), "Waiting for you · 2");
   show({ plans: three });
   await until("the new card", async () => (await card(page).count()) && (await asks(page)) === "What about link?");
   assert.match(await place(page), /3 of 3/);
   await canAnswer(page);
   await page.keyboard.press("s");
-  assert.equal(await words(page), "Put aside: 3. S brings them back.");
+  assert.equal(await underTheSky(page), "Waiting for you · 3");
   show({ plans: [three[0], { ...plan("two", [decision("colour")]), version: "v2" }, three[2]] });
   await until("the changed card", async () => (await card(page).count()) && (await asks(page)) === "What about colour?");
   show({ plans: [three[0], three[2]] });
   await until("the words", async () => (await card(page).count()) === 0);
-  assert.equal(await words(page), "Put aside: 2. S brings them back.");
+  assert.equal(await underTheSky(page), "Waiting for you · 2");
   show({ plans: [] });
   await until("no card", async () => (await words(page)) === "Nothing needs you.");
 });
@@ -675,7 +680,7 @@ test("a card of VEGA put aside comes up again when it asks something else", asyn
   const { page, show, until } = await vega(t, { agent: "down", signing: "browser" });
   await card(page).waitFor();
   await page.keyboard.press("s");
-  assert.equal(await words(page), "Put aside: 1. S brings it back.");
+  assert.equal(await underTheSky(page), "Waiting for you · 1");
   show({ signing: "failed" });
   await until("the card", () => card(page).count());
 });
@@ -697,9 +702,9 @@ test("the words about cards put aside stay while Fleet is away, and those about 
   await page.keyboard.press("s");
   show({ fleetError: "no store" });
   await settled();
-  await page.getByRole("button", { name: "Put aside: 1" }).waitFor();
+  await page.getByRole("button", { name: "Waiting for you · 1" }).waitFor();
   show({ plans: [] });
-  await until("no words", async () => !(await page.locator(".nothing > :last-child").isVisible()));
+  await until("no words", async () => (await place(page)) === "" && !(await page.locator(".nothing > .rest").isVisible()));
 });
 
 test("S does not put aside a card that came up on the sky just before it, and held down it takes one card", async (t) => {
@@ -716,7 +721,7 @@ test("S does not put aside a card that came up on the sky just before it, and he
   await page.keyboard.down("s");
   await page.keyboard.down("s");
   await page.keyboard.up("s");
-  assert.equal(await words(page), "Put aside: 3. S brings them back.");
+  assert.equal(await underTheSky(page), "Waiting for you · 3");
 });
 
 test("an answer taken back comes up, also when the rest is aside", async (t) => {
@@ -750,7 +755,7 @@ test("an answer goes on to a card that is not aside, and a card reached by arrow
   await page.keyboard.press("a");
   assert.equal((await told("hold")).card, "three");
   await until("the words", async () => (await card(page).count()) === 0);
-  assert.equal(await words(page), "Put aside: 2. S brings them back.");
+  assert.equal(await underTheSky(page), "Waiting for you · 2");
   await page.getByRole("button", { name: "Undo" }).click();
   await until("the card taken back", async () => (await card(page).count()) && (await asks(page)) === "What about link?");
 });
@@ -831,6 +836,7 @@ test("a question mark shows every key, and closes what it opened", async (t) => 
   await page.keyboard.press("?");
   assert.equal(await sheet(page).getAttribute("aria-label"), "Keys");
   for (const key of ["A B C", "O", "S", "/", "W", "N", "?"]) await sheet(page).getByText(key, { exact: true }).waitFor();
+  await sheet(page).getByText("not now", { exact: true }).waitFor();
   await page.keyboard.press("b");
   await page.keyboard.press("ArrowRight");
   assert.equal(await asks(page), "What about size?", "the deck does not hear keys behind the sheet");
@@ -854,8 +860,8 @@ test("Ctrl K finds what the window can do by name, by keyboard and by pointer", 
   assert.equal(await sheet(page).getAttribute("aria-label"), "Everything else");
   const field = sheet(page).getByRole("combobox");
   assert.equal(await field.evaluate((input) => input === document.activeElement), true);
-  await page.keyboard.type("aside");
-  assert.match(await marked(), /Put this call aside/);
+  await page.keyboard.type("not now");
+  assert.match(await marked(), /^Not now: put this card aside/);
   assert.equal(await field.evaluate((input) => document.getElementById(input.getAttribute("aria-activedescendant"))?.ariaSelected), "true");
   await page.keyboard.press("Enter");
   assert.equal(await sheet(page).count(), 0);
@@ -3251,8 +3257,8 @@ test("a card taller than a small window scrolls, and the message box stays", asy
   await until("the tall card", () => page.locator(".call.tall").count());
   const { y, height } = await page.locator("#box").boundingBox();
   assert.ok(y + height <= 560);
-  await page.getByRole("button", { name: "Later" }).scrollIntoViewIfNeeded();
-  await page.getByRole("button", { name: "Later" }).click();
+  await page.getByRole("button", { name: "Not now" }).scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Not now" }).click();
   assert.equal(await asks(page), "What about name?");
 });
 

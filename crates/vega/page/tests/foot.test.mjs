@@ -9,7 +9,7 @@ const DESK = [1440, 900];
 const TOUCH_TARGET = 44;
 const FARTHEST_FROM_THE_FIELD = 40;
 const NEAR = 4;
-const ON_THE_DESK_BEFORE = { card: { left: 440, top: 163, width: 560, height: 418 }, choices: [286, 361, 437], field: { top: 843 } };
+const WIDEST_CARD = 560;
 
 const berth = plan("berth", [{
   id: "berth", question: "Which berth takes the grain ship tonight?", recommend: "A", reason: "The crane reaches every hold from there.",
@@ -65,7 +65,9 @@ const seen = (page) => page.evaluate(() => {
   const pressable = (one) => {
     const box = one.getBoundingClientRect();
     const isOnTop = one.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-    return { ...plain(box), says: one.getAttribute("aria-label") || one.innerText.replace(/\s+/g, " ").trim(), isOnTop };
+    const words = one.innerText.replace(/\s+/g, " ").trim();
+    const { textDecorationLine, borderTopWidth } = getComputedStyle(one);
+    return { ...plain(box), says: words.length > 1 ? words : one.getAttribute("aria-label"), name: one.getAttribute("aria-label"), title: one.title, isOnTop, isLink: textDecorationLine === "underline" && borderTopWidth === "0px" };
   };
   const all = (where) => [...document.querySelectorAll(where)].filter(isShown).map(pressable);
   const card = document.querySelector("#calls .call");
@@ -75,7 +77,7 @@ const seen = (page) => page.evaluate(() => {
     asks: card?.querySelector("h2").innerText ?? "", card: card ? plain(card.getBoundingClientRect()) : null, scrolls: card ? card.scrollHeight > card.clientHeight + 1 : false,
     foot: all("#calls .call .foot :is(button, a)"), choices: all("#calls .call .choice"), pager: all("#place button"), place: document.querySelector("#place").innerText.replace(/\s+/g, " ").trim(),
     sent: all("#sent button"), sky: document.querySelector("#calls .nothing")?.innerText ?? "", field: plain(document.querySelector("#box").getBoundingClientRect()),
-    deckEnds: Math.max(...deck), own: own && { ...plain(own.getBoundingClientRect()), isFocused: document.activeElement === own },
+    deckEnds: Math.max(...deck), deck: plain(document.querySelector("#deck").getBoundingClientRect()), under: plain(document.querySelector("#sent").getBoundingClientRect()), own: own && { ...plain(own.getBoundingClientRect()), isFocused: document.activeElement === own },
     window: { width: innerWidth, height: innerHeight },
   };
 });
@@ -123,15 +125,75 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     assert.deepEqual((await seen(page)).foot.map(({ says }) => says), ["Not now · S", "In your own words · O"]);
   });
 
-  test("on a desk the card, its choices and the field stay where they were", async (t) => {
+  test("on a desk the deck stays in the middle, and its verbs stay links with their keys", async (t) => {
     const { page } = await opened(t, waiting, DESK, false);
     const now = await seen(page);
-    const { card, choices, field } = ON_THE_DESK_BEFORE;
-    for (const side of ["left", "top", "width", "height"]) assert.ok(Math.abs(now.card[side] - card[side]) <= NEAR, `the card's ${side} is ${now.card[side]}, and was ${card[side]}`);
-    assert.deepEqual(now.choices.map(({ top }) => Math.abs(top - choices.shift()) <= NEAR), [true, true, true], JSON.stringify(now.choices.map(({ top }) => top)));
-    assert.ok(Math.abs(now.field.top - field.top) <= NEAR, `the field is at ${now.field.top}`);
+    assert.equal(now.card.width, WIDEST_CARD);
+    const beside = [now.card.left - now.deck.left, now.deck.right - now.card.right];
+    const aboveAndBelow = [now.card.top - now.deck.top, now.deck.bottom - now.under.bottom];
+    assert.ok(Math.abs(beside[0] - beside[1]) <= NEAR, `beside the card lie ${beside}`);
+    assert.ok(Math.abs(aboveAndBelow[0] - aboveAndBelow[1]) <= NEAR && aboveAndBelow[0] > FARTHEST_FROM_THE_FIELD, `above and below the deck lie ${aboveAndBelow}`);
+    assert.equal(now.choices.length, 3);
+    for (const choice of now.choices) assert.ok(choice.left >= now.card.left && choice.right <= now.card.right && choice.top >= now.card.top && choice.bottom <= now.card.bottom, `${choice.says} leaves the card`);
     assert.equal(now.place, "‹ 1 of 3 ›");
+    assert.deepEqual(now.foot.map(({ says, isLink }) => [says, isLink]), [["Not now · S", true], ["In your own words · O", true]]);
   });
+
+  test("the line says what a press on it does, and names S only where S does it", async (t) => {
+    const window = await opened(t, { plans: [berth, tide] }, DESK, false);
+    const line = async () => named((await seen(window.page)).pager, "Waiting");
+    await window.page.keyboard.press("s");
+    await waitingLine(window.page).waitFor();
+    assert.deepEqual(await line().then(({ says, name, title }) => [says, name, title]), ["Waiting for you · 1", "Waiting for you · 1. Bring back the card put aside", "Bring back the card put aside"]);
+    await window.page.keyboard.press("s");
+    await window.page.locator("#calls .nothing").waitFor();
+    assert.deepEqual(await line().then(({ says, name, title }) => [says, name, title]), ["Waiting for you · 2", "Waiting for you · 2. Bring back the 2 cards put aside", "Bring back the 2 cards put aside · S"]);
+    const onTouch = await opened(t, { plans: [berth] }, PHONE, true);
+    await onTouch.page.getByRole("button", { name: "Not now" }).tap();
+    await waitingLine(onTouch.page).waitFor();
+    assert.equal(named((await seen(onTouch.page)).pager, "Waiting").title, "Bring back the card put aside");
+  });
+
+  test("the palette finds both by the words on the card, and the keys say not now", async (t) => {
+    const { page } = await opened(t, { plans: [berth] }, DESK, false);
+    const found = async (typed) => {
+      await page.keyboard.press("Control+k");
+      await page.keyboard.type(typed);
+      const names = await page.locator("dialog[open]").getByRole("option").allInnerTexts();
+      await page.keyboard.press("Escape");
+      return names.map((name) => name.replace(/\s+/g, " ").trim());
+    };
+    assert.match((await found("not now"))[0], /^Not now: put this card aside/);
+    await page.keyboard.press("s");
+    await waitingLine(page).waitFor();
+    assert.match((await found("waiting"))[0], /^Waiting for you: bring back what is aside/);
+    await page.keyboard.press("?");
+    assert.match(await page.locator("dialog[open]").innerText(), /S\s+not now/);
+  });
+
+  test("a card of VEGA's own that was put aside is up again when it comes again", async (t) => {
+    const window = await opened(t, { agent: "down" }, DESK, false);
+    await window.page.getByRole("button", { name: "Not now" }).click();
+    await waitingLine(window.page).waitFor();
+    window.show({ agent: "starting" });
+    await window.until("the card has left", async () => (await waitingLine(window.page).count()) === 0);
+    window.show({ agent: "down" });
+    await window.page.locator("#calls .call").waitFor();
+    assert.equal((await seen(window.page)).asks, "The agent, Claude, does not run.");
+  });
+
+  for (const [whose, state] of Object.entries({ "VEGA that stopped": { agent: "down" }, "a permission of VEGA": { requests: [crane] }, "a stuck worker": { ended: [lanterns] }, "a folder to trust": KINDS["a folder to trust"][0] })) {
+    test(`the card of ${whose} is up again when the page loads again, though it was put aside`, async (t) => {
+      const window = await opened(t, state, PHONE, true);
+      const { asks } = await seen(window.page);
+      await window.page.getByRole("button", { name: "Not now" }).tap();
+      await waitingLine(window.page).waitFor();
+      await window.page.reload();
+      await window.page.locator("#calls .call").waitFor();
+      assert.equal((await seen(window.page)).asks, asks);
+      assert.equal(await waitingLine(window.page).count(), 0);
+    });
+  }
 
   test("Not now puts a card aside, and one line says how many wait while another card is up", async (t) => {
     const window = await opened(t, waiting, PHONE, true);
@@ -165,7 +227,6 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     const now = await seen(window.page);
     assert.equal(now.place, "Waiting for you · 1");
     assert.doesNotMatch(now.sky, /Put aside|Nothing needs you/);
-    await window.page.waitForTimeout(500);
     await window.page.keyboard.press("s");
     await asked(window.page, "Which berth takes the grain ship tonight?");
     assert.equal(await waitingLine(window.page).count(), 0);
