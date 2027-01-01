@@ -74,6 +74,10 @@ export function markMoved(): void {
   movedAt = performance.now();
 }
 
+export function markStill(): void {
+  movedAt = -TIME_TO_SEE;
+}
+
 export function isStill(): boolean {
   return performance.now() - movedAt >= TIME_TO_SEE;
 }

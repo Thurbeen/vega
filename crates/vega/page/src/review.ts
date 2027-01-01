@@ -311,8 +311,10 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
   }
   const over = place.querySelector<HTMLElement>(".over");
   if (!over) return;
+  const hadFocus = document.activeElement?.matches("#page > .over > .fold");
   redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [foldOf(placeOf(plan, item)), decisionCard(plan, item, placeOf(plan, item), shell, asksAbout(item, canAsk))] : []));
   showFold(over);
+  if (hadFocus) over.querySelector<HTMLElement>(".fold")?.focus({ preventScroll: true });
 }
 
 function foldOf(place: string): HTMLElement {

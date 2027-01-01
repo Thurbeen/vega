@@ -1935,8 +1935,7 @@ for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [36
       for (const paragraphs of [1, 4]) {
         show(reply(paragraphs));
         await settled();
-        const isTight = width === 360 && paragraphs === 4;
-        const wanted = isTight ? ["Approve", "Revise"] : ["Approve", "Revise", "the box"];
+        const wanted = ["Approve", "Revise", "the box"];
         assert.deepEqual((await canBeHit(page, { scrolledTo: width < DOCKS_BESIDE_FROM })).slice(0, wanted.length), wanted.map(() => true), `${paragraphs} paragraphs`);
         const footer = await page.locator("#page .about").last().boundingBox();
         const below = await page.locator("#done, #conversation").evaluateAll((all) => Math.min(...all.filter((one) => one.offsetHeight).map((one) => one.getBoundingClientRect().top)));

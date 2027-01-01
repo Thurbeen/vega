@@ -1,5 +1,5 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, answerInWords, answers, count, type Desk, markMoved, nextOpen, ownWordsBox, withUnsentWords } from "./cards.ts";
+import { answer, answerInWords, answers, count, type Desk, markMoved, markStill, nextOpen, ownWordsBox, withUnsentWords } from "./cards.ts";
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
@@ -51,6 +51,7 @@ const shell: Shell & Desk = {
   },
   close() {
     const isLeavingWorker = open.what === "crew" && part("crew").contains(document.activeElement);
+    if (open.what === "plan" || open.what === "artifact") markStill();
     open = { what: "nothing" };
     closePop();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
