@@ -636,6 +636,17 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   another decision opens it. The bar moves with what grows under it, a reply or
   a notice, and choices that just moved take no answer for 0.4 seconds. A
   Markdown plan keeps its decisions in the text.
+- On a phone the page gets the room. In a window of 640 px or less, the steps of
+  a plan are one row that scrolls sideways, and the step that waits is scrolled
+  into view. Where the page has less than 900 px of width, the line under it is
+  one line that ends in `…`, with `Open in your browser` whole at its end: a
+  tap on the line shows all of it, and a second tap folds it. The line of a page
+  that may reach the network stays whole, with its `Stop`. In a window of 640 px
+  or less that is under 900 px high, the message field is away while a plan or
+  a page is open, and it is back when you close it. The two lines of a notice
+  keep their room, so a refusal moves no button, and a reply of VEGA or what it
+  works on still shows there. `Ask` has its own field, and `Earlier` is there
+  again after `Close`.
 - A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
