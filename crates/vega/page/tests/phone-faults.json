@@ -46,6 +46,7 @@
    "#workers": "390x844"
   },
   "workers-filtered": {
+   "#attach": "390x844",
    "#box": "390x844",
    "#calls button.choice \"A label A\"": "390x844",
    "#calls button.choice \"B label B\"": "390x844",

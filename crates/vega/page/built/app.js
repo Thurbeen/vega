@@ -1621,9 +1621,16 @@ ${reader}: `;
     wake: { label: "Wake", doing: "Waking it…", done: "Awake." },
     session: { label: "Open its session", doing: "Opening a terminal…", done: "Its session opens in a terminal of yours. Ctrl+] leaves it, and the worker goes on." }
   };
+  var FIND = "Find a Task";
+  var FEW = 8;
   var HANDED_TO_VEGA = { label: "Start it again", doing: "Telling VEGA…", done: "VEGA looks at why, and starts a new worker if this one cannot go on." };
   var note = null;
   var unfolded = /* @__PURE__ */ new Set();
+  var sought = "";
+  function isNamed(worker, typed, ...also) {
+    const asked4 = typed.trim().toLowerCase();
+    return [worker.name, worker.title, ...also].some((words3) => words3.toLowerCase().includes(asked4));
+  }
   function isStuck({ mark, aside: aside2 }) {
     return mark === "stuck" && !aside2;
   }
@@ -1651,14 +1658,13 @@ ${reader}: `;
     return waits ? `waits for ${waits}` : WORDS[mark];
   }
   function row(worker, crew, shell3) {
-    const made = button("worker", () => look(worker.name, crew, shell3), markOf(worker), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
-    made.title = worker.name;
+    const made = button("worker", () => look(worker.name, crew, shell3), markOf(worker), h("b", {}, worker.name), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
     made.dataset.key = worker.name;
     return made;
   }
   function fold(key, words3, lines) {
-    const made = h("details", { open: unfolded.has(key) }, h("summary", { "data-key": key }, words3), ...lines());
-    made.addEventListener("toggle", () => made.open ? unfolded.add(key) : unfolded.delete(key));
+    const made = h("details", { open: !!sought || unfolded.has(key) }, h("summary", { "data-key": key }, words3), ...lines());
+    if (!sought) made.addEventListener("toggle", () => made.open ? unfolded.add(key) : unfolded.delete(key));
     return made;
   }
   function request(workers, crew, shell3) {
@@ -1679,14 +1685,41 @@ ${reader}: `;
     for (const worker of workers) requests.set(worker.request, [...requests.get(worker.request) ?? [], worker]);
     return [...requests.values()];
   }
+  function finder2(shell3) {
+    const seek = (event) => {
+      if (event instanceof InputEvent && event.isComposing) return;
+      sought = input.value;
+      shell3.redraw();
+    };
+    const input = h("input", {
+      name: "find",
+      placeholder: FIND,
+      "aria-label": FIND,
+      autocomplete: "off",
+      input: seek,
+      compositionend: seek,
+      keydown: (event) => {
+        if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.isComposing || !input.value) return;
+        event.stopPropagation();
+        input.value = "";
+        seek(event);
+      }
+    });
+    input.value = sought;
+    return input;
+  }
   function list({ workers }, crew, shell3) {
-    const requests = byRequest([...workers].sort(byPressure));
+    const isMany = workers.length > FEW;
+    if (!isMany) sought = "";
+    const requests = byRequest(workers.filter((worker) => isNamed(worker, sought, worker.line)).sort(byPressure));
     const live = requests.filter((some) => some.some(isInFront));
     const rest = requests.filter((some) => !some.some(isInFront));
     const draw4 = (some) => some.map((one) => request(one, crew, shell3));
     return [
       h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell3.close, "Close · Esc")),
-      h("div", {}, ...live.length ? draw4(live) : [h("span", { class: "dim" }, "Nothing runs.")]),
+      isMany && finder2(shell3),
+      !requests.length && !!sought && h("span", { class: "dim", role: "status" }, "No Task is named so."),
+      live.length ? h("div", {}, ...draw4(live)) : !sought && h("div", {}, h("span", { class: "dim" }, "Nothing runs.")),
       rest.length > 0 && fold("rest", `${rest.length} ${rest.length === 1 ? "request" : "requests"} finished or asleep`, () => draw4(rest))
     ];
   }
@@ -1790,13 +1823,14 @@ ${reader}: `;
     place.hidden = !crew;
     if (!crew) {
       note = null;
+      sought = "";
       unfolded.clear();
       return void redraw(place, null, () => []);
     }
     const worker = state2.workers.find(({ name: name4 }) => name4 === crew.worker);
     const held2 = document.activeElement;
     const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf2(held2) : "";
-    const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place, state2.workers, () => list(state2, crew, shell3));
+    const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place, [state2.workers, sought], () => list(state2, crew, shell3));
     if (drawn2 && key) focusOn(key);
   }
 
@@ -2259,7 +2293,7 @@ ${reader}: `;
   var ROOMS = [8, 12, 16, 24, 40];
   var LEANS = 24;
   var CLEAR = 16;
-  var FEW = 6;
+  var FEW2 = 6;
   var SOME = 14;
   var HOLDS_FOR = 3;
   var SKY = { half: HALF, tall: HALF * TILT + 12 };
@@ -2284,7 +2318,7 @@ ${reader}: `;
   function spreadOf(count2) {
     const isFewer = spread > 1.2;
     const isSome = spread > 1;
-    if (count2 <= (isFewer ? FEW : FEW - HOLDS_FOR)) return 1.5;
+    if (count2 <= (isFewer ? FEW2 : FEW2 - HOLDS_FOR)) return 1.5;
     return count2 <= (isSome ? SOME : SOME - HOLDS_FOR) ? 1.2 : 1;
   }
   function grow(key, count2, spread2) {
@@ -3446,7 +3480,7 @@ ${reader}: `;
 
   // src/earlier.ts
   var ONE_LINE = 120;
-  var FEW2 = 5;
+  var FEW3 = 5;
   function firstLine(entry) {
     const [first] = entry.blocks ?? [];
     const said2 = first && "spans" in first ? words(first.spans) : entry.text.trim().split("\n")[0] ?? "";
@@ -3487,7 +3521,7 @@ ${reader}: `;
     return [
       made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell3))),
       ...failed,
-      ...lines.length > FEW2 ? [fold2("Nothing to look at", lines)] : lines
+      ...lines.length > FEW3 ? [fold2("Nothing to look at", lines)] : lines
     ];
   }
   function drawEarlier(state2, isOpen3, shell3) {
@@ -4450,7 +4484,7 @@ ${at2}`;
     const keys = KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), does));
     open3("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && shut());
   }
-  function showPalette(deeds2) {
+  function showPalette(deeds2, named2) {
     let marked2 = 0;
     let found = deeds2;
     const list5 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do" });
@@ -4468,7 +4502,8 @@ ${at2}`;
       if (deed) shut(deed.run);
     };
     const mark = (at2) => {
-      found = deeds2.filter(({ name: name4 }) => name4.toLowerCase().includes(field2.value.trim().toLowerCase()));
+      const typed = field2.value.trim();
+      found = [...deeds2.filter(({ name: name4 }) => name4.toLowerCase().includes(typed.toLowerCase())), ...typed ? named2(typed) : []];
       marked2 = found.length ? (at2 + found.length) % found.length : 0;
       const options = found.map(
         (deed, place) => h(
@@ -4614,6 +4649,10 @@ ${at2}`;
       ...state ? lookDeeds(() => state.look, shell2.tell) : [],
       { name: "Open this conversation in Claude's own screen", run: () => askWhy("") }
     ];
+  }
+  function tasksNamed(typed) {
+    const workers = isReviewing() ? [] : state?.workers ?? [];
+    return workers.filter((worker) => isNamed(worker, typed)).map((worker) => ({ name: `${worker.name} · ${stateOf(worker)}`, run: () => shell2.show({ what: "crew", worker: worker.name }) }));
   }
   function isReviewing() {
     return open4.what === "plan" || open4.what === "artifact";
@@ -4932,7 +4971,7 @@ ${at2}`;
     const isReady2 = !!state && document.body.dataset.mode !== "setup";
     if (isPaletteKey(event) && isReady2) {
       event.preventDefault();
-      return event.repeat ? void 0 : showPalette(deeds());
+      return event.repeat ? void 0 : showPalette(deeds(), tasksNamed);
     }
     const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
     const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();
