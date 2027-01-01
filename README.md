@@ -9,15 +9,15 @@
 
 **Several AI agents work on your code. You talk only to VEGA.**
 
-Write what you need in plain words, in a page in your browser or a window. VEGA gives each
-piece of work to its own coding agent, such as Claude Code, and follows it to the end.
+Write what you need in plain words. VEGA gives each piece of work to its own coding agent,
+such as Claude Code, and follows it to the end.
 
 - **You see only what needs you**: a question, a plan to approve, a change to merge.
 - **Your agents work side by side**, each in its own copy of your repository.
-- **Finished work is in one place**: open the page, picture or pull request an agent made.
+- **Results come to one place**: a pull request, a report, a page to try.
 
 **Start on Linux:** paste this in a terminal, then open the address it prints in your
-browser. On Windows, [download one file](#windows). First see [what you need](#what-you-need).
+browser. On Windows, [download one file](#windows).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh
@@ -34,44 +34,36 @@ curl -fsSL https://raw.githubusercontent.com/Thurbeen/vega/main/get.sh | sh
 
 - Linux (64-bit x86 or ARM), or Windows with
   [WSL](https://learn.microsoft.com/windows/wsl/install). macOS is not supported yet.
-- An account that can use [Claude Code](https://code.claude.com/docs/en/overview),
-  Anthropic's coding agent. VEGA runs the one on your computer and never reads your login.
+- An account that can use [Claude Code](https://code.claude.com/docs/en/overview).
+  Your agents use up its limits or credit. VEGA never reads your login.
 
-The agents use up the limits of that account, or its credit, and several at once use them
-faster. VEGA is a pre-release (0.x), so it can still change.
+VEGA is a pre-release (0.x), so it can still change.
 
 ## Install
 
 ### Linux
 
-Paste the line above. The page lists what is missing, Claude Code included. Press "Set up"
-and VEGA installs it in your home folder. You do two things yourself: install system
-packages, and sign in to Claude Code.
+Paste [the line above](docs/agent.md#install-and-update). The page that opens lists the
+missing tools, and "Set up" installs them in your home folder. System packages and the
+sign-in to Claude Code are left to you. For pull requests on GitHub, also run
+`gh auth login` once.
 
-Paste the same line again to update. `vega remove` takes VEGA away, after it shows you
-the list. You can read [what the line does](docs/agent.md#install-and-update) first.
+The same line updates VEGA. `vega remove` takes it away.
 
 ### Windows
 
-1. If you do not have WSL yet, run `wsl --install` in PowerShell.
+1. Without WSL, first run `wsl --install` in PowerShell.
 2. Download `VEGA.exe` from the [newest release](https://github.com/Thurbeen/vega/releases)
-   and open it.
-3. The file is not signed, so Windows warns you the first time: choose "More info", then
-   "Run anyway".
+   and open it. It is not signed, so Windows warns you: choose "More info", then "Run
+   anyway".
 
-VEGA then sets itself up inside WSL, as on Linux. To update it, paste the Linux line in a
-WSL terminal. The details are in [On Windows, with WSL](docs/agent.md#on-windows-with-wsl).
+It sets VEGA up [inside WSL](docs/agent.md#on-windows-with-wsl), as on Linux. To update,
+paste the Linux line in a WSL terminal.
 
 ### Android
 
-`VEGA.apk`, in the same release, opens the VEGA that runs on your computer. You first give
-VEGA an address that your phone can reach. **Keep that address on a private network**: there
-is no login, and whoever reaches it can steer your agents. [Set up the app](docs/android.md).
-
-### Other ways
-
-To run VEGA inside a coding agent you already use, or on Windows without WSL, see
-[docs/install.md](docs/install.md).
+`VEGA.apk`, in the same release, opens the VEGA on your computer. [Set it up](docs/android.md)
+on a private network only: there is no login, and whoever reaches VEGA can steer your agents.
 
 ## First use
 
@@ -80,10 +72,8 @@ Name your repository and say what you need:
 > In github.com/acme/shop, let shops export their orders as CSV. And fix the login loop
 > on phones.
 
-VEGA starts the agents, each on a branch of its own. When one needs a decision, you get a
-card with the choices. When the work is done, it waits above the message field. VEGA tells
-its agents to ask before they merge, unless you say otherwise. An agent that runs Claude
-Code follows your own Claude Code permission settings.
+When an agent needs a decision, you get a card with the choices. VEGA tells its agents not
+to merge without your yes. What else they may do follows your own Claude Code settings.
 
 ## How it works
 
@@ -97,20 +87,17 @@ Code follows your own Claude Code permission settings.
            agents
 ```
 
-VEGA never does the work itself, so it stays free to talk to you. Underneath,
-[Fleet](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet) runs the agents and
-remembers the work, so VEGA picks up where it was after a restart.
+VEGA only hands out the work, so it stays free to talk to you.
+[Fleet](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet), which "Set up" installs,
+runs the agents and remembers the work across restarts.
 
 ## Docs
 
-| Page | What it covers |
-| --- | --- |
-| [Install](docs/install.md) | Every way to install, every option, several accounts |
-| [VEGA's program](docs/agent.md) | The window, [a safe try-out](docs/agent.md#try-it-safely), settings, updates, removal, limits |
-| [Android](docs/android.md) | The app, and how it reaches your computer |
-| [How it works](docs/how-it-works.md) | For the curious: how Fleet relays Questions and Artifacts, how a comment goes back (`fleet send --about`), every file here |
-| [The film in words](docs/demo.md) | Each scene, and how it is recorded |
-| [Contributing](docs/contributing.md) | Tests and releases |
+- [Install](docs/install.md): also inside a coding agent you already use, or without WSL
+- [VEGA's program](docs/agent.md): the window, [a safe try-out](docs/agent.md#try-it-safely), settings, limits
+- [How it works](docs/how-it-works.md): how Fleet relays Questions and Artifacts, and how
+  your comments reach an agent (`fleet send --about`)
+- [Contributing](docs/contributing.md)
 
 ## License
 

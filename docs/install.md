@@ -13,7 +13,7 @@ yet: the installer stops there when asked for `--harness vega`.
 
 ## In your coding agent's own screen
 
-You need Fleet v3 (with thurbox, or the fleet-only install), `jq` and a coding agent on
+You need [Fleet v3](https://github.com/Thurbeen/thurbox/tree/main/docs/fleet) (with thurbox, or the fleet-only install), `jq` and a coding agent on
 PATH that you have logged in to:
 
 ```sh
@@ -28,6 +28,8 @@ On Windows, in PowerShell 7: `./install.ps1`. Then talk to VEGA from a terminal:
 thurbox                       # VEGA is the session vega
 fleet send vega "MESSAGE"     # or queue a message for it
 ```
+
+Both also work for a VEGA in its own window.
 
 ## On Windows without WSL
 
