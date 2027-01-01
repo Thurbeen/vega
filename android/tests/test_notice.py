@@ -10,6 +10,7 @@ TUG = ("tug.1", "tug", "Merge the new tide table?")
 CRANE = ("crane.1", "crane", "Trust harbour?")
 HOST_SEEN_FROM_THE_EMULATOR = "10.0.2.2"
 AFTER_A_RESTART = 240
+WHILE_ANDROID_MUTES_A_SECOND_SOUND = 3
 
 
 def key(code):
@@ -132,6 +133,7 @@ class Notices(Watched):
         self.vega.tell(FERRY)
         shows(("ferry asks", "Which berth for the ferry?", ""))
         has_sounded(1, "a sound for the first card")
+        time.sleep(WHILE_ANDROID_MUTES_A_SECOND_SOUND)
         self.vega.tell(FERRY, TUG, CRANE)
         shows(("crane asks", "Trust harbour?", "and 2 more"))
         adb("shell", "cmd", "statusbar", "expand-notifications")
@@ -172,6 +174,7 @@ class Notices(Watched):
         shows(("ferry asks", "Which berth for the ferry?", ""))
         key(SLEEP)
         shows(("1 card waits for you", "", ""))
+        time.sleep(WHILE_ANDROID_MUTES_A_SECOND_SOUND)
         self.vega.tell(FERRY, TUG, CRANE)
         shows(("3 cards wait for you", "", ""))
         key(WAKE)
