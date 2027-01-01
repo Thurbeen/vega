@@ -6844,6 +6844,38 @@ test("words that are pasted with a picture of them stay words", async (t) => {
   assert.deepEqual(await names(page), []);
 });
 
+test("a file copied in a file manager is added, though its path comes as words", async (t) => {
+  const { page } = await vega(t, {});
+  assert.equal(await give(page, "paste", ["a b.pdf", "c.txt"], { text: "/tmp/a b.pdf\n/tmp/c.txt" }), true);
+  assert.deepEqual(await names(page), ["a b.pdf", "c.txt"]);
+});
+
+test("a long text pasted while the files are awaited is not taken and lost", async (t) => {
+  let arrive;
+  const { page, told, settled } = await vega(t, {}, { takes: () => new Promise((done) => (arrive = () => done(200))) });
+  await attach(page, aFile("a.txt"));
+  await send(page, "look");
+  await give(page, "paste", [], { text: "x".repeat(700) });
+  await settled();
+  assert.equal(await page.getByText("sent whole").count(), 0);
+  arrive();
+  assert.equal((await told("say")).text, "look");
+});
+
+test("no file can be taken out while its message is on its way", async (t) => {
+  let answer;
+  const { page, acts, told, until } = await vega(t, {}, { refuses: () => new Promise((done) => (answer = () => done(""))) });
+  await attach(page, aFile("a.txt"));
+  await page.locator(".file.here").waitFor();
+  await send(page, "look");
+  await told("say");
+  await page.locator(".file .out").click({ force: true });
+  assert.deepEqual(await names(page), ["a.txt"]);
+  answer();
+  await until("the field to be empty", async () => !(await page.locator("#files").isVisible()));
+  assert.equal(acts.length, 1);
+});
+
 test("Enter waits for the files, and files alone are a message", async (t) => {
   let arrive;
   const { page, acts, told, settled } = await vega(t, {}, { takes: () => new Promise((done) => (arrive = () => done(200))) });

@@ -162,6 +162,12 @@ export function showWhatIsOpened(kinds: Kind[]): void {
   draw();
 }
 
+function isOnlyNames(text: string, files: FileList): boolean {
+  const names = [...files].map(({ name }) => name);
+  const lines = text.split(/[\r\n]+/).filter(Boolean);
+  return lines.every((line) => names.includes(line.split(/[/\\]/).pop() ?? ""));
+}
+
 function carriesFiles(event: DragEvent): boolean {
   return !!event.dataTransfer?.types.includes("Files") && document.body.dataset.mode !== "setup";
 }
@@ -184,7 +190,7 @@ export function takeFiles(says: (why: string) => void): void {
   });
   box.addEventListener("paste", (event) => {
     const { clipboardData: pasted } = event;
-    if (!pasted?.files.length || pasted.getData("text")) return;
+    if (!pasted?.files.length || !isOnlyNames(pasted.getData("text"), pasted.files)) return;
     event.preventDefault();
     add(pasted.files);
   });

@@ -3361,6 +3361,11 @@ ${reader}: `;
     opens = kinds;
     draw2();
   }
+  function isOnlyNames(text2, files) {
+    const names = [...files].map(({ name: name4 }) => name4);
+    const lines = text2.split(/[\r\n]+/).filter(Boolean);
+    return lines.every((line3) => names.includes(line3.split(/[/\\]/).pop() ?? ""));
+  }
   function carriesFiles(event) {
     return !!event.dataTransfer?.types.includes("Files") && document.body.dataset.mode !== "setup";
   }
@@ -3381,7 +3386,7 @@ ${reader}: `;
     });
     box2.addEventListener("paste", (event) => {
       const { clipboardData: pasted2 } = event;
-      if (!pasted2?.files.length || pasted2.getData("text")) return;
+      if (!pasted2?.files.length || !isOnlyNames(pasted2.getData("text"), pasted2.files)) return;
       event.preventDefault();
       add(pasted2.files);
     });
@@ -4799,9 +4804,9 @@ ${at2}`;
     }
   }
   async function sayWithFiles(text2, files) {
-    box.readOnly = true;
+    box.readOnly = part("files").inert = true;
     const why = await act({ op: "say", text: text2, files });
-    box.readOnly = false;
+    box.readOnly = part("files").inert = false;
     shell2.tell(why);
     if (why) return;
     forgetFiles(files);
@@ -4814,7 +4819,7 @@ ${at2}`;
   });
   box.addEventListener("paste", (event) => {
     const text2 = event.clipboardData?.getData("text") ?? "";
-    if (text2.length <= LONG_PASTE) return;
+    if (box.readOnly || event.defaultPrevented || text2.length <= LONG_PASTE) return;
     event.preventDefault();
     pasted.push(text2);
     drawChips();

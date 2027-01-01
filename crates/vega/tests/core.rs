@@ -588,7 +588,8 @@ fn codex_is_given_the_pictures_of_a_message() {
     options.programs.named.insert("codex".to_owned(), codex);
     let (mut agent, events) = core::start("codex", options).expect("codex starts");
     let picture = PathBuf::from("/files/a b.png");
-    agent.send_with("look", &[picture]).expect("a turn");
+    let split = PathBuf::from("/a,b/c.png");
+    agent.send_with("look", &[picture, split]).expect("a turn");
     let ended = |event| matches!(event, Event::Failed { .. });
     while !ended(events.recv_timeout(PATIENCE).expect("an event")) {}
     let heard = std::fs::read_to_string(heard).expect("what it was given");

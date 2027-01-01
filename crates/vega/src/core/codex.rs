@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::{Agent, Error, Event, Options, Result, Verdict};
 
+const CODEX_SPLITS_PATHS_AT: char = ',';
 const MODEL: &str = "codex default";
 const MODE: &str = "sandbox read-only";
 
@@ -107,7 +108,8 @@ impl Agent for Codex {
         if !thread_id.is_empty() {
             command.args(["resume", &thread_id]);
         }
-        for picture in pictures {
+        let splits = |path: &&PathBuf| path.to_string_lossy().contains(CODEX_SPLITS_PATHS_AT);
+        for picture in pictures.iter().filter(|path| !splits(path)) {
             let mut named = OsString::from("--image=");
             named.push(picture);
             command.arg(named);

@@ -184,7 +184,7 @@ fn plain_name(given: &str) -> String {
     let last = given.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = clean(last)
         .chars()
-        .map(|c| if r#"<>:"|?*@`"#.contains(c) { '_' } else { c })
+        .map(|c| if r#"<>:"|?*@`,"#.contains(c) { '_' } else { c })
         .collect();
     let name = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
     let ending = ending(name);
@@ -245,8 +245,12 @@ impl Files {
     }
 
     fn in_folder(folder: &Path) -> Option<Attached> {
-        let one = fs::read_dir(folder).ok()?.next()?.ok()?;
-        Attached::at(one.path())
+        let files = fs::read_dir(folder).ok()?.flatten().filter_map(|one| {
+            let about = one.metadata().ok().filter(fs::Metadata::is_file)?;
+            Some((about.modified().ok()?, one.path()))
+        });
+        let (_, the_users) = files.min()?;
+        Attached::at(the_users)
     }
 
     fn unsent(&self, id: &str) -> Option<PathBuf> {

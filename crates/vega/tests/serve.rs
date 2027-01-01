@@ -3,7 +3,7 @@ mod support;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -2506,6 +2506,12 @@ fn files_of_a_message_reach_the_agent_and_show_again_after_a_restart() {
     let paths = paths_in(&prompt);
     assert_eq!(paths.len(), 2, "{prompt}");
     assert_eq!(fs::read(&paths[0]).expect("the agent reads it"), PNG);
+    for name in ["a.txt", "zz.txt"] {
+        let beside = Path::new(&paths[0]).with_file_name(name);
+        fs::write(beside, "a worker's own").expect("a file beside it");
+    }
+    let still = vega.raw("GET", &format!("file/{}", text_of(&photo["id"])), "", b"");
+    assert_eq!((still.status, still.body.as_slice()), (200, PNG));
     assert!(paths[0].ends_with("my photo.png"));
     let heard = fs::read_to_string(scene.dir.path().join("heard.jsonl")).expect("heard");
     let opened = heard
@@ -2617,6 +2623,7 @@ fn the_name_of_a_file_is_only_a_name() {
         ),
         ("x%E2%80%AEgnp.exe", "xgnp.exe"),
         ("look%20%40secrets.txt", "look _secrets.txt"),
+        ("a%2C%20b.png", "a_ b.png"),
         ("con.txt", "_con.txt"),
         ("", "file"),
     ] {
@@ -2627,7 +2634,7 @@ fn the_name_of_a_file_is_only_a_name() {
     assert!(name.len() <= 120 && name.ends_with(".png"), "{name}");
     let home = vega.home.join("files");
     assert!(vega.kept_files().iter().all(|file| file.starts_with(&home)));
-    assert_eq!(vega.kept_files().len(), 10);
+    assert_eq!(vega.kept_files().len(), 11);
 }
 
 #[test]

@@ -436,9 +436,9 @@ async function say(typed: string): Promise<void> {
 }
 
 async function sayWithFiles(text: string, files: string[]): Promise<void> {
-  box.readOnly = true;
+  box.readOnly = part("files").inert = true;
   const why = await act({ op: "say", text, files });
-  box.readOnly = false;
+  box.readOnly = part("files").inert = false;
   shell.tell(why);
   if (why) return;
   forgetFiles(files);
@@ -452,7 +452,7 @@ box.addEventListener("input", () => {
 });
 box.addEventListener("paste", (event) => {
   const text = event.clipboardData?.getData("text") ?? "";
-  if (text.length <= LONG_PASTE) return;
+  if (box.readOnly || event.defaultPrevented || text.length <= LONG_PASTE) return;
   event.preventDefault();
   pasted.push(text);
   drawChips();
