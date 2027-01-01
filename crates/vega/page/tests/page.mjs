@@ -6111,6 +6111,56 @@ test("a worker whose session broke is handed to VEGA once, from the sheet or its
   assert.match(actions.at(-1).text, /^Fleet has a problem with the session of docs\./);
 });
 
+for (const [width, height] of [[1440, 844], [390, 844], [360, 740]]) {
+  test(`a worker that asks for trust says what it waits for and where to answer at ${width} pixels`, async (t) => {
+    const folders = ["https://forge.example/a-long-organisation-name/a-platform-group/one.git", "https://forge.example/acme/two.git"];
+    const trust = { agent: "Claude Code", name: "a-long-organisation-name/one and acme/two", folders, settings: "/home/person/accounts/a-second-account/.claude.json", grant: null, isGiven: false, hasSession: true };
+    const asks = (more) => ({ ended: [stuck("docs", { outcome: "trust", summary: "", trust: { ...trust, ...more } })] });
+    const { page, told, show, settled } = await vega(t, { workers: [member("docs", "you")], ...asks({}) }, { how: { viewport: { width, height } } });
+    await canAnswer(page);
+    const words = await card(page).innerText();
+    assert.match(words, /waits for you to trust its folder/);
+    assert.match(words, /Claude Code asks whether to trust these 2 folders\./);
+    assert.match(words, /their settings and can run their code without asking\./);
+    for (const folder of folders) assert.ok(words.includes(folder), "no folder is cut");
+    assert.doesNotMatch(words, /Kept in/);
+    assert.deepEqual(await card(page).locator(".choice b").allInnerTexts(), ["Open its session", "Ask VEGA what to do", "Set it aside"]);
+    assert.equal(await card(page).getAttribute("data-kind"), "question");
+    await page.keyboard.press("a");
+    assert.deepEqual(await told("worker"), { op: "worker", task: "docs", deed: "session" });
+    show(asks({ grant: "settings\nkey" }));
+    await settled();
+    assert.match(await card(page).innerText(), /Trust these 2 folders for Claude Code\?/);
+    assert.match(await card(page).innerText(), /Kept in \/home\/person\/accounts\/a-second-account\/\.claude\.json/);
+    assert.ok(await card(page).evaluate((one) => one.scrollWidth <= one.clientWidth), "nothing is cut at the side");
+    assert.deepEqual(await card(page).locator(".choice b").allInnerTexts(), ["Trust it", "Open its session", "Ask VEGA what to do", "Set it aside"]);
+    const cut = await card(page).evaluate((one) => {
+      const edge = one.getBoundingClientRect();
+      const isCut = (part) => part.getBoundingClientRect().bottom > edge.bottom || part.scrollHeight > part.clientHeight + 1;
+      return [...one.querySelectorAll("p, .code, .choice")].filter(isCut).map((part) => part.textContent);
+    });
+    assert.deepEqual(cut, [], "every word and every choice is on the card without scrolling");
+    await canAnswer(page);
+    await page.keyboard.press("a");
+    assert.deepEqual(await told("trust"), { op: "trust", task: "docs", grant: "settings\nkey" });
+    await page.keyboard.press("c");
+    const { actions } = await told("hold");
+    assert.match(actions.at(-1).text, /^docs waits: Claude Code asks whether to trust https:/);
+  });
+}
+
+test("a held worker whose folder was trusted elsewhere waits for the person to start it", async (t) => {
+  const trust = { agent: "Its agent", name: "one", folders: [], settings: "", grant: null, isGiven: true, hasSession: false };
+  const { page, told } = await vega(t, { workers: [member("docs", "you")], ended: [stuck("docs", { outcome: "trust", summary: "", trust })] });
+  await canAnswer(page);
+  const words = await card(page).innerText();
+  assert.match(words, /waits for you to start it/);
+  assert.match(words, /Its agent trusts one now\./);
+  assert.doesNotMatch(words, /whether to trust/);
+  await page.keyboard.press("a");
+  assert.deepEqual(await told("trust"), { op: "trust", task: "docs", grant: "" });
+});
+
 test("the keyboard keeps its place on a worker while Fleet is asked and when news comes", async (t) => {
   const one = member("a", "work", { change: "https://forge.test/1" });
   const { page, show, settled } = await vega(t, { workers: [one] });

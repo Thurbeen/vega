@@ -202,6 +202,9 @@ pub struct Spec {
     pub dispatch: bool,
     #[serde(rename = "keepAlive")]
     pub keep_alive: bool,
+    pub env: BTreeMap<String, Value>,
+    #[serde(rename = "configRef")]
+    pub config_ref: Value,
     pub amendments: Vec<Generation>,
 }
 
@@ -261,6 +264,7 @@ pub struct Status {
     pub session_state: String,
     pub agent_state: String,
     pub activity: Activity,
+    pub execution: Value,
     pub pause_requested_at: u64,
     pub pause_request_answered: u64,
     pub wake_requested_at: u64,
@@ -330,6 +334,27 @@ impl Status {
                 && condition.status == "True"
                 && BROKEN.contains(&condition.reason.as_str())
         })
+    }
+
+    pub fn reports_a_trust_question(&self) -> bool {
+        self.conditions.iter().any(|condition| {
+            condition.kind == "NeedsAttention"
+                && condition.status == "True"
+                && condition.reason == "WorkspaceUntrusted"
+        })
+    }
+
+    pub fn dialog_since(&self) -> Option<u64> {
+        let open = |one: &&Condition| one.reason == "DialogOpen";
+        let found = self.conditions.iter().find(open)?;
+        Some(found.last_transition_time)
+    }
+
+    pub fn shows_a_dialog_before_any_work(&self) -> bool {
+        let has_resumed = |one: &&Condition| one.kind == "Paused" && one.reason == "Resumed";
+        let resumed = self.conditions.iter().find(has_resumed);
+        let began = resumed.map_or(0, |condition| condition.last_transition_time);
+        self.dialog_since().is_some() && self.activity.at <= began
     }
 
     pub fn is_lost(&self) -> bool {
@@ -426,6 +451,17 @@ pub struct Board {
     pub checking: BTreeSet<String>,
     pub holds: BTreeMap<String, usize>,
     pub removed: Vec<Task>,
+    pub asks_for_trust: BTreeMap<String, AskedTrust>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AskedTrust {
+    pub agent: String,
+    pub name: String,
+    pub folders: Vec<String>,
+    pub settings: String,
+    pub grant: Option<String>,
+    pub is_given: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -505,6 +541,7 @@ impl Watch {
 pub const PARENT_LABEL: &str = "gateway.fleet.dev/parent";
 pub const OPENED_LABEL: &str = "vega.fleet.dev/opened";
 const REQUEST_LABEL: &str = "vega.fleet.dev/request";
+pub const BY_LABEL: &str = "vega.fleet.dev/by";
 const WORKFLOW_LABEL: &str = "workflow.fleet.dev/uid";
 const ONLY_IF_IDLE: &str = "--if-idle";
 const CLEANED: &str = "vega.cleaned";
@@ -802,6 +839,7 @@ impl Board {
             brief: own.map(|task| task.spec.brief.clone()).unwrap_or_default(),
             helpers: helpers_of(&workers, tasks, parent),
             checking: BTreeSet::new(),
+            asks_for_trust: BTreeMap::new(),
             workers,
             holds,
             removed: Vec::new(),
@@ -1225,6 +1263,75 @@ impl Client {
         Self::parse::<Version>("version", &raw).map(|version| version.harnesses)
     }
 
+    pub fn restart(&self, task: &str) -> Result<()> {
+        self.run(&["restart", task]).map(drop)
+    }
+
+    pub fn release(&self, task: &str, needs: &str, after: &str) -> Result<()> {
+        let mut held: Value = Self::parse("get task", &self.run(&["get", "task", task])?)?;
+        let is_next = held["metadata"]["labels"][after].is_null();
+        held["spec"]["dispatch"] = is_next.into();
+        if let Some(labels) = held["metadata"]["labels"].as_object_mut() {
+            labels.remove(needs);
+        }
+        if let Some(all) = held.as_object_mut() {
+            all.remove("status");
+        }
+        self.apply(&held)
+    }
+
+    pub fn shared(&self, kind: &str, name: &str) -> Result<Option<Value>> {
+        match self.run(&["get", kind, name]) {
+            Err(why) if why.is_not_found() => Ok(None),
+            found => Self::parse("get shared settings", &found?).map(Some),
+        }
+    }
+
+    pub fn cron_tasks(&self) -> Result<Vec<Value>> {
+        Self::parse("list crontask", &self.run(&["list", "crontask", "--json"])?)
+    }
+
+    pub fn harnesses_folder(&self) -> PathBuf {
+        let folder = self.config.parent().unwrap_or(Path::new("."));
+        folder.join("harnesses")
+    }
+
+    pub fn harness_profile(&self, name: &str) -> Option<toml::Table> {
+        self.harness_file(name).map(|(_, profile)| profile)
+    }
+
+    pub fn harness_changed_at(&self, name: &str) -> u64 {
+        let changed_at = |path: PathBuf| {
+            let changed = fs::metadata(path).ok()?.modified().ok()?;
+            let since = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
+            u64::try_from(since.as_millis()).ok()
+        };
+        let file = self.harness_file(name).map(|(file, _)| file);
+        let folder = self.harnesses_folder();
+        let folder = if folder.is_dir() {
+            Some(folder)
+        } else {
+            folder.parent().map(Path::to_owned)
+        };
+        let places = [folder, file];
+        let changes = places.into_iter().flatten().filter_map(changed_at);
+        changes.max().unwrap_or_default()
+    }
+
+    fn harness_file(&self, name: &str) -> Option<(PathBuf, toml::Table)> {
+        let files = fs::read_dir(self.harnesses_folder()).into_iter().flatten();
+        files
+            .flatten()
+            .filter(|file| file.path().extension().is_some_and(|ext| ext == "toml"))
+            .filter_map(|file| {
+                let text = fs::read_to_string(file.path()).ok()?;
+                Some((file.path(), text.parse().ok()?))
+            })
+            .find(|(_, profile): &(PathBuf, toml::Table)| {
+                profile.get("name").and_then(toml::Value::as_str) == Some(name)
+            })
+    }
+
     pub fn manager_held(&self) -> bool {
         self.manager().held
     }
@@ -1303,6 +1410,10 @@ impl Client {
     }
 
     pub fn apply(&self, resource: &Value) -> Result<()> {
+        self.apply_as(resource, false)
+    }
+
+    pub fn apply_as(&self, resource: &Value, create_only: bool) -> Result<()> {
         let mut file = tempfile::Builder::new()
             .prefix("vega-apply-")
             .suffix(".json")
@@ -1310,7 +1421,9 @@ impl Client {
         file.write_all(resource.to_string().as_bytes())?;
         file.flush()?;
         let path = file.path().to_string_lossy().into_owned();
-        self.run(&["apply", "-f", &path, "--json"]).map(drop)
+        let mut args = vec!["apply", "-f", &path, "--json"];
+        args.extend(create_only.then_some("--create-only"));
+        self.run(&args).map(drop)
     }
 
     pub fn label(&self, task: &str, key: &str, value: &str) -> Result<()> {
@@ -1451,7 +1564,7 @@ impl Client {
     }
 }
 
-fn is_this_computer(place: &str) -> bool {
+pub(crate) fn is_this_computer(place: &str) -> bool {
     place.rsplit('/').next() == Some("local")
 }
 

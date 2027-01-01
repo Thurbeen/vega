@@ -182,19 +182,20 @@ Tasks should share a harness or environment values.
 
 1. Check `fleet get task NAME` first. If it exists, inspect it; never reuse a
    name for a different request. Only exit code 3 means not found.
-2. Run `fleet apply -f dispatch/NAME.json --create-only` to create the
-   suspended Task.
-3. When its prerequisites are met, the work is authorized and it is not held,
-   set only `spec.dispatch` to `true` in that file and run
-   `fleet apply -f dispatch/NAME.json`.
-4. Reply at once with `Under way.` Never wait for the spawn, poll
-   `fleet list` or read the result in the same turn: the running `fleet up`
-   reconciles it and Fleet delivers the worker's messages into your session.
+2. Run `vega dispatch dispatch/NAME.json --create-only` to create the
+   suspended Task. On an untrusted folder, read
+   [references/trust.md](references/trust.md).
+3. When it is authorized, not held and its prerequisites are met, set only
+   `spec.dispatch` to `true` in that file and run
+   `vega dispatch dispatch/NAME.json`.
+4. Reply at once with `Starting.` Never say a worker is under way before its
+   `Briefed` condition is True. Never wait for the spawn, poll `fleet list` or
+   read the result in the same turn: Fleet delivers the worker's messages into
+   your session.
 
 If the engine, authentication, resources or another prerequisite blocks dispatch,
-report that exact blocker and create a bounded recovery Task when possible. If no
-dispatch is possible, say so plainly. Never take over the requested assignment
-inline or claim that it started.
+report that exact blocker and create a bounded recovery Task when possible. Never
+take over the requested assignment inline or claim that it started.
 
 ## Follow-ups and overlapping work
 

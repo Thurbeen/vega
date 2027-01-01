@@ -180,6 +180,10 @@ pub enum Action {
     Aside {
         ended: String,
     },
+    Trust {
+        task: String,
+        grant: String,
+    },
     Hold {
         card: String,
         said: String,
@@ -688,6 +692,7 @@ impl Desk {
             Action::Resume { task, artifact } => self.use_interface(&task, &artifact, None),
             Action::Reply { task, thread, text } => return self.reply(task, thread, &text, done),
             Action::Tell { task, text } => return self.tell_worker(task, &text, done),
+            Action::Trust { task, grant } => return self.trust(task, &grant, done),
             Action::Worker { task, deed } => return self.do_with_worker(task, deed, done),
             Action::Send {
                 plan,

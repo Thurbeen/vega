@@ -67,8 +67,8 @@ result's outputs when a later node must use it.
 ```
 
 Write it to `dispatch/NAME.json` and apply it with
-`fleet apply -f dispatch/NAME.json --create-only`. Reply with
-`Under way.`
+`vega dispatch dispatch/NAME.json --create-only`, which checks the folders of
+every node (see `references/trust.md` in task-intake). Reply with `Starting.`
 
 ## Follow
 

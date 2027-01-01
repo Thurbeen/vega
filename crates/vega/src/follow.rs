@@ -17,6 +17,7 @@ use crate::pages::{self, Copy, Interface, Server, Store};
 use crate::plan::{self, APPROVE, Choice, QItem, Source, State, WHOLE_QUESTION};
 use crate::removed::Removed;
 use crate::text::{clean, clean_lines, clean_typed, cut};
+use crate::trust;
 
 const PARTLY_READ: &str =
     "VEGA could not read all of this question: its worker may ask more than you see here.";
@@ -418,6 +419,7 @@ fn watch(
         board.checked_by(checks.pending(client, &board));
         let is_to_be_read = removed.has_lost_one(&tasks, &board) || is_first;
         is_first = false;
+        trust::find_who_asks(client, &tasks, parent, &mut board);
         if news.send(News::Changed(board)).is_err() {
             return String::new();
         }
