@@ -1,5 +1,6 @@
 mod agent;
 mod asks;
+mod cards;
 mod crew;
 mod finished;
 mod held;
@@ -37,6 +38,7 @@ use crate::text::clean_lines;
 use crate::web::Refusal;
 
 pub use asks::Asked;
+pub use cards::Card;
 pub use crew::{Deed, Errand};
 pub use queries::Query;
 pub use reader::{ASK_MODEL, Read, Unsettled};
@@ -126,6 +128,7 @@ pub struct View {
     pub documents: BTreeMap<String, PathBuf>,
     pub pages: BTreeMap<String, Copy>,
     pub interfaces: BTreeMap<String, Interface>,
+    pub waiting: Vec<Card>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -222,6 +225,7 @@ pub enum Action {
         pace: Pace,
     },
     Cleaned {},
+    Used {},
     Removal {
         version: String,
         remove: bool,
@@ -427,6 +431,7 @@ pub struct Desk {
     handed: BTreeSet<String>,
     opened_requests: BTreeMap<String, finished::Opened>,
     deck: held::Deck,
+    cards: cards::Told,
     commands: Vec<core::Command>,
     agent: Option<Box<dyn Agent>>,
     session: String,
@@ -500,6 +505,7 @@ impl Desk {
             handed: BTreeSet::new(),
             opened_requests: BTreeMap::new(),
             deck: held::Deck::default(),
+            cards: cards::Told::default(),
             commands: Vec::new(),
             agent: None,
             opened: String::new(),
@@ -591,6 +597,7 @@ impl Desk {
                 done,
             } => self.on_ran(&task, &errand, ended, done),
         }
+        self.tell_cards(now);
         std::mem::take(&mut self.out)
     }
 
@@ -679,6 +686,10 @@ impl Desk {
                 if !std::mem::replace(&mut self.reads_cleaned, true) {
                     self.out.push(Effect::ReadCleaned);
                 }
+                Ok(())
+            }
+            Action::Used {} => {
+                self.is_used(now);
                 Ok(())
             }
             Action::Removal { version, remove } => self.order(&version, remove),
@@ -807,6 +818,7 @@ impl Desk {
             documents: self.documents(),
             pages: self.pages(),
             interfaces: self.interfaces(),
+            waiting: self.cards.cards.clone(),
         }
     }
 

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vega::desk::{Action, Entry, View, Who};
+use vega::desk::{Action, Card, Entry, View, Who};
 use vega::web::{self, Act, Hub, Limits, Refusal, Window};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -842,4 +842,69 @@ fn the_address_is_the_users_alone_and_goes_with_the_window() {
     }
     s.close();
     assert!(!file.exists(), "the address outlived the window");
+}
+
+fn ferry(id: &str) -> Card {
+    Card {
+        id: id.to_owned(),
+        who: "ferry".to_owned(),
+        asks: "Which berth?".to_owned(),
+    }
+}
+
+fn with_cards(cards: &[Card], busy: bool) -> View {
+    View {
+        waiting: cards.to_vec(),
+        ..showing(Vec::new(), busy)
+    }
+}
+
+fn next_line(held: &mut BufReader<TcpStream>) -> std::io::Result<String> {
+    let mut line = String::new();
+    held.read_line(&mut line).map(|_| line)
+}
+
+#[test]
+fn a_phone_hears_of_cards_alone_and_is_not_an_open_window() {
+    let s = site_with(Limits {
+        connections: 1,
+        ..Limits::default()
+    });
+    s.hub.show(with_cards(&[ferry("one")], false));
+    let mut stream = s.connect();
+    write!(
+        stream,
+        "GET {} HTTP/1.0\r\nHost: {}\r\n\r\n",
+        s.target("waiting"),
+        s.host()
+    )
+    .expect("it is sent");
+    let mut held = BufReader::new(stream);
+    let mut told = || loop {
+        let line = next_line(&mut held).expect("a line");
+        if let Some(cards) = line.strip_prefix("data: ") {
+            return serde_json::from_str::<Value>(cards).expect("JSON");
+        }
+    };
+    let one = json!({"cards": [{"id": "one", "who": "ferry", "asks": "Which berth?"}]});
+    assert_eq!(told(), one);
+    assert!(!s.hub.is_watched());
+
+    s.hub.show(with_cards(&[ferry("one")], true));
+    s.hub.show(with_cards(&[], true));
+    assert_eq!(
+        told(),
+        json!({"cards": []}),
+        "only a change of cards is told"
+    );
+
+    held.get_ref()
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .expect("a read timeout");
+    assert_eq!(next_line(&mut held).expect("the end of the event"), "\n");
+    let beat = next_line(&mut held);
+    assert!(beat.is_err(), "it lets a phone sleep: {beat:?}");
+
+    drop(held);
+    assert!(s.answers_again(), "a phone that left takes no connection");
 }

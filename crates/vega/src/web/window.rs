@@ -20,6 +20,7 @@ use crate::pages::{FRAMES, Outside, Reach, Server};
 use crate::text::clean_typed;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(2);
+const PHONE_KEEP_ALIVE: Duration = Duration::from_secs(4 * 60);
 const INDEX: &str = include_str!("../../page/index.html");
 const STYLE: &str = include_str!("../../page/style.css");
 const SCRIPT: &str = include_str!("../../page/built/app.js");
@@ -339,6 +340,7 @@ impl Desk {
                 }
             }
             ("events", "GET") => drop(self.events(exchange, asked, outside)),
+            ("waiting", "GET") => drop(self.waiting(exchange, asked)),
             ("act", "POST") => self.act(exchange, asked),
             ("file", "POST") => self.receive(exchange, asked),
             (route, "GET") => match route.split_once('/') {
@@ -512,6 +514,28 @@ impl Desk {
         out.flush()
     }
 
+    fn waiting(&self, exchange: Exchange, asked: &Asked<'_>) -> io::Result<()> {
+        let chunked = asked.request.modern;
+        let mut out = start_events(exchange, chunked)?;
+        let (mut view, mut version) = self.hub.now();
+        frame(&mut out, chunked, &cards(&view))?;
+        out.set_nonblocking(true)?;
+        let mut quiet = Instant::now();
+        while !asked.closed.load(Ordering::SeqCst) && !has_left(&mut out)? {
+            if let Some((next, newer)) = self.hub.after(version, TICK) {
+                if next.waiting != view.waiting {
+                    frame(&mut out, chunked, &cards(&next))?;
+                    quiet = Instant::now();
+                }
+                (view, version) = (next, newer);
+            } else if quiet.elapsed() >= PHONE_KEEP_ALIVE {
+                frame(&mut out, chunked, ":\n\n")?;
+                quiet = Instant::now();
+            }
+        }
+        Ok(())
+    }
+
     fn picture(&self, exchange: Exchange, asked: &Asked<'_>, id_and_name: &str) {
         let found = self
             .files
@@ -612,21 +636,27 @@ pub(crate) fn hold_open(
     let mut out = start_events(exchange, chunked)?;
     frame(&mut out, chunked, &format!("id: 1\n{}", event(told)))?;
     out.set_nonblocking(true)?;
-    let mut ignored = [0; 64];
     let mut quiet = Instant::now();
-    while goes_on() && !asked.closed.load(Ordering::SeqCst) {
+    while goes_on() && !asked.closed.load(Ordering::SeqCst) && !has_left(&mut out)? {
         if quiet.elapsed() >= KEEP_ALIVE {
             frame(&mut out, chunked, ":\n\n")?;
             quiet = Instant::now();
         }
-        match out.read(&mut ignored) {
-            Ok(0) => return Ok(()),
-            Ok(_) => {}
-            Err(why) if http::waits(&why) => thread::sleep(TICK),
-            Err(why) => return Err(why),
-        }
+        thread::sleep(TICK);
     }
     Ok(())
+}
+
+fn has_left(out: &mut TcpStream) -> io::Result<bool> {
+    match out.read(&mut [0; 64]) {
+        Ok(read) => Ok(read == 0),
+        Err(why) if http::waits(&why) => Ok(false),
+        Err(why) => Err(why),
+    }
+}
+
+fn cards(view: &View) -> String {
+    event(&json!({"cards": view.waiting}).to_string())
 }
 
 fn event(payload: &str) -> String {
