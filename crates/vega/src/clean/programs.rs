@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
@@ -23,7 +25,7 @@ pub struct Program {
 }
 
 impl Program {
-    fn read(pid: u32) -> Option<Self> {
+    pub(super) fn read(pid: u32) -> Option<Self> {
         let stat = fs::read(format!("/proc/{pid}/stat")).ok()?;
         let stat = String::from_utf8_lossy(&stat);
         let (before, after_name) = stat.rsplit_once(')')?;
@@ -84,6 +86,27 @@ fn milliseconds_since_boot() -> Option<u64> {
     let uptime = fs::read_to_string("/proc/uptime").ok()?;
     let seconds: f64 = uptime.split_whitespace().next()?.parse().ok()?;
     Some((seconds * 1000.0) as u64)
+}
+
+fn started_at(pid: u32) -> Option<SystemTime> {
+    let started = Program::read(pid)?.started;
+    let after_boot = started.saturating_mul(1000 / TICKS_PER_SECOND);
+    let age = milliseconds_since_boot()?.checked_sub(after_boot)?;
+    SystemTime::now().checked_sub(Duration::from_millis(age))
+}
+
+fn last_change_of(file: &Path) -> Option<SystemTime> {
+    let (file, link) = (fs::metadata(file).ok()?, fs::symlink_metadata(file).ok()?);
+    let moved = [&file, &link].map(|one| {
+        let nanos = u32::try_from(one.ctime_nsec()).ok()?;
+        SystemTime::UNIX_EPOCH.checked_add(Duration::new(one.ctime().try_into().ok()?, nanos))
+    });
+    let [file_moved, link_moved] = moved;
+    Some(file.modified().ok()?.max(file_moved?).max(link_moved?))
+}
+
+pub fn started_after_the_last_change(pid: u32, file: &Path) -> Option<bool> {
+    Some(last_change_of(file)? < started_at(pid)?)
 }
 
 pub fn still_run_by(task: &Task) -> Option<Vec<Program>> {

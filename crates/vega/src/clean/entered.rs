@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use super::the_first_of;
 use crate::fleet::{self, Client, Task};
-use crate::pages::{Interface, Store, saved_files};
+use crate::pages::{self, Interface, Store, saved_files};
 use crate::text::clean;
 
 fn can_be_read(client: &Client, task: &Task, path: &str) -> bool {
@@ -34,10 +34,17 @@ fn entered_in(client: &Client, task: &Task, artifact: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn held_by(client: &Client, pages: &Store, task: &Task) -> Vec<String> {
-    let in_use = pages.is_in_use(task);
+pub fn held_by(client: &Client, store: &Store, task: &Task) -> Vec<String> {
+    let in_use = store.is_in_use(task);
     let mut held = Vec::from_iter(in_use.then(|| "you may still use its interface".to_owned()));
     for artifact in task.artifacts() {
+        let is_kept = match store.find(task, artifact) {
+            Ok(kept) => kept.is_some(),
+            Err(why) => matches!(why, pages::Error::NoSource),
+        };
+        if artifact.unread.is_some() || !is_kept {
+            held.push(format!("VEGA kept no copy of {}", clean(&artifact.id)));
+        }
         held.extend(entered_in(client, task, &artifact.id));
     }
     held

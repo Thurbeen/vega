@@ -770,6 +770,8 @@ impl Desk {
                     "read": self.cleaning.is_some(),
                     "endsSessions": self.cleaning.as_ref().and_then(|one| one.ends_sessions),
                     "removesOutput": clean::REMOVES_OUTPUT,
+                    "removesWorkers": self.cleaning.as_ref().and_then(|one| one.removes_workers),
+                    "whyNoWorkerGoes": self.cleaning.as_ref().and_then(|one| one.why_no_worker_goes),
                     "done": self.cleaning.as_ref().and_then(|one| one.done.as_ref()),
                 },
             }),

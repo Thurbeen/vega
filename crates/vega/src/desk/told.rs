@@ -189,7 +189,8 @@ impl Desk {
         if is_yours {
             return self.show(entry, now);
         }
-        let may_be_news = !self.told.is_reading_the_board && !self.board.workers.is_empty();
+        let may_be_news =
+            !self.told.is_reading_the_board && self.board.workers_ever().next().is_some();
         self.told.has_news |= may_be_news && is_news(&entry.text);
         for limit in limits_in(&entry.text) {
             if !self.was_seen(limit) {

@@ -2,11 +2,14 @@
 
 mod support;
 
+use std::cell::RefCell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{Scene, scene};
@@ -29,6 +32,16 @@ fn cleaner(client: Arc<Client>, pace: impl Into<Pacing>) -> Cleaner {
 struct Work {
     scene: Scene,
     checkout: PathBuf,
+    managers: RefCell<Vec<Child>>,
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        for manager in self.managers.get_mut() {
+            let _ = manager.kill();
+            let _ = manager.wait();
+        }
+    }
 }
 
 fn write(path: &Path, text: &str) {
@@ -98,17 +111,17 @@ fn build_profile(target: &Path) {
     write(&target.join("debug/site.d"), &list);
 }
 
-fn task_file(folder: &Path) -> Option<PathBuf> {
+fn task_file(folder: &Path, name: &str) -> Option<PathBuf> {
     let mut paths = fs::read_dir(folder)
         .ok()?
         .flatten()
         .map(|entry| entry.path());
     paths.find_map(|path| {
         if path.is_dir() {
-            return task_file(&path);
+            return task_file(&path, name);
         }
         let task: Value = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
-        (task["kind"] == "Task" && task["metadata"]["name"] == "docs").then_some(path)
+        (task["kind"] == "Task" && task["metadata"]["name"] == name).then_some(path)
     })
 }
 
@@ -125,7 +138,12 @@ impl Work {
         scene.client.apply(&task).expect("a worker");
         scene.client.reconcile().expect("reconciled");
         let checkout = make_checkout(&scene.dir.path().join("key/site"));
-        let work = Self { scene, checkout };
+        let managers = RefCell::default();
+        let work = Self {
+            scene,
+            checkout,
+            managers,
+        };
         work.signal("idle");
         work.scene
             .client
@@ -161,8 +179,12 @@ impl Work {
     }
 
     fn change(&self, change: impl FnOnce(&mut Value)) {
+        self.change_of("docs", change);
+    }
+
+    fn change_of(&self, name: &str, change: impl FnOnce(&mut Value)) {
         let folder = self.scene.client.config().parent().expect("a folder");
-        let path = task_file(folder).expect("the Task");
+        let path = task_file(folder, name).expect("the Task");
         let mut task = serde_json::from_slice(&fs::read(&path).expect("read")).expect("JSON");
         change(&mut task);
         fs::write(&path, task.to_string()).expect("written");
@@ -667,7 +689,6 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
 
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
-    type Change = fn(&Work);
     let cases: [(&str, Change); 27] = [
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
@@ -741,10 +762,8 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
         ("VEGA does not know where it worked", |work| {
             work.change(|task| {
                 task["spec"]["workspace"] = json!([]);
-                let status = task["status"].as_object_mut().expect("a status");
-                status.remove("workspace");
+                task["status"]["workspace"]["dirs"] = json!(["/no/such/folder"]);
             });
-            let _ = fs::remove_dir_all(work.scene.client.scratch_workspace("docs"));
         }),
         ("files beside its checkout", |work| {
             write(&work.checkout.with_file_name("notes.md"), "mine");
@@ -848,7 +867,6 @@ fn an_interface_holds_its_worker_until_you_are_done_and_what_you_entered_does_af
 fn what_you_entered_is_in_doubt_when_vega_cannot_find_it() {
     let cannot_be_read = format!("what you entered in review cannot be read: {ENTERED}");
     let named = json!({"saved": [ENTERED]});
-    type Change = fn(&Work);
     let unsaid = "review does not say which files";
     let cases: [(Value, &str, Change); 10] = [
         (json!({}), unsaid, |_| {}),
@@ -996,4 +1014,660 @@ fn commits_of_a_squashed_change_are_saved_only_when_exactly_they_were_merged() {
     assert!(closed.contains("commits on no remote: 1"), "{closed}");
     let open = told("open", &work.head());
     assert!(open.contains("its change is open"), "{open}");
+}
+
+const DAY: u64 = 24 * 60;
+
+impl Work {
+    fn home(&self) -> PathBuf {
+        self.scene.dir.path().join("home")
+    }
+
+    fn fleet_where(&self, cases: &str) -> Arc<Client> {
+        let holder = self.a_manager_starts();
+        let version = json!({"version": "9.1.0",
+            "manager": {"held": true, "version": "9.1.0", "holder": holder}});
+        let real = support::fleet_bin();
+        let real = real.to_str().expect("a path");
+        let config = self.scene.client.config().display().to_string();
+        let cases = cases.replace("FLEET", &format!("'{real}' --config '{config}'"));
+        let script = self.scene.dir.path().join("fleet-that-removes.sh");
+        let deletes = self.deletes();
+        write(
+            &script,
+            &format!(
+                "#!/bin/sh\ncase \"$*\" in *'delete task'*) echo \"$*\" >> '{}';; esac\n\
+                 case \"$*\" in {cases}\n*'version --json'*) echo '{version}'; exit 0;; esac\n\
+                 exec '{real}' \"$@\"\n",
+                deletes.display()
+            ),
+        );
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("a program");
+        let client = Client::new(self.scene.client.config(), Some(script.into()));
+        Arc::new(client.expect("a client"))
+    }
+
+    fn a_manager_starts(&self) -> String {
+        thread::sleep(Duration::from_millis(100));
+        let manager = Command::new("sleep").arg("600").spawn().expect("a manager");
+        let holder = format!("fleet-up-{}@here", manager.id());
+        self.managers.borrow_mut().push(manager);
+        holder
+    }
+
+    fn at_the_second_look(&self, happens: &str) -> String {
+        let looks = self.scene.dir.path().join("looks");
+        let looks = looks.display();
+        format!(
+            "*'list changerequest'*) echo x >> '{looks}'; \
+             if [ $(wc -l < '{looks}') = 2 ]; then {happens}; fi >/dev/null;;"
+        )
+    }
+
+    fn a_task_as_a_file(&self, name: &str, more: Value) -> String {
+        let mut task = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+            "metadata": {"name": name},
+            "spec": {"harness": "claude", "brief": "Go.", "workspace": [], "dispatch": false}});
+        for (pointer, value) in more.as_object().expect("fields") {
+            let (parent, field) = pointer.rsplit_once('/').expect("a field");
+            task.pointer_mut(parent).expect("a parent")[field] = value.clone();
+        }
+        let file = self.scene.dir.path().join(format!("{name}.json"));
+        write(&file, &task.to_string());
+        file.display().to_string()
+    }
+
+    fn a_child_as_a_file(&self) -> String {
+        let uid = self.docs().metadata.uid;
+        let labels =
+            json!({"gateway.fleet.dev/parent": "docs", "gateway.fleet.dev/parent-uid": uid});
+        self.a_task_as_a_file("child", json!({"/metadata/labels": labels}))
+    }
+
+    fn a_neighbour_as_a_file(&self) -> String {
+        let folder = format!("file://{}", self.checkout.display());
+        self.a_task_as_a_file("neighbour", json!({"/spec/workspace": [folder]}))
+    }
+
+    fn deletes(&self) -> PathBuf {
+        self.scene.dir.path().join("deletes")
+    }
+
+    fn tries(&self) -> usize {
+        let asked = fs::read_to_string(self.deletes()).unwrap_or_default();
+        assert!(
+            asked.lines().all(|one| one.contains("--if-unchanged")),
+            "{asked}"
+        );
+        asked.lines().count()
+    }
+
+    fn remover(&self, cases: &str) -> Cleaner {
+        let home = self.home();
+        fs::create_dir_all(&home).expect("a home");
+        let cleaner = cleaner(self.fleet_where(cases), Pacing::KeptIn(home));
+        cleaner.with_disk(|_| false)
+    }
+
+    fn week_later(&self, cases: &str) -> (Cleaner, u64) {
+        let cleaner = self.remover(cases);
+        let start = self.after(0);
+        cleaner.pass(start).expect("the clock starts");
+        assert_eq!(vega::home::removes_since(&self.home()), Some(start));
+        (cleaner, start + 7 * DAY * MINUTE)
+    }
+
+    fn is_there(&self) -> bool {
+        self.scene.client.reconcile().expect("reconciled");
+        let tasks = self.scene.client.tasks().expect("Tasks");
+        tasks.iter().any(|task| task.name() == "docs")
+    }
+
+    fn noted(&self) -> Vec<String> {
+        vega::clean::noted_removals(&self.scene.client).expect("the notes")
+    }
+}
+
+#[test]
+fn a_finished_worker_goes_after_seven_days_and_fleet_keeps_its_record() {
+    let work = Work::all_saved();
+    let uid = work.docs().metadata.uid;
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due - 1).expect("a pass");
+    assert_eq!(work.tries(), 0);
+    assert!(work.is_there());
+    cleaner.pass(due).expect("a pass");
+    assert!(!work.is_there());
+    assert_eq!(work.noted(), std::slice::from_ref(&uid));
+    let kept = work.scene.client.archived_task(&uid).expect("the archive");
+    assert!(kept.is_some_and(|task| task.outcome() == Some("shipped")));
+    let told = cleaned(&work.scene.client).expect("the list");
+    let told = told.last().expect("the removal");
+    assert_eq!(
+        (told.task.as_str(), told.what.as_str()),
+        ("docs", "removed, with its checkout")
+    );
+}
+
+#[test]
+fn the_pace_slows_the_removal_down_stops_it_and_starts_its_clock_again() {
+    let work = Work::all_saved();
+    let home = vega::home::Home::open(&work.home()).expect("a home");
+    let (cleaner, due) = work.week_later("");
+    home.keep_pace(Pace::Slower).expect("kept");
+    cleaner.pass(due + 22 * DAY * MINUTE).expect("a pass");
+    home.keep_pace(Pace::Off).expect("kept");
+    cleaner.pass(due + 90 * DAY * MINUTE).expect("a pass");
+    home.keep_pace(Pace::On).expect("kept");
+    let again = due + 91 * DAY * MINUTE;
+    cleaner.pass(again).expect("the clock starts again");
+    cleaner.pass(again + 7 * DAY * MINUTE - 1).expect("a pass");
+    assert_eq!(work.tries(), 0);
+    cleaner.pass(again + 7 * DAY * MINUTE).expect("a pass");
+    assert!(!work.is_there());
+}
+
+#[test]
+fn a_fleet_that_cannot_remove_safely_or_keeps_no_archive_gets_no_delete() {
+    let old = "*'delete --help'*) echo 'Usage: fleet delete KIND NAME'; exit 0;;";
+    let other = "*'version --json'*) echo '{\"version\":\"9.1.0\",\"manager\":{\"held\":true,\"version\":\"9.0.0\"}}'; exit 0;;";
+    for (cases, archive, why) in [
+        (old, "", "the Fleet that runs cannot do it safely"),
+        (other, "", "the Fleet that runs cannot do it safely"),
+        ("", "[archive]\nenabled = false\n", "Fleet's archive is off"),
+    ] {
+        let work = Work::all_saved();
+        let config = work.scene.client.config();
+        let text = fs::read_to_string(config).expect("the config");
+        fs::write(config, format!("{text}{archive}")).expect("written");
+        let cleaner = work.remover(cases);
+        cleaner.pass(work.after(0)).expect("a pass");
+        assert_eq!(vega::home::removes_since(&work.home()), None, "{why}");
+        vega::home::start_removals(&work.home(), work.after(0)).expect("a clock");
+        cleaner.pass(work.after(90 * DAY)).expect("a pass");
+        assert_eq!(work.tries(), 0, "{why}");
+        assert!(work.is_there(), "{why}");
+        assert!(cleaner.report().expect("a report").contains(why), "{why}");
+    }
+}
+
+type Change = fn(&Work);
+
+fn nothing_goes_after(cases: &[(&str, Change)]) {
+    for (what, change) in cases {
+        let work = Work::all_saved();
+        let (cleaner, due) = work.week_later("");
+        change(&work);
+        cleaner.pass(due + DAY * MINUTE).expect("a pass");
+        assert_eq!(work.tries(), 0, "{what}");
+        assert!(work.is_there(), "{what}");
+        assert!(work.noted().is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn what_would_be_lost_stops_the_removal() {
+    nothing_goes_after(&[
+        ("a file that is not committed", |work| {
+            write(&work.checkout.join("notes.txt"), "mine");
+        }),
+        ("an ignored file that no build made", |work| {
+            write(&work.checkout.join("vendor/film.mp4"), "mine");
+        }),
+        ("a commit on no branch", |work| {
+            work.leave_commits(1);
+        }),
+        ("a document without a copy", |work| {
+            let fact = json!({"kind": "Artifact", "id": "page", "title": "Page", "revision": 1,
+                "source": {"path": "gone.html", "media": "text/html"}});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("a document whose declaration cannot be read", |work| {
+            let fact = json!({"kind": "Artifact", "id": "page", "title": "Page", "revision": 1,
+                "source": "page.html"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("another Task in its checkout", |work| {
+            work.scene
+                .fleet(&["apply", "-f", &work.a_neighbour_as_a_file()]);
+        }),
+        ("a file in its own folder beside the checkout", |work| {
+            let folder = work.scene.client.scratch_workspace("docs");
+            write(&folder.join("report.md"), "mine");
+        }),
+    ]);
+}
+
+#[test]
+fn a_worker_whose_checkout_another_task_uses_says_so() {
+    let work = Work::all_saved();
+    work.scene
+        .fleet(&["apply", "-f", &work.a_neighbour_as_a_file()]);
+    let told = work.told();
+    assert!(told.contains("another Task uses its checkout"), "{told}");
+}
+
+#[test]
+fn what_still_waits_stops_the_removal() {
+    nothing_goes_after(&[
+        ("an open question", |work| {
+            let fact = json!({"kind": "Question", "id": "gate-1", "text": "Which one?"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("a change that cannot be read", |work| {
+            let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("a worker that got stuck", |work| {
+            work.change(|task| task["status"]["result"]["outcome"] = json!("stuck"));
+        }),
+        ("a child at work", |work| {
+            let uid = work.docs().metadata.uid;
+            let child = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+                "metadata": {"name": "child", "labels": {"gateway.fleet.dev/parent": "docs",
+                    "gateway.fleet.dev/parent-uid": uid}},
+                "spec": {"harness": "claude", "brief": "Go.", "workspace": [], "dispatch": false}});
+            work.scene.client.apply(&child).expect("a child");
+        }),
+        ("a child that finished", |work| {
+            work.scene
+                .fleet(&["apply", "-f", &work.a_child_as_a_file()]);
+            let mut result = Value::Null;
+            work.change(|task| result = task["status"]["result"].clone());
+            work.change_of("child", |task| task["status"]["result"] = result);
+        }),
+        ("a comment that waits for its answer", |work| {
+            work.change(|task| task["status"]["threads"] = json!({"t-1": {"artifact": "page", "revision": 1, "state": "open",
+                "messages": []}}));
+        }),
+        ("a problem it found that nobody opened", |work| {
+            let fact = json!({"kind": "Finding", "id": "f-1", "title": "The link is dead"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("a message that waits", |work| {
+            work.scene.client.send("docs", &[], "More.").expect("sent");
+        }),
+    ]);
+}
+
+#[test]
+fn an_open_change_stops_the_removal_and_a_merged_one_does_not() {
+    for (state, stays) in [("open", true), ("merged", false)] {
+        let work = Work::all_saved();
+        let fact = json!({"kind": "ChangeRequest", "id": "c", "url": CHANGE});
+        work.change(|task| task["status"]["declared"] = json!([fact]));
+        let change = json!([{"spec": {"url": CHANGE},
+            "status": {"state": {"value": state}, "head": {"id": work.head()}}}]);
+        let cases = format!("*'list changerequest'*) echo '{change}'; exit 0;;");
+        let (cleaner, due) = work.week_later(&cases);
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(work.is_there(), stays, "{state}");
+    }
+}
+
+#[test]
+fn a_message_right_before_the_delete_keeps_the_worker_and_takes_the_note_back() {
+    let work = Work::all_saved();
+    let (cleaner, due) =
+        work.week_later("*'delete task'*) FLEET send docs 'One more thing.' >/dev/null;;");
+    let refused = cleaner.pass(due).expect_err("Fleet refuses");
+    assert!(refused.to_string().contains("changed since"), "{refused}");
+    assert_eq!(work.tries(), 1);
+    assert!(work.is_there());
+    assert!(work.noted().is_empty(), "no note of a worker that stays");
+}
+
+#[test]
+fn a_delete_that_fails_is_read_again_and_never_taken_for_done_or_undone() {
+    let work = Work::all_saved();
+    let (cleaner, due) = work.week_later("*'delete task'*) echo 'disk full' >&2; exit 1;;");
+    cleaner.pass(due).expect_err("it failed");
+    assert!(work.is_there());
+    assert!(work.noted().is_empty());
+    cleaner.pass(due + MINUTE).expect("a pass");
+    assert_eq!(work.tries(), 1, "not every minute");
+    cleaner
+        .pass(due + 60 * MINUTE)
+        .expect_err("it failed again");
+    assert_eq!(work.tries(), 2);
+
+    let work = Work::all_saved();
+    let uid = work.docs().metadata.uid;
+    let marked = "*'delete task'*) shift 2; FLEET \"$@\"; echo 'broken pipe' >&2; exit 1;;";
+    let (cleaner, due) = work.week_later(marked);
+    cleaner.pass(due).expect_err("it says it failed");
+    assert_eq!(work.noted(), [uid], "Fleet had marked it");
+    assert!(!work.is_there());
+}
+
+#[test]
+fn a_note_of_a_removal_that_a_crash_cut_short_is_taken_back() {
+    let work = Work::all_saved();
+    let uid = work.docs().metadata.uid;
+    let board = json!({"apiVersion": "fleet/v1alpha1", "kind": "Board",
+        "metadata": {"name": "vega-cleaned"}, "spec": {"retention": {"maxAgeSeconds": 3600}}});
+    work.scene.client.apply(&board).expect("a Board");
+    let note = json!({"task": "docs", "what": "removed", "uid": uid});
+    let key = format!("removed/{uid}/1");
+    work.scene
+        .client
+        .publish("vega-cleaned", &key, "docs", &note)
+        .expect("a note");
+    assert_eq!(work.noted(), std::slice::from_ref(&uid));
+    let (cleaner, due) = work.week_later("");
+    assert!(work.noted().is_empty());
+    cleaner.pass(due).expect("a pass");
+    assert!(!work.is_there());
+    assert_eq!(work.noted(), [uid], "a later removal counts again");
+}
+
+#[test]
+fn a_folder_that_a_person_gave_is_never_deleted() {
+    let work = Work::all_saved();
+    let mine = work.scene.dir.path().join("mine");
+    write(&mine.join("notes.txt"), "mine");
+    work.change(|task| {
+        task["spec"]["workspace"] = json!([format!("file://{}", mine.display())]);
+        task["status"]["workspace"] = json!({"key": "key", "host": "local", "dirs": [mine]});
+    });
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    assert!(!work.is_there());
+    assert!(mine.join("notes.txt").exists());
+    assert!(work.has(".git"), "nor what lies beside it");
+}
+
+#[test]
+fn a_worker_that_never_had_a_folder_goes_too() {
+    let work = Work::all_saved();
+    work.change(|task| {
+        task["spec"]["workspace"] = json!([]);
+        let status = task["status"].as_object_mut().expect("a status");
+        status.remove("workspace");
+    });
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    assert!(!work.is_there());
+}
+
+#[test]
+fn what_changes_during_the_last_look_stops_the_removal() {
+    type Happens = fn(&Work) -> String;
+    let cases: [(&str, Happens); 5] = [
+        ("the Task itself", |_| {
+            "FLEET label task docs seen=yes".to_owned()
+        }),
+        ("a new child", |work| {
+            format!("FLEET apply -f '{}'", work.a_child_as_a_file())
+        }),
+        ("a Task in its checkout", |work| {
+            format!("FLEET apply -f '{}'", work.a_neighbour_as_a_file())
+        }),
+        ("cleaning is turned off", |work| {
+            format!("echo off > '{}'", work.home().join("cleaning").display())
+        }),
+        ("the clock starts again", |work| {
+            format!("rm '{}'", work.home().join("removes-since").display())
+        }),
+    ];
+    for (what, happens) in cases {
+        let work = Work::all_saved();
+        let happens = work.at_the_second_look(&happens(&work));
+        let (cleaner, due) = work.week_later(&happens);
+        cleaner.pass(due).expect("a pass");
+        let looks = fs::read_to_string(work.scene.dir.path().join("looks"));
+        assert_eq!(looks.expect("looks").lines().count(), 2, "{what}");
+        assert_eq!(work.tries(), 0, "{what}");
+        assert!(work.is_there(), "{what}");
+        assert!(work.noted().is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn a_file_written_after_the_first_look_stops_the_removal() {
+    let work = Work::all_saved();
+    let file = work.checkout.join("notes.txt");
+    let (cleaner, due) = work.week_later(&format!(
+        "*'event publish'*removed/*) echo mine > '{}';;",
+        file.display()
+    ));
+    cleaner.pass(due).expect("a pass");
+    assert!(file.exists(), "it was written in between");
+    assert_eq!(work.tries(), 0);
+    assert!(work.is_there());
+    assert!(work.noted().is_empty());
+}
+
+#[test]
+fn a_program_of_a_person_in_the_checkout_stops_the_removal() {
+    let work = Work::all_saved();
+    fs::remove_dir_all(work.checkout.join("target")).expect("no build is left");
+    let (cleaner, due) = work.week_later("");
+    let mut shell = Command::new("sleep");
+    let shell = shell.arg("300").current_dir(&work.checkout);
+    let mut shell = shell.env_remove("FLEET_TASK_UID").spawn().expect("a shell");
+    let passed = cleaner.pass(due);
+    let said = cleaner.report();
+    shell.kill().expect("it ends");
+    shell.wait().expect("it ended");
+    passed.expect("a pass");
+    assert_eq!(work.tries(), 0);
+    assert!(
+        said.expect("a report")
+            .contains("a program uses its checkout: sleep (")
+    );
+    cleaner.pass(due + 60 * MINUTE).expect("a pass");
+    assert!(!work.is_there());
+}
+
+#[test]
+fn settings_that_fleet_has_not_read_yet_stop_the_removal() {
+    type Change = fn(&Path);
+    let cases: [(&str, Change); 3] = [
+        ("written again", |config| {
+            let text = fs::read(config).expect("the config");
+            fs::write(config, text).expect("written");
+        }),
+        ("an older file put back", |config| {
+            let older = config.with_extension("older");
+            fs::rename(older, config).expect("moved");
+        }),
+        ("a link to an older file", |config| {
+            fs::remove_file(config).expect("removed");
+            let older = config.with_extension("older");
+            std::os::unix::fs::symlink(older, config).expect("a link");
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::all_saved();
+        let config = work.scene.client.config();
+        fs::copy(config, config.with_extension("older")).expect("an older file");
+        let (cleaner, due) = work.week_later("");
+        let said = cleaner.report().expect("a report");
+        assert!(!said.contains("VEGA removes no worker"), "{what}: {said}");
+        change(config);
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(work.tries(), 0, "{what}");
+        let said = cleaner.report().expect("a report");
+        assert!(
+            said.contains("Fleet's settings changed after it started"),
+            "{what}: {said}"
+        );
+    }
+}
+
+#[test]
+fn an_older_file_put_behind_the_link_to_the_settings_stops_the_removal() {
+    let work = Work::all_saved();
+    let config = work.scene.client.config();
+    let (real, older) = (
+        config.with_extension("real"),
+        config.with_extension("older"),
+    );
+    fs::copy(config, &older).expect("an older file");
+    fs::rename(config, &real).expect("moved");
+    std::os::unix::fs::symlink(&real, config).expect("a link");
+    let (cleaner, due) = work.week_later("");
+    let said = cleaner.report().expect("a report");
+    assert!(!said.contains("VEGA removes no worker"), "{said}");
+    fs::rename(older, real).expect("moved");
+    cleaner.pass(due).expect("a pass");
+    assert_eq!(work.tries(), 0);
+}
+
+#[test]
+fn a_problem_that_a_helper_found_does_not_keep_it_for_ever() {
+    let work = Work::all_saved();
+    let uid = work.docs().metadata.uid;
+    let lead = work.a_task_as_a_file("lead", json!({"/spec/workspace": []}));
+    work.scene.fleet(&["apply", "-f", &lead]);
+    let fact = json!({"kind": "Finding", "id": "f-1", "title": "The link is dead"});
+    let vega = work.docs().metadata.labels["gateway.fleet.dev/parent-uid"].clone();
+    let result = json!({"generation": 1, "outcome": "shipped", "summary": "Done."});
+    work.change_of("lead", |task| {
+        task["metadata"]["labels"] =
+            json!({"gateway.fleet.dev/parent": "vega", "gateway.fleet.dev/parent-uid": vega});
+        task["status"]["result"] = result;
+    });
+    let tasks = work.scene.client.tasks().expect("Tasks");
+    let lead = tasks
+        .iter()
+        .find(|task| task.name() == "lead")
+        .expect("lead");
+    let lead = lead.metadata.uid.clone();
+    work.change(|task| {
+        task["status"]["declared"] = json!([fact]);
+        task["metadata"]["labels"] =
+            json!({"gateway.fleet.dev/parent": "lead", "gateway.fleet.dev/parent-uid": lead});
+    });
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    assert!(!work.is_there());
+    assert_eq!(work.noted(), [uid]);
+}
+
+#[test]
+fn the_archive_of_the_manager_counts_too() {
+    let work = Work::all_saved();
+    let other = work.scene.dir.path().join("other.toml");
+    write(&other, "version = 1\n[archive]\nenabled = false\n");
+    let holder = format!("fleet-up-{}@here", std::process::id());
+    let version = json!({"version": "9.1.0", "manager": {"held": true, "version": "9.1.0",
+        "holder": holder, "config": other}});
+    let cleaner = work.remover(&format!("*'version --json'*) echo '{version}'; exit 0;;"));
+    vega::home::start_removals(&work.home(), work.after(0)).expect("a clock");
+    cleaner.pass(work.after(90 * DAY)).expect("a pass");
+    assert_eq!(work.tries(), 0);
+    let said = cleaner.report().expect("a report");
+    assert!(said.contains("Fleet's archive is off"), "{said}");
+}
+
+#[test]
+fn a_pace_that_cannot_be_read_removes_nothing() {
+    for kept in ["", "of", "off"] {
+        let work = Work::all_saved();
+        let (cleaner, due) = work.week_later("");
+        let pace = work.home().join("cleaning");
+        write(&pace, kept);
+        let mode = if kept == "off" { 0o000 } else { 0o600 };
+        fs::set_permissions(&pace, fs::Permissions::from_mode(mode)).expect("a mode");
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(work.tries(), 0, "{kept:?}");
+    }
+}
+
+#[test]
+fn off_during_the_first_pass_leaves_no_old_clock() {
+    let work = Work::all_saved();
+    let pace = work.home().join("cleaning");
+    let cases = format!(
+        "*'delete --help'*) [ -e '{0}' ] || echo off > '{0}';;",
+        pace.display()
+    );
+    let cleaner = work.remover(&cases);
+    let start = work.after(0);
+    cleaner.pass(start).expect("a pass");
+    cleaner.pass(start + MINUTE).expect("a pass");
+    let home = vega::home::Home::open(&work.home()).expect("a home");
+    home.keep_pace(Pace::On).expect("kept");
+    cleaner.pass(start + 30 * DAY * MINUTE).expect("a pass");
+    assert_eq!(work.tries(), 0);
+    assert!(work.is_there());
+}
+
+#[test]
+fn a_worker_that_failed_goes_only_after_a_later_one_took_over() {
+    for (request, later, goes) in [
+        ("docs", true, true),
+        ("other", true, false),
+        ("docs", false, false),
+    ] {
+        let work = Work::all_saved();
+        let mut labels = Value::Null;
+        work.change(|task| labels = task["metadata"]["labels"].clone());
+        labels["vega.fleet.dev/request"] = json!(request);
+        let file = work.a_task_as_a_file("next", json!({"/metadata/labels": labels}));
+        work.scene.fleet(&["apply", "-f", &file]);
+        let tasks = work.scene.client.tasks().expect("Tasks");
+        let next = tasks
+            .iter()
+            .find(|task| task.name() == "next")
+            .expect("next");
+        let created = next.metadata.creation_timestamp;
+        let ended = if later { created - 1 } else { created + 1 };
+        work.change(|task| {
+            task["metadata"]["labels"]["vega.fleet.dev/request"] = json!("docs");
+            task["status"]["result"]["outcome"] = json!("failed");
+            let conditions = task["status"]["conditions"]
+                .as_array_mut()
+                .expect("conditions");
+            for one in conditions
+                .iter_mut()
+                .filter(|one| one["type"] == "Concluded")
+            {
+                one["lastTransitionTime"] = json!(ended);
+            }
+        });
+        let (cleaner, due) = work.week_later("");
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(!work.is_there(), goes, "{request} {later}");
+    }
+}
+
+#[test]
+fn a_worker_that_fleet_already_deletes_is_left_to_fleet() {
+    let work = Work::all_saved();
+    let (cleaner, due) = work.week_later("");
+    work.scene
+        .client
+        .delete_now("docs")
+        .expect("a person deletes it");
+    cleaner.pass(due).expect("a pass");
+    assert_eq!(work.tries(), 0);
+}
+
+#[test]
+fn a_worker_whose_news_was_opened_goes() {
+    let work = Work::all_saved();
+    let generation = work.docs().status.result.expect("a result").generation;
+    work.change(|task| {
+        let fact = json!({"kind": "Finding", "id": "f-1", "title": "The link is dead"});
+        task["status"]["declared"] = json!([fact]);
+        task["metadata"]["labels"]["vega.fleet.dev/opened"] = json!(format!("{generation}.a1b2c3"));
+    });
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    assert!(!work.is_there());
+}
+
+#[test]
+fn a_document_whose_declaration_cannot_be_read_stops_the_removal() {
+    let work = Work::all_saved();
+    let fact = json!({"kind": "Artifact", "id": "page", "title": "Page", "revision": 1,
+        "summary": "odd"});
+    work.change(|task| task["status"]["declared"] = json!([fact]));
+    let odd = r#"*'list task --json'*) FLEET list task --json | sed 's/"summary": *"odd"/"summary":{}/'; exit 0;;"#;
+    let (cleaner, due) = work.week_later(odd);
+    cleaner.pass(due).expect("a pass");
+    assert_eq!(work.tries(), 0);
 }

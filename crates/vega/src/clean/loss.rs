@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use super::output::{
     MARK_OF_A_FLEET_WORKSPACE, Output, checkouts, children, has_tag, is_from_git, is_plain_folder,
-    is_shared, name_of, run_git,
+    is_shared, name_of, program_that_uses, run_git,
 };
+use super::programs::Program;
 use super::{the_first_of, why_it_stays};
 use crate::fleet::{Change, Client, Task};
 
@@ -191,6 +192,11 @@ fn lost_with_checkout(checkout: &Path, changes: &[Change]) -> Option<Vec<String>
     Some(lost)
 }
 
+fn named(pid: u32) -> String {
+    let name = Program::read(pid).map_or_else(|| "unknown".to_owned(), |program| program.name);
+    format!("{name} ({pid})")
+}
+
 fn holds_more_than(checkouts: &[PathBuf]) -> bool {
     let is_known = |path: &PathBuf| {
         let marks = [MARK_OF_A_FLEET_WORKSPACE, SOURCES_OF_A_FLEET_WORKSPACE];
@@ -225,17 +231,29 @@ fn lost_with_folders(
     if holds_more_than(&checkouts) {
         lost.push("files beside its checkout".to_owned());
     }
-    if task.spec.workspace.is_empty() {
-        let holds_files = |folder: &PathBuf| match children(folder) {
-            Ok(files) => !files.is_empty(),
-            Err(why) => why.kind() != ErrorKind::NotFound,
-        };
-        let roots = client.workspace_roots(task);
-        if roots.iter().any(holds_files) {
-            lost.push("files that are in no repository".to_owned());
-        } else if !roots.iter().any(|root| root.is_dir()) {
-            lost.push("VEGA does not know where it worked".to_owned());
-        }
+    let holds_files = |folder: &PathBuf| match children(folder) {
+        Ok(files) => !files.is_empty(),
+        Err(why) => why.kind() != ErrorKind::NotFound,
+    };
+    let worked_in = if task.spec.workspace.is_empty() {
+        client.workspace_roots(task)
+    } else {
+        vec![client.scratch_workspace(task.name())]
+    };
+    if worked_in.iter().any(holds_files) {
+        lost.push("files that are in no repository".to_owned());
+    }
+    let has_a_place = task.status.workspace.is_some();
+    let is_known = || worked_in.iter().any(|root| root.is_dir());
+    if task.spec.workspace.is_empty() && has_a_place && !is_known() {
+        lost.push("VEGA does not know where it worked".to_owned());
+    }
+    let user_of = |checkout: &PathBuf| match program_that_uses(checkout, checkout) {
+        Ok(found) => found.map(|pid| format!("a program uses its checkout: {}", named(pid))),
+        Err(_) => Some("whether a program uses its checkout is unknown".to_owned()),
+    };
+    if lost.is_empty() {
+        lost.extend(checkouts.iter().find_map(user_of));
     }
     lost
 }
@@ -244,11 +262,18 @@ fn is_part_of_a_name(one: char) -> bool {
     one.is_alphanumeric() || "-_.".contains(one)
 }
 
+pub fn may_go_with(task: &Task, all: &[Task]) -> bool {
+    let is_alone = |checkout: &PathBuf| !is_shared(checkout, task, all);
+    waits_on(task, all).is_empty() && checkouts(task).iter().all(is_alone)
+}
+
 fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
     let mut waits = Vec::new();
     for other in all {
         if other.lead() == task.name() && other.outcome().is_none() {
             waits.push(format!("{} still works for it", other.name()));
+        } else if other.lead() == task.name() {
+            waits.push(format!("{} is a worker of it", other.name()));
         }
         let after = other.metadata.labels.get(AFTER_LABEL);
         let is_after_it = after.is_some_and(|names| {
@@ -266,6 +291,19 @@ fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
         .any(|thread| thread.state == "open")
     {
         waits.push("a comment waits for its answer".to_owned());
+    }
+    let ended = task
+        .outcome()
+        .filter(|one| ["stuck", "failed"].contains(one));
+    let took_over = |other: &Task| {
+        other.metadata.uid != task.metadata.uid
+            && other.lead() == task.lead()
+            && other.request() == task.request()
+            && task.status.concluded_at() > 0
+            && other.metadata.creation_timestamp > task.status.concluded_at()
+    };
+    if let Some(ended) = ended.filter(|_| !all.iter().any(took_over)) {
+        waits.push(format!("it ended {ended}, and no later worker took over"));
     }
     waits
 }

@@ -252,6 +252,8 @@ export interface Cleaning {
   read: boolean;
   endsSessions: boolean | null;
   removesOutput: boolean;
+  removesWorkers: boolean | null;
+  whyNoWorkerGoes: string | null;
   done: { task: string; what: string; at: number }[] | null;
 }
 
