@@ -21,6 +21,7 @@ import { type Deed, isPaletteKey, isSheetOpen, showKeys, showPalette, whenSheetC
 import { open as openTheDay } from "./sign.ts";
 import { keepFocusFromPictures } from "./things.ts";
 import type { Decision, Finished, Open, Plan, State } from "./types.ts";
+import { tellWhenUsed } from "./used.ts";
 
 const LONG_PASTE = 600;
 const PAUSE_IN_TYPING = 1500;
@@ -513,6 +514,7 @@ window.addEventListener("resize", () => {
 });
 followKeysInPlan();
 followPlaceOfCard();
+tellWhenUsed();
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();

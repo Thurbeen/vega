@@ -53,6 +53,7 @@ export const attached = (name, id = name) => ({ id, name, size: 2000, kind: KIND
 export async function vega(t, more, { takes = () => 200, refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1", from = root, hash = "" } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
+  const uses = [];
   const uploads = [];
   const streams = new Set();
   const held = [];
@@ -124,6 +125,10 @@ export async function vega(t, more, { takes = () => 200, refuses = () => "", doc
     if (request.url === "/act" && request.method !== "POST") return response.writeHead(404).end();
     if (request.url === "/act") {
       const act = JSON.parse(Buffer.concat(await request.toArray()).toString());
+      if (act.op === "used") {
+        uses.push(act);
+        return response.writeHead(204).end();
+      }
       acts.push(act);
       const why = await refuses(act, acts, show);
       if (!why) perform(act);
@@ -158,7 +163,7 @@ export async function vega(t, more, { takes = () => 200, refuses = () => "", doc
     server.close();
   };
   const dropPages = () => openPages.forEach((response) => response.end());
-  return { page, uploads, acts, held, dropPages, looked, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  return { page, uploads, acts, uses, held, dropPages, looked, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 export const several = {
