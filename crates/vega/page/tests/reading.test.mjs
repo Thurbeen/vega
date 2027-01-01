@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { describe, test } from "node:test";
+import { OPEN, decision, htmlPlan, option, plan, root, said, vega } from "./support.mjs";
+
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const DESK = { viewport: { width: 1280, height: 800 } };
+const ALMOST_ALL = 0.85;
+const reports = await readFile(new URL("scrolled.html", root), "utf8").catch(() => "");
+const lines = Array.from({ length: 90 }, (_, n) => `Berth ${n + 1} is free until the tide turns, and the harbour master knows it.`);
+const body = `<body style="margin:0"><pre id="wide" style="width:200px;overflow:auto">${"a long line of the log ".repeat(20)}</pre>${lines.map((line) => `<p>${line}</p>`).join("")}${reports}</body>`;
+const documents = new Proxy({}, { get: () => [...lines.map(said), { kind: "decision", id: "pier" }] });
+const pier = { ...decision("pier", [option("A", "The north pier"), option("B", "The mole")]), question: "Which pair of cranes unloads first?" };
+const asked = plan("one", [pier, decision("light")], { artifact: "plan", revision: 1 });
+const onPage = { plans: [asked], artifacts: [htmlPlan] };
+const inText = { plans: [asked], artifacts: [{ ...htmlPlan, path: "plan.md", copies: [{ ...htmlPlan.copies[0], markdown: true }] }] };
+const manifest = plan("manifest", [{ id: "hold", question: "Which hold is emptied first?", options: Array.from({ length: 14 }, (_, n) => option(`h${n}`, `Hold ${n + 1}, its grain goes to the quay wall before the tide`)) }]);
+
+async function opened(t, state, how = PHONE, more = {}) {
+  const window = await vega(t, state, { how, body, documents, ...more });
+  const { page } = window;
+  await page.getByRole("button", { name: OPEN }).first().click();
+  await window.settled();
+  return window;
+}
+
+const shows = (page, where) => page.locator(where).first().isVisible();
+const height = (page, where) => page.locator(where).first().evaluate((one) => one.getBoundingClientRect().height);
+const inFrame = async (page, run, to) => (await (await page.locator("#page iframe").elementHandle()).contentFrame()).evaluate(run, to);
+const scrollPage = (page, by) => inFrame(page, (by) => scrollBy(0, by), by);
+const scrollText = (page, by) => page.locator("#document").evaluate((place, by) => place.scrollBy({ top: by, behavior: "instant" }), by);
+const areBack = (window, where) => window.until(`${where} is back`, () => shows(window.page, where));
+const areAside = (window, where) => window.until(`${where} steps aside`, async () => !(await shows(window.page, where)));
+
+describe("room to read on a phone", { concurrency: 2 }, () => {
+  test("the bars under a worker's page step aside while it scrolls down and come back on the way up", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    assert.equal(await shows(page, "#done"), false);
+    assert.equal(await shows(page, "#page > .about:not(.asks)"), false);
+    assert.ok((await height(page, "#page iframe")) >= 844 * ALMOST_ALL, `the page has ${await height(page, "#page iframe")} of 844`);
+    assert.ok(await page.getByRole("button", { name: "Close", exact: true }).isVisible(), "the way out stays");
+    await scrollPage(page, -60);
+    await areBack(window, "#page > .over");
+    assert.ok(await shows(page, "#done"));
+  });
+
+  test("at the end of a worker's page the bars are back and stay", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    await scrollPage(page, 100000);
+    await areBack(window, "#page > .over");
+    await window.settled();
+    await scrollPage(page, 100000);
+    await window.settled();
+    assert.ok(await shows(page, "#page > .over"));
+  });
+
+  test("a wide line that scrolls sideways in a page changes nothing, and a word from elsewhere neither", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    await inFrame(page, () => document.querySelector("#wide").scrollBy(80, 0));
+    await page.evaluate(() => postMessage({ vega: "scrolled", top: 0, below: 0 }, "*"));
+    await window.settled();
+    assert.equal(await shows(page, "#page > .over"), false);
+  });
+
+  test("a step pressed in the head brings the decision bar back, though the page moves down to it", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    await page.locator("#steps .group > .step").nth(1).tap();
+    await scrollPage(page, 400);
+    await window.settled();
+    assert.ok(await shows(page, "#page > .over"));
+  });
+
+  test("a written plan gets the room too, and answering in the text brings the send bar back", async (t) => {
+    const window = await opened(t, inText);
+    const { page } = window;
+    const before = await height(page, "#document");
+    await scrollText(page, 400);
+    await areAside(window, "#done");
+    assert.ok((await height(page, "#document")) > before);
+    await scrollText(page, -60);
+    await areBack(window, "#done");
+    await scrollText(page, 400);
+    await areAside(window, "#done");
+    window.change("one", () => ({ picks: { pier: "A" } }));
+    await areBack(window, "#done");
+  });
+
+  test("the message field steps aside while a long card scrolls, and a refusal brings it back", async (t) => {
+    const window = await vega(t, { plans: [manifest] }, { how: PHONE });
+    const { page } = window;
+    await window.settled();
+    const before = await height(page, "#calls .call");
+    await page.locator("#calls .call").evaluate((card) => card.scrollBy(0, 60));
+    await areAside(window, "#line");
+    assert.ok((await height(page, "#calls .call")) > before);
+    await page.locator("#calls .call").evaluate((card) => card.scrollBy(0, -60));
+    await areBack(window, "#line");
+  });
+
+  test("a field with the focus in a bar keeps the bars", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await page.waitForTimeout(450);
+    await page.locator("#page > .over input.own").first().focus();
+    await scrollPage(page, 300);
+    await window.settled();
+    assert.ok(await shows(page, "#page > .over"));
+  });
+
+  test("at a desk every bar stays", async (t) => {
+    const window = await opened(t, onPage, DESK);
+    await scrollPage(window.page, 600);
+    await window.settled();
+    for (const bar of ["#page > .over", "#done", "#line"]) assert.ok(await shows(window.page, bar), bar);
+  });
+});

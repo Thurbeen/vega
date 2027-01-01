@@ -608,6 +608,10 @@ body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }
 #who button:disabled { cursor: default; opacity: .6; }
 #who button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .quote.gone { text-decoration: line-through; }
+@media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+  body[data-reading] :is(#done, #line, #page > .about:not(.asks), #notice:not(:has(*))), body[data-reading] #page:has(iframe) > .over { display: none; }
+  body[data-reading] #compose:not(:has(> :not([hidden], :empty, #line, #shelf, #notice))) { padding-block: 0; }
+}
 #beside { flex: 1; min-height: 0; display: flex; }
 #document, #page { min-width: 0; }
 .lit { background: var(--mark); border-radius: 4px; }

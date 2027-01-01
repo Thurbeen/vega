@@ -712,6 +712,14 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
   goes back to it, and the `×` next to it while you write takes it back. In a sound, `Comment on this moment` takes the time.
+- On a phone the bars step aside while you read: when you scroll down in a plan or a page,
+  the decision bar, the line under it, the bar with `Send` and the empty notice leave, and
+  under a long card the message field does. They are back when you scroll up a little, at
+  the end, when you press a step, and when VEGA has something to say. The head with
+  `Ask` and `Close` stays, and so does a field you write in. For this VEGA adds a few
+  lines of script at the end of an HTML page it shows in its frame: they tell the window
+  how far the page is scrolled, two numbers and nothing else. The copy on the disk and the
+  page in your browser stay as the worker wrote them.
   Each comment on the revision that you see has its mark until it is settled: a numbered
   pin in a picture, a dot on the timeline of a film or a sound. Open ones are round,
   answered ones square. A click on a mark opens its comment, or that of the nearest

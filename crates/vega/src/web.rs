@@ -353,6 +353,22 @@ pub(crate) fn send_file(
     exchange.reply_in_pieces(status, &headers, file, length, asked.closed);
 }
 
+pub(crate) fn send_with_an_end(
+    exchange: Exchange,
+    asked: &Asked<'_>,
+    kind: &str,
+    (file, size): (File, u64),
+    end: &str,
+    more: &[(&str, &str)],
+) {
+    let mut headers = vec![("Content-Type", kind)];
+    headers.extend(GUARDS);
+    headers.extend(more);
+    let length = size + end.len() as u64;
+    let whole = file.take(size).chain(end.as_bytes());
+    exchange.reply_in_pieces(200, &headers, whole, length, asked.closed);
+}
+
 pub(crate) fn refuse(exchange: Exchange, status: u16, why: &str) {
     reply(exchange, status, TEXT, format!("{why}\n").as_bytes(), &[]);
 }

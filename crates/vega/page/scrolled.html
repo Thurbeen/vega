@@ -1,0 +1,7 @@
+<script>
+addEventListener("scroll", ({ target }) => {
+  const place = target === document ? document.scrollingElement : target;
+  if (!place || place.clientHeight < innerHeight / 2) return;
+  parent.postMessage({ vega: "scrolled", top: place.scrollTop, below: place.scrollHeight - place.clientHeight - place.scrollTop }, "*");
+}, { capture: true, passive: true });
+</script>

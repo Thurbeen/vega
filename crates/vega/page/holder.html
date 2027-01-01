@@ -29,6 +29,10 @@ const show = () => {
 };
 addEventListener("hashchange", () => { if (!frame.hidden) show(); });
 button.addEventListener("click", show);
+addEventListener("message", ({ source, data }) => {
+  if (window.top === window || source !== frame.contentWindow || data?.vega !== "scrolled") return;
+  parent.postMessage({ vega: "scrolled", top: Number(data.top), below: Number(data.below) }, "*");
+});
 if (stopsCalls()) show();
 else asking.hidden = false;
 if (window.top === window) {
