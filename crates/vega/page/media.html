@@ -30,7 +30,7 @@ button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid
 [data-shows=img] #bar > :not(#size), body:not([data-shows=img]) #size, [data-shows=audio] #stage, [data-shows=audio] #whole, [hidden] { display: none; }
 [data-shows=video] #moment:not(:focus) { position: absolute; opacity: 0; clip-path: inset(50%); }
 [data-shows=audio] { justify-content: center; }
-@media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } .mark::after { inset: -13px; } #dots:not(:empty) { height: 44px; } .dot { top: 0; width: 44px; height: 44px; margin-left: -22px; } }
+@media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } #time { min-width: 84px; margin: 0 6px; } .mark::after { inset: -13px; } #dots:not(:empty) { height: 44px; } .dot { top: 0; width: 44px; height: 44px; margin-left: -22px; } }
 </style>
 <body data-shows="KIND">
 <div id="stage" tabindex="-1"><div id="frame"><KIND crossorigin="anonymous" src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span><div id="marks"></div></div></div>
@@ -121,6 +121,20 @@ const drawMarks = (given) => {
   drawPins();
   drawDots();
 };
+const farFrom = ({ clientX, clientY }) => (made) => {
+  const { left, top, width, height } = made.getBoundingClientRect();
+  return Math.hypot(left + width / 2 - clientX, top + height / 2 - clientY);
+};
+pins.addEventListener("click", (event) => {
+  const isByKeyboard = !event.detail;
+  if (isByKeyboard) return;
+  const far = farFrom(event);
+  const nearest = [...pins.children].filter((made) => !made.hidden).reduce((best, made) => (far(made) < far(best) ? made : best));
+  if (nearest === event.target) return;
+  event.stopPropagation();
+  nearest.focus({ preventScroll: true });
+  nearest.click();
+}, { capture: true });
 const turn = () => (shown.paused ? shown.play().catch(() => {}) : shown.pause());
 over.addEventListener("click", ({ clientX, clientY }) => {
   if (plays && (!shown.paused || (!shown.played.length && !shown.currentTime))) return turn();
