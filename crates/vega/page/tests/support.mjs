@@ -15,7 +15,7 @@ export const EVENT_LAG = 80;
 export const PAGE = '<p style="height:3000px">page</p><p id="b1">the second</p>';
 export const today = () => new Date().toLocaleDateString("sv");
 export const quiet = {
-  log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "", away: "",
+  log: [], agent: "ready", name: "Claude", task: "vega", version: "0.68.0", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "", away: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], opens: ["picture", "pdf", "text"], reads: true, asked: [], repositories: {}, threads: [], paneWidth: null,
   look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
 };
@@ -50,7 +50,7 @@ const KINDS = { png: "picture", pdf: "pdf", txt: "text", svg: "text" };
 export const aFile = (name, size = 2000) => ({ name, mimeType: "", buffer: name.endsWith(".png") ? PICTURE : Buffer.alloc(size, "a") });
 export const attached = (name, id = name) => ({ id, name, size: 2000, kind: KINDS[name.split(".").pop()] ?? "other" });
 
-export async function vega(t, more, { takes = () => 200, refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1", from = root } = {}) {
+export async function vega(t, more, { takes = () => 200, refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1", from = root, hash = "" } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
   const uploads = [];
@@ -140,7 +140,7 @@ export async function vega(t, more, { takes = () => 200, refuses = () => "", doc
     server.closeAllConnections();
     server.close();
   });
-  await page.goto(`http://${host}:${server.address().port}/`);
+  await page.goto(`http://${host}:${server.address().port}/${hash}`);
   await page.waitForFunction(() => document.body.dataset.mode);
   if (await page.locator("#calls .call").count()) await page.waitForTimeout(TIME_TO_SEE);
   const until = async (what, seen, within = 3000) => {

@@ -23,6 +23,7 @@ PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width">
 <input id="files" type="file" multiple hidden onchange="for (const f of this.files) fetch('/took?' + f.name, {method: 'POST', body: f})">
 <button onclick="files.click()" style="position:fixed;bottom:0;left:0;width:200px;height:80px">add</button>
 <script>fetch("/shown?" + innerWidth + "x" + innerHeight)
+fetch("/named?" + location.hash.slice(1))
 document.onkeydown = () => fetch("/key")</script>"""
 
 
@@ -100,6 +101,15 @@ def app_on_top():
 
 def says(words):
     return until(lambda: any(words in text for text in texts()), words)
+
+
+def version_of_the_app():
+    return re.search(r"versionName=(\S+)", adb("shell", "dumpsys", "package", APP)).group(1)
+
+
+def names_its_version():
+    words = f"App {version_of_the_app()}"
+    return until(lambda: (by_id("version") or {}).get("text") == words, words)
 
 
 class FakeVega:
@@ -381,6 +391,31 @@ class App(unittest.TestCase):
         for _ in range(2):
             adb("shell", "input", "keyevent", "4")
         until(lambda: (top := app_on_top()) and APP not in top, "the app left")
+
+    def test_the_app_names_its_version_under_the_address_the_wait_and_a_trouble(self):
+        self.start()
+        until(lambda: by_id("address"), "the field for the address")
+        names_its_version()
+        self.vega.status = 502
+        self.vega.answers.clear()
+        self.type(self.vega.address)
+        says("Opening")
+        names_its_version()
+        self.addCleanup(adb, "shell", "cmd", "uimode", "night", "no")
+        adb("shell", "cmd", "uimode", "night", "yes")
+        time.sleep(3)
+        says("Opening")
+        names_its_version()
+        self.vega.answers.set()
+        says("VEGA does not run")
+        names_its_version()
+
+    def test_the_page_learns_the_version_of_the_app_and_the_computer_does_not(self):
+        self.open_vega()
+        named = until(lambda: [path for path in self.vega.asked if path.startswith("/named")], "the app named to the page")
+        self.assertEqual(named, [f"/named?app={version_of_the_app()}"])
+        self.assertEqual(self.vega.loads(), 1)
+        self.assertFalse([path for path in self.vega.asked if not path.startswith("/named") and "app=" in path])
 
     def test_the_page_stays_clear_of_the_bars(self):
         self.open_vega()

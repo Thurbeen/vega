@@ -231,6 +231,13 @@ fn the_window_learns_the_commands_the_agent_offers() {
 }
 
 #[test]
+fn the_window_learns_the_version_of_vega() {
+    let scene = scene();
+    let served = start(&scene, |_| {});
+    assert_eq!(served.state()["version"], vega::version());
+}
+
+#[test]
 fn a_decision_block_of_a_plan_is_answered_by_its_id() {
     let scene = scene();
     asks_about_its_plan(&scene);
