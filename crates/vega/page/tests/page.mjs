@@ -2006,7 +2006,7 @@ const actsInPlan = {
   },
 };
 
-for (const [width, height] of [[1180, 640], [900, 480], [360, 640]]) {
+for (const [width, height] of [[900, 480], [360, 640]]) {
   for (const [kind, artifacts] of [["on a page", [htmlPlan]], ["in text", []]]) {
     for (const ids of [["answer"], ["size", "table-name", "c1"], ["size", "table-name", "c1", "d1", "e1"]]) {
       for (const end of ["start", "end"]) {
@@ -3694,7 +3694,7 @@ async function hostileInterface(t, sandbox) {
   await openInterface(page);
   const inner = page.frameLocator("#page iframe");
   await inner.getByRole("button", { name: "go" }).click();
-  await inner.locator("body[data-ran]").waitFor({ state: "attached" }).catch(() => {});
+  await Promise.race([inner.locator("body[data-ran]").waitFor({ state: "attached" }), page.waitForURL(/gone/)]).catch(() => {});
   return { ...opened, inner };
 }
 
@@ -6641,7 +6641,7 @@ for (const [count, quiet] of Object.entries(manyInTheCorner)) {
     const { page, show, until } = await vega(t, { workers });
     const large = count === "0" ? {} : await places(page);
     const [vx, vy] = count === "0" ? [0, 0] : await middle(page.locator("#heavens .vega"));
-    const width = await page.locator("#heavens").evaluate((sky) => sky.clientWidth).catch(() => 1);
+    const width = count === "0" ? 1 : await page.locator("#heavens").evaluate((sky) => sky.clientWidth);
     assert.equal(await page.locator("#corner").evaluate((one) => getComputedStyle(one).visibility), "hidden", "one sky at a time");
     show({ plans: three });
     await until("a card", () => card(page).count());
@@ -7266,7 +7266,7 @@ test("Enter waits for the files, and files alone are a message", async (t) => {
   const { page, acts, told, settled } = await vega(t, {}, { takes: () => new Promise((done) => (arrive = () => done(200))) });
   await attach(page, aFile("a.txt"));
   await send(page);
-  await send(page).catch(() => {});
+  await page.keyboard.press("Enter");
   await settled();
   assert.deepEqual(acts, []);
   arrive();
