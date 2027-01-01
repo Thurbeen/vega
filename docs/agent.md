@@ -294,7 +294,8 @@ or the corner           a mark, its Task's name, a state in words,    its reques
 - A star shows the name of its Task only when that helps. One that waits for you or is
   stuck always has it. Point at a star, reach it by key or press it, and it shows its
   name when it has a place for one, with the names of the worker it follows and of those
-  that follow it.
+  that follow it. A line ends at its star, and before the name of that star while the
+  name is shown.
   A long touch on a phone names the star under the finger, and a tap opens the worker,
   whose sheet starts with the name. A screen reader hears every name, as the list of
   workers shows them.
