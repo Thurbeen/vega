@@ -7076,8 +7076,8 @@ test("a file copied in a file manager is added, though its path comes as words",
 
 test("files copied from a deep folder are files alone, not their paths too", async (t) => {
   const { page } = await vega(t, {});
-  const copied = ["a b.pdf", "c.txt"];
-  const deep = copied.map((name) => `file:///${"deep/".repeat(80)}${encodeURI(name)}`).join("\r\n");
+  const copied = ["a b.pdf", "Invoice #12 [a];b.pdf", "100%.txt"];
+  const deep = copied.map((name) => `file:///${"deep/".repeat(80)}${name === "100%.txt" ? name : encodeURIComponent(name)}`).join("\r\n");
   assert.equal(await give(page, "paste", copied, { text: deep }), true);
   assert.deepEqual(await names(page), copied);
   assert.equal(await page.getByText("sent whole").count(), 0);

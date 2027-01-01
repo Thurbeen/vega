@@ -3378,10 +3378,17 @@ ${reader}: `;
     opens = kinds;
     draw2();
   }
+  function decoded(name4) {
+    try {
+      return decodeURIComponent(name4);
+    } catch {
+      return name4;
+    }
+  }
   function isOnlyNames(text2, files) {
-    const names = [...files].flatMap(({ name: name4 }) => [name4, encodeURI(name4)]);
-    const lines = text2.split(/[\r\n]+/).filter(Boolean);
-    return lines.every((line3) => names.includes(line3.split(/[/\\]/).pop() ?? ""));
+    const names = [...files].map(({ name: name4 }) => name4);
+    const lasts = text2.split(/[\r\n]+/).filter(Boolean).map((line3) => line3.split(/[/\\]/).pop() ?? "");
+    return lasts.every((last2) => names.includes(last2) || names.includes(decoded(last2)));
   }
   function carriesFiles(event) {
     return !!event.dataTransfer?.types.includes("Files") && document.body.dataset.mode !== "setup";

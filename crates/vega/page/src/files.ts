@@ -162,10 +162,18 @@ export function showWhatIsOpened(kinds: Kind[]): void {
   draw();
 }
 
+function decoded(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 function isOnlyNames(text: string, files: FileList): boolean {
-  const names = [...files].flatMap(({ name }) => [name, encodeURI(name)]);
-  const lines = text.split(/[\r\n]+/).filter(Boolean);
-  return lines.every((line) => names.includes(line.split(/[/\\]/).pop() ?? ""));
+  const names = [...files].map(({ name }) => name);
+  const lasts = text.split(/[\r\n]+/).filter(Boolean).map((line) => line.split(/[/\\]/).pop() ?? "");
+  return lasts.every((last) => names.includes(last) || names.includes(decoded(last)));
 }
 
 function carriesFiles(event: DragEvent): boolean {
