@@ -1,11 +1,12 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::terminal::{Terminal, note};
 use super::{Config, Desk, Effect, Msg, Signal, raw, reader};
@@ -23,6 +24,7 @@ use crate::{core, pages};
 
 const SIGNALS_KEPT: usize = 256;
 const TICK: Duration = Duration::from_millis(500);
+const PORTS_FREE_WITHIN: Duration = Duration::from_secs(5);
 const SIGNAL_FILE: &str = "FLEET_SIGNAL_FILE";
 pub const ADDRESS_FILE: &str = "window-url";
 
@@ -323,6 +325,17 @@ fn own_screen(terminal: &Terminal, options: &core::Options, inbox: &Receiver<Msg
     visited
 }
 
+fn pages_stay_away(port: u16, why: &web::Error) -> String {
+    let (reason, remedy) = match why {
+        web::Error::Listen(why) if why.kind() == ErrorKind::AddrInUse => (
+            format!("another program holds port {port}"),
+            "Free the port, then restart VEGA.",
+        ),
+        _ => (why.to_string(), "Restart VEGA to try again."),
+    };
+    format!("Pages of workers do not open on your other devices: {reason}. {remedy}")
+}
+
 pub fn serve(config: Config) -> Result<String, String> {
     let plain = |why: &dyn std::fmt::Display| why.to_string();
     let (msgs, inbox) = mpsc::channel();
@@ -349,6 +362,7 @@ pub fn serve(config: Config) -> Result<String, String> {
         Ok(files) => window.keep_files_in(files),
         Err(why) => note(&format!("Files cannot be added to a message: {why}")),
     }
+    let mut away = String::new();
     match Address::kept(&config.home.dir) {
         Ok(None) => {}
         Ok(Some(address)) => {
@@ -357,14 +371,18 @@ pub fn serve(config: Config) -> Result<String, String> {
                 None
             });
             let place = address.window;
+            let until = Instant::now() + PORTS_FREE_WITHIN;
             let outside = made.and_then(|made| {
-                let at = format!("{} (port {})", made.origin, made.port);
-                Outside::open(Arc::clone(&pages), made, &place.origin)
-                    .map_err(|why| note(&format!("Pages of workers do not open at {at}: {why}")))
+                let port = made.port;
+                Outside::open(Arc::clone(&pages), made, &place.origin, until)
+                    .map_err(|why| {
+                        away = pages_stay_away(port, &why);
+                        note(&away);
+                    })
                     .ok()
             });
             let at = format!("{} (port {})", place.origin, place.port);
-            if let Err(why) = window.open_at(place, outside) {
+            if let Err(why) = window.open_at(place, outside, until) {
                 note(&format!("The page does not open at {at}: {why}"));
             }
         }
@@ -394,6 +412,7 @@ pub fn serve(config: Config) -> Result<String, String> {
     let address = config.home.dir.join(ADDRESS_FILE);
     let open = paths::start_command(&config.parent, config.fleet.config());
     let mut desk = Desk::new(config);
+    desk.away = away;
     let mut effects = VecDeque::from(desk.start());
     hub.show(desk.view());
     window

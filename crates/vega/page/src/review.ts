@@ -268,16 +268,17 @@ const HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#
 
 const opensFromHere = (href: string) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
 
-function notShown(artifact: Artifact | undefined, copy: Copy): HTMLElement {
+function notShown(artifact: Artifact | undefined, copy: Copy, away: string): HTMLElement {
   const links = copy.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
   if (links.length) return h("div", { class: "missing" }, h("h2", {}, "This page opens in your browser"), h("p", {}, "VEGA cannot show its copy here. The worker serves the page itself:"), ...links.map(inBrowser));
   if (isElsewhere() && new URL(copy.url).hostname === HERE) {
+    if (away) return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, away));
     return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "Pages of workers need an address of their own, and VEGA has none in use. On the machine VEGA runs on, give your ", h("b", {}, "vega set address"), " command again with ", h("b", {}, "--pages"), ", then start VEGA again. ", h("a", { href: HOW_TO_SET_IT, target: "_blank", rel: "noreferrer noopener" }, "How to set it")));
   }
   return h("div", { class: "missing" }, h("h2", {}, "VEGA cannot open this page"), h("p", {}, "Close it and open it again."));
 }
 
-function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, shell: Shell): void {
+function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | undefined, plan: Plan | undefined, item: Decision | undefined, canAsk: boolean, away: string, shell: Shell): void {
   const place = part("page");
   if (!copy) {
     leavePage();
@@ -300,7 +301,7 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
         const wasShown = frame.hasAttribute("src");
         frame.hidden = !wasShown;
         about.replaceChildren();
-        asking.replaceChildren(wasShown ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy));
+        asking.replaceChildren(wasShown ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy, away));
       });
     };
     open("page");
@@ -453,7 +454,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
     drawMarks(null);
     return true;
   }
-  keepTyping(part("page"), () => drawPage(task, artifact, copy, plan, item, !!asked, shell));
+  keepTyping(part("page"), () => drawPage(task, artifact, copy, plan, item, !!asked, state.away, shell));
   if (copy) {
     drawMarks(null);
     return true;

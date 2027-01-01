@@ -480,7 +480,7 @@ phone ──▶ https://vega.example.net:8445, your proxy ──▶ 127.0.0.1:87
   not show on another device yet.
 - On Android, [the app](android.md) remembers the address and says why it cannot be reached.
 - `vega set address off` ends it at the next start of VEGA. When the port is taken, VEGA
-  starts without it and says so in its session.
+  waits a few seconds for it, then starts without it and says so in its session.
 
 #### Pages of workers on another device
 
@@ -497,7 +497,7 @@ fleet restart vega
   `vega set address` without `--pages` ends it. The two addresses and the two ports must
   differ, and both addresses must be `https`: over `http` a browser does not say which site
   asks, and VEGA cannot tell whether it keeps a page off the network. When the second port is
-  taken, VEGA starts without the pages and says so.
+  taken, VEGA waits a few seconds for it, then starts without the pages and says so in its window.
 - Each opened page has a random path there, for as long as you keep it open. Several can be
   open at once. Pictures have a path that holds until VEGA starts again.
 - A page there has no origin of its own (its origin is `null`). Cookies do not tell ports

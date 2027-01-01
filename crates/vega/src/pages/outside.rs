@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use super::serve::{At, Page, Server};
 use super::{Copy, Opened, Reach};
@@ -53,7 +54,12 @@ pub struct Outside {
 }
 
 impl Outside {
-    pub fn open(server: Arc<Server>, place: Place, framed_by: &str) -> web::Result<Self> {
+    pub fn open(
+        server: Arc<Server>,
+        place: Place,
+        framed_by: &str,
+        until: Instant,
+    ) -> web::Result<Self> {
         let limits = Limits {
             connections: CONNECTIONS,
             ..Limits::default()
@@ -61,7 +67,7 @@ impl Outside {
         let shelf = Arc::default();
         let room = Room { server, shelf };
         Ok(Self {
-            listener: Listener::behind(limits, place.port, place.origin.clone(), room)?,
+            listener: Listener::behind(limits, place.port, place.origin.clone(), room, until)?,
             origin: place.origin,
             framed_by: framed_by.to_owned(),
         })

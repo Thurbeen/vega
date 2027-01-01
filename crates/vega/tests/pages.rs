@@ -7,7 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
 use support::{PATIENCE, Scene, plan_folder, scene, soon, write_settled};
@@ -101,7 +101,8 @@ impl Pages {
         drop(taken);
         let origin = format!("http://made.localhost:{port}");
         let place = Place { origin, port };
-        Outside::open(Arc::clone(&self.server), place, FRAME).expect("a second address")
+        Outside::open(Arc::clone(&self.server), place, FRAME, Instant::now())
+            .expect("a second address")
     }
 
     fn copy(&self) -> pages::Copy {

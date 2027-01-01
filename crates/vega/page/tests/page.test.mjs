@@ -45,6 +45,16 @@ test("a deck that may be old does not say that nothing waits", async (t) => {
   assert.equal(await page.locator("#deck").innerText(), "");
 });
 
+test("what does not open on other devices is said in one line, and goes when it is over", async (t) => {
+  const away = "Pages of workers do not open on your other devices: another program holds port 8746. Free the port, then restart VEGA.";
+  const { page, show } = await vega(t, { away });
+  await page.locator("#under").getByText(away).waitFor();
+  show({ fleetError: "no store" });
+  await page.locator("#under").getByText("Fleet does not answer: no store").waitFor();
+  show({ fleetError: "", away: "" });
+  await page.locator("#under").waitFor({ state: "hidden" });
+});
+
 test("the mark of the page is the one of the brand", async () => {
   const drawing = async (file) => [...(await readFile(new URL(file, root), "utf8")).matchAll(/ d="([^"]+)"/g)].map(([, line]) => line);
   assert.deepEqual(await drawing("index.html"), await drawing("../../../brand/icon.svg"));
@@ -3377,9 +3387,9 @@ const HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#
 const ownAddress = "https://pages.example/plan/";
 const pagesOf = (links, more = {}) => ({ ...htmlPlan, links, copies: [{ ...htmlPlan.copies[0], url: keptHere }], ...more });
 
-async function openWhatCannotBeShown(t, artifact, host, how = {}) {
+async function openWhatCannotBeShown(t, artifact, host, how = {}, more = {}) {
   const asked = plan("one", four, { artifact: "plan", revision: 1 });
-  const { page, settled } = await vega(t, { plans: [asked], artifacts: [artifact] }, { opens: false, host, how });
+  const { page, settled } = await vega(t, { plans: [asked], artifacts: [artifact], ...more }, { opens: false, host, how });
   await page.getByRole("button", { name: OPEN }).click();
   const said = page.locator("#page .missing");
   await said.waitFor();
@@ -3404,6 +3414,14 @@ test("a page that cannot be shown on another device says what is missing when no
   const { links, words } = await openWhatCannotBeShown(t, pagesOf(["http://127.0.0.1:4000/plan/"]), "vega.localhost");
   assert.deepEqual(links, [HOW_TO_SET_IT]);
   assert.match(words, /your vega set address command again with --pages/);
+});
+
+test("a page on another device says once that the port of the pages is taken, and not to set an address", async (t) => {
+  const away = "Pages of workers do not open on your other devices: another program holds port 8746. Free the port, then restart VEGA.";
+  const { page, links, words } = await openWhatCannotBeShown(t, pagesOf([]), "vega.localhost", {}, { away });
+  assert.deepEqual(links, []);
+  assert.ok(words.includes(away), words);
+  assert.equal(await page.getByText("another program holds port").filter({ visible: true }).count(), 1);
 });
 
 test("why a page cannot be shown stands clear of the decision, also on a phone", async (t) => {

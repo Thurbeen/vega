@@ -216,6 +216,7 @@ fn trap_at_a_second_address() -> Trap {
         Arc::clone(&trap.server),
         Place { origin, port },
         &trap.origin,
+        Instant::now(),
     );
     Trap {
         outside: Some(outside.expect("a second address")),
