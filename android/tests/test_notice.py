@@ -25,14 +25,30 @@ def notice():
     return None
 
 
+def alerts():
+    return adb("logcat", "-b", "events", "-d", "-s", "notification_alert")
+
+
 def sounds():
-    told = adb("logcat", "-b", "events", "-d", "-s", "notification_alert")
+    told = alerts()
     beeps = re.findall(rf"notification_alert\S*\s*: \[0\|{re.escape(APP)}\|2\|[^,]*,\d,(\d)", told)
     return beeps.count("1")
 
 
 def shows(words):
-    until(lambda: notice() == words, f"the notice {words}")
+    try:
+        until(lambda: notice() == words, f"the notice {words}")
+    except AssertionError as never:
+        keyguard = re.findall(r".*(?:showing|Showing|Occluded)=.*", adb("shell", "dumpsys", "window", "policy"))
+        raise AssertionError(f"{never}\nthe notice is {notice()}\n" + "\n".join(keyguard)) from None
+
+
+def has_sounded(times, why):
+    try:
+        until(lambda: sounds() == times, why)
+    except AssertionError as never:
+        audio = re.findall(r".*(?:STREAM_NOTIFICATION|Ringer mode|ringer mode).*(?:\n.*){0,6}", adb("shell", "dumpsys", "audio"))
+        raise AssertionError(f"{never}\nalerts: {alerts()}\n" + "\n".join(audio[:4])) from None
 
 
 def is_gone():
@@ -41,6 +57,25 @@ def is_gone():
 
 def watches():
     return f"{APP}/.Watch" in adb("shell", "dumpsys", "activity", "services", APP)
+
+
+def is_behind():
+    activities = adb("shell", "dumpsys", "activity", "activities")
+    state = re.search(rf"Hist +#\d+: ActivityRecord{{\S+ \S+ {re.escape(APP)}/.*?\bstate=(\w+)", activities, re.DOTALL)
+    return state is not None and state.group(1) == "STOPPED"
+
+
+def deep_sleep():
+    return adb("shell", "dumpsys", "deviceidle", "get", "deep").strip()
+
+
+def this_start_of_the_phone():
+    return adb("shell", "su", "0", "cat", "/proc/sys/kernel/random/boot_id", check=False).strip()
+
+
+def what_the_phone_keeps_of_the_app():
+    package = adb("shell", "dumpsys", "package", APP)
+    return "\n".join(re.findall(rf".*(?:stopped=|{re.escape(NOTIFY)}: granted=).*", package))
 
 
 def answer_the_dialog(button):
@@ -65,6 +100,7 @@ class Watched(Phone):
     def watch_from_behind(self, address=None):
         self.watch(address)
         key(HOME)
+        until(is_behind, "the app behind the home screen")
 
 
 class Notices(Watched):
@@ -95,14 +131,14 @@ class Notices(Watched):
         self.watch_from_behind()
         self.vega.tell(FERRY)
         shows(("ferry asks", "Which berth for the ferry?", ""))
-        until(lambda: sounds() == 1, "a sound for the first card")
+        has_sounded(1, "a sound for the first card")
         self.vega.tell(FERRY, TUG, CRANE)
         shows(("crane asks", "Trust harbour?", "and 2 more"))
         adb("shell", "cmd", "statusbar", "expand-notifications")
         time.sleep(2)
         picture("the_notice")
         adb("shell", "cmd", "statusbar", "collapse")
-        until(lambda: sounds() == 2, "a sound for the new cards")
+        has_sounded(2, "a sound for the new cards")
         self.vega.tell(TUG, CRANE)
         shows(("crane asks", "Trust harbour?", "and 1 more"))
         self.vega.tell(TUG)
@@ -149,7 +185,7 @@ class Notices(Watched):
     def test_a_killed_app_comes_back_and_does_not_tell_a_card_twice(self):
         self.watch_from_behind()
         self.vega.tell(FERRY)
-        until(lambda: sounds() == 1, "a sound for the first card")
+        has_sounded(1, "a sound for the first card")
         calls = self.vega.calls()
         adb("shell", f"su 0 kill -9 $(pidof {APP})")
         until(lambda: self.vega.calls() > calls, "the connection of a new start", AFTER_A_RESTART)
@@ -186,19 +222,23 @@ class Notices(Watched):
         self.watch_from_behind(f"http://{HOST_SEEN_FROM_THE_EMULATOR}:{self.vega.port}")
         adb("shell", "dumpsys", "battery", "unplug")
         key(SLEEP)
-        adb("shell", "dumpsys", "deviceidle", "force-idle")
-        self.assertEqual(adb("shell", "dumpsys", "deviceidle", "get", "deep").strip(), "IDLE")
+        if adb("shell", "dumpsys", "deviceidle", "enabled", "deep").strip() == "0":
+            self.addCleanup(adb, "shell", "dumpsys", "deviceidle", "disable", "deep")
+            adb("shell", "dumpsys", "deviceidle", "enable", "deep")
+        answer = adb("shell", "dumpsys", "deviceidle", "force-idle")
+        self.assertEqual(deep_sleep(), "IDLE", answer)
         self.vega.tell(FERRY)
         shows(("1 card waits for you", "", ""))
         self.vega.hang_up()
         until(lambda: self.vega.calls() > 1 and self.vega.lines == 1, "the connection in Doze")
-        self.assertEqual(adb("shell", "dumpsys", "deviceidle", "get", "deep").strip(), "IDLE")
+        self.assertEqual(deep_sleep(), "IDLE")
 
     def test_another_address_moves_the_connection(self):
         self.watch()
         self.vega.tell(FERRY)
         other = FakeVega()
         self.addCleanup(other.stop)
+        until(the_page_alone, "the page alone")
         key(BACK)
         self.type(other.address)
         until(lambda: other.lines == 1, "the connection to the other VEGA")
@@ -245,11 +285,21 @@ class Restart(Watched):
     def test_a_restarted_phone_tells_without_the_app_being_opened(self):
         self.watch_from_behind()
         calls = self.vega.calls()
-        adb("reboot")
-        adb("wait-for-device")
-        until(lambda: adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1", "the phone again", AFTER_A_RESTART)
+        before = this_start_of_the_phone()
+        kept = what_the_phone_keeps_of_the_app()
+        adb("shell", "svc", "power", "reboot", check=False)
+        until(
+            lambda: this_start_of_the_phone() not in ("", before)
+            and adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1",
+            "the phone again",
+            AFTER_A_RESTART,
+        )
         adb("reverse", f"tcp:{self.vega.port}", f"tcp:{self.vega.port}")
-        until(lambda: self.vega.calls() > calls, "the connection after the restart", AFTER_A_RESTART)
+        try:
+            until(lambda: self.vega.calls() > calls, "the connection after the restart", AFTER_A_RESTART)
+        except AssertionError as never:
+            now = what_the_phone_keeps_of_the_app()
+            raise AssertionError(f"{never}\nbefore the restart:\n{kept}\nafter it:\n{now}") from None
         self.vega.tell(FERRY)
         until(lambda: notice() is not None, "a notice after the restart")
 
