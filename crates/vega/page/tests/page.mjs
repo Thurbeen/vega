@@ -6906,8 +6906,7 @@ test("the sky is one stop for Tab, and the arrow keys walk it", async (t) => {
   assert.equal(await isInSky(), false, "one Tab leaves the sky");
   assert.match(await walk("Shift+Tab"), /shop/, "and one comes back to where it was");
   assert.match(await walk("Shift+Tab"), /^Workers: /, "before the sessions stands the star that opens all");
-  await page.keyboard.press("Shift+Tab");
-  assert.equal(await isInSky(), false);
+  assert.equal(await page.locator("#heavens button").evaluateAll((all) => all.filter((one) => one.tabIndex === 0).length), 2, "and nothing else in the sky stops Tab");
 });
 
 for (const workers of [[], running]) {
