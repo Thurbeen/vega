@@ -62,8 +62,9 @@ describe("what the thumb reaches on a phone", { concurrency: 2 }, () => {
     await page.waitForTimeout(TIME_TO_SEE);
     await send(page).tap();
     assert.equal((await told("query")).text, "How deep is it?");
+    await page.getByText("Asked. No answer yet.").waitFor();
     assert.equal(await field(page).inputValue(), "");
-    assert.ok(await field(page).evaluate((one) => one === document.activeElement), "the keyboard stays up");
+    assert.ok(await page.evaluate(() => document.activeElement.matches("#calls input.own")), "the keyboard stays up");
   });
 
   test("own words in a plan are sent by the button too", async (t) => {
