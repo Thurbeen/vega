@@ -3,7 +3,7 @@ import { answer, answerInWords, answers, count, type Desk, markMoved, markStill,
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { drawCrew, needsStart } from "./crew.ts";
+import { drawCrew, isNamed, needsStart, stateOf } from "./crew.ts";
 import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
@@ -149,6 +149,11 @@ function deeds(): Deed[] {
     ...(state ? lookDeeds(() => state!.look, shell.tell) : []),
     { name: "Open this conversation in Claude's own screen", run: () => askWhy("") },
   ];
+}
+
+function tasksNamed(typed: string): Deed[] {
+  const workers = isReviewing() ? [] : (state?.workers ?? []);
+  return workers.filter((worker) => isNamed(worker, typed)).map((worker) => ({ name: `${worker.name} · ${stateOf(worker)}`, run: () => shell.show({ what: "crew", worker: worker.name }) }));
 }
 
 function isReviewing(): boolean {
@@ -512,7 +517,7 @@ document.addEventListener("keydown", (event) => {
   const isReady = !!state && document.body.dataset.mode !== "setup";
   if (isPaletteKey(event) && isReady) {
     event.preventDefault();
-    return event.repeat ? undefined : showPalette(deeds());
+    return event.repeat ? undefined : showPalette(deeds(), tasksNamed);
   }
   const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
   const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();

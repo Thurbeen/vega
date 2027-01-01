@@ -26,6 +26,9 @@ const DEEDS: Record<Deed, { label: string; doing: string; done: string }> = {
   session: { label: "Open its session", doing: "Opening a terminal…", done: "Its session opens in a terminal of yours. Ctrl+] leaves it, and the worker goes on." },
 };
 
+const FIND = "Find a Task";
+const FEW = 8;
+
 const HANDED_TO_VEGA = { label: "Start it again", doing: "Telling VEGA…", done: "VEGA looks at why, and starts a new worker if this one cannot go on." };
 
 type Table = Shell & { redraw(): void };
@@ -39,6 +42,12 @@ interface Note {
 
 let note: Note | null = null;
 const unfolded = new Set<string>();
+let sought = "";
+
+export function isNamed(worker: Worker, typed: string, ...also: string[]): boolean {
+  const asked = typed.trim().toLowerCase();
+  return [worker.name, worker.title, ...also].some((words) => words.toLowerCase().includes(asked));
+}
 
 function isStuck({ mark, aside }: Worker): boolean {
   return mark === "stuck" && !aside;
@@ -74,15 +83,14 @@ export function stateOf({ mark, waits }: Worker): string {
 }
 
 function row(worker: Worker, crew: Crew, shell: Shell): HTMLElement {
-  const made = button("worker", () => look(worker.name, crew, shell), markOf(worker), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
-  made.title = worker.name;
+  const made = button("worker", () => look(worker.name, crew, shell), markOf(worker), h("b", {}, worker.name), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
   made.dataset.key = worker.name;
   return made;
 }
 
 function fold(key: string, words: string, lines: () => Child[]): HTMLElement {
-  const made = h("details", { open: unfolded.has(key) }, h("summary", { "data-key": key }, words), ...lines());
-  made.addEventListener("toggle", () => (made.open ? unfolded.add(key) : unfolded.delete(key)));
+  const made = h("details", { open: !!sought || unfolded.has(key) }, h("summary", { "data-key": key }, words), ...lines());
+  if (!sought) made.addEventListener("toggle", () => (made.open ? unfolded.add(key) : unfolded.delete(key)));
   return made;
 }
 
@@ -106,14 +114,42 @@ export function byRequest(workers: Worker[]): Worker[][] {
   return [...requests.values()];
 }
 
-function list({ workers }: State, crew: Crew, shell: Shell): Child[] {
-  const requests = byRequest([...workers].sort(byPressure));
+function finder(shell: Table): HTMLInputElement {
+  const seek = (event: Event) => {
+    if (event instanceof InputEvent && event.isComposing) return;
+    sought = input.value;
+    shell.redraw();
+  };
+  const input = h("input", {
+    name: "find",
+    placeholder: FIND,
+    "aria-label": FIND,
+    autocomplete: "off",
+    input: seek,
+    compositionend: seek,
+    keydown: (event) => {
+      if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.isComposing || !input.value) return;
+      event.stopPropagation();
+      input.value = "";
+      seek(event);
+    },
+  });
+  input.value = sought;
+  return input;
+}
+
+function list({ workers }: State, crew: Crew, shell: Table): Child[] {
+  const isMany = workers.length > FEW;
+  if (!isMany) sought = "";
+  const requests = byRequest(workers.filter((worker) => isNamed(worker, sought, worker.line)).sort(byPressure));
   const live = requests.filter((some) => some.some(isInFront));
   const rest = requests.filter((some) => !some.some(isInFront));
   const draw = (some: Worker[][]) => some.map((one) => request(one, crew, shell));
   return [
     h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, "Close · Esc")),
-    h("div", {}, ...(live.length ? draw(live) : [h("span", { class: "dim" }, "Nothing runs.")])),
+    isMany && finder(shell),
+    !requests.length && !!sought && h("span", { class: "dim", role: "status" }, "No Task is named so."),
+    live.length ? h("div", {}, ...draw(live)) : !sought && h("div", {}, h("span", { class: "dim" }, "Nothing runs.")),
     rest.length > 0 && fold("rest", `${rest.length} ${rest.length === 1 ? "request" : "requests"} finished or asleep`, () => draw(rest)),
   ];
 }
@@ -226,6 +262,7 @@ export function drawCrew(state: State, crew: Crew | null, shell: Table): void {
   place.hidden = !crew;
   if (!crew) {
     note = null;
+    sought = "";
     unfolded.clear();
     return void redraw(place, null, () => []);
   }
@@ -234,6 +271,6 @@ export function drawCrew(state: State, crew: Crew | null, shell: Table): void {
   const key = held instanceof HTMLElement && place !== held && place.contains(held) ? keyOf(held) : "";
   const drawn = worker
     ? redraw(place, [worker, note, state.plans, state.artifacts, state.finished], () => sheet(worker, state, crew, shell))
-    : redraw(place, state.workers, () => list(state, crew, shell));
+    : redraw(place, [state.workers, sought], () => list(state, crew, shell));
   if (drawn && key) focusOn(key);
 }

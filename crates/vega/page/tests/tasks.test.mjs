@@ -46,7 +46,7 @@ for (const [size, how] of Object.entries({ "390x844": PHONE, "1440x900": DESKTOP
       assert.ok(row.indexOf(name) < row.indexOf(mark === "work" ? "at work" : mark === "you" ? "waits for you" : mark), `row ${at} names the Task before its state: ${row}`);
     }
     assert.deepEqual(await rows(page).evaluateAll((all) => all.filter((row) => row.title).length), 0, "the name is said once");
-    const long = page.getByRole("button", { name: LONG_NAME });
+    const long = crew(page).getByRole("button", { name: LONG_NAME });
     assert.equal(await long.count(), 1, "the whole name is the accessible one");
     const cut = await long.locator("b").evaluate((name) => ({ wide: name.scrollWidth, shown: name.clientWidth, tall: name.getBoundingClientRect().height, line: parseFloat(getComputedStyle(name).lineHeight), ends: getComputedStyle(name).textOverflow }));
     assert.ok(cut.wide > cut.shown && cut.ends === "ellipsis", `the long name is cut: ${JSON.stringify(cut)}`);
@@ -126,11 +126,11 @@ test("Ctrl K finds a Task by its name or its request, after what the window can 
   assert.ok(found.includes("wicks · at work") && found.some((one) => one.startsWith("Workers")), `${found}`);
   await field.fill("the LANT");
   assert.deepEqual(await options(page), ["lanterns · waits for you", "wicks · at work", "oil · asleep"], "by the title of the request");
-  await field.fill("lant");
-  assert.deepEqual(await options(page), ["lanterns · waits for you"]);
+  await field.fill("Wick");
+  assert.deepEqual(await options(page), ["wicks · at work"]);
   await page.keyboard.press("Enter");
   assert.equal(await page.locator("dialog[open]").count(), 0);
-  assert.match(await crew(page).locator(".about").innerText(), /^lanterns · waits for you · Light the lanterns/);
+  assert.match(await crew(page).locator(".about").innerText(), /^wicks · at work · Light the lanterns/);
   await crew(page).getByText("‹ Workers").click();
   assert.equal((await named(page)).length, IN_FRONT.length, "the list behind it is whole");
   assert.deepEqual(acts, []);

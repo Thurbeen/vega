@@ -85,7 +85,7 @@ export function showKeys(): void {
   open("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && shut());
 }
 
-export function showPalette(deeds: Deed[]): void {
+export function showPalette(deeds: Deed[], named: (typed: string) => Deed[]): void {
   let marked = 0;
   let found = deeds;
   const list = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do" });
@@ -99,7 +99,8 @@ export function showPalette(deeds: Deed[]): void {
     if (deed) shut(deed.run);
   };
   const mark = (at: number) => {
-    found = deeds.filter(({ name }) => name.toLowerCase().includes(field.value.trim().toLowerCase()));
+    const typed = field.value.trim();
+    found = [...deeds.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase())), ...(typed ? named(typed) : [])];
     marked = found.length ? (at + found.length) % found.length : 0;
     const options = found.map((deed, place) =>
       h(

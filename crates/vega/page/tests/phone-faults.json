@@ -44,6 +44,17 @@
    "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
    "#to-earlier": "390x844",
    "#workers": "390x844"
+  },
+  "workers-filtered": {
+   "#box": "390x844",
+   "#calls button.choice \"A label A\"": "390x844",
+   "#calls button.choice \"B label B\"": "390x844",
+   "#calls button.link \"In your own words · O\"": "390x844",
+   "#calls button.link \"Later · S\"": "390x844",
+   "#loud button.stuck \"Login, login: stuck\"": "390x844",
+   "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
+   "#to-earlier": "390x844",
+   "#workers": "390x844"
   }
  },
  "cut": {
@@ -91,6 +102,10 @@
    "#calls button.choice \"B label B\"": "844x190 844x390"
   },
   "workers": {
+   "#calls button.choice \"A label A\"": "844x190",
+   "#calls button.choice \"B label B\"": "844x190 844x390"
+  },
+  "workers-filtered": {
    "#calls button.choice \"A label A\"": "844x190",
    "#calls button.choice \"B label B\"": "844x190 844x390"
   }
@@ -173,6 +188,9 @@
    "#crew input \"Ask or tell this worker \"": "1180x820 390x844"
   },
   "workers": {
+   "#box": "1180x820 390x844"
+  },
+  "workers-filtered": {
    "#box": "1180x820 390x844"
   }
  },
@@ -415,11 +433,14 @@
    "#calls button.link \"In your own words · O\"": "1180x820 390x844",
    "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#crew button.link \"Close · Esc\"": "1180x820 390x844",
-   "#crew button.worker \"at work csv says so\"": "1180x820",
-   "#crew button.worker \"at work w0 says so\"": "1180x820",
-   "#crew button.worker \"stuck login says so\"": "1180x820",
-   "#crew button.worker \"waits for checks docs sa\"": "1180x820",
-   "#crew button.worker \"waits for you shop says \"": "1180x820",
+   "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
+   "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "workers-filtered": {
+   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
+   "#calls button.link \"Later · S\"": "1180x820 390x844",
+   "#crew button.link \"Close · Esc\"": "1180x820 390x844",
    "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
@@ -564,6 +585,12 @@
    "#to-earlier": "1180x820 390x844"
   },
   "workers": {
+   "#calls b": "1180x820 390x844",
+   "#calls span": "1180x820 390x844",
+   "#place span": "1180x820 390x844",
+   "#to-earlier": "1180x820 390x844"
+  },
+  "workers-filtered": {
    "#calls b": "1180x820 390x844",
    "#calls span": "1180x820 390x844",
    "#place span": "1180x820 390x844",

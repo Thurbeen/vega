@@ -6219,7 +6219,7 @@ test("a failed worker leads to the result of its request, and one that was repla
   assert.equal(await isRed(page), 0);
   await page.keyboard.press("w");
   await page.getByText("1 request finished or asleep").click();
-  assert.match(await rows(page).last().innerText(), /^replaced/);
+  assert.match(await rows(page).last().innerText(), /^docs\nreplaced/);
   await rows(page).last().click();
   assert.equal(await crew(page).getByText("The result").count(), 1);
   assert.equal(await crew(page).getByText("Start it again").count(), 0);
