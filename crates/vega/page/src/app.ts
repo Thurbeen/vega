@@ -351,7 +351,9 @@ function drawUnder(): void {
         ? "VEGA is starting. You can type already."
         : state.fleetError
           ? `Fleet does not answer: ${state.fleetError}`
-          : "";
+          : isReviewing()
+            ? ""
+            : state.away;
   part("under").hidden = !said;
   redraw(part("under"), said, () => linked(said));
 }

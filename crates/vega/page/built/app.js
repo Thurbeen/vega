@@ -3932,15 +3932,16 @@ ${reader}: `;
   var NAMES_OF_THIS_MACHINE = /^((.+\.)?localhost\.?|0\.0\.0\.0|127(\.\d+){3}|\[::1?\]|\[::ffff:7f[\da-f]{2}:[\da-f]+\])$/;
   var HOW_TO_SET_IT = "https://github.com/Thurbeen/vega/blob/main/docs/agent.md#pages-of-workers-on-another-device";
   var opensFromHere = (href) => URL.canParse(href) && !(isElsewhere() && NAMES_OF_THIS_MACHINE.test(new URL(href).hostname));
-  function notShown(artifact, copy2) {
+  function notShown(artifact, copy2, away) {
     const links = copy2.revision === artifact?.revision ? artifact.links.filter(opensFromHere) : [];
     if (links.length) return h("div", { class: "missing" }, h("h2", {}, "This page opens in your browser"), h("p", {}, "VEGA cannot show its copy here. The worker serves the page itself:"), ...links.map(inBrowser2));
     if (isElsewhere() && new URL(copy2.url).hostname === HERE) {
+      if (away) return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, away));
       return h("div", { class: "missing" }, h("h2", {}, "This page cannot show on this device yet"), h("p", {}, "Pages of workers need an address of their own, and VEGA has none in use. On the machine VEGA runs on, give your ", h("b", {}, "vega set address"), " command again with ", h("b", {}, "--pages"), ", then start VEGA again. ", h("a", { href: HOW_TO_SET_IT, target: "_blank", rel: "noreferrer noopener" }, "How to set it")));
     }
     return h("div", { class: "missing" }, h("h2", {}, "VEGA cannot open this page"), h("p", {}, "Close it and open it again."));
   }
-  function drawPage(task, artifact, copy2, plan, item, canAsk, shell3) {
+  function drawPage(task, artifact, copy2, plan, item, canAsk, away, shell3) {
     const place = part("page");
     if (!copy2) {
       leavePage();
@@ -3963,7 +3964,7 @@ ${reader}: `;
           const wasShown2 = frame2.hasAttribute("src");
           frame2.hidden = !wasShown2;
           about2.replaceChildren();
-          asking.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2));
+          asking.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
         });
       };
       open5("page");
@@ -4104,7 +4105,7 @@ ${reader}: `;
       drawMarks(null);
       return true;
     }
-    keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked4, shell3));
+    keepTyping(part("page"), () => drawPage(task, artifact, copy2, plan, item, !!asked4, state2.away, shell3));
     if (copy2) {
       drawMarks(null);
       return true;
@@ -4753,7 +4754,7 @@ ${at2}`;
   }
   function drawUnder() {
     if (!state) return;
-    const said2 = state.agent === "raw" ? `The conversation is open in Claude's own screen: fleet attach ${state.task}. It comes back here when you leave it.` : state.agent === "starting" ? "VEGA is starting. You can type already." : state.fleetError ? `Fleet does not answer: ${state.fleetError}` : "";
+    const said2 = state.agent === "raw" ? `The conversation is open in Claude's own screen: fleet attach ${state.task}. It comes back here when you leave it.` : state.agent === "starting" ? "VEGA is starting. You can type already." : state.fleetError ? `Fleet does not answer: ${state.fleetError}` : isReviewing() ? "" : state.away;
     part("under").hidden = !said2;
     redraw(part("under"), said2, () => linked(said2));
   }

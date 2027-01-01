@@ -268,6 +268,7 @@ export interface State {
   finished: Finished[];
   news: boolean;
   fleetError: string;
+  away: string;
   workers: Worker[];
   ended: Ended[];
   held: Taken | null;

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::files::LARGEST;
 
@@ -127,8 +127,14 @@ impl<S: Site> Listener<S> {
         Self::on(limits, listener, origins, site(&hosts))
     }
 
-    pub(crate) fn behind(limits: Limits, port: u16, origin: String, site: S) -> Result<Self> {
-        let listener = TcpListener::bind(("127.0.0.1", port))?;
+    pub(crate) fn behind(
+        limits: Limits,
+        port: u16,
+        origin: String,
+        site: S,
+        until: Instant,
+    ) -> Result<Self> {
+        let listener = bind_once_free(port, until)?;
         Self::on(limits, listener, vec![origin], site)
     }
 
@@ -159,6 +165,17 @@ impl<S: Site> Listener<S> {
 
     pub(crate) fn site(&self) -> &S {
         &self.shared.site
+    }
+}
+
+fn bind_once_free(port: u16, until: Instant) -> io::Result<TcpListener> {
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Err(why) if why.kind() == io::ErrorKind::AddrInUse && Instant::now() < until => {
+                thread::sleep(TICK);
+            }
+            bound => return bound,
+        }
     }
 }
 

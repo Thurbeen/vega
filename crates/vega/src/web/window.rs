@@ -160,11 +160,17 @@ impl Window {
         let _ = self.listener.site().desk.files.set(files);
     }
 
-    pub fn open_at(&mut self, place: Place, pages: Option<Outside>) -> Result<()> {
+    pub fn open_at(&mut self, place: Place, pages: Option<Outside>, until: Instant) -> Result<()> {
         let desk = Arc::clone(&self.listener.site().desk);
         let site = Elsewhere { desk, pages };
         let Place { origin, port } = place;
-        self.outside = Some(Listener::behind(Limits::default(), port, origin, site)?);
+        self.outside = Some(Listener::behind(
+            Limits::default(),
+            port,
+            origin,
+            site,
+            until,
+        )?);
         Ok(())
     }
 

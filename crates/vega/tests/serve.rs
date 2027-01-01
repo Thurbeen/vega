@@ -2044,7 +2044,7 @@ fn the_address_is_kept_as_a_browser_writes_it_and_the_two_never_meet() {
 }
 
 #[test]
-fn the_page_opens_when_the_port_of_the_pages_is_taken() {
+fn the_page_opens_and_says_so_when_the_port_of_the_pages_stays_taken() {
     let scene = scene();
     let taken = TcpListener::bind("127.0.0.1:0").expect("a port");
     let pages = taken.local_addr().expect("its number").port().to_string();
@@ -2062,9 +2062,15 @@ fn the_page_opens_when_the_port_of_the_pages_is_taken() {
             &pages,
         ],
     );
-    let (_vega, said) = said_at_the_start(&scene);
-    assert!(said.contains(&format!("do not open at {PAGES}")), "{said}");
-    assert!(!said.contains(&format!("does not open at {OUTSIDE}")));
+    let (vega, said) = said_at_the_start(&scene);
+    let away = format!(
+        "Pages of workers do not open on your other devices: another program holds port {pages}. Free the port, then restart VEGA."
+    );
+    assert!(said.contains(&away), "{said}");
+    assert_eq!(vega.state()["away"], away);
+    let there = get_at(port, OUTSIDE_HOST, "/state").body;
+    assert!(there.contains(&away), "{there}");
+    assert!(!said.contains("VEGA does not open"), "{said}");
     assert_eq!(get_at(port, OUTSIDE_HOST, "/").status, 200);
     let page = get_at(port, OUTSIDE_HOST, "/page/exporter/map/1");
     assert_eq!(page.status, 404);
@@ -2089,9 +2095,26 @@ fn no_pages_open_without_the_page_that_shows_them() {
             &at,
         ],
     );
-    let (_vega, said) = said_at_the_start(&scene);
-    assert!(said.contains(&format!("does not open at {OUTSIDE}")));
+    let (vega, said) = said_at_the_start(&scene);
+    let away = no_way_in_at(&port);
+    assert!(said.contains(&away), "{said}");
+    assert_eq!(vega.state()["away"], away);
     assert!(TcpStream::connect(("127.0.0.1", pages)).is_err());
+}
+
+fn no_way_in_at(port: &str) -> String {
+    format!(
+        "VEGA does not open on your other devices: another program holds port {port}. Free the port, then restart VEGA."
+    )
+}
+
+#[test]
+fn the_window_names_the_port_to_free_first_when_both_stay_taken() {
+    let scene = scene();
+    let (port, pages) = with_pages_address(&scene);
+    let _taken = [port, pages].map(|port| TcpListener::bind(("127.0.0.1", port)).expect("free"));
+    let vega = start(&scene, |_| {});
+    assert_eq!(vega.state()["away"], no_way_in_at(&port.to_string()));
 }
 
 #[test]
@@ -2249,7 +2272,7 @@ fn vega_starts_and_says_why_when_the_address_cannot_open() {
     let port = taken.local_addr().expect("its number").port().to_string();
     set_address(&scene, &[OUTSIDE, "--port", &port]);
     let (_, said) = said_at_the_start(&scene);
-    assert!(said.contains(&format!("does not open at {OUTSIDE}")));
+    assert!(said.contains(&no_way_in_at(&port)), "{said}");
     fs::write(scene.home("home").join("address"), "{").expect("a broken setting");
     assert!(said_at_the_start(&scene).1.contains("vega set address"));
 }
@@ -2793,4 +2816,39 @@ fn old_files_go_unless_a_worker_has_them() {
         assert_eq!(folder(digit).exists(), stays, "{digit}");
     }
     assert!(yours.exists());
+}
+
+fn with_pages_address(scene: &Scene) -> (u16, u16) {
+    let (port, pages) = (free_port(), free_port());
+    let said = set_address(
+        scene,
+        &[
+            OUTSIDE,
+            "--port",
+            &port.to_string(),
+            "--pages",
+            PAGES,
+            "--pages-port",
+            &pages.to_string(),
+        ],
+    );
+    assert!(said.contains(PAGES), "{said}");
+    (port, pages)
+}
+
+#[test]
+fn a_port_that_is_taken_for_a_moment_at_the_start_is_used_once_it_is_free() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    declares_a_map(&scene);
+    let (port, pages) = with_pages_address(&scene);
+    let taken = [port, pages].map(|port| TcpListener::bind(("127.0.0.1", port)).expect("free"));
+    let vega = start(&scene, |_| {});
+    std::thread::sleep(Duration::from_secs(2));
+    drop(taken);
+    soon("the page", || vega.hold("page-small/exporter/map/1"));
+    let (_held, told) = opened_at(port, "page/exporter/map/1");
+    let page = path_at_pages(&told);
+    assert_eq!(get_at(pages, PAGES_HOST, &page).status, 200);
+    assert_eq!(vega.state()["away"], "");
 }
