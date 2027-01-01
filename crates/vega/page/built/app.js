@@ -2732,6 +2732,9 @@ ${reader}: `;
   function name2(session) {
     named = session;
     title.textContent = session instanceof HTMLElement && session.dataset.name || "";
+    const reached = [...sessions.values()].find(({ button: button2 }) => button2 === session)?.worker;
+    const isNear = ({ name: name4, leader }) => !!reached && (name4 === reached.name || name4 === reached.leader || leader === reached.name);
+    for (const { button: button2, worker } of sessions.values()) button2.classList.toggle("told", isNear(worker));
   }
   function show({ button: button2, worker, mark }) {
     const state2 = stateOf(worker);
