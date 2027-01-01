@@ -32,6 +32,7 @@ final class Notice {
     private List<Card> waiting;
     private String newest;
     private boolean wasAppInFront;
+    boolean isDreaming;
 
     Notice(Context context) {
         this.context = context;
@@ -167,7 +168,8 @@ final class Notice {
     }
 
     private boolean isLocked() {
-        return !context.getSystemService(PowerManager.class).isInteractive()
+        return isDreaming
+                || !context.getSystemService(PowerManager.class).isInteractive()
                 || context.getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
 

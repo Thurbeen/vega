@@ -200,6 +200,28 @@ class Notices(Watched):
         self.vega.tell(FERRY)
         shows(("ferry asks", "Which berth for the ferry?", ""))
 
+    def test_a_connection_that_is_dropped_again_and_again_is_tried_less_and_less(self):
+        self.watch_from_behind()
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            if self.vega.lines:
+                time.sleep(3)
+                self.vega.hang_up()
+            time.sleep(0.5)
+        self.assertLessEqual(self.vega.calls(), 7)
+
+    def test_a_screen_saver_hides_the_words_of_a_card(self):
+        self.addCleanup(adb, "shell", "su 0 am broadcast -a android.intent.action.DREAMING_STOPPED")
+        self.watch_from_behind()
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+        adb("shell", "su 0 am broadcast -a android.intent.action.DREAMING_STARTED")
+        shows(("1 card waits for you", "", ""))
+        self.vega.tell(FERRY, TUG)
+        shows(("2 cards wait for you", "", ""))
+        adb("shell", "su 0 am broadcast -a android.intent.action.DREAMING_STOPPED")
+        shows(("tug asks", "Merge the new tide table?", "and 1 more"))
+
     def test_the_network_coming_back_ends_a_long_pause(self):
         self.watch_from_behind()
         port = self.vega.port

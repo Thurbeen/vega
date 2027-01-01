@@ -12,6 +12,7 @@ final class Line extends Thread {
     static final int SILENT_AT_MOST = 9 * 60_000;
     static final long FIRST_PAUSE = 1_000;
     private static final long LONGEST_PAUSE = 5 * 60_000;
+    private static final long HELD_PAST_A_BEAT = 5 * 60_000;
     private static final int CONNECTS_WITHIN = 30_000;
     private static final int LONGEST_LINE = 64 * 1024;
     private static final String EVENTS = "text/event-stream";
@@ -57,7 +58,7 @@ final class Line extends Thread {
         while (!isOver) {
             openSince = 0;
             listen();
-            boolean wasHeld = openSince > 0 && SystemClock.elapsedRealtime() - openSince > pause;
+            boolean wasHeld = openSince > 0 && SystemClock.elapsedRealtime() - openSince > HELD_PAST_A_BEAT;
             long now = wasHeld ? FIRST_PAUSE : pause;
             pause = Math.min(now * 2, LONGEST_PAUSE);
             try {

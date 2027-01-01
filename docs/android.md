@@ -51,13 +51,15 @@ the card is answered, anywhere ──▶ the notice goes, or counts one less
   newer; before that, notices are on). After a no, nothing runs while the app is closed.
   Android's settings of the app turn notices on and off. Once they are on again, open VEGA.
 - **On the locked screen** it says only `1 card waits for you` or `3 cards wait for you`,
-  whatever the phone shows there of other apps. Unlocked, it says who asks and the question.
-- **It sounds once for each card.** All cards share one notice. There is none while the app is in
-  front. Do Not Disturb of the phone applies as to any app.
+  whatever the phone shows there of other apps, and the same while a screen saver runs. Unlocked, it says who asks and the question.
+- **It sounds once for each card** that comes while the app is closed. All cards share one notice.
+  There is none while the app is in front; a card that came then is shown without a sound when
+  you leave the app. Do Not Disturb of the phone applies as to any app.
 - **A card that you put aside** with Not now still waits, so it still counts.
 - **One connection stays open** to your VEGA, and to nothing else: no service of another company is
   in between. Android shows a silent line for it, `Tells you when a card waits`; you may
-  swipe it away. It starts again after a restart of the phone and an update of the app.
+  swipe it away. It starts again after an update of the app, and after a restart of the phone
+  once you have unlocked it.
 - **When the connection breaks**, the app tries again after longer and longer pauses, 5 minutes
   at most, and at once when the network returns. A connection that has died without a word is
   noticed after 9 minutes of silence. A sleeping phone may look later than that.

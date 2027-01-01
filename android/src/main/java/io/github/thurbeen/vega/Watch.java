@@ -23,6 +23,11 @@ public final class Watch extends Service {
             boolean isOnline = ConnectivityManager.CONNECTIVITY_ACTION.equals(intent.getAction())
                     && !isInitialStickyBroadcast()
                     && !intent.getBooleanExtra(ConnectivityManager.EXTRA_NO_CONNECTIVITY, false);
+            if (Intent.ACTION_DREAMING_STARTED.equals(intent.getAction())) {
+                notice.isDreaming = true;
+            } else if (Intent.ACTION_DREAMING_STOPPED.equals(intent.getAction())) {
+                notice.isDreaming = false;
+            }
             if (isOnline) {
                 hangUp();
             }
@@ -57,6 +62,8 @@ public final class Watch extends Service {
         told.addAction(Intent.ACTION_SCREEN_OFF);
         told.addAction(Intent.ACTION_SCREEN_ON);
         told.addAction(Intent.ACTION_USER_PRESENT);
+        told.addAction(Intent.ACTION_DREAMING_STARTED);
+        told.addAction(Intent.ACTION_DREAMING_STOPPED);
         told.addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED);
         told.addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED);
         registerReceiver(news, told, Context.RECEIVER_EXPORTED);
