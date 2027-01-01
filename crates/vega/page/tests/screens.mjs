@@ -53,6 +53,7 @@ export const SCREENS = {
   files: (t, on) => then(vega(t, {}, { ...on, takes: (name) => (name.includes("late") ? 500 : 200) }), (page) => page.locator("#chooser").setInputFiles(["login.png", "the report of the year.pdf", "clip.mp4", "late.txt"].map((name) => aFile(name))), (page) => page.locator(".file.failed").waitFor(), pressOn("the message box", box), type("Look at these")),
   slash: (t, on) => then(vega(t, { commands }, on), pressOn("the message box", box), type("/")),
   workers: (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers)),
+  "workers-filtered": (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers), pressOn("the field of the workers", (page) => page.getByPlaceholder("Find a Task")), type("w1")),
   worker: (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers), pressOn("a worker", (page) => rows(page).first())),
   earlier: (t, on) => then(vega(t, { log: told, finished: made }, on), pressOn("Earlier", (page) => page.locator("#to-earlier"))),
   result: (t, on) => then(vega(t, { news: true, finished: fullShelf }, on), pressOn("a result", (page) => page.locator("#shelf .tile").first())),

@@ -234,8 +234,9 @@ answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agen
 
 ```text
 W, the star of VEGA ──▶ the workers, under the request they serve ──▶ one worker
-or the corner           a mark, a state in words, one plain line      its request, what it did
-                        finished and sleeping ones are folded         last, what comes next, links
+or the corner           a mark, its Task's name, a state in words,    its request, what it did
+                        one plain line; finished and sleeping         last, what comes next, links
+                        ones are folded
 ```
 
 | Mark | State | From Fleet |
@@ -256,6 +257,13 @@ or the corner           a mark, a state in words, one plain line      its reques
   there and opens by itself, unless two of them stand too close together: then they open
   the list. The corner stands still. By key, `W` reaches every worker.
 - With no session the sign of VEGA is no button. `W` still opens the list.
+- A row says the name of its Task as Fleet has it; a long name is cut in its line.
+  With more than eight workers the list has a field, `Find a Task`: what is typed
+  leaves the workers whose name, request or line holds it, opens their fold and hides
+  the other requests. `Esc` empties the field, and closes the list from an empty one.
+  Tab reaches the field; no key of its own does, since `/` is for the input of VEGA.
+  `Ctrl K` finds a worker by the name of its Task too, after what the window can do,
+  and opens it.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
   finished, the replaced and those you set aside. Lines join the sessions of one
   request. A green star works, an amber diamond waits for you, a red one is stuck, a

@@ -1621,9 +1621,18 @@ ${reader}: `;
     wake: { label: "Wake", doing: "Waking it…", done: "Awake." },
     session: { label: "Open its session", doing: "Opening a terminal…", done: "Its session opens in a terminal of yours. Ctrl+] leaves it, and the worker goes on." }
   };
+  var FIND = "Find a Task";
+  var FEW = 8;
   var HANDED_TO_VEGA = { label: "Start it again", doing: "Telling VEGA…", done: "VEGA looks at why, and starts a new worker if this one cannot go on." };
   var note = null;
   var unfolded = /* @__PURE__ */ new Set();
+  var finder2 = null;
+  function sought() {
+    return finder2?.field.value.trim().toLowerCase() ?? "";
+  }
+  function isSought({ name: name4, title: title2, line: line3 }) {
+    return [name4, title2, line3].some((words3) => words3.toLowerCase().includes(sought()));
+  }
   function isStuck({ mark, aside: aside2 }) {
     return mark === "stuck" && !aside2;
   }
@@ -1651,14 +1660,13 @@ ${reader}: `;
     return waits ? `waits for ${waits}` : WORDS[mark];
   }
   function row(worker, crew, shell3) {
-    const made = button("worker", () => look(worker.name, crew, shell3), markOf(worker), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
-    made.title = worker.name;
+    const made = button("worker", () => look(worker.name, crew, shell3), markOf(worker), h("b", {}, worker.name), h("small", { class: worker.mark }, stateOf(worker)), h("span", {}, worker.line));
     made.dataset.key = worker.name;
     return made;
   }
   function fold(key, words3, lines) {
-    const made = h("details", { open: unfolded.has(key) }, h("summary", { "data-key": key }, words3), ...lines());
-    made.addEventListener("toggle", () => made.open ? unfolded.add(key) : unfolded.delete(key));
+    const made = h("details", { open: !!sought() || unfolded.has(key) }, h("summary", { "data-key": key }, words3), ...lines());
+    if (!sought()) made.addEventListener("toggle", () => made.open ? unfolded.add(key) : unfolded.delete(key));
     return made;
   }
   function request(workers, crew, shell3) {
@@ -1679,16 +1687,43 @@ ${reader}: `;
     for (const worker of workers) requests.set(worker.request, [...requests.get(worker.request) ?? [], worker]);
     return [...requests.values()];
   }
-  function list({ workers }, crew, shell3) {
-    const requests = byRequest([...workers].sort(byPressure));
+  function finderOf(shell3) {
+    if (finder2) return finder2;
+    const field2 = h("input", {
+      name: "find",
+      placeholder: FIND,
+      "aria-label": FIND,
+      autocomplete: "off",
+      input: () => shell3.redraw(),
+      keydown: (event) => {
+        if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.isComposing || !field2.value) return;
+        event.stopPropagation();
+        field2.value = "";
+        shell3.redraw();
+      }
+    });
+    const none = h("span", { class: "dim", role: "status" });
+    finder2 = { field: field2, none, find: h("div", { class: "find" }, field2, none), rows: h("div", { class: "rows" }) };
+    return finder2;
+  }
+  function list({ workers }, crew, shell3, none) {
+    const requests = byRequest(workers.filter(isSought).sort(byPressure));
     const live = requests.filter((some) => some.some(isInFront));
     const rest = requests.filter((some) => !some.some(isInFront));
     const draw4 = (some) => some.map((one) => request(one, crew, shell3));
+    none.textContent = requests.length || !sought() ? "" : "No Task is named so.";
     return [
-      h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell3.close, "Close · Esc")),
-      h("div", {}, ...live.length ? draw4(live) : [h("span", { class: "dim" }, "Nothing runs.")]),
+      live.length ? h("div", {}, ...draw4(live)) : !sought() && h("div", {}, h("span", { class: "dim" }, "Nothing runs.")),
       rest.length > 0 && fold("rest", `${rest.length} ${rest.length === 1 ? "request" : "requests"} finished or asleep`, () => draw4(rest))
     ];
+  }
+  function drawList(state2, crew, shell3) {
+    const place = part("crew");
+    const { find, field: field2, none, rows } = finderOf(shell3);
+    find.hidden = state2.workers.length <= FEW;
+    if (find.hidden) field2.value = "";
+    const isOpened = redraw(place, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell3.close, "Close · Esc")), find, rows]);
+    return redraw(rows, [state2.workers, sought()], () => list(state2, crew, shell3, none)) || isOpened;
   }
   function look(worker, crew, shell3) {
     note = null;
@@ -1791,12 +1826,14 @@ ${reader}: `;
     if (!crew) {
       note = null;
       unfolded.clear();
+      if (finder2) finder2.field.value = "";
+      if (finder2) redraw(finder2.rows, null, () => []);
       return void redraw(place, null, () => []);
     }
     const worker = state2.workers.find(({ name: name4 }) => name4 === crew.worker);
     const held2 = document.activeElement;
     const key = held2 instanceof HTMLElement && place !== held2 && place.contains(held2) ? keyOf2(held2) : "";
-    const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : redraw(place, state2.workers, () => list(state2, crew, shell3));
+    const drawn2 = worker ? redraw(place, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : drawList(state2, crew, shell3);
     if (drawn2 && key) focusOn(key);
   }
 
@@ -2259,7 +2296,7 @@ ${reader}: `;
   var ROOMS = [8, 12, 16, 24, 40];
   var LEANS = 24;
   var CLEAR = 16;
-  var FEW = 6;
+  var FEW2 = 6;
   var SOME = 14;
   var HOLDS_FOR = 3;
   var SKY = { half: HALF, tall: HALF * TILT + 12 };
@@ -2284,7 +2321,7 @@ ${reader}: `;
   function spreadOf(count2) {
     const isFewer = spread > 1.2;
     const isSome = spread > 1;
-    if (count2 <= (isFewer ? FEW : FEW - HOLDS_FOR)) return 1.5;
+    if (count2 <= (isFewer ? FEW2 : FEW2 - HOLDS_FOR)) return 1.5;
     return count2 <= (isSome ? SOME : SOME - HOLDS_FOR) ? 1.2 : 1;
   }
   function grow(key, count2, spread2) {
@@ -3446,7 +3483,7 @@ ${reader}: `;
 
   // src/earlier.ts
   var ONE_LINE = 120;
-  var FEW2 = 5;
+  var FEW3 = 5;
   function firstLine(entry) {
     const [first] = entry.blocks ?? [];
     const said2 = first && "spans" in first ? words(first.spans) : entry.text.trim().split("\n")[0] ?? "";
@@ -3487,7 +3524,7 @@ ${reader}: `;
     return [
       made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell3))),
       ...failed,
-      ...lines.length > FEW2 ? [fold2("Nothing to look at", lines)] : lines
+      ...lines.length > FEW3 ? [fold2("Nothing to look at", lines)] : lines
     ];
   }
   function drawEarlier(state2, isOpen3, shell3) {
@@ -4450,17 +4487,17 @@ ${at2}`;
     const keys = KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), does));
     open3("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && shut());
   }
-  function showPalette(deeds2) {
+  function showPalette(deeds2, named2) {
     let marked2 = 0;
     let found = deeds2;
-    const list5 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do" });
+    const list5 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do, and Tasks" });
     const none = h("p", { role: "status" });
     const field2 = h("input", {
       type: "text",
       role: "combobox",
       autocomplete: "off",
       placeholder: "Everything else: type what you look for",
-      "aria-label": "Search what the window can do",
+      "aria-label": "Search what the window can do, and Tasks",
       "aria-controls": list5.id,
       input: () => mark(0)
     });
@@ -4468,7 +4505,8 @@ ${at2}`;
       if (deed) shut(deed.run);
     };
     const mark = (at2) => {
-      found = deeds2.filter(({ name: name4 }) => name4.toLowerCase().includes(field2.value.trim().toLowerCase()));
+      const typed = field2.value.trim();
+      found = [...deeds2.filter(({ name: name4 }) => name4.toLowerCase().includes(typed.toLowerCase())), ...typed ? named2(typed) : []];
       marked2 = found.length ? (at2 + found.length) % found.length : 0;
       const options = found.map(
         (deed, place) => h(
@@ -4614,6 +4652,10 @@ ${at2}`;
       ...state ? lookDeeds(() => state.look, shell2.tell) : [],
       { name: "Open this conversation in Claude's own screen", run: () => askWhy("") }
     ];
+  }
+  function tasksNamed(typed) {
+    const workers = isReviewing() ? [] : state?.workers ?? [];
+    return workers.filter(({ name: name4 }) => name4.toLowerCase().includes(typed.toLowerCase())).map((worker) => ({ name: `${worker.name} · ${stateOf(worker)}`, run: () => shell2.show({ what: "crew", worker: worker.name }) }));
   }
   function isReviewing() {
     return open4.what === "plan" || open4.what === "artifact";
@@ -4932,7 +4974,7 @@ ${at2}`;
     const isReady2 = !!state && document.body.dataset.mode !== "setup";
     if (isPaletteKey(event) && isReady2) {
       event.preventDefault();
-      return event.repeat ? void 0 : showPalette(deeds());
+      return event.repeat ? void 0 : showPalette(deeds(), tasksNamed);
     }
     const isPress = ["Enter", " "].includes(event.key) && event.target instanceof Element && !!event.target.closest("button, a");
     const woke = (isPress || event.key === "Escape" || event.key.startsWith("Arrow")) && hearKeys();

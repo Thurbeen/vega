@@ -297,11 +297,12 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew .title { display: flex; gap: 10px; align-items: baseline; }
 #crew h3 { margin: 0; min-width: 0; font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
 #crew .marks { display: flex; flex-wrap: wrap; gap: 3px; }
-#crew .worker { display: grid; grid-template-columns: 13px 104px minmax(0, 1fr); gap: 8px; align-items: baseline; width: 100%; padding: 5px 4px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; cursor: pointer; }
+#crew .worker { display: grid; grid-template-columns: 13px fit-content(62%) minmax(0, 1fr); gap: 0 8px; align-items: baseline; width: 100%; padding: 5px 4px; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; cursor: pointer; }
 #crew .worker:hover { background: var(--sunk); }
 #crew .worker small { color: var(--muted); font-size: 12px; }
 #crew .worker .you { color: var(--amber); } #crew .worker .stuck { color: var(--accent); } #crew .worker .work { color: var(--green); }
-#crew .worker span { overflow-wrap: anywhere; }
+#crew .worker b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#crew .worker span { grid-column: 2 / -1; overflow-wrap: anywhere; }
 #crew summary { color: var(--muted); font-size: 12.5px; padding: 4px; }
 #crew .head b { min-width: 0; margin-right: 12px; overflow-wrap: anywhere; } #crew .head .link { flex: none; }
 #crew .about { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
@@ -312,13 +313,15 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew dd.links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 #crew input { width: 100%; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 #crew input::placeholder { color: var(--muted); }
+#crew .rows { display: contents; }
+#crew .find span:not(:empty) { display: block; margin-top: 14px; }
+@media (pointer: coarse) { #crew input[name="find"] { min-height: 44px; font-size: 16px; } }
 #crew .note { margin: 0; padding-left: 9px; border-left: 3px solid var(--green); color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 #crew .note.refused { border-left-color: var(--accent); color: var(--accent); }
 #crew .acts { display: flex; flex-wrap: wrap; gap: 7px; }
 #crew .acts button { padding: 5px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font-size: 13px; cursor: pointer; }
 #crew .acts button:hover { border-color: var(--text); } #crew .acts button[aria-disabled="true"] { border-color: var(--line); cursor: default; opacity: .6; }
 #crew .acts .first { border-color: var(--text); font-weight: 650; }
-@media (max-width: 420px) { #crew .worker { grid-template-columns: 13px minmax(0, 1fr); } #crew .worker span { grid-column: 2; } }
 @media (prefers-reduced-motion: no-preference) { .trifle { animation: leave 7s ease-in forwards; } }
 @keyframes leave { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-width: 520px) { #shelf .tile > span:last-child { display: none; } }
@@ -453,7 +456,7 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 #deeds { display: flex; flex-direction: column; max-height: min(320px, 50vh); overflow-y: auto; }
 .palette p { margin: 0; padding: 0 8px; color: var(--muted); font-size: 13.5px; }
 #deeds [role="option"] { flex: none; display: flex; gap: 12px; align-items: center; min-height: 40px; padding: 6px 10px; border-radius: 9px; font-size: 14px; cursor: pointer; }
-#deeds [role="option"] span { flex: 1; min-width: 0; }
+#deeds [role="option"] span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #deeds [role="option"]:hover, #deeds [aria-selected="true"] { background: var(--key); }
 #pop { position: absolute; top: 40px; right: 12px; left: 12px; max-width: 520px; margin-left: auto; max-height: 70vh; overflow-y: auto; z-index: 5; background: var(--card); border: 1px solid var(--text); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
 .entry { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; border: 0; border-bottom: 1px solid var(--line); font-size: 13px; background: none; color: inherit; text-align: left; width: 100%; }

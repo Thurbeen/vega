@@ -85,21 +85,22 @@ export function showKeys(): void {
   open("Keys", h("div", { class: "keys", tabindex: "-1" }, ...keys), ({ key, repeat }) => key === "?" && !repeat && shut());
 }
 
-export function showPalette(deeds: Deed[]): void {
+export function showPalette(deeds: Deed[], named: (typed: string) => Deed[]): void {
   let marked = 0;
   let found = deeds;
-  const list = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do" });
+  const list = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do, and Tasks" });
   const none = h("p", { role: "status" });
   const field = h("input", {
     type: "text", role: "combobox", autocomplete: "off", placeholder: "Everything else: type what you look for",
-    "aria-label": "Search what the window can do", "aria-controls": list.id,
+    "aria-label": "Search what the window can do, and Tasks", "aria-controls": list.id,
     input: () => mark(0),
   });
   const run = (deed: Deed | undefined) => {
     if (deed) shut(deed.run);
   };
   const mark = (at: number) => {
-    found = deeds.filter(({ name }) => name.toLowerCase().includes(field.value.trim().toLowerCase()));
+    const typed = field.value.trim();
+    found = [...deeds.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase())), ...(typed ? named(typed) : [])];
     marked = found.length ? (at + found.length) % found.length : 0;
     const options = found.map((deed, place) =>
       h(
