@@ -136,6 +136,19 @@ describe("who leads whom", { concurrency: 4 }, () => {
     }
   });
 
+  for (const colorScheme of ["light", "dark"]) test(`a tie is solid and as quiet as the dotted lines to VEGA, never red, ${colorScheme}`, async (t) => {
+    const { page } = await vega(t, { workers: ten }, on([390, 844], { colorScheme }));
+    const [tie, leash, stuck] = await page.evaluate(() => ["#heavens .disc line:not(.leash)", "#heavens .disc .leash", "#heavens .stuck .glyph path"].map((place) => {
+      const { stroke, fill, strokeDasharray, opacity } = getComputedStyle(document.querySelector(place));
+      return { stroke, fill, strokeDasharray, opacity: Number(opacity) };
+    }));
+    assert.equal(tie.stroke, leash.stroke);
+    assert.ok(![stuck.fill, stuck.stroke].includes(tie.stroke), "red is for trouble");
+    assert.equal(tie.strokeDasharray, "none");
+    assert.notEqual(leash.strokeDasharray, "none");
+    assert.ok(tie.opacity > leash.opacity);
+  });
+
   test("workers of one request without a lead are each tied to VEGA", async (t) => {
     const { page } = await vega(t, { workers: many(3) });
     assert.deepEqual(new Set(Object.values(tiesOf(await look(page)))), new Set(["VEGA"]));
