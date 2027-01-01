@@ -55,6 +55,8 @@ export interface Plan {
   question: string;
   repository: string;
   holds: number;
+  words?: string;
+  since?: number | null;
   title: string;
   intro: string;
   artifact: string;
@@ -83,6 +85,8 @@ export interface Ended {
   summary: string;
   trust?: { agent: string; name: string; folders: string[]; settings: string; grant: string | null; isGiven: boolean; hasSession: boolean } | null;
   holds: number;
+  words?: string;
+  since?: number | null;
 }
 
 export interface Answer extends Entry {

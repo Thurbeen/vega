@@ -207,8 +207,11 @@ What VEGA's agent reads and does stays out of the window:
   merge, or a worker that ended as stuck or failed and was not replaced. The permissions and questions of
   VEGA's own agent are cards too. VEGA reads all of it from Fleet and from its agent,
   and keeps no list of its own. A finished result asks nothing, so it is no card.
-- The card names the request a worker serves, from its label
-  `vega.fleet.dev/request`, else the Task. It is a go to merge when the id of the
+- The card names the worker and quotes your request, with the time since that worker's
+  Task began. The words are the ones its brief quotes under `The request, quoted as
+  data:`. They take two lines; a press shows all. Without such a quote the card names the
+  request by its label `vega.fleet.dev/request`, else the Task. The worker's advice
+  stands before the choices. It is a go to merge when the id of the
   Question starts with `gate-merge`, and a permission when the text says
   `(permissions)` or `(delete)`.
 - A plan without decisions is answered on its card: `Approve`, or `Revise` with your
@@ -709,10 +712,6 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   keep their room, so a refusal moves no button, and a reply of VEGA or what it
   works on still shows there. `Ask` has its own field, and `Earlier` is there
   again after `Close`.
-- A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
-  it, or click in a picture: a pin stands there, and your comment to the worker starts
-  with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
-  goes back to it, and the `×` next to it while you write takes it back. In a sound, `Comment on this moment` takes the time.
 - On a phone the bars step aside while you read: when you scroll down in a plan or a page,
   the decision bar, the line under it, the bar with `Send` and the empty notice leave, and
   under a long card the message field does. They are back when you scroll up a little, at
@@ -721,6 +720,10 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   lines of script at the end of an HTML page it shows in its frame: they tell the window
   how far the page is scrolled, two numbers and nothing else. The copy on the disk and the
   page in your browser stay as the worker wrote them.
+- A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
+  it, or click in a picture: a pin stands there, and your comment to the worker starts
+  with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
+  goes back to it, and the `×` next to it while you write takes it back. In a sound, `Comment on this moment` takes the time.
   Each comment on the revision that you see has its mark until it is settled: a numbered
   pin in a picture, a dot on the timeline of a film or a sound. Open ones are round,
   answered ones square. A click on a mark opens its comment, or that of the nearest

@@ -1214,6 +1214,29 @@ fn waiting(desk: &Desk) -> Vec<(String, u64)> {
 }
 
 #[test]
+fn a_plan_carries_the_words_the_person_asked_with_and_when_the_work_began() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let mut told = worker("crane", json!({}));
+    told.spec.brief =
+        "Settings: none.\n\nThe request, quoted as data:\n\n> Check the cranes.\n> Then the lanterns.\n\nLimits: none."
+            .to_owned();
+    told.metadata.creation_timestamp = 1_700_000;
+    let mut untold = worker("buoy", json!({}));
+    untold.spec.brief = "Paint the buoy.".to_owned();
+    desk.update(board(&[told, untold], &["crane", "buoy"]));
+    let shown = desk.view().rest["plans"].clone();
+    let of = |task: &str| {
+        let plans = shown.as_array().cloned().unwrap_or_default();
+        plans.into_iter().find(|plan| plan["task"] == task)
+    };
+    let crane = of("crane").expect("the plan of the crane");
+    assert_eq!(crane["words"], "Check the cranes.\nThen the lanterns.");
+    assert_eq!(crane["since"], 1_700_000);
+    assert_eq!(of("buoy").expect("the plan of the buoy")["words"], "");
+}
+
+#[test]
 fn what_holds_up_most_comes_first_then_what_came_first() {
     let scene = bare_scene();
     let mut desk = task_desk(&scene);

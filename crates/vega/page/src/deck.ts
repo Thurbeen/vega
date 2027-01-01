@@ -347,8 +347,19 @@ function inPartsOfAPath(drawn: Node | string): (Node | string)[] {
   return [drawn];
 }
 
+function ago(since: number): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - since) / 60_000));
+  if (minutes < 60) return `${Math.max(1, minutes)} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
+}
+
+function drawRequest({ words, since }: Call): HTMLElement {
+  return h("details", { class: "yours" }, h("summary", {}, h("small", {}, since ? `Your request · started ${ago(since)}` : "Your request"), h("q", {}, words)));
+}
+
 function drawCall(call: Call, shell: Shell): HTMLElement {
-  const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
+  const who = call.isVega ? [h("b", {}, call.from)] : call.words ? [h("b", {}, call.task)] : ["The worker on ", h("b", {}, call.from)];
   const about = h("span", {}, ...who, ` ${call.asks}`);
   about.title = call.worker;
   const field = fieldOf(call);
@@ -356,11 +367,12 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     "article",
     { class: "call", "data-kind": call.kind },
     h("div", { class: "who" }, about, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
+    call.words && drawRequest(call),
     h("h2", {}, ...linked(call.question)),
     call.context && h("p", {}, ...linked(call.context)),
     call.code && h("div", { class: "code" }, ...(call.kind === "trust" ? linked(call.code).flatMap(inPartsOfAPath) : linked(call.code))),
-    ...call.choices.map((choice) => drawChoice(choice, call.isClosed)),
     call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
+    ...call.choices.map((choice) => drawChoice(choice, call.isClosed)),
     call.note && h("p", { class: "note" }, ...linked(call.note)),
     call.go && drawGo(call.go, call.isClosed),
     call.asked.length > 0 && drawTalk(call),
@@ -466,11 +478,18 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   });
   if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
   redraw(part("sent"), [state.held, state.unsent], () => drawSent(state, shell));
+  keepRoomOfUndo(!!state.held, top !== before);
   return shown;
 }
 
+function keepRoomOfUndo(isHeld: boolean, isAnotherCard: boolean): void {
+  const sent = part("sent");
+  if (isHeld || isAnotherCard) sent.style.removeProperty("--room");
+  if (isHeld) sent.style.setProperty("--room", `${sent.offsetHeight}px`);
+}
+
 function leaveRoomForChoices(card: HTMLElement): void {
-  const text = card.querySelector<HTMLElement>("h2 + p");
+  const text = card.querySelector<HTMLElement>("h2 + p:not(.reason)");
   if (!text || !card.querySelector(".choice")) return;
   const read = text.scrollTop;
   text.style.maxHeight = "";
@@ -478,16 +497,9 @@ function leaveRoomForChoices(card: HTMLElement): void {
   if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
   text.scrollTop = read;
 }
-  keepRoomOfUndo(!!state.held, top !== before);
 
 export function growBack(): void {
   if (cardBack) growFrom(bodyOf(cardBack.task), cardBack.card);
-function keepRoomOfUndo(isHeld: boolean, isAnotherCard: boolean): void {
-  const sent = part("sent");
-  if (isHeld || isAnotherCard) sent.style.removeProperty("--room");
-  if (isHeld) sent.style.setProperty("--room", `${sent.offsetHeight}px`);
-}
-
   cardBack = null;
 }
 
