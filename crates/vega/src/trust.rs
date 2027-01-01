@@ -210,11 +210,16 @@ fn decoded(text: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+fn windows_path(path: &str) -> String {
+    let has_drive = path.starts_with('/') && path.as_bytes().get(2) == Some(&b':');
+    let path = if has_drive { &path[1..] } else { path };
+    path.replace('/', "\\")
+}
+
 fn local_path(path: &str) -> PathBuf {
     let path = decoded(path);
-    let has_drive = path.as_bytes().get(2) == Some(&b':');
-    PathBuf::from(if cfg!(windows) && has_drive {
-        path[1..].to_owned()
+    PathBuf::from(if cfg!(windows) {
+        windows_path(&path)
     } else {
         path
     })
@@ -1011,4 +1016,15 @@ pub fn schedules(client: &Client, vega: &str) -> Result<String, String> {
             findings.lines.join("\n")
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_of_windows_is_written_as_fleet_writes_it() {
+        assert_eq!(windows_path("/C:/work/app.git"), r"C:\work\app.git");
+        assert_eq!(windows_path("//server/share/app"), r"\\server\share\app");
+    }
 }
