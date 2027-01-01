@@ -13,7 +13,7 @@ env:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -27,6 +27,7 @@ jobs:
       page: ${{ steps.filter.outputs.page }}
       window: ${{ steps.filter.outputs.window }}
       package: ${{ steps.filter.outputs.package }}
+      pack: ${{ steps.filter.outputs.pack }}
       android: ${{ steps.filter.outputs.android }}
       gate: ${{ steps.filter.outputs.gate }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -76,6 +77,18 @@ jobs:
               - 'LICENSE'
               - '.github/workflows/ci.yml'
               - '.github/workflows/cd.yml'
+            pack:
+              - 'install.sh'
+              - 'install.ps1'
+              - 'tasks/**'
+              - 'workspace/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'scripts/ci/pack.sh'
+              - 'LICENSE'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/cd.yml'
             android:
               - 'android/**'
               - 'scripts/ci/android-on-emulator.sh'
@@ -104,18 +117,31 @@ jobs:
               - '**/*.md'
               - '.github/workflows/ci.yml'
 
-  rust-fmt:
-    name: Rustfmt
+  checks:
+    name: Format, licences and links
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: needs.changes.outputs.rust == 'true'
         with:
           toolchain: 1.100.1
           components: rustfmt
-      - run: cargo fmt --all -- --check
+      - name: Rustfmt
+        if: needs.changes.outputs.rust == 'true'
+        run: cargo fmt --all -- --check
+      - name: Rust dependencies and licences
+        if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - name: Docs and links
+        if: ${{ !cancelled() && needs.changes.outputs.docs == 'true' }}
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --no-progress --exclude-path .private '**/*.md'
+          fail: true
 
   rust-test:
     name: Rust clippy and tests (${{ matrix.os }})
@@ -149,15 +175,6 @@ jobs:
       - name: Tests, against the real Fleet
         shell: bash
         run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci
-
-  rust-deny:
-    name: Rust dependencies and licences
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
   page:
     name: Window page, part ${{ matrix.part }}
@@ -253,7 +270,7 @@ jobs:
   package:
     name: Release archive (${{ matrix.target }})
     needs: changes
-    if: needs.changes.outputs.package == 'true'
+    if: needs.changes.outputs.pack == 'true' || (github.event_name == 'push' && needs.changes.outputs.package == 'true')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -349,23 +366,10 @@ jobs:
       - name: Installers and guidance, end to end
         run: FLEET_BIN="$(command -v fleet)" uv run --no-project python -m unittest discover -s tests -v
 
-  docs:
-    name: Docs and links
-    needs: changes
-    if: needs.changes.outputs.docs == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Links
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
-        with:
-          args: --no-progress --exclude-path .private '**/*.md'
-          fail: true
-
   ci:
     name: CI
     if: always()
-    needs: [changes, rust-fmt, rust-test, rust-deny, page, window, window-on-windows, package, android, gate, docs]
+    needs: [changes, checks, rust-test, page, window, window-on-windows, package, android, gate]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
