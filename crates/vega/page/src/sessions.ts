@@ -116,6 +116,9 @@ function stopAt(stop: HTMLElement | undefined): void {
 function name(session: Element | null): void {
   named = session;
   title.textContent = (session instanceof HTMLElement && session.dataset.name) || "";
+  const reached = [...sessions.values()].find(({ button }) => button === session)?.worker;
+  const isNear = ({ name, leader }: Worker) => !!reached && (name === reached.name || name === reached.leader || leader === reached.name);
+  for (const { button, worker } of sessions.values()) button.classList.toggle("told", isNear(worker));
 }
 
 function show({ button, worker, mark }: Session): void {
