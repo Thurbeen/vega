@@ -24,7 +24,7 @@ interface Pull {
   isMoving: boolean;
 }
 
-type Shell = Omit<Table, "take" | "write" | "hasQuestion">;
+type Shell = Omit<Table, "take" | "write" | "hasQuestion" | "showQuestion">;
 
 let order: string[] = [];
 const NONE = -1;
@@ -82,7 +82,7 @@ function withKey(verb: string, key: string): string {
 }
 
 function tableOf(shell: Shell): Table {
-  return { ...shell, hasQuestion: (draft) => !!questions.get(draft)?.trim(), write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
+  return { ...shell, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => write(card, shell, "ask"), write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
 }
 
 export function calls(state: State, shell: Shell): Call[] {

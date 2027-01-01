@@ -1974,7 +1974,7 @@ ${reader}: `;
     const goToTheQuestion = () => {
       steps.set(plan.key, unasked());
       table.tell("Your question to the worker is not sent yet. Send it, or empty its field.");
-      table.redraw();
+      table.showQuestion(plan.key);
     };
     const settle3 = (action, said3) => {
       steps.delete(plan.key);
@@ -3100,7 +3100,7 @@ ${reader}: `;
     return IS_TOUCH ? verb : `${verb} · ${key}`;
   }
   function tableOf(shell3) {
-    return { ...shell3, hasQuestion: (draft) => !!questions.get(draft)?.trim(), write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
+    return { ...shell3, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => write(card, shell3, "ask"), write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
   }
   function calls(state2, shell3) {
     const open5 = callsOf(state2, tableOf(shell3));

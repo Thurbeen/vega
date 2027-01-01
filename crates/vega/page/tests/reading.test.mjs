@@ -199,8 +199,8 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await lock(true);
     window.show({ plans: [{ ...manifest, holds: 3 }] });
     await window.settled();
-    window.show({ plans: [plan("short", [{ ...decision("tide"), question: "Sail with this tide?" }])] });
-    await page.locator("#calls h2", { hasText: "Sail with this tide?" }).waitFor({ state: "attached" });
+    window.show({ plans: [{ ...manifest, holds: 4 }] });
+    await window.settled();
     await lock(false);
     window.show({ news: true });
     await areBack(window, "#line");
@@ -220,15 +220,38 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await page.waitForTimeout(300);
     assert.ok(await shows(page, "#page > .over"));
     const at = await inFrame(page, () => scrollY);
-    await page.setViewportSize({ width: 390, height: 744 });
-    await window.settled();
-    await page.setViewportSize({ width: 390, height: 644 });
-    await window.settled();
+    for (let turn = 0; turn < 4; turn += 1) {
+      await page.locator("#page .fold").tap();
+      await page.waitForTimeout(500);
+    }
     assert.equal(await inFrame(page, () => scrollY), at);
   });
 
-  test("a page whose pictures are slow keeps the room while it is read", async (t) => {
-    const slow = held(body.replace("</body>", "<img src='https://slow.example/one.png'></body>"));
+  test("a page that grew after it was read to its end makes room for the card once and then stays where it is", async (t) => {
+    const plain = `<!DOCTYPE html><body style="margin:0">${lines.map((line) => `<p>${line}</p>`).join("")}${reports}</body>`;
+    const window = await opened(t, onPage, PHONE, { body: plain });
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    await scrollPage(page, 100000);
+    await areBack(window, "#page > .over");
+    await window.settled();
+    await inFrame(page, () => document.body.insertAdjacentHTML("beforeend", "<p style='height:3000px'>More berths</p>"));
+    const foldAndUnfold = async () => {
+      for (const isFolded of [true, false]) {
+        await page.locator("#page .fold").tap();
+        await page.locator(`#page .fold[aria-expanded="${!isFolded}"]`).waitFor();
+        await page.waitForTimeout(500);
+      }
+      return inFrame(page, () => scrollY);
+    };
+    const at = await foldAndUnfold();
+    assert.deepEqual([await foldAndUnfold(), await foldAndUnfold()], [at, at]);
+  });
+
+  const slowPage = async (t) => {
+    const next = `data:text/html,${encodeURIComponent(`<!DOCTYPE html><p>A short page</p>${reports}`)}`;
+    const slow = held(body.replace("</body>", `<img src='https://slow.example/one.png'><script>addEventListener("next", () => { location.href = ${JSON.stringify(next)}; })</script></body>`));
     let letGo;
     const gate = new Promise((done) => { letGo = done; });
     const before = (page) => page.route("https://slow.example/**", async (route) => {
@@ -247,11 +270,25 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
       scrollBy(0, 300);
     });
     await areAside(window, "#done");
+    return { window, frame, letGo };
+  };
+
+  test("a page whose pictures are slow keeps the room while it is read", async (t) => {
+    const { window, frame, letGo } = await slowPage(t);
     letGo();
     await frame.waitForLoadState("load");
     await window.settled();
-    await page.waitForTimeout(300);
-    assert.equal(await shows(page, "#done"), false);
+    await window.page.waitForTimeout(300);
+    assert.equal(await shows(window.page, "#done"), false);
+    await frame.evaluate(() => { dispatchEvent(new Event("next")); });
+    await areBack(window, "#done");
+  });
+
+  test("a page that is left while it still loads brings the bars back with the next page", async (t) => {
+    const { window, frame, letGo } = await slowPage(t);
+    await frame.evaluate(() => { dispatchEvent(new Event("next")); });
+    await areBack(window, "#done");
+    letGo();
   });
 
   test("another card, and the next decision of a card, bring the message field back", async (t) => {

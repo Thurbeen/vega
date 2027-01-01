@@ -67,6 +67,7 @@ export interface Table {
   tell(why: string): void;
   redraw(): void;
   hasQuestion(draft: string): boolean;
+  showQuestion(call: string): void;
 }
 
 interface Given {
@@ -184,7 +185,7 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
   const goToTheQuestion = () => {
     steps.set(plan.key, unasked());
     table.tell("Your question to the worker is not sent yet. Send it, or empty its field.");
-    table.redraw();
+    table.showQuestion(plan.key);
   };
   const settle = (action: Action, said: string) => {
     steps.delete(plan.key);

@@ -135,6 +135,22 @@ describe("a question to the worker stays what and where it was typed", { concurr
     });
   }
 
+  test("typed beside own words that are not sent either, it is the question that is shown", async (t) => {
+    const { page, acts, until } = await opened(t, [berth], DESK);
+    const type = async (button, words) => {
+      await page.getByRole("button", { name: button }).click();
+      await page.keyboard.insertText(words);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(TIME_TO_SEE);
+    };
+    await type(/^Ask$/, "How heavy is the load?");
+    await type(/In your own words/, "the outer buoy");
+    await page.locator(".choice").first().click();
+    await until("the question in view", async () => (await field(page).inputValue()) === "How heavy is the load?");
+    assert.ok(await page.evaluate(() => document.activeElement.matches("#calls input.own")), "the question has the focus");
+    assert.equal(acts.some(({ op }) => op === "hold"), false);
+  });
+
   test("typed on one of two decisions, it goes with that one and not with the one in view", async (t) => {
     const window = await opened(t, [both], DESK);
     const { page, told } = window;
