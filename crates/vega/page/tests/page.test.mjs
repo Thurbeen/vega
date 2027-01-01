@@ -6838,6 +6838,20 @@ test("files are added by the button, a paste and a drop, seen, taken out and sen
   assert.equal(await page.locator("#files").isVisible(), false);
 });
 
+test("what happens to a file is never cut, and a finger finds each button apart", async (t) => {
+  const { page } = await vega(t, {}, { how: { viewport: { width: 360, height: 640 } } });
+  await attach(page, aFile(`${"a long name ".repeat(6)}.mp4`, 2 << 20), aFile("b.mp4", 2 << 20));
+  await page.locator(".file.here").nth(1).waitFor();
+  const cut = await page.locator(".file small").evaluateAll((all) => all.map((one) => one.scrollWidth > one.clientWidth || one.scrollWidth > one.parentElement.clientWidth));
+  assert.deepEqual(cut, [false, false]);
+  const box = (at) => page.locator(at).first().boundingBox();
+  const [attachAt, earlier, out] = [await box("#attach"), await box("#to-earlier"), await box(".file .out")];
+  assert.ok(earlier.x - (attachAt.x + attachAt.width) >= 8);
+  assert.ok(attachAt.y - (out.y + out.height) >= 8);
+  const field = await box("#box");
+  assert.ok(attachAt.x - (field.x + field.width) >= 8);
+});
+
 test("words that are pasted with a picture of them stay words", async (t) => {
   const { page } = await vega(t, {});
   assert.equal(await give(page, "paste", ["cells.png"], { text: "a b" }), false);
@@ -6848,6 +6862,27 @@ test("a file copied in a file manager is added, though its path comes as words",
   const { page } = await vega(t, {});
   assert.equal(await give(page, "paste", ["a b.pdf", "c.txt"], { text: "/tmp/a b.pdf\n/tmp/c.txt" }), true);
   assert.deepEqual(await names(page), ["a b.pdf", "c.txt"]);
+});
+
+test("files copied from a deep folder are files alone, not their paths too", async (t) => {
+  const { page } = await vega(t, {});
+  const copied = ["a b.pdf", "c.txt"];
+  const deep = copied.map((name) => `file:///${"deep/".repeat(80)}${encodeURI(name)}`).join("\r\n");
+  assert.equal(await give(page, "paste", copied, { text: deep }), true);
+  assert.deepEqual(await names(page), copied);
+  assert.equal(await page.getByText("sent whole").count(), 0);
+});
+
+test("a pasted text cannot be taken out once its message waits for the files", async (t) => {
+  let arrive;
+  const { page, told } = await vega(t, {}, { takes: () => new Promise((done) => (arrive = () => done(200))) });
+  await give(page, "paste", [], { text: "x".repeat(700) });
+  await attach(page, aFile("a.txt"));
+  await send(page);
+  await page.getByText("sent whole").click({ force: true });
+  assert.equal(await page.getByText("sent whole").count(), 1);
+  arrive();
+  assert.equal((await told("say")).text.length, 700);
 });
 
 test("a long text pasted while the files are awaited is not taken and lost", async (t) => {
@@ -6869,10 +6904,14 @@ test("no file can be taken out while its message is on its way", async (t) => {
   await page.locator(".file.here").waitFor();
   await send(page, "look");
   await told("say");
+  const dimmed = (at) => page.locator(at).evaluate((one) => getComputedStyle(one).opacity);
+  assert.deepEqual([await dimmed("#files"), await dimmed("#attach")], ["0.6", "0.6"]);
+  assert.equal(await page.locator("#attach").isDisabled(), true);
   await page.locator(".file .out").click({ force: true });
   assert.deepEqual(await names(page), ["a.txt"]);
   answer();
   await until("the field to be empty", async () => !(await page.locator("#files").isVisible()));
+  assert.deepEqual([await page.locator("#attach").isEnabled(), await dimmed("#attach")], [true, "1"]);
   assert.equal(acts.length, 1);
 });
 
@@ -6955,6 +6994,7 @@ test("what was said shows its files, and a name is never more than words", async
   assert.equal(await shown.count(), 4);
   await until("the picture that is gone to be a name", async () => (await page.locator("#earlier-words .file img").count()) === 1);
   assert.equal(await shown.nth(2).locator(".name").innerText(), evil);
+  assert.equal(await shown.nth(2).getAttribute("title"), evil);
   assert.notEqual(await page.title(), "ran");
   await page.locator("#earlier-close").click();
   await give(page, "drop", [evil], { at: "body" });

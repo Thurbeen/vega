@@ -407,11 +407,19 @@ function empty(): void {
   drawSlash();
 }
 
+function holdWords(isHeld: boolean): void {
+  box.readOnly = part("chips").inert = isHeld;
+}
+
+function holdFiles(isHeld: boolean): void {
+  part("files").inert = part<HTMLButtonElement>("attach").disabled = isHeld;
+}
+
 async function waitForFiles(): Promise<string> {
-  box.readOnly = true;
+  holdWords(true);
   shell.tell("");
   const why = await filesHere();
-  box.readOnly = false;
+  holdWords(false);
   return why;
 }
 
@@ -436,9 +444,11 @@ async function say(typed: string): Promise<void> {
 }
 
 async function sayWithFiles(text: string, files: string[]): Promise<void> {
-  box.readOnly = part("files").inert = true;
+  holdWords(true);
+  holdFiles(true);
   const why = await act({ op: "say", text, files });
-  box.readOnly = part("files").inert = false;
+  holdWords(false);
+  holdFiles(false);
   shell.tell(why);
   if (why) return;
   forgetFiles(files);
@@ -450,6 +460,7 @@ box.addEventListener("input", () => {
   fit();
   drawSlash();
 });
+takeFiles((why) => shell.tell(why));
 box.addEventListener("paste", (event) => {
   const text = event.clipboardData?.getData("text") ?? "";
   if (box.readOnly || event.defaultPrevented || text.length <= LONG_PASTE) return;
@@ -480,7 +491,6 @@ box.addEventListener("keydown", (event) => {
     else void say(box.value);
   }
 });
-takeFiles((why) => shell.tell(why));
 followPresses(() => {
   minding(showTold);
   render();

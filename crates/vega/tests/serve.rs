@@ -2498,7 +2498,7 @@ fn files_of_a_message_reach_the_agent_and_show_again_after_a_restart() {
     assert_eq!(photo["size"], PNG.len());
     let film = vega.adds("clip.mp4", b"\0\0\0\x18ftypmp42\0\0");
     assert_eq!(film["kind"], "other");
-    let small = vega.raw("GET", &format!("file/{}", text_of(&photo["id"])), "", b"");
+    let small = vega.raw("GET", &shown_at(&photo), "", b"");
     assert_eq!((small.status, small.body.as_slice()), (200, PNG));
     vega.does(json!({"op": "say", "text": "look", "files": [photo["id"], film["id"]]}));
 
@@ -2508,9 +2508,11 @@ fn files_of_a_message_reach_the_agent_and_show_again_after_a_restart() {
     assert_eq!(fs::read(&paths[0]).expect("the agent reads it"), PNG);
     for name in ["a.txt", "zz.txt"] {
         let beside = Path::new(&paths[0]).with_file_name(name);
-        fs::write(beside, "a worker's own").expect("a file beside it");
+        let made = fs::File::create(beside).expect("a file beside it");
+        made.set_modified(std::time::UNIX_EPOCH)
+            .expect("it is older");
     }
-    let still = vega.raw("GET", &format!("file/{}", text_of(&photo["id"])), "", b"");
+    let still = vega.raw("GET", &shown_at(&photo), "", b"");
     assert_eq!((still.status, still.body.as_slice()), (200, PNG));
     assert!(paths[0].ends_with("my photo.png"));
     let heard = fs::read_to_string(scene.dir.path().join("heard.jsonl")).expect("heard");
@@ -2549,6 +2551,11 @@ fn files_of_a_message_reach_the_agent_and_show_again_after_a_restart() {
     let shown = shows(&state).expect("the message");
     assert_eq!(shown["text"], "look");
     assert_eq!(shown["files"], json!([photo, film]));
+}
+
+fn shown_at(file: &Value) -> String {
+    let name = text_of(&file["name"]).replace(' ', "%20");
+    format!("file/{}/{name}", text_of(&file["id"]))
 }
 
 fn text_of(value: &Value) -> String {
@@ -2651,7 +2658,7 @@ fn only_a_picture_by_its_bytes_is_shown_and_nothing_in_it_can_run() {
     ] {
         let file = vega.adds(name, bytes);
         assert_eq!(file["kind"], kind, "{name}");
-        let shown = vega.raw("GET", &format!("file/{}", text_of(&file["id"])), "", b"");
+        let shown = vega.raw("GET", &shown_at(&file), "", b"");
         assert_eq!(shown.status, 404, "{name}");
     }
     for (bytes, kind) in [
@@ -2661,7 +2668,7 @@ fn only_a_picture_by_its_bytes_is_shown_and_nothing_in_it_can_run() {
         (b"RIFF\x10\0\0\0WEBPVP8 ".as_slice(), "image/webp"),
     ] {
         let file = vega.adds("page.html", bytes);
-        let shown = vega.raw("GET", &format!("file/{}", text_of(&file["id"])), "", b"");
+        let shown = vega.raw("GET", &shown_at(&file), "", b"");
         for header in [
             format!("Content-Type: {kind}"),
             "X-Content-Type-Options: nosniff".to_owned(),
@@ -2669,6 +2676,12 @@ fn only_a_picture_by_its_bytes_is_shown_and_nothing_in_it_can_run() {
         ] {
             assert!(shown.head.contains(&header), "{header}: {}", shown.head);
         }
+    }
+    let kept = text_of(&vega.adds("a.png", PNG)["id"]);
+    let beyond = format!("{kept}/..%2f{kept}%2fa.png");
+    for route in [&kept, &beyond] {
+        let shown = vega.raw("GET", &format!("file/{route}"), "", b"");
+        assert_eq!(shown.status, 404, "{route}");
     }
     for id in ["..", "%2e%2e%2f..", "unsent", "../adapter", ""] {
         let shown = vega.raw("GET", &format!("file/{id}"), "", b"");

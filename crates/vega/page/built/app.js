@@ -3254,12 +3254,12 @@ ${reader}: `;
   }
   function smallPicture({ id, name: name4, kind }) {
     if (kind !== "picture") return sheetOf(name4);
-    const picture3 = h("img", { src: `file/${id}`, alt: "", decoding: "async" });
+    const picture3 = h("img", { src: `file/${id}/${encodeURIComponent(name4)}`, alt: "", decoding: "async" });
     picture3.addEventListener("error", () => picture3.replaceWith(sheetOf(name4)));
     return picture3;
   }
   function sentFiles(files) {
-    return h("div", { class: "files" }, ...files.map((file) => h("span", { class: "file" }, smallPicture(file), h("span", { class: "name" }, file.name))));
+    return h("div", { class: "files" }, ...files.map((file) => h("span", { class: "file", title: file.name }, smallPicture(file), h("span", { class: "name" }, file.name))));
   }
   function aboutIt({ stage, sent, file, attached }) {
     if (stage === "failed") return "Try again";
@@ -3269,7 +3269,7 @@ ${reader}: `;
   }
   function drawOne(one) {
     const { file, stage, attached } = one;
-    const words3 = h("span", { class: "name" }, file.name, h("small", {}, aboutIt(one)));
+    const words3 = h("span", { class: "words" }, h("span", { class: "name" }, file.name), h("small", {}, aboutIt(one)));
     const shown3 = [attached ? smallPicture(attached) : sheetOf(file.name), words3];
     const body = stage === "failed" ? button("again", () => upload(one), ...shown3) : h("span", { class: "again" }, ...shown3);
     const out = button("out", () => takeOut(one), "×");
@@ -3362,7 +3362,7 @@ ${reader}: `;
     draw2();
   }
   function isOnlyNames(text2, files) {
-    const names = [...files].map(({ name: name4 }) => name4);
+    const names = [...files].flatMap(({ name: name4 }) => [name4, encodeURI(name4)]);
     const lines = text2.split(/[\r\n]+/).filter(Boolean);
     return lines.every((line3) => names.includes(line3.split(/[/\\]/).pop() ?? ""));
   }
@@ -4777,11 +4777,17 @@ ${at2}`;
     drawChips();
     drawSlash();
   }
+  function holdWords(isHeld) {
+    box.readOnly = part("chips").inert = isHeld;
+  }
+  function holdFiles(isHeld) {
+    part("files").inert = part("attach").disabled = isHeld;
+  }
   async function waitForFiles() {
-    box.readOnly = true;
+    holdWords(true);
     shell2.tell("");
     const why = await filesHere();
-    box.readOnly = false;
+    holdWords(false);
     return why;
   }
   async function say(typed) {
@@ -4804,9 +4810,11 @@ ${at2}`;
     }
   }
   async function sayWithFiles(text2, files) {
-    box.readOnly = part("files").inert = true;
+    holdWords(true);
+    holdFiles(true);
     const why = await act({ op: "say", text: text2, files });
-    box.readOnly = part("files").inert = false;
+    holdWords(false);
+    holdFiles(false);
     shell2.tell(why);
     if (why) return;
     forgetFiles(files);
@@ -4817,6 +4825,7 @@ ${at2}`;
     fit();
     drawSlash();
   });
+  takeFiles((why) => shell2.tell(why));
   box.addEventListener("paste", (event) => {
     const text2 = event.clipboardData?.getData("text") ?? "";
     if (box.readOnly || event.defaultPrevented || text2.length <= LONG_PASTE) return;
@@ -4846,7 +4855,6 @@ ${at2}`;
       } else void say(box.value);
     }
   });
-  takeFiles((why) => shell2.tell(why));
   followPresses(() => {
     minding(showTold);
     render();

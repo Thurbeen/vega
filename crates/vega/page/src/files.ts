@@ -38,13 +38,13 @@ function sheetOf(name: string): HTMLElement {
 
 function smallPicture({ id, name, kind }: Attached): HTMLElement {
   if (kind !== "picture") return sheetOf(name);
-  const picture = h("img", { src: `file/${id}`, alt: "", decoding: "async" });
+  const picture = h("img", { src: `file/${id}/${encodeURIComponent(name)}`, alt: "", decoding: "async" });
   picture.addEventListener("error", () => picture.replaceWith(sheetOf(name)));
   return picture;
 }
 
 export function sentFiles(files: Attached[]): HTMLElement {
-  return h("div", { class: "files" }, ...files.map((file) => h("span", { class: "file" }, smallPicture(file), h("span", { class: "name" }, file.name))));
+  return h("div", { class: "files" }, ...files.map((file) => h("span", { class: "file", title: file.name }, smallPicture(file), h("span", { class: "name" }, file.name))));
 }
 
 function aboutIt({ stage, sent, file, attached }: Added): string {
@@ -56,7 +56,7 @@ function aboutIt({ stage, sent, file, attached }: Added): string {
 
 function drawOne(one: Added): HTMLElement {
   const { file, stage, attached } = one;
-  const words = h("span", { class: "name" }, file.name, h("small", {}, aboutIt(one)));
+  const words = h("span", { class: "words" }, h("span", { class: "name" }, file.name), h("small", {}, aboutIt(one)));
   const shown = [attached ? smallPicture(attached) : sheetOf(file.name), words];
   const body = stage === "failed" ? button("again", () => upload(one), ...shown) : h("span", { class: "again" }, ...shown);
   const out = button("out", () => takeOut(one), "×");
@@ -163,7 +163,7 @@ export function showWhatIsOpened(kinds: Kind[]): void {
 }
 
 function isOnlyNames(text: string, files: FileList): boolean {
-  const names = [...files].map(({ name }) => name);
+  const names = [...files].flatMap(({ name }) => [name, encodeURI(name)]);
   const lines = text.split(/[\r\n]+/).filter(Boolean);
   return lines.every((line) => names.includes(line.split(/[/\\]/).pop() ?? ""));
 }

@@ -338,7 +338,7 @@ impl Desk {
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
-                Some(("file", id)) => self.picture(exchange, asked, id),
+                Some(("file", id_and_name)) => self.picture(exchange, asked, id_and_name),
                 Some(("live", key)) => self.interface(exchange, asked, key),
                 Some(("live-as-allowed", key)) => {
                     self.framed(exchange, asked, key, Reach::AsAllowed);
@@ -506,8 +506,11 @@ impl Desk {
         out.flush()
     }
 
-    fn picture(&self, exchange: Exchange, asked: &Asked<'_>, id: &str) {
-        let found = self.files.get().and_then(|files| files.picture(id));
+    fn picture(&self, exchange: Exchange, asked: &Asked<'_>, id_and_name: &str) {
+        let found = self
+            .files
+            .get()
+            .and_then(|files| files.picture(id_and_name));
         let opened = found.and_then(|(path, kind)| Some((whole_file(&path)?, kind)));
         match opened {
             Some((file, kind)) => {

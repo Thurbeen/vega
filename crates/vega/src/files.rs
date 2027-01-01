@@ -245,12 +245,8 @@ impl Files {
     }
 
     fn in_folder(folder: &Path) -> Option<Attached> {
-        let files = fs::read_dir(folder).ok()?.flatten().filter_map(|one| {
-            let about = one.metadata().ok().filter(fs::Metadata::is_file)?;
-            Some((about.modified().ok()?, one.path()))
-        });
-        let (_, the_users) = files.min()?;
-        Attached::at(the_users)
+        let one = fs::read_dir(folder).ok()?.next()?.ok()?;
+        Attached::at(one.path())
     }
 
     fn unsent(&self, id: &str) -> Option<PathBuf> {
@@ -262,8 +258,15 @@ impl Files {
         Self::in_folder(&self.unsent(id)?).or_else(|| Self::in_folder(&sent))
     }
 
-    pub fn picture(&self, id: &str) -> Option<(PathBuf, &'static str)> {
-        let path = self.find(id)?.path;
+    pub fn picture(&self, id_and_name: &str) -> Option<(PathBuf, &'static str)> {
+        let (id, name) = id_and_name.split_once('/')?;
+        if name.contains(['/', '\\', ':']) {
+            return None;
+        }
+        let named = |folder: PathBuf| Attached::at(folder.join(name));
+        let path = named(self.unsent(id)?)
+            .or_else(|| named(self.dir.join(id)))?
+            .path;
         let shown_as = picture_type(&head_of(&path).ok()?)?;
         Some((path, shown_as))
     }
