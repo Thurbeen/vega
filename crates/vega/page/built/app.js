@@ -2931,9 +2931,14 @@ ${reader}: `;
   var LEAST_TEXT = 63;
   var SWIPE = 50;
   var SLACK = 4;
+  var IS_TOUCH = matchMedia("(pointer: coarse)").matches;
+  var ASIDE_IN_THIS_TAB = "vega.aside";
   var order = [];
   var NONE = -1;
-  var aside = /* @__PURE__ */ new Map();
+  var aside = asideInThisTab();
+  var comesBackOnReload = /* @__PURE__ */ new Set();
+  var asideAsKept = JSON.stringify([...aside]);
+  var hasKnownCards = false;
   var top = null;
   var wanted = [];
   var returning = null;
@@ -2948,13 +2953,37 @@ ${reader}: `;
   var question2 = "";
   var given3 = /* @__PURE__ */ new Map();
   var leaving = /* @__PURE__ */ new Map();
+  function asideInThisTab() {
+    try {
+      return new Map(JSON.parse(sessionStorage.getItem(ASIDE_IN_THIS_TAB) ?? "[]"));
+    } catch {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  function keepAside() {
+    const toKeep = JSON.stringify([...aside].filter(([key]) => !comesBackOnReload.has(key)));
+    if (toKeep === asideAsKept) return;
+    asideAsKept = toKeep;
+    try {
+      sessionStorage.setItem(ASIDE_IN_THIS_TAB, toKeep);
+    } catch {
+      return;
+    }
+  }
+  function waiting() {
+    return shown.filter(({ key }) => aside.has(key)).length;
+  }
+  function withKey(verb, key) {
+    return IS_TOUCH ? verb : `${verb} · ${key}`;
+  }
   function tableOf(shell3) {
     return { ...shell3, write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
   }
   function calls(state2, shell3) {
     const open5 = callsOf(state2, tableOf(shell3));
     const keys = open5.map((call) => call.key);
-    order = [...order.filter((key) => keys.includes(key)), ...keys.filter((key) => !order.includes(key))];
+    const isNew = keys.filter((key) => !order.includes(key));
+    order = [...order.filter((key) => keys.includes(key)), ...isNew.filter((key) => !aside.has(key)), ...isNew.filter((key) => aside.has(key))];
     return order.filter((key) => key !== state2.held?.card && !leaving.has(key)).flatMap((key) => open5.find((call) => call.key === key) ?? []);
   }
   function heardFrom(state2) {
@@ -3043,13 +3072,14 @@ ${reader}: `;
     if (!call) return;
     order = [...order.filter((key) => key !== call.key), call.key];
     aside.set(call.key, askedBy(call));
+    if (call.isVega || !call.version) comesBackOnReload.add(call.key);
     wanted = others(1).filter((key) => !aside.has(key));
     leaveWords();
     shell3.redraw();
   }
   function bringBack(shell3) {
+    wanted = [...aside.keys()].slice(0, 1);
     aside.clear();
-    wanted = order.slice(0, 1);
     shell3.redraw();
   }
   function placeOfNext() {
@@ -3141,10 +3171,9 @@ ${reader}: `;
       h(
         "div",
         { class: "foot" },
-        call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice2) => choice2.writes) && button("link", () => write(call.key, shell3), "In your own words · O"),
-        ...call.links.map(drawLink),
-        h("span", { class: "space" }),
-        button("link", () => later(shell3), "Later · S")
+        button("link verb", () => later(shell3), withKey("Not now", "S")),
+        call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice2) => choice2.writes) && button("link verb", () => write(call.key, shell3), withKey("In your own words", "O")),
+        ...call.links.map(drawLink)
       )
     );
   }
@@ -3159,10 +3188,16 @@ ${reader}: `;
       ...unsent.map(({ card, said: said2, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said2}. ${why} `), back(card, "Dismiss")))
     ];
   }
-  function nothing(shell3) {
-    const words3 = `Put aside: ${aside.size}. S brings ${aside.size === 1 ? "it" : "them"} back.`;
-    const last2 = aside.size ? button("link", () => bringBack(shell3), words3) : h("span", {}, "Nothing needs you.");
-    return [h("div", { class: "nothing" }, ...hasSessions() ? heavens() : [sign()], last2)];
+  function waitingLine(waits, isAllAside, shell3) {
+    const says = `Waiting for you · ${waits}`;
+    const does = `Bring back the ${waits === 1 ? "card" : `${waits} cards`} put aside`;
+    const line3 = button("link", () => bringBack(shell3), says);
+    line3.title = isAllAside ? withKey(does, "S") : does;
+    line3.setAttribute("aria-label", `${says}. ${does}`);
+    return line3;
+  }
+  function nothing() {
+    return [h("div", { class: "nothing" }, ...hasSessions() ? heavens() : [sign()], !waiting() && h("span", { class: "rest" }, "Nothing needs you."))];
   }
   function isKnown(state2) {
     return state2.agent !== "starting" && !state2.fleetError;
@@ -3171,7 +3206,10 @@ ${reader}: `;
     const isFirst = !known;
     heardFrom(state2);
     const open5 = calls(state2, shell3);
-    for (const [key, asked6] of aside) if (!open5.some((call2) => call2.key === key && askedBy(call2) === asked6)) aside.delete(key);
+    hasKnownCards ||= isKnown(state2);
+    if (hasKnownCards) {
+      for (const [key, asked6] of aside) if (!open5.some((call2) => call2.key === key && askedBy(call2) === asked6)) aside.delete(key);
+    }
     const next3 = wanted.find((key) => open5.some((call2) => call2.key === key));
     if (next3) aside.delete(next3);
     top = next3 ?? top;
@@ -3189,14 +3227,16 @@ ${reader}: `;
       if (!isTyping()) top = back;
     }
     if (state2.held?.card !== returning) returning = null;
+    keepAside();
     at = placeOfNext();
     const call = shown[at];
+    const waits = waiting();
     top = call?.key ?? null;
     const isAlone = shown.length < 2;
     const place2 = part("calls");
-    redraw(place2, [call, call ? isWriting(call) : [hasSessions(), aside.size]], () => call ? [drawCall(call, shell3)] : nothing(shell3));
+    redraw(place2, [call, call ? isWriting(call) : [hasSessions(), waits > 0]], () => call ? [drawCall(call, shell3)] : nothing());
     if (call) endOpening();
-    else place2.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !aside.size && !isKnown(state2));
+    else place2.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state2));
     place2.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
     const asked5 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
     if (asked5 !== question2 && isInSight(place2)) {
@@ -3208,15 +3248,16 @@ ${reader}: `;
     else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
     if (card && !before && !next3 && !back) cameUpOnSkyAt = performance.now();
     markTall();
-    redraw(part("place"), [at, shown.length], () => {
-      if (!call) return [];
-      if (isAlone) return [h("span", {}, "the only one")];
+    redraw(part("place"), [at, shown.length, waits], () => {
+      const line3 = waits > 0 && waitingLine(waits, !call, shell3);
+      if (!call) return [line3];
+      if (isAlone) return [!IS_TOUCH && h("span", {}, "the only one")];
       const arrow = (by, sign2, name4) => {
         const press2 = button("", () => step(by, shell3), sign2);
         press2.setAttribute("aria-label", name4);
         return press2;
       };
-      return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next")];
+      return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next"), line3];
     });
     if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
     redraw(part("sent"), [state2.held, state2.unsent], () => drawSent(state2, shell3));
@@ -3256,7 +3297,7 @@ ${reader}: `;
     const { target } = event;
     if (isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (!call && (key !== "s" || !aside.size)) return false;
+    if (!call && (key !== "s" || !waiting())) return false;
     if (key === "s") {
       event.preventDefault();
       if (event.repeat || performance.now() - cameUpOnSkyAt < TIME_TO_SEE) return true;
@@ -3334,10 +3375,10 @@ ${reader}: `;
       { name: "Next call", key: "→", run: () => step(1, shell3) },
       { name: "Previous call", key: "←", run: () => step(-1, shell3) }
     ];
-    const putAside = { name: "Put this call aside", key: "S", run: () => later(shell3) };
-    const back = { name: "Bring back what is put aside", key: "S", run: () => bringBack(shell3) };
+    const putAside = { name: "Not now: put this card aside", key: "S", run: () => later(shell3) };
+    const back = { name: "Waiting for you: bring back what is aside", key: "S", run: () => bringBack(shell3) };
     const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell3) };
-    return [...call && shown.length > 1 ? several : [], ...call ? [putAside] : aside.size ? [back] : [], ...call?.own && !call.isClosed ? [own] : []];
+    return [...call && shown.length > 1 ? several : [], ...call ? [putAside] : waiting() ? [back] : [], ...call?.own && !call.isClosed ? [own] : []];
   }
 
   // src/cleaned.ts
@@ -4546,7 +4587,7 @@ ${at2}`;
     ["O", "your own words"],
     ["Enter", "open the plan"],
     ["← →", "previous, next"],
-    ["S", "put aside"],
+    ["S", "not now"],
     ["/", "tell VEGA"],
     ["W", "workers"],
     ["N", "earlier"],

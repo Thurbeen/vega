@@ -26,8 +26,8 @@
    "#box": "390x844",
    "#calls button.choice \"A label A\"": "390x844",
    "#calls button.choice \"B label B\"": "390x844",
-   "#calls button.link \"In your own words · O\"": "390x844",
-   "#calls button.link \"Later · S\"": "390x844",
+   "#calls button.link.verb \"In your own words\"": "390x844",
+   "#calls button.link.verb \"Not now\"": "390x844",
    "#loud button.stuck \"Login, login: stuck\"": "390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
    "#to-earlier": "390x844",
@@ -38,8 +38,8 @@
    "#box": "390x844",
    "#calls button.choice \"A label A\"": "390x844",
    "#calls button.choice \"B label B\"": "390x844",
-   "#calls button.link \"In your own words · O\"": "390x844",
-   "#calls button.link \"Later · S\"": "390x844",
+   "#calls button.link.verb \"In your own words\"": "390x844",
+   "#calls button.link.verb \"Not now\"": "390x844",
    "#loud button.stuck \"Login, login: stuck\"": "390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
    "#to-earlier": "390x844",
@@ -50,8 +50,8 @@
    "#box": "390x844",
    "#calls button.choice \"A label A\"": "390x844",
    "#calls button.choice \"B label B\"": "390x844",
-   "#calls button.link \"In your own words · O\"": "390x844",
-   "#calls button.link \"Later · S\"": "390x844",
+   "#calls button.link.verb \"In your own words\"": "390x844",
+   "#calls button.link.verb \"Not now\"": "390x844",
    "#loud button.stuck \"Login, login: stuck\"": "390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "390x844",
    "#to-earlier": "390x844",
@@ -68,7 +68,7 @@
    "#calls button.choice.advised \"A Keep the old table for\"": "360x640 390x508 390x844 844x190 844x390"
   },
   "keys": {
-   "#calls button.choice \"A label A\"": "844x190 844x390",
+   "#calls button.choice \"A label A\"": "844x190",
    "#calls button.choice \"B label B\"": "844x190 844x390"
   },
   "own-words": {
@@ -76,7 +76,7 @@
    "#calls button.choice.advised \"A Keep the old table for\"": "390x508 844x190 844x390"
   },
   "palette": {
-   "#calls button.choice \"A label A\"": "844x190 844x390",
+   "#calls button.choice \"A label A\"": "844x190",
    "#calls button.choice \"B label B\"": "844x190 844x390"
   },
   "pane": {
@@ -90,7 +90,7 @@
    "#page iframe.loaded": "844x190"
   },
   "stuck": {
-   "#calls button.choice \"A label A\"": "844x190 844x390",
+   "#calls button.choice \"A label A\"": "844x190",
    "#calls button.choice \"B label B\"": "844x190 844x390"
   },
   "typing": {
@@ -100,15 +100,15 @@
   },
   "worker": {
    "#calls button.choice \"A label A\"": "844x190",
-   "#calls button.choice \"B label B\"": "844x190 844x390"
+   "#calls button.choice \"B label B\"": "844x190"
   },
   "workers": {
    "#calls button.choice \"A label A\"": "844x190",
-   "#calls button.choice \"B label B\"": "844x190 844x390"
+   "#calls button.choice \"B label B\"": "844x190"
   },
   "workers-filtered": {
    "#calls button.choice \"A label A\"": "844x190",
-   "#calls button.choice \"B label B\"": "844x190 844x390"
+   "#calls button.choice \"B label B\"": "844x190"
   }
  },
  "input-zoom": {
@@ -213,22 +213,12 @@
  },
  "small": {
   "aside": {
-   "#calls button.link \"Put aside: 0. S brings i\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "card": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "card-full": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
-   "#sent button.link \"Dismiss\"": "1180x820 390x844",
    "#shelf button.link \"and 0 more\"": "1180x820 390x844",
    "#shelf button.tile \"Request 0: done. Request\"": "1180x820 390x844",
    "#strip button.link \"Stop · Esc\"": "1180x820 390x844",
@@ -243,24 +233,13 @@
    "#to-earlier": "1180x820 390x844"
   },
   "keys": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "own-words": {
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#calls input.own \"Your own answer\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "palette": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
    "#sheet input[role=combobox] \"Search what the window c\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
@@ -313,9 +292,6 @@
    "#who button \"one a comment\"": "1180x820 390x844"
   },
   "permission": {
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "plan": {
@@ -388,21 +364,13 @@
    "#to-earlier": "1180x820 390x844"
   },
   "stuck": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
-   "#place button \"Next\"": "1180x820 390x844",
-   "#place button \"Previous\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "typing": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#strip button.link \"Stop · Esc\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "worker": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#crew button \"Open its session\"": "1180x820 390x844",
    "#crew button \"Pause\"": "1180x820 390x844",
    "#crew button.link \"‹ Workers\"": "1180x820 390x844",
@@ -412,15 +380,11 @@
    "#to-earlier": "1180x820 390x844"
   },
   "workers": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "workers-filtered": {
-   "#calls button.link \"In your own words · O\"": "1180x820 390x844",
-   "#calls button.link \"Later · S\"": "1180x820 390x844",
    "#loud button.stuck \"Login, login: stuck\"": "1180x820 390x844",
    "#loud button.you \"Shop, shop: waits for yo\"": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
@@ -552,26 +516,22 @@
    "#calls b": "1180x820 390x844",
    "#calls em": "1180x820 390x844",
    "#calls span": "1180x820 390x844",
-   "#place span": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "worker": {
    "#calls b": "1180x820 390x844",
    "#calls span": "1180x820 390x844",
    "#crew dt": "1180x820 390x844",
-   "#place span": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "workers": {
    "#calls b": "1180x820 390x844",
    "#calls span": "1180x820 390x844",
-   "#place span": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   },
   "workers-filtered": {
    "#calls b": "1180x820 390x844",
    "#calls span": "1180x820 390x844",
-   "#place span": "1180x820 390x844",
    "#to-earlier": "1180x820 390x844"
   }
  }

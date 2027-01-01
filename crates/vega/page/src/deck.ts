@@ -13,6 +13,8 @@ import type { State } from "./types.ts";
 const LEAST_TEXT = 63;
 const SWIPE = 50;
 const SLACK = 4;
+const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
+const ASIDE_IN_THIS_TAB = "vega.aside";
 
 interface Pull {
   card: HTMLElement;
@@ -26,7 +28,10 @@ type Shell = Omit<Table, "take" | "write">;
 
 let order: string[] = [];
 const NONE = -1;
-const aside = new Map<string, string>();
+const aside = asideInThisTab();
+const comesBackOnReload = new Set<string>();
+let asideAsKept = JSON.stringify([...aside]);
+let hasKnownCards = false;
 let top: string | null = null;
 let wanted: string[] = [];
 let returning: string | null = null;
@@ -42,6 +47,33 @@ let question = "";
 const given = new Map<string, { draft: string; text: string }>();
 const leaving = new Map<string, "asked" | "taken">();
 
+function asideInThisTab(): Map<string, string> {
+  try {
+    return new Map(JSON.parse(sessionStorage.getItem(ASIDE_IN_THIS_TAB) ?? "[]") as [string, string][]);
+  } catch {
+    return new Map();
+  }
+}
+
+function keepAside(): void {
+  const toKeep = JSON.stringify([...aside].filter(([key]) => !comesBackOnReload.has(key)));
+  if (toKeep === asideAsKept) return;
+  asideAsKept = toKeep;
+  try {
+    sessionStorage.setItem(ASIDE_IN_THIS_TAB, toKeep);
+  } catch {
+    return;
+  }
+}
+
+function waiting(): number {
+  return shown.filter(({ key }) => aside.has(key)).length;
+}
+
+function withKey(verb: string, key: string): string {
+  return IS_TOUCH ? verb : `${verb} · ${key}`;
+}
+
 function tableOf(shell: Shell): Table {
   return { ...shell, write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
 }
@@ -49,7 +81,8 @@ function tableOf(shell: Shell): Table {
 export function calls(state: State, shell: Shell): Call[] {
   const open = callsOf(state, tableOf(shell));
   const keys = open.map((call) => call.key);
-  order = [...order.filter((key) => keys.includes(key)), ...keys.filter((key) => !order.includes(key))];
+  const isNew = keys.filter((key) => !order.includes(key));
+  order = [...order.filter((key) => keys.includes(key)), ...isNew.filter((key) => !aside.has(key)), ...isNew.filter((key) => aside.has(key))];
   return order
     .filter((key) => key !== state.held?.card && !leaving.has(key))
     .flatMap((key) => open.find((call) => call.key === key) ?? []);
@@ -153,14 +186,15 @@ function later(shell: Shell): void {
   if (!call) return;
   order = [...order.filter((key) => key !== call.key), call.key];
   aside.set(call.key, askedBy(call));
+  if (call.isVega || !call.version) comesBackOnReload.add(call.key);
   wanted = others(1).filter((key) => !aside.has(key));
   leaveWords();
   shell.redraw();
 }
 
 function bringBack(shell: Shell): void {
+  wanted = [...aside.keys()].slice(0, 1);
   aside.clear();
-  wanted = order.slice(0, 1);
   shell.redraw();
 }
 
@@ -262,10 +296,9 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     h(
       "div",
       { class: "foot" },
-      call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link", () => write(call.key, shell), "In your own words · O"),
+      button("link verb", () => later(shell), withKey("Not now", "S")),
+      call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link verb", () => write(call.key, shell), withKey("In your own words", "O")),
       ...call.links.map(drawLink),
-      h("span", { class: "space" }),
-      button("link", () => later(shell), "Later · S"),
     ),
   );
 }
@@ -282,10 +315,17 @@ function drawSent(state: State, shell: Shell): Node[] {
   ];
 }
 
-function nothing(shell: Shell): Node[] {
-  const words = `Put aside: ${aside.size}. S brings ${aside.size === 1 ? "it" : "them"} back.`;
-  const last = aside.size ? button("link", () => bringBack(shell), words) : h("span", {}, "Nothing needs you.");
-  return [h("div", { class: "nothing" }, ...(hasSessions() ? heavens() : [sign()]), last)];
+function waitingLine(waits: number, isAllAside: boolean, shell: Shell): HTMLElement {
+  const says = `Waiting for you · ${waits}`;
+  const does = `Bring back the ${waits === 1 ? "card" : `${waits} cards`} put aside`;
+  const line = button("link", () => bringBack(shell), says);
+  line.title = isAllAside ? withKey(does, "S") : does;
+  line.setAttribute("aria-label", `${says}. ${does}`);
+  return line;
+}
+
+function nothing(): Node[] {
+  return [h("div", { class: "nothing" }, ...(hasSessions() ? heavens() : [sign()]), !waiting() && h("span", { class: "rest" }, "Nothing needs you."))];
 }
 
 export function isKnown(state: State): boolean {
@@ -296,7 +336,8 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const isFirst = !known;
   heardFrom(state);
   const open = calls(state, shell);
-  for (const [key, asked] of aside) if (!open.some((call) => call.key === key && askedBy(call) === asked)) aside.delete(key);
+  hasKnownCards ||= isKnown(state);
+  if (hasKnownCards) for (const [key, asked] of aside) if (!open.some((call) => call.key === key && askedBy(call) === asked)) aside.delete(key);
   const next = wanted.find((key) => open.some((call) => call.key === key));
   if (next) aside.delete(next);
   top = next ?? top;
@@ -314,14 +355,16 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     if (!isTyping()) top = back;
   }
   if (state.held?.card !== returning) returning = null;
+  keepAside();
   at = placeOfNext();
   const call = shown[at];
+  const waits = waiting();
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  redraw(place, [call, call ? isWriting(call) : [hasSessions(), aside.size]], () => (call ? [drawCall(call, shell)] : nothing(shell)));
+  redraw(place, [call, call ? isWriting(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
   if (call) endOpening();
-  else place.querySelector(".nothing > :last-child")?.toggleAttribute("hidden", !aside.size && !isKnown(state));
+  else place.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
@@ -333,15 +376,16 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
   if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();
-  redraw(part("place"), [at, shown.length], () => {
-    if (!call) return [];
-    if (isAlone) return [h("span", {}, "the only one")];
+  redraw(part("place"), [at, shown.length, waits], () => {
+    const line = waits > 0 && waitingLine(waits, !call, shell);
+    if (!call) return [line];
+    if (isAlone) return [!IS_TOUCH && h("span", {}, "the only one")];
     const arrow = (by: number, sign: string, name: string) => {
       const press = button("", () => step(by, shell), sign);
       press.setAttribute("aria-label", name);
       return press;
     };
-    return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next")];
+    return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next"), line];
   });
   if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
   redraw(part("sent"), [state.held, state.unsent], () => drawSent(state, shell));
@@ -387,7 +431,7 @@ export function deckByKey(event: KeyboardEvent, shell: Shell): boolean {
   const { target } = event;
   if (isDeaf || event.ctrlKey || event.metaKey || event.altKey || isField(target)) return false;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  if (!call && (key !== "s" || !aside.size)) return false;
+  if (!call && (key !== "s" || !waiting())) return false;
   if (key === "s") {
     event.preventDefault();
     if (event.repeat || performance.now() - cameUpOnSkyAt < TIME_TO_SEE) return true;
@@ -469,8 +513,8 @@ export function deckDeeds(shell: Shell): Deed[] {
     { name: "Next call", key: "→", run: () => step(1, shell) },
     { name: "Previous call", key: "←", run: () => step(-1, shell) },
   ];
-  const putAside = { name: "Put this call aside", key: "S", run: () => later(shell) };
-  const back = { name: "Bring back what is put aside", key: "S", run: () => bringBack(shell) };
+  const putAside = { name: "Not now: put this card aside", key: "S", run: () => later(shell) };
+  const back = { name: "Waiting for you: bring back what is aside", key: "S", run: () => bringBack(shell) };
   const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell) };
-  return [...(call && shown.length > 1 ? several : []), ...(call ? [putAside] : aside.size ? [back] : []), ...(call?.own && !call.isClosed ? [own] : [])];
+  return [...(call && shown.length > 1 ? several : []), ...(call ? [putAside] : waiting() ? [back] : []), ...(call?.own && !call.isClosed ? [own] : [])];
 }

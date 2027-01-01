@@ -104,10 +104,24 @@ the corner        top right beside a card: the same sky in small. It opens the w
 ```
 
 With several cards, pull the top one with the mouse or a finger: sideways for the next
-or the previous one, up to put it aside. A pull never answers. With every card put
-aside the sky is there, and `S` or the words under it bring them back. A new card comes
-up by itself, and so does one that changed. A reload brings all back. `?` lists the keys, and
-`Ctrl K` (`⌘ K` on a Mac) finds what else the window can do by its name.
+or the previous one, up to put it aside. A pull never answers. Every card ends in the
+same foot row, in the same order: `Not now` puts the card aside, then `In your own
+words` where the card takes them, then the card's own links. While a card is aside, the
+row under the deck says `Waiting for you · 2`, beside the arrows; a press on it brings
+them back, the one put aside first on top. With every card aside the sky is there with
+that line under it, and `S` brings them back too. A new card comes up by itself, and so
+does one that changed. A worker's question that is aside stays aside when the window
+loads again in the same tab. Every other card comes back on every load, and whenever it
+comes again: a card of VEGA's own, a permission, a stuck worker, a folder to trust and
+a worker that waits to be started. `?` lists the keys, and `Ctrl K` (`⌘ K` on a Mac)
+finds what else the window can do by its name.
+
+On a phone the deck rests on the message field, so the choices and the foot row are
+under the thumb. The foot row, the arrows, `Waiting for you`, `Undo` and `Dismiss` are
+44 px high there, the foot row names no keys, and a single card has nothing under it.
+`Undo` and a `Not sent` line stand above the card, so the card does not move when they
+go. A card taller than the room scrolls inside itself, on a desk too, and its foot row
+stays in view.
 
 An answered card flies to the session that asked, and `Undo` brings it back. When a worker
 starts after your order, its name flies from the input to the star of VEGA; when several start at
@@ -200,10 +214,11 @@ What VEGA's agent reads and does stays out of the window:
 | | Keyboard | Mouse | Touch |
 | --- | --- | --- | --- |
 | Answer | the letter of the choice | the choice | the choice |
-| Your own words | `O`, then Enter | the link, then Enter | the link |
+| Your own words | `O`, then Enter | In your own words, then Enter | In your own words |
 | Open the plan | Enter | the button | the button |
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
-| Put it aside, or bring back what is aside | `S` | Later, or the words under the sky | swipe up, or the same words |
+| Put it aside | `S` | Not now | Not now, or swipe up |
+| Bring back what is aside | `S`, when no card is up | Waiting for you | Waiting for you |
 | Write to VEGA | `/` | the message box | the message box |
 | See the workers | `W` | the star of VEGA, or the corner | the same |
 | Open one session, when nothing needs you | Tab, the arrows, Enter | its star | its star |

@@ -134,10 +134,25 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #calls[data-behind="0"] + #place { margin-top: 22px; }
 #place button { background: none; border: 0; padding: 2px 8px; font-size: 16px; line-height: 1.4; color: var(--muted); cursor: pointer; }
 #place button:hover { color: var(--text); }
+#place .link { padding: 2px 0; font-size: 12.5px; letter-spacing: .02em; text-decoration-color: var(--line); }
 #sent { max-height: 40cqh; overflow-y: auto; flex: none; max-width: 560px; min-height: 40px; margin-top: 8px; padding: 4px; display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 11.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 #sent .unsent { color: var(--accent); }
 .nothing { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 22px; color: var(--muted); font-family: var(--display); font-size: 13px; letter-spacing: .04em; }
-.nothing > span, .nothing > .link { flex: none; }
+.nothing > span { flex: none; }
+@media (pointer: coarse) {
+  .foot { gap: 6px 8px; align-items: center; }
+  .foot .link { display: inline-flex; align-items: center; min-height: 44px; }
+  .foot .verb { padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); font-size: 13.5px; text-decoration: none; }
+  #place { min-height: 44px; }
+  #place button, #sent .link { min-width: 44px; min-height: 44px; }
+}
+@media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+  #deck:has(.call) { justify-content: flex-end; }
+  #place { margin-top: 18px; }
+  #place:empty { display: none; }
+  #sent { order: -1; min-height: 0; margin: 0 0 6px; }
+  #sent:empty { padding: 0; }
+}
 #heavens { position: relative; flex: 0 1 auto; min-height: 0; width: min(820px, 100cqw); height: min(520px, 100cqh - 90px); }
 #heavens.tiny > * { visibility: hidden; }
 #heavens .disc { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; overflow: visible; pointer-events: none; }
@@ -181,6 +196,7 @@ body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you,
 .opt.on { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
 .opt:disabled { cursor: default; opacity: .6; }
 .own { width: 100%; font-size: 13px; color: var(--text); background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 6px 9px; }
+#calls .own { scroll-margin-bottom: 120px; }
 .own::placeholder { color: var(--muted); }
 .state { display: flex; gap: 12px; height: 18px; font-size: 12px; line-height: 18px; color: var(--green); white-space: nowrap; }
 .over .state:has(.next-open) { position: sticky; bottom: 0; flex: none; background: var(--card); }
@@ -507,6 +523,9 @@ button.entry { cursor: pointer; }
 @container deck (min-height: 460px) and (min-width: 560px) {
   body[data-look="sky"] .call h2 { font-size: 24px; }
   body[data-look="sky"] .sign { width: 190px; height: 210px; }
+}
+@container deck (min-height: 321px) {
+  .call.tall .foot { position: sticky; bottom: -14px; margin: -8px -22px -14px; padding: 8px 22px 14px; background: var(--card); box-shadow: 0 -1px 0 var(--line); }
 }
 @container deck (max-height: 320px) {
   .sign, #heavens, #session-name, #place:empty { display: none; }

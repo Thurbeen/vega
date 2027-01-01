@@ -11,7 +11,7 @@ const KEYS = [
   ["O", "your own words"],
   ["Enter", "open the plan"],
   ["← →", "previous, next"],
-  ["S", "put aside"],
+  ["S", "not now"],
   ["/", "tell VEGA"],
   ["W", "workers"],
   ["N", "earlier"],
