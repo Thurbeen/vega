@@ -3571,11 +3571,7 @@ test("the interface a worker serves is in the window, at its deep link, and what
 });
 
 const farAway = "https://lanterns.example/#cinder";
-let answersAt = farAway;
-const outside = (how = {}) => {
-  answersAt = farAway;
-  return { live: () => ({ found: "outside", url: answersAt }), ...how };
-};
+const outside = (how = {}, answersAt = () => farAway) => ({ live: () => ({ found: "outside", url: answersAt() }), ...how });
 
 test("an interface at another address waits for a yes, and what it got can be taken back", async (t) => {
   const { page, held, until, acts, told } = await interfaceOf(t, { live: farAway }, {}, outside());
@@ -3608,11 +3604,12 @@ test("an interface at another address waits for a yes, and what it got can be ta
 });
 
 test("a yes is for the address on the card, which cannot be pressed as it appears", async (t) => {
-  const { page, held, show, until } = await interfaceOf(t, { live: farAway }, {}, outside());
+  const moved = "https://moved.example:8443/";
+  let answersAt = farAway;
+  const { page, held, show, until } = await interfaceOf(t, { live: farAway }, {}, outside({}, () => answersAt));
   await openInterface(page);
   const once = page.getByRole("button", { name: "Show it once" });
   await once.waitFor();
-  const moved = "https://moved.example:8443/";
   await page.evaluate(() => {
     new MutationObserver(() => {
       if (!document.querySelector("#page .missing")?.textContent.includes("moved.example")) return;

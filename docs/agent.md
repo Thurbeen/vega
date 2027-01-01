@@ -1176,6 +1176,16 @@ virtual screen, where `ffmpeg` makes the video and the sound they play:
 (cd window && cargo clippy --all-targets -- -D warnings && xvfb-run -a cargo test)
 ```
 
+`tests/side-by-side.test.mjs` runs the tests of `tests/page.mjs` side by side in one
+Chromium, as many at once as the machine has processors; `VEGA_TESTS_AT_ONCE`
+names another number, and `1` runs them one after another. Each test has its
+own fake VEGA and its own page, so none may keep what it changes in a variable
+of the file. To run some of them by name:
+
+```sh
+(cd crates/vega/page && node --test --test-name-pattern='the viewer' tests/side-by-side.test.mjs)
+```
+
 The page's tests share one fake VEGA, `tests/support.mjs`, and one list of
 screens, `tests/screens.mjs`. `tests/phone.test.mjs` walks those screens with a
 finger on a phone, a tablet and the heights a keyboard leaves. It does not ask
