@@ -3572,8 +3572,11 @@ ${reader}: `;
     const words3 = h("span", {}, `${thing.title}: ${thing.ended}`);
     return button("past-line", () => shell3.show({ what: "thing", request: thing.request }), words3, thing.at > 0 && h("small", {}, time(thing.at)));
   }
-  function fold2(title2, lines) {
-    return lines.length > 0 && h("details", {}, h("summary", {}, title2), ...lines);
+  function fold2(title2, lines, kind = "") {
+    return lines.length > 0 && h("details", { class: kind }, h("summary", {}, title2), ...lines);
+  }
+  function isFinishedWorkInView() {
+    return !part("earlier-work").querySelector("details.finished:not([open])");
   }
   function openLines(place2) {
     return [...place2.querySelectorAll("details[open]")];
@@ -3595,7 +3598,7 @@ ${reader}: `;
       ...failed,
       ...lines.length > FEW2 ? [fold2("Nothing to look at", lines)] : lines
     ];
-    return isFolded2 ? [fold2(`${things.length} finished`, things.length ? all : [])] : all;
+    return isFolded2 ? [fold2(`${things.length} finished`, things.length ? all : [], "finished")] : all;
   }
   function isAtEnd(place2) {
     return place2.scrollTop + place2.clientHeight >= place2.scrollHeight - 2;
@@ -4884,7 +4887,7 @@ ${at2}`;
   function tellWhatYouSee({ finished: finished2, news }) {
     if (document.hidden) return;
     const earlier = open4.what === "earlier";
-    const isSeen2 = (one) => open4.what === "thing" ? one.request === open4.request : earlier && !one.marked;
+    const isSeen2 = (one) => open4.what === "thing" ? one.request === open4.request : earlier && !one.marked && isFinishedWorkInView();
     const seen = finished2.filter((one) => !one.opened && isSeen2(one)).map(({ request: request2, at: at2, limits }) => ({ request: request2, at: at2, limits }));
     const now2 = seen.length || earlier && news ? JSON.stringify([seen, earlier, news]) : "";
     if (now2 === looked) return;
@@ -5108,6 +5111,7 @@ ${at2}`;
     true
   );
   part("answer").addEventListener("scroll", markTextAbove);
+  part("earlier-work").addEventListener("toggle", render, true);
   part("to-earlier").addEventListener("click", showEarlier);
   part("earlier-close").addEventListener("click", shell2.close);
   document.addEventListener("pointerdown", actInWindow, true);
