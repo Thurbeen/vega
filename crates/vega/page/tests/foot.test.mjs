@@ -39,9 +39,10 @@ const manifest = plan("manifest", [{
 
 const LABELS = ["The quay wall", "The outer mole", "Wait for the tide"];
 const VERBS = ["Not now", "In your own words"];
+const VERBS_OF_A_QUESTION = ["Not now", "Ask", "In your own words"];
 const KINDS = {
-  "a question": [{ plans: [berth] }, VERBS],
-  "a question with a change": [{ plans: [tide] }, [...VERBS, "Its change"]],
+  "a question": [{ plans: [berth] }, VERBS_OF_A_QUESTION],
+  "a question with a change": [{ plans: [tide] }, [...VERBS_OF_A_QUESTION, "Its change"]],
   "a permission": [{ requests: [crane] }, ["Not now"]],
   "a stuck worker": [{ ended: [lanterns] }, VERBS],
   "a folder to trust": [{ workers: [member("lanterns", "you")], ended: [stuck("lanterns", { outcome: "trust", summary: "", trust: folder })] }, VERBS],
@@ -122,7 +123,7 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
 
   test("with a fine pointer the verbs keep their key letters, in the same order", async (t) => {
     const { page } = await opened(t, { plans: [berth] }, DESK, false);
-    assert.deepEqual((await seen(page)).foot.map(({ says }) => says), ["Not now · S", "In your own words · O"]);
+    assert.deepEqual((await seen(page)).foot.map(({ says }) => says), ["Not now · S", "Ask", "In your own words · O"]);
   });
 
   test("on a desk the deck stays in the middle, and its verbs stay links with their keys", async (t) => {
@@ -136,7 +137,7 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     assert.equal(now.choices.length, 3);
     for (const choice of now.choices) assert.ok(choice.left >= now.card.left && choice.right <= now.card.right && choice.top >= now.card.top && choice.bottom <= now.card.bottom, `${choice.says} leaves the card`);
     assert.equal(now.place, "‹ 1 of 3 ›");
-    assert.deepEqual(now.foot.map(({ says, isLink }) => [says, isLink]), [["Not now · S", true], ["In your own words · O", true]]);
+    assert.deepEqual(now.foot.map(({ says, isLink }) => [says, isLink]), [["Not now · S", true], ["Ask", true], ["In your own words · O", true]]);
   });
 
   test("the line says what a press on it does, and names S only where S does it", async (t) => {
@@ -257,7 +258,7 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     for (const scrolled of [0, 120, 100000]) {
       await page.locator("#calls .call").evaluate((card, to) => card.scrollTo(0, to), scrolled);
       const now = await seen(page);
-      assert.deepEqual(now.foot.map(({ says }) => says), VERBS);
+      assert.deepEqual(now.foot.map(({ says }) => says), VERBS_OF_A_QUESTION);
       for (const control of now.foot) {
         assert.ok(control.isOnTop && control.height >= TOUCH_TARGET, `scrolled to ${scrolled}, something lies over ${control.says}`);
         assert.ok(control.top >= now.card.top && control.bottom <= now.card.bottom + 1 && isInWindow(control, now.window), `scrolled to ${scrolled}, ${control.says} is out of view`);
@@ -306,7 +307,7 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     await page.locator("#calls input.own").waitFor();
     const now = await seen(page);
     assert.ok(now.own.isFocused && isInWindow(now.own, now.window) && now.own.top >= now.card.top && now.own.bottom <= now.card.bottom, JSON.stringify(now.own));
-    assert.deepEqual(now.foot.map(({ says }) => says), ["Not now"]);
+    assert.deepEqual(now.foot.map(({ says }) => says), ["Not now", "Ask"]);
     assert.ok(now.foot[0].isOnTop && isInWindow(now.foot[0], now.window) && now.foot[0].top >= now.own.bottom - 1, JSON.stringify(now.foot));
   });
 });
