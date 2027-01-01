@@ -43,6 +43,8 @@ you ──request──▶ VEGA ──vega dispatch (trust, parent labels)──
   VEGA's children, so VEGA subscribes itself to their results on the Board
   `fleet`. Several known steps with a fixed order are one Workflow, whose
   nodes report back like any worker.
+- **Its voice.** VEGA calls you Slayer and may borrow a little of Doom's vocabulary;
+  names, commands and evidence stay exact.
 
 ## Files
 

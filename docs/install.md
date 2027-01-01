@@ -1,5 +1,49 @@
 # Installing VEGA
 
+| You want | Do this |
+| --- | --- |
+| VEGA in its own window, on Linux or in WSL | paste [the line](agent.md#install-and-update) |
+| VEGA in its own window, on Windows | open [`VEGA.exe`](agent.md#on-windows-with-wsl) |
+| VEGA on an Android phone | [the app](android.md), for a VEGA that runs on your computer |
+| VEGA in your coding agent's own screen | [the installer of a checkout](#in-your-coding-agents-own-screen) |
+| VEGA's own program on Windows without WSL | [the same installer](#on-windows-without-wsl) |
+
+VEGA's own program is a 0.x pre-release for Linux and Windows. macOS is not supported
+yet: the installer stops there when asked for `--harness vega`.
+
+## In your coding agent's own screen
+
+You need Fleet v3 (with thurbox, or the fleet-only install), `jq` and a coding agent on
+PATH that you have logged in to:
+
+```sh
+git clone https://github.com/Thurbeen/vega
+cd vega
+./install.sh
+```
+
+On Windows, in PowerShell 7: `./install.ps1`. Then talk to VEGA from a terminal:
+
+```sh
+thurbox                       # VEGA is the session vega
+fleet send vega "MESSAGE"     # or queue a message for it
+```
+
+## On Windows without WSL
+
+For [VEGA's own program](agent.md), put `vega` on PATH and run `vega setup` once. It
+needs Node 22 or newer, and asks before it installs the adapter Claude is driven through.
+Then, in the checkout:
+
+```powershell
+./install.ps1 -Harness vega
+```
+
+To change between VEGA's own program and a coding agent's own screen, uninstall, then
+install again.
+
+## What the installer does
+
 `./install.sh` (`./install.ps1` in PowerShell 7 on Windows) installs VEGA
 into a Fleet v3 store as the Task `vega`, or under the name `--name NAME`
 (`-Name NAME`) gives.
