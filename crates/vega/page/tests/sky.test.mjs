@@ -39,10 +39,26 @@ const look = (page) => page.evaluate(() => {
 const NEED_YOU = ["harbour", "orchard"];
 const shownIn = ({ seen }) => seen.filter(({ isShown }) => isShown).map(({ name }) => name).sort();
 const star = (page, name) => page.locator(`#heavens .star[aria-label*=" ${name}: "]`);
-const placesIn = ({ seen, lines, vega }) => ({ stars: seen.map(({ name, button, glyph: { x, y }, words }) => ({ name, button, glyph: [x, y].map((at) => Math.round(at * 100)), words: words && { left: words.left, top: words.top, right: words.right, bottom: words.bottom } })), lines, vega });
+const placesIn = ({ seen, vega }) => ({ stars: seen.map(({ name, button, glyph: { x, y }, words }) => ({ name, button, glyph: [x, y].map((at) => Math.round(at * 100)), words: words && { left: words.left, top: words.top, right: words.right, bottom: words.bottom } })), vega });
 
 const meets = (one, other) => one.left < other.right - 0.5 && other.left < one.right - 0.5 && one.top < other.bottom - 0.5 && other.top < one.bottom - 0.5;
 const far = (one, other) => Math.hypot(one.x - other.x, one.y - other.y);
+
+function linesReach({ seen, lines, vega }, workers) {
+  const starOf = Object.fromEntries(seen.map((one) => [one.name, one]));
+  const awayFrom = ({ x, y }, [endX, endY]) => Math.hypot(endX - x, endY - y);
+  for (const { of, from, to } of lines) {
+    const lead = starOf[workers.find(({ name }) => name === of).leader];
+    if (!lead) assert.ok(awayFrom(vega, from) >= 30 && awayFrom(vega, from) <= 35, `the line of ${of} starts ${awayFrom(vega, from)} from VEGA`);
+    for (const [end, { name, glyph, words, isShown }] of [[to, starOf[of]], ...(lead ? [[from, lead]] : [])]) {
+      const gap = awayFrom(glyph, end);
+      assert.ok(gap >= 10, `the line of ${of} ends ${gap} from the middle of ${name}, on its star`);
+      if (!isShown) assert.ok(gap <= 14, `the line of ${of} ends ${gap} from the star of ${name}, whose name is not shown`);
+      const passes = Array.from({ length: 41 }, (_, step) => [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * step) / 40));
+      assert.ok(!isShown || !passes.some(([x, y]) => x > words.left + 2 && x < words.right - 2 && y > words.top + 3 && y < words.bottom - 3), `the line of ${of} runs through the name of ${name}`);
+    }
+  }
+}
 
 function tiesOf({ seen, lines, vega }) {
   const owner = ([x, y]) => {
@@ -59,7 +75,8 @@ describe("the names in the sky", { concurrency: 4 }, () => {
   for (const size of SIZES) for (const count of [1, 3, 10, 17, 25]) test(`${count} workers at ${size.join(" by ")}: no name lies over a name or a star`, async (t) => {
     const workers = count === 10 ? ten : many(count);
     const { page } = await vega(t, { workers }, on(size));
-    const { seen, vega: middle, said, wide } = await look(page);
+    const sky = await look(page);
+    const { seen, vega: middle, said, wide } = sky;
     assert.equal(seen.length, count);
     const named = seen.filter(({ words }) => words);
     t.diagnostic(`${named.length} of ${count} have room for their name`);
@@ -76,24 +93,29 @@ describe("the names in the sky", { concurrency: 4 }, () => {
       }
     }
     assert.deepEqual(shownIn({ seen }), workers.filter(({ mark }) => ["you", "stuck"].includes(mark)).map(({ name }) => name).sort(), "the names of those that need you are shown, and no other");
+    linesReach(sky, workers);
     assert.deepEqual(seen.map(({ label }) => label).sort(), workers.map(({ name, title, leader }) => `${title}, ${name}: ${STATES[workers.find((one) => one.name === name).mark]}${leader ? ` · follows ${leader}` : ""}`).sort());
   });
 
   for (const size of SIZES) test(`pointing at a star shows its name, the name of its lead and of those that follow it, at ${size.join(" by ")}`, async (t) => {
     const { page } = await vega(t, { workers: ten }, on(size));
-    const still = placesIn(await look(page));
+    const first = await look(page);
+    const still = placesIn(first);
     for (const { name, leader } of ten) {
       await star(page, name).hover();
       const sky = await look(page);
       const group = [name, leader, ...ten.filter((one) => one.leader === name).map((one) => one.name)].filter(Boolean);
       assert.deepEqual(shownIn(sky), [...new Set([...group, ...NEED_YOU])].sort(), `pointing at ${name}`);
-      assert.deepEqual(placesIn(sky), still, `pointing at ${name} moves nothing`);
+      assert.deepEqual(placesIn(sky), still, `pointing at ${name} moves no star and no name`);
+      linesReach(sky, ten);
       const shown = sky.seen.filter(({ isShown }) => isShown);
       for (const { name, words } of shown) assert.ok(words.left >= 0 && words.right <= sky.wide && words.bottom <= sky.said.top + 1 && !meets(words, sky.vega), `${name} is in the sky`);
       for (const one of shown) for (const other of sky.seen) assert.ok(one === other || (!meets(one.words, other.glyph) && !(other.isShown && meets(one.words, other.words))), `the name of ${one.name} lies over ${other.name}`);
     }
     await page.mouse.move(2, 2);
-    assert.deepEqual(shownIn(await look(page)), NEED_YOU);
+    const after = await look(page);
+    assert.deepEqual(shownIn(after), NEED_YOU);
+    assert.deepEqual(after.lines, first.lines, "the lines are back where they were");
   });
 
   test("reaching a star by key shows the same names as pointing at it", async (t) => {
@@ -212,11 +234,7 @@ describe("who leads whom", { concurrency: 4 }, () => {
       assert.ok(far(at[follower], at[lead]) < 200, `${follower} is ${far(at[follower], at[lead])} from ${lead}`);
     }
     assert.ok(at["lantern-north"].width > at.nets.width, "a lead is one step larger");
-    const named = Object.fromEntries(sky.seen.map(({ name, words }) => [name, words]));
-    for (const { of, from, to } of sky.lines) for (const words of [named[of], named[TIES[of]]].filter(Boolean)) {
-      const passes = Array.from({ length: 41 }, (_, step) => [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * step) / 40));
-      assert.ok(!passes.some(([x, y]) => x > words.left + 2 && x < words.right - 2 && y > words.top + 3 && y < words.bottom - 3), `the line of ${of} runs through the name at one of its ends`);
-    }
+    linesReach(sky, workers);
   });
 
   for (const colorScheme of ["light", "dark"]) test(`a tie is solid and as quiet as the dotted lines to VEGA, never red, ${colorScheme}`, async (t) => {

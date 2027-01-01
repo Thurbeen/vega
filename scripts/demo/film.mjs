@@ -101,6 +101,7 @@ async function film() {
     writeFileSync(store.cue, "");
     await until("four sessions in the sky", async () => (await page.locator("#heavens .star").count()) === story.workers.length);
     await page.locator("#answer").getByText(story.answer).waitFor();
+    assert.equal(await page.locator("#heavens .disc line:not(.leash)").count(), story.workers.filter(({ lead }) => lead).length);
   });
   for (const { name, said, doing } of story.workers) {
     await store.startsWork(name);

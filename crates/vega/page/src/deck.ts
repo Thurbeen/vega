@@ -236,6 +236,13 @@ function isWriting(call: Call): boolean {
   return !!call.own && (writing === call.key || !!drafts.get(call.own.draft)?.trim() || !call.choices.length);
 }
 
+function inPartsOfAPath(drawn: Node | string): (Node | string)[] {
+  if (typeof drawn === "string") return (drawn.match(/\/*[^\s/]+\/*|\s+|\/+/g) ?? []).map((part) => (part.trim() ? h("span", {}, part) : part));
+  if (drawn instanceof Text) return inPartsOfAPath(drawn.data);
+  if (drawn instanceof Element) drawn.replaceChildren(...[...drawn.childNodes].flatMap(inPartsOfAPath));
+  return [drawn];
+}
+
 function drawCall(call: Call, shell: Shell): HTMLElement {
   const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
   const about = h("span", {}, ...who, ` ${call.asks}`);
@@ -246,7 +253,7 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     h("div", { class: "who" }, about, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
     h("h2", {}, ...linked(call.question)),
     call.context && h("p", {}, ...linked(call.context)),
-    call.code && h("div", { class: "code" }, ...linked(call.code)),
+    call.code && h("div", { class: "code" }, ...(call.kind === "trust" ? linked(call.code).flatMap(inPartsOfAPath) : linked(call.code))),
     ...call.choices.map((choice) => drawChoice(choice, call.isClosed)),
     call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
     call.note && h("p", { class: "note" }, ...linked(call.note)),

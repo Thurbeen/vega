@@ -149,9 +149,14 @@ export function svg(kind: string, traits: Record<string, string | number>, ...ch
   return made;
 }
 
-export function line([from, to]: [Spot, Spot], traits: Record<string, string | number>): SVGElement {
-  const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((part) => part.toFixed(1)) as [string, string, string, string];
-  return svg("line", { x1, y1, x2, y2, ...traits });
+export function stretch(line: SVGElement, [from, to]: [Spot, Spot]): void {
+  for (const [end, at] of Object.entries({ x1: from.x, y1: from.y, x2: to.x, y2: to.y })) line.setAttribute(end, at.toFixed(1));
+}
+
+export function line(ends: [Spot, Spot], traits: Record<string, string | number>): SVGElement {
+  const made = svg("line", traits);
+  stretch(made, ends);
+  return made;
 }
 
 export function isSkyInSight(): boolean {

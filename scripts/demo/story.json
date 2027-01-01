@@ -11,12 +11,14 @@
     },
     {
       "name": "export-file",
+      "lead": "export-plan",
       "request": "CSV export for shops",
       "brief": "Write the orders of a shop as a CSV file.",
       "doing": "Writes the file, one order on each line"
     },
     {
       "name": "export-page",
+      "lead": "export-plan",
       "request": "CSV export for shops",
       "brief": "Build the page where a shop starts its export.",
       "doing": "Builds the page with its button"

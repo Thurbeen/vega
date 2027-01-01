@@ -6115,17 +6115,17 @@ for (const [width, height] of [[1440, 844], [390, 844], [360, 740]]) {
     const words = await card(page).innerText();
     assert.match(words, /waits for you to trust its folder/);
     assert.match(words, /Claude Code asks whether to trust these 2 folders\./);
-    assert.match(words, /their settings and can run their code without asking\./);
+    assert.match(words, /It then reads their settings and can run their code without asking\./);
     for (const folder of folders) assert.ok(words.includes(folder), "no folder is cut");
-    assert.doesNotMatch(words, /Kept in/);
+    assert.doesNotMatch(words, /saves this/);
     assert.deepEqual(await card(page).locator(".choice b").allInnerTexts(), ["Open its session", "Ask VEGA what to do", "Set it aside"]);
-    assert.equal(await card(page).getAttribute("data-kind"), "question");
+    assert.equal(await card(page).getAttribute("data-kind"), "trust");
     await page.keyboard.press("a");
     assert.deepEqual(await told("worker"), { op: "worker", task: "docs", deed: "session" });
     show(asks({ grant: "settings\nkey" }));
     await settled();
-    assert.match(await card(page).innerText(), /Trust these 2 folders for Claude Code\?/);
-    assert.match(await card(page).innerText(), /Kept in \/home\/person\/accounts\/a-second-account\/\.claude\.json/);
+    assert.match(await card(page).innerText(), /Trust these 2 folders\?\s+Claude Code then reads their settings/);
+    assert.match(await card(page).innerText(), /Trust it saves this for good in \/home\/person\/accounts\/a-second-account\/\.claude\.json/);
     assert.ok(await card(page).evaluate((one) => one.scrollWidth <= one.clientWidth), "nothing is cut at the side");
     assert.deepEqual(await card(page).locator(".choice b").allInnerTexts(), ["Trust it", "Open its session", "Ask VEGA what to do", "Set it aside"]);
     const cut = await card(page).evaluate((one) => {

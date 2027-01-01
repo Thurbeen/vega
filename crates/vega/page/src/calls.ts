@@ -34,7 +34,7 @@ export interface Link {
 export interface Call {
   key: string;
   version: string;
-  kind: "question" | "plan" | "permission" | "merge" | "stuck";
+  kind: "question" | "plan" | "permission" | "merge" | "stuck" | "trust";
   holds: number;
   isVega: boolean;
   from: string;
@@ -359,7 +359,7 @@ function trusting(state: State, ended: Ended, asked: NonNullable<Ended["trust"]>
   const card = stuck(state, ended, table);
   const choices = [
     ...(asked.isGiven ? [{ ...choice, label: "Start it", then: "", take: now({ op: "trust", task: ended.task, grant: "" }) }] : []),
-    ...(asked.grant ? [{ ...choice, label: "Trust it", then: "It lasts, and the worker goes on.", take: now({ op: "trust", task: ended.task, grant: asked.grant }) }] : []),
+    ...(asked.grant ? [{ ...choice, label: "Trust it", then: "The worker goes on.", take: now({ op: "trust", task: ended.task, grant: asked.grant }) }] : []),
     ...(asked.hasSession ? [{ ...choice, label: "Open its session", then: "You answer there.", take: now({ op: "worker", task: ended.task, deed: "session" }) }] : []),
     ...card.choices,
   ];
@@ -368,11 +368,11 @@ function trusting(state: State, ended: Ended, asked: NonNullable<Ended["trust"]>
   const [named, their] = asked.folders.length > 1 ? [`these ${asked.folders.length} folders`, "their"] : [asked.name, "its"];
   return {
     ...card,
-    kind: "question",
+    kind: "trust",
     asks: "waits for you to trust its folder",
-    question: asked.grant ? `Trust ${named} for ${asked.agent}?` : `${asked.agent} asks whether to trust ${named}.`,
-    context: `The agent then reads ${their} settings and can run ${their} code without asking.`,
-    code: [...asked.folders, asked.grant ? `Kept in ${asked.settings}` : ""].filter(Boolean).join("\n"),
+    question: asked.grant ? `Trust ${named}?` : `${asked.agent} asks whether to trust ${named}.`,
+    context: `${asked.grant ? asked.agent : "It"} then reads ${their} settings and can run ${their} code without asking.`,
+    code: [...asked.folders, asked.grant ? `Trust it saves this for good in ${asked.settings}` : ""].filter(Boolean).join("\n"),
     choices: numbered,
   };
 }

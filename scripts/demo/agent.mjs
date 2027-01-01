@@ -17,11 +17,12 @@ const story = JSON.parse(readFileSync(fileURLToPath(new URL("story.json", import
 const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const fleet = (args, input) => execFileSync("fleet", args, { input, encoding: "utf8" });
 
-function workerTask({ name, request, brief }, lead) {
+function workerTask({ name, request, brief, lead }, parent) {
+  const follows = lead ? { "vega.fleet.dev/lead": lead } : {};
   return {
     apiVersion: "fleet/v1alpha1",
     kind: "Task",
-    metadata: { name, labels: { "gateway.fleet.dev/parent": "vega", "gateway.fleet.dev/parent-uid": lead, "vega.fleet.dev/request": request } },
+    metadata: { name, labels: { "gateway.fleet.dev/parent": "vega", "gateway.fleet.dev/parent-uid": parent, "vega.fleet.dev/request": request, ...follows } },
     spec: { harness: "claude", brief, workspace: [], dispatch: true },
   };
 }
@@ -32,9 +33,9 @@ async function cue() {
 
 async function dispatch() {
   await cue();
-  const lead = JSON.parse(fleet(["get", "task", "vega"])).metadata.uid;
+  const parent = JSON.parse(fleet(["get", "task", "vega"])).metadata.uid;
   for (const worker of story.workers) {
-    fleet(["apply", "-f", "-"], JSON.stringify(workerTask(worker, lead)));
+    fleet(["apply", "-f", "-"], JSON.stringify(workerTask(worker, parent)));
     await pause(BETWEEN_WORKERS);
   }
   await pause(BEFORE_THE_ANSWER);

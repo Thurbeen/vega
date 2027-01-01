@@ -24,7 +24,9 @@ export interface Star extends Point, Area {
 
 export interface Tie {
   of: string;
+  lead: string;
   ends: [Point, Point];
+  bare: [Point, Point];
 }
 
 export interface Figure {
@@ -111,6 +113,10 @@ function outside(from: Star, to: Point): Point {
   let far = 0;
   for (let at = 0; at < whole / 2; at += 1) if (covers(from, along([from, to], at / whole))) far = at + 1;
   return along([from, to], far / whole);
+}
+
+function unnamed(star: Star): Star {
+  return { ...star, isNamed: false };
 }
 
 function headingOf(word: string): number {
@@ -277,12 +283,13 @@ function figureOf(stars: Star[], placed: Placed): Figure {
   const centre = { x: stars.reduce((sum, { x }) => sum + x, 0) / stars.length, y: stars.reduce((sum, { y }) => sum + y, 0) / stars.length };
   const lines = stars.slice(1).map((star): Tie => {
     const leader = placed.get(star.leader)!;
-    return { of: star.name, ends: [outside(leader, star), outside(star, leader)] };
+    return { of: star.name, lead: leader.name, ends: [outside(leader, star), outside(star, leader)], bare: [outside(unnamed(leader), star), outside(unnamed(star), leader)] };
   });
+  const atVega = along([ORIGIN, root], Math.min(1, 34 / (distance(ORIGIN, root) || 1)));
   return {
     centre,
     glow: Math.max(26, ...stars.map((star) => distance(star, centre))) + 34,
-    leash: { of: root.name, ends: [along([ORIGIN, root], Math.min(1, 34 / (distance(ORIGIN, root) || 1))), outside(root, ORIGIN)] },
+    leash: { of: root.name, lead: "", ends: [atVega, outside(root, ORIGIN)], bare: [atVega, outside(unnamed(root), ORIGIN)] },
     lines,
     stars,
   };

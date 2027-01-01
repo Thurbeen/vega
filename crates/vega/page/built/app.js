@@ -120,9 +120,13 @@
     made.append(...children);
     return made;
   }
-  function line([from, to], traits) {
-    const [x1, y1, x2, y2] = [from.x, from.y, to.x, to.y].map((part2) => part2.toFixed(1));
-    return svg("line", { x1, y1, x2, y2, ...traits });
+  function stretch(line3, [from, to]) {
+    for (const [end, at2] of Object.entries({ x1: from.x, y1: from.y, x2: to.x, y2: to.y })) line3.setAttribute(end, at2.toFixed(1));
+  }
+  function line(ends, traits) {
+    const made = svg("line", traits);
+    stretch(made, ends);
+    return made;
   }
   function isSkyInSight() {
     return document.body.classList.contains("in-sky");
@@ -250,14 +254,14 @@
     if (isSaid) return "";
     return LOOKS_LIKE_AN_ADDRESS.test(words3) ? url.href : url.host;
   }
-  function linkTo(address, words3, ...drawn2) {
+  function linkTo(address, words3, ...drawn3) {
     const url = webAddress(address);
     if (!url) return null;
     const target = targetBeside(words3.trim(), url);
     return h(
       "a",
       { href: url.href, target: "_blank", rel: "noreferrer noopener", title: url.href },
-      ...drawn2,
+      ...drawn3,
       target && h("small", { class: "target" }, ` (${target})`)
     );
   }
@@ -809,14 +813,14 @@ ${reader}: `;
     const reading2 = now;
     const before = new Map([...stream.children].map((place2) => [place2.dataset.exchange ?? "", place2]));
     const wanted2 = items().filter(({ thread }) => filter === "all" || thread);
-    const drawn2 = wanted2.map((item) => {
+    const drawn3 = wanted2.map((item) => {
       const place2 = before.get(item.id) ?? emptyItem(item);
       drawItem(reading2, item, place2);
       return place2;
     });
     const asks = reading2.reads ? "Ask anything about" : "Comment on";
     const until = reading2.isWorkerGone ? "What you ask stays with you." : reading2.reads ? "What you ask stays with you until you make it a comment." : `${reading2.task} answers here.`;
-    const shown3 = drawn2.length ? drawn2 : [h("p", { class: "dim" }, `${asks} this ${reading2.kind}. ${until}`)];
+    const shown3 = drawn3.length ? drawn3 : [h("p", { class: "dim" }, `${asks} this ${reading2.kind}. ${until}`)];
     for (const place2 of [...stream.children]) if (!shown3.includes(place2)) place2.remove();
     shown3.forEach((place2, at2) => {
       if (stream.children[at2] !== place2) stream.insertBefore(place2, stream.children[at2] ?? null);
@@ -1851,8 +1855,8 @@ ${reader}: `;
     const worker = state2.workers.find(({ name: name4 }) => name4 === crew.worker);
     const held2 = document.activeElement;
     const key = held2 instanceof HTMLElement && place2 !== held2 && place2.contains(held2) ? keyOf2(held2) : "";
-    const drawn2 = worker ? redraw(place2, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : drawList(state2, crew, shell3);
-    if (drawn2 && key) focusOn(key);
+    const drawn3 = worker ? redraw(place2, [worker, note, state2.plans, state2.artifacts, state2.finished], () => sheet(worker, state2, crew, shell3)) : drawList(state2, crew, shell3);
+    if (drawn3 && key) focusOn(key);
   }
 
   // src/calls.ts
@@ -2127,7 +2131,7 @@ ${reader}: `;
     const card = stuck(state2, ended, table);
     const choices = [
       ...asked5.isGiven ? [{ ...choice2, label: "Start it", then: "", take: now2({ op: "trust", task: ended.task, grant: "" }) }] : [],
-      ...asked5.grant ? [{ ...choice2, label: "Trust it", then: "It lasts, and the worker goes on.", take: now2({ op: "trust", task: ended.task, grant: asked5.grant }) }] : [],
+      ...asked5.grant ? [{ ...choice2, label: "Trust it", then: "The worker goes on.", take: now2({ op: "trust", task: ended.task, grant: asked5.grant }) }] : [],
       ...asked5.hasSession ? [{ ...choice2, label: "Open its session", then: "You answer there.", take: now2({ op: "worker", task: ended.task, deed: "session" }) }] : [],
       ...card.choices
     ];
@@ -2136,11 +2140,11 @@ ${reader}: `;
     const [named2, their] = asked5.folders.length > 1 ? [`these ${asked5.folders.length} folders`, "their"] : [asked5.name, "its"];
     return {
       ...card,
-      kind: "question",
+      kind: "trust",
       asks: "waits for you to trust its folder",
-      question: asked5.grant ? `Trust ${named2} for ${asked5.agent}?` : `${asked5.agent} asks whether to trust ${named2}.`,
-      context: `The agent then reads ${their} settings and can run ${their} code without asking.`,
-      code: [...asked5.folders, asked5.grant ? `Kept in ${asked5.settings}` : ""].filter(Boolean).join("\n"),
+      question: asked5.grant ? `Trust ${named2}?` : `${asked5.agent} asks whether to trust ${named2}.`,
+      context: `${asked5.grant ? asked5.agent : "It"} then reads ${their} settings and can run ${their} code without asking.`,
+      code: [...asked5.folders, asked5.grant ? `Trust it saves this for good in ${asked5.settings}` : ""].filter(Boolean).join("\n"),
       choices: numbered
     };
   }
@@ -2386,6 +2390,9 @@ ${reader}: `;
     for (let at2 = 0; at2 < whole2 / 2; at2 += 1) if (covers(from, along([from, to], at2 / whole2))) far = at2 + 1;
     return along([from, to], far / whole2);
   }
+  function unnamed(star2) {
+    return { ...star2, isNamed: false };
+  }
   function headingOf(word) {
     let seed = 7;
     for (const letter of word) seed = (seed * 31 + letter.charCodeAt(0)) % 2147483647;
@@ -2537,12 +2544,13 @@ ${reader}: `;
     const centre = { x: stars2.reduce((sum, { x }) => sum + x, 0) / stars2.length, y: stars2.reduce((sum, { y }) => sum + y, 0) / stars2.length };
     const lines = stars2.slice(1).map((star2) => {
       const leader = placed.get(star2.leader);
-      return { of: star2.name, ends: [outside2(leader, star2), outside2(star2, leader)] };
+      return { of: star2.name, lead: leader.name, ends: [outside2(leader, star2), outside2(star2, leader)], bare: [outside2(unnamed(leader), star2), outside2(unnamed(star2), leader)] };
     });
+    const atVega = along([ORIGIN, root], Math.min(1, 34 / (distance(ORIGIN, root) || 1)));
     return {
       centre,
       glow: Math.max(26, ...stars2.map((star2) => distance(star2, centre))) + 34,
-      leash: { of: root.name, ends: [along([ORIGIN, root], Math.min(1, 34 / (distance(ORIGIN, root) || 1))), outside2(root, ORIGIN)] },
+      leash: { of: root.name, lead: "", ends: [atVega, outside2(root, ORIGIN)], bare: [atVega, outside2(unnamed(root), ORIGIN)] },
       lines,
       stars: stars2
     };
@@ -2664,20 +2672,27 @@ ${reader}: `;
   var openAll = () => {
   };
   var figures = [];
+  var drawn2 = /* @__PURE__ */ new Map();
   function hasSessions() {
     return sessions.size > 0;
   }
   function heavens() {
     return [sky, title];
   }
+  function showsName(name4) {
+    return !!sessions.get(name4)?.button.matches(".told, .you, .stuck");
+  }
+  function endsOf({ of, lead, ends, bare }) {
+    return [(showsName(lead) ? ends : bare)[0], (showsName(of) ? ends : bare)[1]];
+  }
   function drawFigures() {
     const brightest = 0.1 * Math.min(1, CROWD / Math.max(1, stars.length));
     const light2 = GLOW.map(([offset, share]) => svg("stop", { offset, "stop-opacity": (brightest * share).toFixed(3) }));
     const glow = svg("radialGradient", { id: "glow" }, ...light2);
+    drawn2 = new Map(figures.flatMap(({ leash, lines }) => [leash, ...lines]).map((tie) => [tie, line(endsOf(tie), tie.lead ? { "data-of": tie.of } : { class: "leash", "data-of": tie.of })]));
     const art = figures.flatMap(({ centre, glow: glow2, leash, lines }) => [
       svg("circle", { cx: centre.x.toFixed(1), cy: centre.y.toFixed(1), r: glow2.toFixed(0), fill: "url(#glow)" }),
-      line(leash.ends, { class: "leash", "data-of": leash.of }),
-      ...lines.map(({ of, ends }) => line(ends, { "data-of": of }))
+      ...[leash, ...lines].map((tie) => drawn2.get(tie))
     ]);
     disc.setAttribute("viewBox", `${-area.width / 2} ${-area.height / 2} ${area.width} ${area.height}`);
     disc.replaceChildren(svg("defs", {}, glow), ...art);
@@ -2735,6 +2750,7 @@ ${reader}: `;
     const reached = [...sessions.values()].find(({ button: button2 }) => button2 === session)?.worker;
     const isNear = ({ name: name4, leader }) => !!reached && (name4 === reached.name || name4 === reached.leader || leader === reached.name);
     for (const { button: button2, worker } of sessions.values()) button2.classList.toggle("told", isNear(worker));
+    for (const [tie, tied] of drawn2) stretch(tied, endsOf(tie));
   }
   function show({ button: button2, worker, mark }) {
     const state2 = stateOf(worker);
@@ -3099,6 +3115,12 @@ ${reader}: `;
   function isWriting(call) {
     return !!call.own && (writing === call.key || !!drafts.get(call.own.draft)?.trim() || !call.choices.length);
   }
+  function inPartsOfAPath(drawn3) {
+    if (typeof drawn3 === "string") return (drawn3.match(/\/*[^\s/]+\/*|\s+|\/+/g) ?? []).map((part2) => part2.trim() ? h("span", {}, part2) : part2);
+    if (drawn3 instanceof Text) return inPartsOfAPath(drawn3.data);
+    if (drawn3 instanceof Element) drawn3.replaceChildren(...[...drawn3.childNodes].flatMap(inPartsOfAPath));
+    return [drawn3];
+  }
   function drawCall(call, shell3) {
     const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
     const about2 = h("span", {}, ...who, ` ${call.asks}`);
@@ -3109,7 +3131,7 @@ ${reader}: `;
       h("div", { class: "who" }, about2, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
       h("h2", {}, ...linked(call.question)),
       call.context && h("p", {}, ...linked(call.context)),
-      call.code && h("div", { class: "code" }, ...linked(call.code)),
+      call.code && h("div", { class: "code" }, ...call.kind === "trust" ? linked(call.code).flatMap(inPartsOfAPath) : linked(call.code)),
       ...call.choices.map((choice2) => drawChoice(choice2, call.isClosed)),
       call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
       call.note && h("p", { class: "note" }, ...linked(call.note)),

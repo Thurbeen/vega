@@ -36,6 +36,14 @@ class Demo(unittest.TestCase):
             for shot in scene['shots']:
                 self.assertIn(shot['caption'], words)
 
+    def test_a_worker_follows_one_that_started_before_it(self):
+        started = []
+        for worker in story()['workers']:
+            if 'lead' in worker:
+                self.assertIn(worker['lead'], started, worker['name'])
+            started.append(worker['name'])
+        self.assertTrue(any('lead' in worker for worker in story()['workers']))
+
     def test_the_story_names_nothing_outside_itself(self):
         texts = [path.read_text(encoding='utf-8') for path in DEMO.rglob('*') if path.suffix in {'.json', '.md', '.html'}]
         self.assertTrue(texts)
