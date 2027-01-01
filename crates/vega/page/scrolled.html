@@ -20,7 +20,9 @@ if ([window.parent, window.parent.parent].includes(window.top)) {
     const lost = height - innerHeight;
     height = innerHeight;
     const isWriting = document.activeElement?.matches("input, textarea, select, [contenteditable]");
-    if (atItsEnd && lost > 0 && !isWriting) atItsEnd.scrollTop += lost;
+    if (!atItsEnd || lost <= 0 || isWriting) return;
+    atItsEnd.scrollTop += lost;
+    tops.set(atItsEnd, atItsEnd.scrollTop);
   });
 }
 </script>

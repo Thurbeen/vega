@@ -463,6 +463,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
     question = asked;
+    bringBars();
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");

@@ -185,6 +185,40 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await areBack(window, "#line");
   });
 
+  test("a card that changed while the phone was locked has the message field again", async (t) => {
+    const window = await vega(t, { plans: [manifest] }, { how: PHONE });
+    const { page } = window;
+    await window.settled();
+    await page.locator("#calls .call").evaluate((card) => card.scrollBy(0, 60));
+    await areAside(window, "#line");
+    const lock = (isLocked) => page.evaluate((isLocked) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => isLocked });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (isLocked ? "hidden" : "visible") });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, isLocked);
+    await lock(true);
+    window.show({ plans: [plan("short", [{ ...decision("tide"), question: "Sail with this tide?" }])] });
+    await page.locator("#calls h2", { hasText: "Sail with this tide?" }).waitFor({ state: "attached" });
+    await lock(false);
+    window.show({ news: true });
+    await areBack(window, "#line");
+  });
+
+  test("a page that moves only because a bar opened does not send the bar away", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    await scrollPage(page, 100000);
+    await areBack(window, "#page > .over");
+    await inFrame(page, () => document.body.insertAdjacentHTML("beforeend", "<p style='height:3000px'>More berths</p>"));
+    await page.waitForTimeout(UNTIL_THEY_MAY_LEAVE_AGAIN);
+    await page.setViewportSize({ width: 390, height: 644 });
+    await window.settled();
+    await page.waitForTimeout(300);
+    assert.ok(await shows(page, "#page > .over"));
+  });
+
   test("another card, and the next decision of a card, bring the message field back", async (t) => {
     const two = { ...manifest, items: [...manifest.items, decision("lantern")] };
     for (const [plans, goOn] of [

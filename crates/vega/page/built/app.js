@@ -3386,6 +3386,7 @@ ${reader}: `;
     const asked5 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
     if (asked5 !== question2 && isInSight(place2)) {
       question2 = asked5;
+      bringBars();
       changedAt2 = performance.now();
     }
     const card = place2.querySelector(".call");
