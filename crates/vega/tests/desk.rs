@@ -1360,6 +1360,7 @@ fn plan_of(worker: Task, scene: &Scene, revisions: &[u64]) -> Msg {
         }
     });
     let shown = Shown {
+        gone: false,
         task: "exporter".to_owned(),
         id: "plan".to_owned(),
         title: "Export".to_owned(),
@@ -1614,6 +1615,28 @@ fn opening_a_pane_ends_no_reader_at_work() {
     assert_eq!((ends(&effects), starts(&effects)), (0, 0));
     reading.does(reader_done(1));
     let effects = opened(&mut reading);
+    assert_eq!((ends(&effects), starts(&effects)), (1, 1));
+}
+
+#[test]
+fn a_reader_of_a_removed_worker_never_answers_for_a_new_one_with_its_name() {
+    let scene = bare_scene();
+    let mut reading = Reading::new(&scene);
+    reading.asks(1, "how long?");
+    reading.begins(1);
+    reading.does(Msg::Reader(1, Event::Text("An hour.".to_owned())));
+    reading.does(reader_done(1));
+    let Msg::Board(Ok(mut loaded)) = revisions(&scene, &[1]) else {
+        panic!("a board")
+    };
+    let copy = &mut loaded.artifacts[0].copies[0].copy.main;
+    let folder = scene.home("the-new-one");
+    fs::create_dir_all(&folder).expect("a folder");
+    let file = folder.join(copy.file_name().expect("a name"));
+    fs::copy(&*copy, &file).expect("the copy of the new one");
+    *copy = file;
+    reading.does(Msg::Board(Ok(loaded)));
+    let effects = reading.asks(1, "and now?");
     assert_eq!((ends(&effects), starts(&effects)), (1, 1));
 }
 
@@ -2896,6 +2919,41 @@ fn only_what_the_page_showed_counts_as_seen() {
     assert_eq!(finished(&desk)["opened"], false, "an older result");
     show_board(&mut desk, &[worker_on("login", "Login loop", json!({}))]);
     assert_eq!(answers(&desk).len(), 1, "its limit is still unread");
+}
+
+fn show_removed(desk: &mut Desk, tasks: &[Task], removed: Vec<Task>) {
+    let mut board = Board::build(tasks, "vega");
+    board.removed = removed;
+    desk.update(Msg::Board(Ok(Loaded {
+        board,
+        ..Loaded::default()
+    })));
+}
+
+#[test]
+fn a_worker_stays_replaced_when_the_one_that_replaced_it_is_removed() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut stuck = shipped("No token.", 50);
+    stuck["result"]["outcome"] = json!("stuck");
+    let first = worker_on("login", "Login loop", stuck);
+    let mut second = worker_on("login-2", "Login loop", shipped("Fixed.", 90));
+    second.metadata.creation_timestamp = 60;
+    show_removed(&mut desk, &[first], vec![second]);
+    assert_eq!(desk.view().rest["ended"], json!([]));
+}
+
+#[test]
+fn two_workers_of_one_name_are_two_requests_when_neither_says_which() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let mut removed = worker_on("docs", "", shipped("The guide is done.", 50));
+    removed.metadata.uid = "uid-before".to_owned();
+    let works = worker_on("docs", "", json!({}));
+    show_removed(&mut desk, &[works], vec![removed]);
+    let one = finished(&desk);
+    assert_eq!(one["results"], json!(["The guide is done."]));
+    assert_eq!(one["request"], "docs.uid-before");
 }
 
 #[test]

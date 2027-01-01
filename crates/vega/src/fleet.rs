@@ -425,6 +425,7 @@ pub struct Board {
     pub helpers: Vec<Task>,
     pub checking: BTreeSet<String>,
     pub holds: BTreeMap<String, usize>,
+    pub removed: Vec<Task>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -803,7 +804,45 @@ impl Board {
             checking: BTreeSet::new(),
             workers,
             holds,
+            removed: Vec::new(),
         }
+    }
+
+    pub fn workers_ever(&self) -> impl Iterator<Item = &Task> {
+        self.workers.iter().chain(&self.removed)
+    }
+
+    pub fn is_removed(&self, task: &Task) -> bool {
+        let mut removed = self.removed.iter();
+        removed.any(|one| one.metadata.uid == task.metadata.uid)
+    }
+
+    pub fn shown_name(&self, task: &Task) -> String {
+        let is_newer = |one: &Task| {
+            one.name() == task.name()
+                && one.metadata.uid != task.metadata.uid
+                && (!self.is_removed(one)
+                    || one.metadata.creation_timestamp > task.metadata.creation_timestamp)
+        };
+        if self.is_removed(task) && self.workers_ever().any(is_newer) {
+            format!("{}.{}", task.name(), task.metadata.uid)
+        } else {
+            task.name().to_owned()
+        }
+    }
+
+    pub fn request_of(&self, task: &Task) -> String {
+        let request = task.request();
+        if request == task.name() {
+            self.shown_name(task)
+        } else {
+            request
+        }
+    }
+
+    pub fn shown_as(&self, name: &str) -> Option<&Task> {
+        self.workers_ever()
+            .find(|task| self.shown_name(task) == name)
     }
 
     pub fn crew(&self) -> impl Iterator<Item = &Task> {
@@ -1057,6 +1096,21 @@ impl Client {
                 })
             })
             .collect()
+    }
+
+    pub fn archived_task(&self, uid: &str) -> Result<Option<Task>> {
+        #[derive(Deserialize)]
+        struct Archived {
+            task: Task,
+        }
+        match self.run(&["archive", "get", uid]) {
+            Err(why) if why.is_not_found() => Ok(None),
+            found => {
+                let Archived { mut task } = Self::parse("archive get", &found?)?;
+                task.sanitise();
+                Ok(Some(task))
+            }
+        }
     }
 
     pub fn watch(&self) -> Result<Watching> {

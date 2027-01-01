@@ -559,6 +559,9 @@ fn vega_asks_fleet_nothing_while_nothing_changes() {
     });
     vega.until("the plan", |state| state["plans"][0]["task"] == "exporter");
     let asked = || std::fs::read_to_string(&calls).expect("the calls");
+    soon("the one read of what was removed", || {
+        asked().contains("get board vega-cleaned").then_some(())
+    });
     let before = asked();
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert_eq!(asked(), before);
@@ -567,31 +570,32 @@ fn vega_asks_fleet_nothing_while_nothing_changes() {
 #[cfg(unix)]
 #[test]
 fn an_answer_does_not_wait_for_a_slow_read_of_what_was_cleaned() {
-    use std::os::unix::fs::PermissionsExt;
     let scene = scene();
     asks_about_its_plan(&scene);
-    let [wrapper, reads, go] = ["slow-fleet", "reads", "go"].map(|name| scene.home(name));
-    let script = format!(
-        "#!/bin/sh\ncase \"$*\" in *'get board vega-cleaned'*) echo read >> '{}'\n\
-         read _ < '{}';; esac\nexec '{}' \"$@\"\n",
+    let [reads, go] = ["reads", "go"].map(|name| scene.home(name));
+    let cases = format!(
+        "*'get board vega-cleaned'*) echo read >> '{}'; {};;",
         reads.display(),
-        go.display(),
-        std::path::Path::new(&fleet_bin()).display()
+        waits_for(&go)
     );
-    let made = Command::new("mkfifo").arg(&go).status();
-    assert!(made.expect("mkfifo runs").success());
-    fs::write(&wrapper, script).expect("a wrapper around fleet");
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("the wrapper runs");
+    let wrapper = fleet_that(&scene, &cases);
     let vega = start(&scene, |command| {
         command.env("FLEET_BIN", &wrapper);
     });
     let state = vega.until("the plan", |state| {
         state["plans"][0]["items"][0]["id"] == "queue"
     });
+    let reads_so_far = || {
+        let read = fs::read_to_string(&reads).unwrap_or_default();
+        read.lines().count()
+    };
+    soon("the follower's own read", || {
+        (reads_so_far() == 1).then_some(())
+    });
     for _ in 0..3 {
         vega.does(json!({"op": "cleaned"}));
     }
-    soon("the read", || reads.exists().then_some(()));
+    soon("the read", || (reads_so_far() == 2).then_some(()));
     let plan = &state["plans"][0];
     let (key, version) = (&plan["key"], &plan["version"]);
     vega.does(json!({"op": "pick", "plan": key, "version": version, "item": "queue", "key": "B"}));
@@ -605,16 +609,305 @@ fn an_answer_does_not_wait_for_a_slow_read_of_what_was_cleaned() {
         false,
         "the read still runs"
     );
-    fs::write(&go, "go\n").expect("the read goes on");
+    fs::write(&go, "").expect("the read goes on");
     vega.until("the list", |state| state["cleaning"]["read"] == true);
-    let read = fs::read_to_string(&reads).expect("the reads");
-    assert_eq!(read.lines().count(), 1, "one read at a time");
+    assert_eq!(reads_so_far(), 2, "one read at a time");
     vega.does(json!({"op": "cleaned"}));
-    soon("a second read", || {
-        let read = fs::read_to_string(&reads).expect("the reads");
-        (read.lines().count() == 2).then_some(())
+    soon("a second read", || (reads_so_far() == 3).then_some(()));
+}
+
+fn finishes_a_report(scene: &Scene, name: &str, request: &str) -> String {
+    let parent = scene.client.tasks().expect("tasks");
+    let parent = parent.iter().find(|task| task.name() == "vega");
+    let parent = parent.expect("vega").metadata.uid.clone();
+    let worker = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task",
+        "metadata": {"name": name, "labels": {"gateway.fleet.dev/parent": "vega",
+            "gateway.fleet.dev/parent-uid": parent, "vega.fleet.dev/request": request}},
+        "spec": {"harness": "claude", "brief": "Invented.", "workspace": [], "dispatch": true}});
+    scene.client.apply(&worker).expect("a worker");
+    scene.client.reconcile().expect("the store reconciles");
+    write_settled(&plan_folder(scene, name).join("report.md"), "# Findings\n");
+    let report = json!({"kind": "Artifact", "id": "report", "title": "Findings", "revision": 1,
+        "type": "report", "source": {"path": "report.md", "media": "text/markdown"}});
+    scene.client.declare(name, &report).expect("a report");
+    let summary = format!("{request} is done.");
+    scene
+        .client
+        .result(name, "shipped", &summary)
+        .expect("a result");
+    scene.client.reconcile().expect("the store reconciles");
+    let tasks = scene.client.tasks().expect("tasks");
+    let made = tasks.iter().find(|task| task.name() == name);
+    made.expect("the worker").metadata.uid.clone()
+}
+
+fn notes_a_removal(scene: &Scene, name: &str, uid: &str) {
+    let board = json!({"apiVersion": "fleet/v1alpha1", "kind": "Board",
+        "metadata": {"name": "vega-cleaned"}, "spec": {"retention": {"maxAgeSeconds": 3600}}});
+    scene.client.apply(&board).expect("a Board");
+    let data = json!({"task": name, "what": "removed it", "uid": uid});
+    let key = format!("removed/{uid}");
+    let told = scene.client.publish("vega-cleaned", &key, name, &data);
+    told.expect("a note");
+}
+
+fn removes(scene: &Scene, name: &str, uid: &str) {
+    notes_a_removal(scene, name, uid);
+    scene.fleet(&["delete", "task", name, "--now"]);
+    scene.client.reconcile().expect("the store reconciles");
+    let left = scene.client.tasks().expect("tasks");
+    assert!(left.iter().all(|task| task.metadata.uid != uid));
+}
+
+#[cfg(unix)]
+fn waits_for(file: &std::path::Path) -> String {
+    let its_test_runs = "[ -e \"$0\" ] && kill -0 $PPID 2>/dev/null";
+    let file = file.display();
+    format!("while [ ! -e '{file}' ] && {its_test_runs}; do command -p sleep 0.1; done")
+}
+
+#[cfg(unix)]
+fn fleet_that(scene: &Scene, cases: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let wrapper = scene.home("other-fleet");
+    let real = fleet_bin();
+    let real = std::path::Path::new(&real).display();
+    let script = format!("#!/bin/sh\ncase \"$*\" in {cases} esac\nexec '{real}' \"$@\"\n");
+    fs::write(&wrapper, script).expect("a wrapper around fleet");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("the wrapper runs");
+    wrapper
+}
+
+fn artifact_of(state: &Value, task: &str) -> Value {
+    let all = state["artifacts"].as_array().expect("a list").iter();
+    let mut all = all.filter(|one| one["task"] == task);
+    all.next().cloned().unwrap_or_default()
+}
+
+fn finished_as(state: &Value, request: &str) -> Value {
+    let all = state["finished"].as_array().expect("a list").iter();
+    let mut all = all.filter(|one| one["request"] == request);
+    all.next().cloned().unwrap_or_default()
+}
+
+#[test]
+fn what_vega_removed_stays_in_earlier_and_on_the_shelf_and_remembers_that_it_was_opened() {
+    let scene = scene();
+    let uid = finishes_a_report(&scene, "docs", "Findings");
+    let has_report = |state: &Value| {
+        let shown = state["artifacts"].as_array().expect("a list").iter();
+        let mut shown = shown.filter(|one| one["task"] == "docs");
+        shown.any(|one| one["copies"][0]["url"].is_string())
+    };
+    let vega = start(&scene, |_| {});
+    vega.until("the report", has_report);
+    removes(&scene, "docs", &uid);
+    let is_kept = |state: &Value| {
+        let report = state["artifacts"][0].clone();
+        has_report(state)
+            && report["gone"] == true
+            && finished_as(state, "Findings")["results"] == json!(["Findings is done."])
+    };
+    let state = vega.until("the removed work", is_kept);
+    assert_eq!(state["workers"], json!([]), "nobody works on it");
+    assert_eq!(finished_as(&state, "Findings")["opened"], false);
+    let comment = json!({"op": "comment", "task": "docs", "artifact": "report", "revision": 1,
+        "exchange": null, "quote": "", "text": "Why?"});
+    let (status, why) = vega.act(comment);
+    assert_eq!(status, 409);
+    assert!(why.contains("docs is gone"), "{why}");
+
+    let at = finished_as(&state, "Findings")["at"].clone();
+    let seen = json!([{"request": "Findings", "at": at, "limits": []}]);
+    vega.does(json!({"op": "looked", "seen": seen, "earlier": false}));
+    vega.until("the look", |state| {
+        finished_as(state, "Findings")["opened"] == true
     });
-    fs::write(&go, "go\n").expect("the next read goes on");
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
+    drop(vega);
+
+    let uid = finishes_a_report(&scene, "docs", "New findings");
+    let again = start(&scene, |_| {});
+    let state = again.until("the removed work after a restart", |state| {
+        finished_as(state, "Findings")["opened"] == true
+    });
+    let tasks = |request: &str| finished_as(&state, request)["tasks"][0].clone();
+    assert_ne!(tasks("Findings"), tasks("New findings"), "two named docs");
+    assert!(!says(&state, "error", ""), "{}", state["log"]);
+    fs::remove_file(again.home.join("window-url")).expect("the address of the second");
+    drop(again);
+    removes(&scene, "docs", &uid);
+    let last = start(&scene, |_| {});
+    last.until("both", |state| {
+        ["Findings", "New findings"]
+            .iter()
+            .all(|request| finished_as(state, request).is_object())
+    });
+}
+
+#[test]
+fn a_worker_that_a_person_deleted_does_not_come_back() {
+    let scene = scene();
+    finishes_a_report(&scene, "mine", "By hand");
+    let by_vega = finishes_a_report(&scene, "docs", "By VEGA");
+    let vega = start(&scene, |_| {});
+    scene.fleet(&["delete", "task", "mine", "--now"]);
+    removes(&scene, "docs", &by_vega);
+    vega.until("only the removed work", |state| {
+        state["workers"] == json!([])
+            && finished_as(state, "By VEGA").is_object()
+            && finished_as(state, "By hand").is_null()
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_that_fails_hides_no_removed_work_and_is_tried_again_while_fleet_is_quiet() {
+    let scene = scene();
+    finishes_a_report(&scene, "mine", "By hand");
+    let by_vega = finishes_a_report(&scene, "docs", "By VEGA");
+    let [works, tries] = ["works", "tries"].map(|name| scene.home(name));
+    let cases = format!(
+        "*'get board vega-cleaned'* | *'archive get'*) if [ ! -e '{}' ]; then\n\
+         echo try >> '{}'; echo 'no answer' >&2; exit 1; fi;;",
+        works.display(),
+        tries.display()
+    );
+    let fleet = fleet_that(&scene, &cases);
+    let watches = |command: &mut Command| {
+        command.env("FLEET_BIN", &fleet);
+    };
+    let has = |state: &Value, request: &str| finished_as(state, request).is_object();
+    let vega = start(&scene, watches);
+    vega.until("both", |state| {
+        has(state, "By hand") && has(state, "By VEGA")
+    });
+    scene.fleet(&["delete", "task", "mine", "--now"]);
+    removes(&scene, "docs", &by_vega);
+    vega.until("no worker", |state| state["workers"] == json!([]));
+    let tried = || {
+        fs::read_to_string(&tries)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let before = tried();
+    soon("two more tries", || {
+        assert!(has(&vega.state(), "By VEGA"), "it left");
+        (tried() >= before + 2).then_some(())
+    });
+    fs::write(&works, "").expect("Fleet answers again");
+    vega.until("what VEGA removed, without what you deleted", |state| {
+        has(state, "By VEGA") && !has(state, "By hand")
+    });
+    fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
+    drop(vega);
+
+    fs::remove_file(&works).expect("Fleet fails again");
+    let before = tried();
+    let again = start(&scene, watches);
+    soon("a try after the restart", || {
+        (tried() > before).then_some(())
+    });
+    assert!(!has(&again.state(), "By VEGA"));
+    fs::write(&works, "").expect("Fleet answers again");
+    again.until("the removed work", |state| has(state, "By VEGA"));
+}
+
+#[cfg(unix)]
+#[test]
+fn what_vega_removed_never_leaves_the_window() {
+    let scene = scene();
+    let uid = finishes_a_report(&scene, "docs", "Findings");
+    let names = ["followed", "reads", "go", "watches"];
+    let [followed, reads, go, watches] = names.map(|name| scene.home(name));
+    let cases = format!(
+        "*'get board vega-cleaned'*) if [ -e '{0}' ]; then echo read >> '{1}'; {2};\n\
+         else : > '{0}'; fi;;\n*' watch'*) echo $$ >> '{3}';;",
+        followed.display(),
+        reads.display(),
+        waits_for(&go),
+        watches.display()
+    );
+    let fleet = fleet_that(&scene, &cases);
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", fleet);
+    });
+    vega.until("the report", |state| artifact_of(state, "docs").is_object());
+    soon("the first read", || followed.exists().then_some(()));
+    let stays = || {
+        for _ in 0..30 {
+            let state = vega.state();
+            assert!(artifact_of(&state, "docs").is_object(), "it left");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    removes(&scene, "docs", &uid);
+    soon("the read of the note", || reads.exists().then_some(()));
+    stays();
+    finishes_a_report(&scene, "site", "News");
+    let state = vega.until("news of Fleet while the read goes on", |state| {
+        artifact_of(state, "site").is_object()
+    });
+    assert!(artifact_of(&state, "docs").is_object(), "it left");
+    fs::write(&go, "").expect("the read goes on");
+    vega.until("the removed work", |state| {
+        artifact_of(state, "docs")["gone"] == true
+    });
+    let watched = || fs::read_to_string(&watches).expect("the watches");
+    let before = watched();
+    let pid = before.lines().last().and_then(|pid| pid.parse().ok());
+    let pid = rustix::process::Pid::from_raw(pid.expect("a pid")).expect("a pid");
+    rustix::process::kill_process(pid, rustix::process::Signal::KILL).expect("a signal");
+    soon("a new watch", || (watched() != before).then_some(()));
+    stays();
+}
+
+#[test]
+fn a_removed_worker_never_shows_the_file_of_a_new_one_with_its_name() {
+    let scene = scene();
+    let uid = finishes_a_report(&scene, "docs", "Findings");
+    removes(&scene, "docs", &uid);
+    finishes_a_report(&scene, "docs", "New findings");
+    let vega = start(&scene, |_| {});
+    let removed = format!("docs.{uid}");
+    let state = vega.until("both", |state| {
+        artifact_of(state, &removed).is_object()
+            && artifact_of(state, "docs")["copies"][0].is_object()
+    });
+    let removed = artifact_of(&state, &removed);
+    assert_eq!(removed["copies"], json!([]), "{removed}");
+    assert!(
+        removed["missing"]
+            .as_str()
+            .is_some_and(|why| !why.is_empty())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn one_record_that_cannot_be_read_hides_no_other_and_a_live_worker_is_not_gone() {
+    let scene = scene();
+    let [one, two] = ["one", "two"].map(|name| (finishes_a_report(&scene, name, name), name));
+    let live = finishes_a_report(&scene, "live", "live");
+    notes_a_removal(&scene, "live", &live);
+    for (uid, name) in [&one, &two] {
+        removes(&scene, name, uid);
+    }
+    let (whole, broken_and_noted_last) = (one, two);
+    let cases = format!(
+        "*'archive get {}'*) echo 'corrupt record' >&2; exit 1;;",
+        broken_and_noted_last.0
+    );
+    let fleet = fleet_that(&scene, &cases);
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", fleet);
+    });
+    let state = vega.until("the other", |state| {
+        finished_as(state, whole.1).is_object() && finished_as(state, "live").is_object()
+    });
+    assert!(finished_as(&state, broken_and_noted_last.1).is_null());
+    assert!(artifact_of(&state, "live")["gone"].is_null());
 }
 
 #[test]

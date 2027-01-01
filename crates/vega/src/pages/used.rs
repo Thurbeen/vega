@@ -9,6 +9,7 @@ use crate::fleet::Task;
 use crate::home::write_private;
 
 const DONE: &str = "done";
+const OPENED: &str = ".opened";
 
 fn is_inside(path: &Path) -> bool {
     let mut parts = path.components();
@@ -34,6 +35,26 @@ pub fn saved_files(task: &Task, artifact: &str) -> Result<BTreeSet<PathBuf>, Err
 }
 
 impl Store {
+    fn opened_file(&self, task: &Task) -> Result<PathBuf, Error> {
+        let (name, uid) = (task.name(), &task.metadata.uid);
+        if [name, uid].into_iter().all(plain) {
+            Ok(self.dir.join(format!("{name}.{uid}")).join(OPENED))
+        } else {
+            Err(Error::Unnamed)
+        }
+    }
+
+    pub fn opened(&self, task: &Task) -> Option<String> {
+        let label = fs::read_to_string(self.opened_file(task).ok()?).ok()?;
+        Some(label.trim().to_owned())
+    }
+
+    pub fn keep_opened(&self, task: &Task, label: &str) -> Result<(), Error> {
+        let file = self.opened_file(task)?;
+        make_private(file.parent().unwrap_or(&self.dir))?;
+        Ok(write_private(&file, format!("{label}\n").as_bytes())?)
+    }
+
     fn done_file(&self, task: &Task, artifact: &str) -> Result<PathBuf, Error> {
         let (name, uid) = (task.name(), &task.metadata.uid);
         if [name, uid, artifact].into_iter().all(plain) {

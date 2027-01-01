@@ -329,6 +329,11 @@ function reading(state: State, plan: Plan | undefined, artifact: Artifact | unde
   const revision = page?.revision ?? plan?.revision ?? artifact?.revision;
   const copy = artifact?.copies.find((one) => one.revision === revision);
   if (!artifact || !revision) return null;
+  const isWorkerGone = !!artifact.gone;
+  const reads = state.reads && !!copy;
+  const isOnIt = (one: { task: string; artifact: string }) => one.task === artifact.task && one.artifact === artifact.id;
+  const hasTalk = state.threads.some(isOnIt) || state.asked.some(isOnIt);
+  if (isWorkerGone && !hasTalk && (!reads || copy?.places === "audio")) return null;
   const item = plan && (next(plan) ?? plan.items.find((one) => one.id === current) ?? plan.items[0]);
   return {
     task: artifact.task,
@@ -337,7 +342,8 @@ function reading(state: State, plan: Plan | undefined, artifact: Artifact | unde
     kind: plan ? "plan" : "document",
     onPage: isLive || !copy?.markdown,
     isLive,
-    reads: state.reads && !!copy,
+    reads,
+    isWorkerGone,
     checkout: state.repositories[artifact.task] ?? null,
     decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
     next: item?.id ?? null,

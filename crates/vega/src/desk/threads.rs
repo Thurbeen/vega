@@ -70,7 +70,7 @@ enum State {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Told<'a> {
-    task: &'a str,
+    task: String,
     artifact: &'a str,
     id: &'a str,
     revision: u64,
@@ -98,7 +98,7 @@ fn said_in(id: &str, thread: &Thread, declared: &[Decl]) -> Vec<Said> {
         .collect()
 }
 
-fn told<'a>(task: &'a Task, id: &'a str, thread: &'a Thread) -> Told<'a> {
+fn told<'a>(task: &'a Task, name: String, id: &'a str, thread: &'a Thread) -> Told<'a> {
     let declared = &task.status.declared;
     let last = thread.messages.last().map_or(0, |message| message.declared);
     let after = declared.iter().skip(last);
@@ -110,7 +110,7 @@ fn told<'a>(task: &'a Task, id: &'a str, thread: &'a Thread) -> Told<'a> {
         _ => State::Open,
     };
     Told {
-        task: task.name(),
+        task: name,
         artifact: &thread.artifact,
         id,
         revision: thread.revision,
@@ -131,13 +131,15 @@ fn is_shown(artifacts: &[Shown], task: &str, artifact: &str) -> bool {
 
 impl Desk {
     pub(super) fn threads_view(&self) -> Value {
-        let threads = self.board.workers.iter().flat_map(|task| {
+        let threads = self.board.workers_ever().flat_map(|task| {
+            let name = self.board.shown_name(task);
+            let of = name.clone();
             let threads = task.status.threads.iter();
-            let shown = threads.filter(|(_, one)| {
-                let is_shown = is_shown(&self.artifacts, task.name(), &one.artifact);
+            let shown = threads.filter(move |(_, one)| {
+                let is_shown = is_shown(&self.artifacts, &of, &one.artifact);
                 is_shown && !one.messages.is_empty()
             });
-            shown.map(|(id, thread)| told(task, id, thread))
+            shown.map(move |(id, thread)| told(task, name.clone(), id, thread))
         });
         json!(threads.collect::<Vec<_>>())
     }
@@ -150,6 +152,11 @@ impl Desk {
         done: Done,
     ) {
         let is_shown = is_shown(&self.artifacts, &task, &artifact);
+        let worker = self.board.shown_as(&task);
+        if worker.is_some_and(|worker| self.board.is_removed(worker)) {
+            let why = format!("{task} is gone, so it cannot answer");
+            return self.out.push(Effect::Reply(done, Err(conflict(why))));
+        }
         let refused = match exchange.map(|id| self.exchange(id)) {
             Some(None) => Some("this question is no longer here"),
             Some(Some(asked)) if asked.sent => Some("this comment was already sent"),

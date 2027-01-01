@@ -125,6 +125,7 @@ export interface Artifact {
   links: string[];
   live?: string;
   done?: boolean;
+  gone?: boolean;
   copies: Copy[];
   missing?: string;
 }

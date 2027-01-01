@@ -66,6 +66,7 @@ impl Checkout {
 struct Session {
     id: u64,
     read: Read,
+    beside: PathBuf,
     scope: Scope,
     own_tools: Option<OwnTools>,
     agent: Option<Box<dyn Agent>>,
@@ -194,8 +195,7 @@ impl Desk {
     }
 
     fn is_answered(&self, shown: &Shown) -> bool {
-        let of = |task: &&Task| task.name() == shown.task;
-        let worker = self.board.workers.iter().find(of);
+        let worker = self.board.shown_as(&shown.task);
         let given = |id: &String| worker.is_some_and(|task| task.status.answered.contains_key(id));
         !shown.questions.is_empty() && shown.questions.iter().all(given)
     }
@@ -274,8 +274,7 @@ impl Desk {
             .filter(|state| state.task == read.task && state.artifact == read.artifact)
             .flat_map(|state| state.items.clone())
             .collect();
-        let worker = |task: &&Task| task.name() == read.task;
-        let worker = self.board.workers.iter().find(worker);
+        let worker = self.board.shown_as(&read.task);
         let earlier = self.readers.pages.get(read);
         Material::new(&Given {
             title: &shown.title,
@@ -300,8 +299,9 @@ impl Desk {
     fn open_reader(&mut self, read: &Read, scope: Scope, now: Instant) -> Result<(), Refusal> {
         let is_answering = self.is_answering();
         let own_tools = self.own_tools(read, scope).map_err(conflict)?;
-        let current = self.readers.session.as_mut();
-        if let Some(session) = current.filter(|session| session.read == *read) {
+        let beside = self.readers.pages.get(read).map(|page| &page.file);
+        let is_of_it = |one: &&mut Session| one.read == *read && Some(&one.beside) == beside;
+        if let Some(session) = self.readers.session.as_mut().filter(is_of_it) {
             if session.scope == scope && session.own_tools == own_tools {
                 session.since = now;
                 return Ok(());
@@ -398,6 +398,8 @@ impl Desk {
             Some(_) => reader::SYSTEM_OF_A_PICTURE,
             None => scope.system(),
         };
+        let page = self.readers.pages.get(&read);
+        let beside = page.map(|page| page.file.clone()).unwrap_or_default();
         self.readers.sessions += 1;
         let id = self.readers.sessions;
         self.out.push(Effect::StartReader {
@@ -416,6 +418,7 @@ impl Desk {
         self.readers.session = Some(Session {
             id,
             read,
+            beside,
             scope,
             own_tools,
             agent: None,

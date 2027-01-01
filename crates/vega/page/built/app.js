@@ -540,6 +540,10 @@
   function settleWhom(reading2) {
     if (whom === "repository" && !hasRepository(reading2)) turnTo("reader");
     if (!question.value.trim()) whom = reading2.reads ? chosen : "worker";
+    if (reading2.isWorkerGone && whom === "worker") turnTo("reader");
+  }
+  function answerers({ reads, isWorkerGone }) {
+    return [...reads ? ["reader"] : [], ...isWorkerGone ? [] : ["worker"]];
   }
   function scope() {
     return whom === "repository" ? "repository" : "artifact";
@@ -555,7 +559,7 @@
   }
   function openPane(about2) {
     if (!now) return;
-    if (about2) {
+    if (about2 && answerers(now).length) {
       quoted = about2;
       quotedIn = now.revision;
       replyTo = "";
@@ -566,7 +570,7 @@
     here.hidden = true;
     prepareReader();
     shell?.redraw();
-    question.focus({ preventScroll: true });
+    (question.hidden ? stream : question).focus({ preventScroll: true });
   }
   function closePane() {
     if (!isPaneOpen()) return false;
@@ -579,7 +583,7 @@
   }
   function askButton() {
     if (!now) return null;
-    const press2 = button("ask-open", () => void (closePane() || openPane("")), now.reads ? "Ask" : "Comment", h("kbd", {}, "?"));
+    const press2 = button("ask-open", () => void (closePane() || openPane("")), now.reads ? "Ask" : now.isWorkerGone ? "Comments" : "Comment", h("kbd", {}, "?"));
     press2.setAttribute("aria-pressed", String(isPaneOpen()));
     return press2;
   }
@@ -634,8 +638,9 @@
     const looked2 = isFromRepository(exchange);
     if (exchange.stage === "waiting") return exchange.answer || (looked2 ? "Looking in the repository…" : `Reading the ${kind}…`);
     const seen2 = seenIn(exchange.revision);
-    if (exchange.stage === "silent" && seen2) return `${seen2.missing} does not show it. ${exchange.task}, who made it, may know.`;
-    if (exchange.stage === "silent") return `${looked2 ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`} ${exchange.task}, who wrote it, may know.`;
+    const whoKnows = (did) => now?.isWorkerGone ? "" : ` ${exchange.task}, who ${did} it, may know.`;
+    if (exchange.stage === "silent" && seen2) return `${seen2.missing} does not show it.${whoKnows("made")}`;
+    if (exchange.stage === "silent") return `${looked2 ? `The reader found nothing on it in the ${kind} or the repository, and can miss what is there.` : `The ${kind} does not say.`}${whoKnows("wrote")}`;
     return exchange.answer;
   }
   function sourceOf(kind, exchange) {
@@ -752,8 +757,8 @@ ${reader}: `;
     return [
       isSaid && subject && button("link", () => now?.propose(subject.id, exchange.answer), `Use as my own words for “${subject.name}”`),
       mayLook && button("link", () => lookInRepository(exchange), "Look in the repository"),
-      isPrivate && button("link", () => void makeComment(kind, exchange), isSaid ? `Make it a comment to ${task}` : `Ask ${task}`),
-      thread && thread.state !== "open" && button("link", () => replyIn(thread.id), "Reply"),
+      isPrivate && !reading2.isWorkerGone && button("link", () => void makeComment(kind, exchange), isSaid ? `Make it a comment to ${task}` : `Ask ${task}`),
+      thread && thread.state !== "open" && !reading2.isWorkerGone && button("link", () => replyIn(thread.id), "Reply"),
       isSaid && button("link", () => showCost(exchange.id), "Cost")
     ];
   }
@@ -809,7 +814,7 @@ ${reader}: `;
       return place;
     });
     const asks = reading2.reads ? "Ask anything about" : "Comment on";
-    const until = reading2.reads ? "What you ask stays with you until you make it a comment." : `${reading2.task} answers here.`;
+    const until = reading2.isWorkerGone ? "What you ask stays with you." : reading2.reads ? "What you ask stays with you until you make it a comment." : `${reading2.task} answers here.`;
     const shown3 = drawn2.length ? drawn2 : [h("p", { class: "dim" }, `${asks} this ${reading2.kind}. ${until}`)];
     for (const place of [...stream.children]) if (!shown3.includes(place)) place.remove();
     shown3.forEach((place, at2) => {
@@ -893,13 +898,16 @@ ${reader}: `;
     ]);
   }
   function drawQuestion(reading2) {
-    const { kind, task, reads, checkout } = reading2;
+    const { kind, task, reads, checkout, isWorkerGone } = reading2;
     settleWhom(reading2);
     const isComment = replyTo !== "" || whom === "worker";
     question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
     question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
     const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
-    part("hint").textContent = isComment ? `Enter sends it to ${task} as a comment.` : asks;
+    const isWaitedFor = isComment ? `Enter sends it to ${task} as a comment.` : asks;
+    const isLeft = reads ? "Its worker is gone; the quick reader can still read it." : "Its worker is gone, so nobody can answer here.";
+    part("hint").textContent = isWorkerGone ? isLeft : isWaitedFor;
+    question.hidden = !answerers(reading2).length;
     const subject = decisionAsked(quoted);
     const isOfAnother = wayTo(quoted) !== null && quotedIn !== reading2.revision;
     redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
@@ -921,11 +929,11 @@ ${reader}: `;
       drawFrame();
       question.focus({ preventScroll: true });
     };
-    part("who").hidden = replyTo !== "" || !reads && whom === "worker";
-    redraw(part("who"), [kind, places, task, whom, reads, checkout], () => [
+    part("who").hidden = question.hidden || replyTo !== "" || !reads && whom === "worker";
+    redraw(part("who"), [kind, places, task, whom, reads, checkout, isWorkerGone], () => [
       choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), seenIn(reading2.revision)?.only ?? `this ${kind} only`),
       reads && checkout && repositoryChoice(checkout, chooses("repository")),
-      choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment")
+      !isWorkerGone && choice("", whom === "worker", chooses("worker"), h("b", {}, task), h("br"), "a comment")
     ]);
   }
   function repositoryChoice({ elsewhere }, choose) {
@@ -961,7 +969,9 @@ ${reader}: `;
       typedOn = shown3;
     }
     if (reading2?.revision !== now?.revision) here.hidden = true;
-    now = reading2 ?? now;
+    now = reading2 ?? (document2?.gone ? null : now);
+    if (document2?.gone && !now) isOpen = false;
+    if (now?.isWorkerGone) replyTo = "";
     copies = document2?.copies ?? [];
     const kept3 = now && placesIn(now.revision);
     places = now?.isLive ? null : kept3;
@@ -1021,18 +1031,19 @@ ${reader}: `;
     const found = now && !now.onPage ? selection() : null;
     const isNew = found && found.quote !== selected;
     selected = found?.quote ?? "";
-    here.hidden = !found;
-    if (!found) return;
+    const canAnswer = now ? answerers(now) : [];
+    here.hidden = !found || !canAnswer.length;
+    if (!found || here.hidden) return;
     if (isNew) prepareReader();
-    offer(found.box, now?.reads ? ["reader", "worker"] : ["worker"]);
+    offer(found.box, canAnswer);
   }
-  function offer(box2, answerers) {
+  function offer(box2, answerers2) {
     here.hidden = false;
     const open5 = (wanted2) => () => {
       turnTo(wanted2);
       openPane(selected);
     };
-    redraw(here, answerers, () => answerers.map((one) => button("", open5(one), one === "reader" ? "Ask" : "Comment")));
+    redraw(here, answerers2, () => answerers2.map((one) => button("", open5(one), one === "reader" ? "Ask" : "Comment")));
     const frame2 = part("review").getBoundingClientRect();
     const above = box2.top - frame2.top - here.offsetHeight - 6;
     here.style.top = `${Math.max(part("document").offsetTop + 4, above)}px`;
@@ -1096,14 +1107,14 @@ ${reader}: `;
   new ResizeObserver(keepTheEnd).observe(stream);
   onKeys(question, () => void ask(), closePane);
   followSpots((anchor) => {
-    if (!now?.onPage || !places) return;
+    if (!now?.onPage || !places || !answerers(now).length) return;
     selected = anchor;
     const isWriting2 = question.value.trim() !== "" || replyTo !== "";
     if (isWriting2 || matchMedia(PANE_IS_A_TAB).matches) {
       const { left: left2, top: top2 } = part("page").getBoundingClientRect();
-      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER), now.reads ? ["reader", "worker"] : ["worker"]);
+      return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER), answerers(now));
     }
-    turnTo("worker");
+    turnTo(now.isWorkerGone ? "reader" : "worker");
     openPane(anchor);
   }, openComment);
   part("tab-text").addEventListener("click", () => showTab("text"));
@@ -3989,6 +4000,11 @@ ${reader}: `;
     const revision2 = page?.revision ?? plan?.revision ?? artifact?.revision;
     const copy2 = artifact?.copies.find((one) => one.revision === revision2);
     if (!artifact || !revision2) return null;
+    const isWorkerGone = !!artifact.gone;
+    const reads = state2.reads && !!copy2;
+    const isOnIt = (one) => one.task === artifact.task && one.artifact === artifact.id;
+    const hasTalk = state2.threads.some(isOnIt) || state2.asked.some(isOnIt);
+    if (isWorkerGone && !hasTalk && (!reads || copy2?.places === "audio")) return null;
     const item = plan && (next2(plan) ?? plan.items.find((one) => one.id === current2) ?? plan.items[0]);
     return {
       task: artifact.task,
@@ -3997,7 +4013,8 @@ ${reader}: `;
       kind: plan ? "plan" : "document",
       onPage: isLive || !copy2?.markdown,
       isLive,
-      reads: state2.reads && !!copy2,
+      reads,
+      isWorkerGone,
       checkout: state2.repositories[artifact.task] ?? null,
       decisions: plan && !plan.sending && !plan.changing ? plan.items.map((one) => ({ id: one.id, name: name(one), question: one.question })) : [],
       next: item?.id ?? null,
