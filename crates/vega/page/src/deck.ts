@@ -3,6 +3,7 @@ import { count, drafts, isStill, THEN_ENTER, TIME_TO_SEE } from "./cards.ts";
 import { besideItsSend, button, h, IS_TOUCH, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
 import { besideItsLinks, linked } from "./links.ts";
 import { callOff, fallBack, flyTo, growFrom, play, pull, toss } from "./motion.ts";
+import { bringBars } from "./reading.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
 import { bodyOf, hasSessions, heavens } from "./sessions.ts";
@@ -354,8 +355,12 @@ function ago(since: number): string {
   return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
 }
 
-function drawRequest({ words, since }: Call): HTMLElement {
-  return h("details", { class: "yours" }, h("summary", {}, h("small", {}, since ? `Your request · started ${ago(since)}` : "Your request"), h("q", {}, words)));
+function nameOfRequest({ since }: Call): string {
+  return since ? `The request · started ${ago(since)}` : "The request";
+}
+
+function drawRequest(call: Call): HTMLElement {
+  return h("details", { class: "request" }, h("summary", {}, h("small", {}, nameOfRequest(call)), h("q", {}, call.words)));
 }
 
 function drawCall(call: Call, shell: Shell): HTMLElement {
@@ -449,12 +454,15 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const isAlone = shown.length < 2;
   const place = part("calls");
   redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
+  const age = place.querySelector(".request small");
+  if (call && age) age.textContent = nameOfRequest(call);
   if (call) endOpening();
   else place.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
     question = asked;
+    bringBars();
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");
@@ -562,7 +570,7 @@ function held(event: PointerEvent): Pull | null {
   const { target, pointerType, pointerId: pointer, clientX: x, clientY: y } = event;
   if (!(target instanceof Element) || isField(target) || event.button > 0 || shown.length < 2) return null;
   const card = target.closest<HTMLElement>(".call");
-  const isTaken = pointerType !== "touch" && target.closest("button, a, .code");
+  const isTaken = pointerType !== "touch" && target.closest("button, a, summary, .code");
   return card && !isTaken && !isOnScrollbar(card, event) ? { card, pointer, x, y, isMoving: false } : null;
 }
 

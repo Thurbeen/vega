@@ -6,9 +6,10 @@ import { OPEN, decision, htmlPlan, option, plan, root, said, vega } from "./supp
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const DESK = { viewport: { width: 1280, height: 800 } };
 const ALMOST_ALL = 0.85;
+const UNTIL_THEY_MAY_LEAVE_AGAIN = 2100;
 const reports = await readFile(new URL("scrolled.html", root), "utf8").catch(() => "");
 const lines = Array.from({ length: 90 }, (_, n) => `Berth ${n + 1} is free until the tide turns, and the harbour master knows it.`);
-const body = `<body style="margin:0"><pre id="wide" style="width:200px;overflow:auto">${"a long line of the log ".repeat(20)}</pre>${lines.map((line) => `<p>${line}</p>`).join("")}${reports}</body>`;
+const body = `<body style="margin:0"><pre id="wide" style="width:200px;min-height:80vh;overflow:auto">${"a long line of the log ".repeat(20)}</pre>${lines.map((line) => `<p>${line}</p>`).join("")}${reports}</body>`;
 const documents = new Proxy({}, { get: () => [...lines.map(said), { kind: "decision", id: "pier" }] });
 const pier = { ...decision("pier", [option("A", "The north pier"), option("B", "The mole")]), question: "Which pair of cranes unloads first?" };
 const asked = plan("one", [pier, decision("light")], { artifact: "plan", revision: 1 });
@@ -27,7 +28,10 @@ async function opened(t, state, how = PHONE, more = {}) {
 const shows = (page, where) => page.locator(where).first().isVisible();
 const height = (page, where) => page.locator(where).first().evaluate((one) => one.getBoundingClientRect().height);
 const inFrame = async (page, run, to) => (await (await page.locator("#page iframe").elementHandle()).contentFrame()).evaluate(run, to);
-const scrollPage = (page, by) => inFrame(page, (by) => scrollBy(0, by), by);
+const scrollPage = (page, by) => inFrame(page, (by) => {
+  dispatchEvent(new Event("touchstart"));
+  scrollBy(0, by);
+}, by);
 const scrollText = (page, by) => page.locator("#document").evaluate((place, by) => place.scrollBy({ top: by, behavior: "instant" }), by);
 const areBack = (window, where) => window.until(`${where} is back`, () => shows(window.page, where));
 const areAside = (window, where) => window.until(`${where} steps aside`, async () => !(await shows(window.page, where)));
@@ -60,13 +64,33 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     assert.ok(await shows(page, "#page > .over"));
   });
 
+  test("at the end of a worker's page its last line stays in view when the bars return", async (t) => {
+    const window = await opened(t, onPage);
+    await scrollPage(window.page, 300);
+    await areAside(window, "#page > .over");
+    await scrollPage(window.page, 100000);
+    await areBack(window, "#page > .over");
+    await window.until("the last line is in view", () => inFrame(window.page, () => [...document.querySelectorAll("p")].at(-1).getBoundingClientRect().bottom <= innerHeight));
+  });
+
+  test("at the end of a long card its foot row lies over no choice when the message field returns", async (t) => {
+    const window = await vega(t, { plans: [manifest] }, { how: PHONE });
+    const { page } = window;
+    const card = page.locator("#calls > .call");
+    await card.evaluate((one) => one.scrollTo(0, 200));
+    await areAside(window, "#line");
+    await card.evaluate((one) => one.scrollTo(0, 100000));
+    await areBack(window, "#line");
+    await window.until("the last choice is above the foot row", () => card.evaluate((one) => [...one.querySelectorAll(".choice")].at(-1).getBoundingClientRect().bottom <= one.querySelector(".foot").getBoundingClientRect().top + 1));
+  });
+
   test("a wide line that scrolls sideways in a page changes nothing, and a word from elsewhere neither", async (t) => {
     const window = await opened(t, onPage);
     const { page } = window;
     await scrollPage(page, 300);
     await areAside(window, "#page > .over");
     await inFrame(page, () => document.querySelector("#wide").scrollBy(80, 0));
-    await page.evaluate(() => postMessage({ vega: "scrolled", top: 0, below: 0 }, "*"));
+    await page.evaluate(() => postMessage({ vega: "scrolled", by: -100, below: 0 }, "*"));
     await window.settled();
     assert.equal(await shows(page, "#page > .over"), false);
   });
@@ -91,6 +115,7 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     assert.ok((await height(page, "#document")) > before);
     await scrollText(page, -60);
     await areBack(window, "#done");
+    await page.waitForTimeout(UNTIL_THEY_MAY_LEAVE_AGAIN);
     await scrollText(page, 400);
     await areAside(window, "#done");
     window.change("one", () => ({ picks: { pier: "A" } }));
@@ -117,6 +142,69 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await scrollPage(page, 300);
     await window.settled();
     assert.ok(await shows(page, "#page > .over"));
+  });
+
+  test("another card, and the next decision of a card, bring the message field back", async (t) => {
+    const two = { ...manifest, items: [...manifest.items, decision("lantern")] };
+    for (const [plans, goOn] of [
+      [[manifest, plan("short", [decision("tide")])], (page) => page.getByRole("button", { name: "Next" }).tap()],
+      [[two], (page) => page.locator(".choice").nth(3).tap()],
+    ]) {
+      const window = await vega(t, { plans }, { how: PHONE });
+      const { page } = window;
+      await window.settled();
+      await page.locator("#calls .call").evaluate((card) => card.scrollBy(0, 60));
+      await areAside(window, "#line");
+      await page.waitForTimeout(450);
+      await goOn(page);
+      await areBack(window, "#line");
+    }
+  });
+
+  test("another revision and another page in the frame bring the bars back", async (t) => {
+    const copies = [1, 2].map((revision) => ({ ...htmlPlan.copies[0], revision, url: `${htmlPlan.copies[0].url}?r=${revision}` }));
+    const window = await opened(t, { plans: [{ ...asked, revision: 2 }], artifacts: [{ ...htmlPlan, revision: 2, copies }] });
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#done");
+    await page.getByRole("button", { name: "r1", exact: true }).tap();
+    await areBack(window, "#done");
+    await page.waitForTimeout(UNTIL_THEY_MAY_LEAVE_AGAIN);
+    await scrollPage(page, 300);
+    await areAside(window, "#done");
+    await inFrame(page, (reports) => { location.href = `data:text/html,${encodeURIComponent(`<p>A short page</p>${reports}`)}`; }, reports);
+    await areBack(window, "#done");
+  });
+
+  test("a page that jumps before it was touched is not read yet", async (t) => {
+    const window = await opened(t, onPage);
+    await window.page.waitForTimeout(1100);
+    await inFrame(window.page, () => scrollBy(0, 900));
+    await window.settled();
+    assert.ok(await shows(window.page, "#page > .over"));
+  });
+
+  test("a page that hides and shows the bars without end leaves room for an answer", async (t) => {
+    const restless = `<body><script>let n = 0; setInterval(() => { n += 1; parent.postMessage({ vega: "scrolled", top: n % 2 ? 0 : 5000, by: n % 2 ? -5000 : 5000, below: 99999 }, "*"); }, 100)</script></body>`;
+    const window = await opened(t, onPage, PHONE, { body: restless });
+    await window.page.waitForTimeout(1200);
+    await window.until("a press counts", async () => {
+      await window.page.evaluate(() => document.querySelector("#page .opt").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+      return window.acts.some(({ op }) => op === "pick");
+    });
+  });
+
+  test("the interface of a worker cannot take away the line that names it", async (t) => {
+    const posing = `<body><script>let n = 0; setInterval(() => { n += 100; parent.postMessage({ vega: "scrolled", top: n, by: 100, below: 99999 }, "*"); }, 50)</script></body>`;
+    let window;
+    const live = () => ({ found: "shows", url: new URL("/worker/x", window.page.url()).href, sandbox: "allow-scripts" });
+    window = await vega(t, { plans: [plan("one", ["a", "b", "c", "d"].map((id) => decision(id)), { artifact: "plan", revision: 1 })], artifacts: [{ ...htmlPlan, live: "http://127.0.0.1:9/" }] }, { how: PHONE, body: posing, live });
+    const { page } = window;
+    await page.getByRole("button", { name: OPEN }).first().click();
+    await page.getByRole("button", { name: "Open the interface" }).click();
+    await page.locator("#page > .about.live").waitFor();
+    await page.waitForTimeout(1500);
+    assert.ok(await shows(page, "#page > .about.live"));
   });
 
   test("at a desk every bar stays", async (t) => {

@@ -253,9 +253,9 @@ function draw(): void {
   drawSessions(workers, (worker) => shell.show({ what: "crew", worker }));
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawCrew(state, open.what === "crew" ? open : null, shell);
-  const [onTop] = drawDeck(state, shell);
+  drawDeck(state, shell);
   const plan = planOpen();
-  bringBarsWhenChanged(open, plan?.picks, plan?.own, reviewing || [onTop?.key, state.held?.card]);
+  bringBarsWhenChanged(open, plan?.picks, plan?.own, reviewing || state.held?.card);
   drawEarlier(state, open.what === "earlier", shell);
   drawCleaned(state, shell.tell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);

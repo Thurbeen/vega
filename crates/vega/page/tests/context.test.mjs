@@ -18,33 +18,47 @@ async function opened(t, state) {
 const top = (page, where) => page.locator(where).first().evaluate((one) => one.getBoundingClientRect().top);
 
 describe("a card carries its own context", { concurrency: 2 }, () => {
-  test("it names the worker, quotes the person's request with its age, and gives the advice before the choices", async (t) => {
+  test("it names the worker, quotes the request with its age, and gives the advice before the choices", async (t) => {
     const page = await opened(t, { plans: [asked()] });
     assert.equal((await page.locator(".call .who").innerText()).trim(), "crane-check asks");
-    assert.equal(await page.locator(".yours small").innerText(), "Your request · started 2 h ago");
-    assert.ok(await top(page, ".yours") < await top(page, ".call h2"));
+    assert.equal(await page.locator(".request small").innerText(), "The request · started 2 h ago");
+    assert.ok(await top(page, ".request") < await top(page, ".call h2"));
     assert.ok(await top(page, ".call .reason") < await top(page, ".call .choice"));
   });
 
   test("a long request takes two lines until it is pressed", async (t) => {
     const page = await opened(t, { plans: [asked()] });
-    const words = page.locator(".yours q");
+    const words = page.locator(".request q");
     const height = () => words.evaluate((one) => [one.clientHeight, one.scrollHeight, parseFloat(getComputedStyle(one).lineHeight)]);
     const [folded, whole, line] = await height();
     assert.ok(folded <= 2 * line + 1 && whole > folded, `${folded} of ${whole}`);
-    await page.locator(".yours summary").tap();
+    await page.locator(".request summary").tap();
     const [open, all] = await height();
     assert.ok(open >= all && open > folded);
   });
 
-  test("a worker that is stuck shows the request it stopped on", async (t) => {
-    const page = await opened(t, { ended: [stuck("lanterns", { words: WORDS, since: Date.now() - 50 * HOUR })] });
-    assert.match(await page.locator(".yours").innerText(), /started 2 days ago/);
+  test("its age goes on while the card waits", async (t) => {
+    const window = await vega(t, { plans: [asked()] }, { how: PHONE });
+    await window.settled();
+    await window.page.evaluate((later) => { const now = Date.now; Date.now = () => now() + later; }, 5 * HOUR);
+    window.show({ news: true });
+    await window.until("the age went on", async () => (await window.page.locator(".call details small").innerText()).endsWith("started 7 h ago"));
   });
 
-  test("without the person's words the card names the request as before, and quotes nothing", async (t) => {
+  test("at a desk a click opens the request, also with several cards", async (t) => {
+    const { page } = await vega(t, { plans: [asked(), plan("tide", [decision("tide")])] }, { how: { viewport: { width: 1280, height: 800 } } });
+    await page.locator(".call summary").click();
+    assert.ok(await page.locator(".call details").evaluate((one) => one.open));
+  });
+
+  test("a worker that is stuck shows the request it stopped on", async (t) => {
+    const page = await opened(t, { ended: [stuck("lanterns", { words: WORDS, since: Date.now() - 50 * HOUR })] });
+    assert.match(await page.locator(".request").innerText(), /started 2 days ago/);
+  });
+
+  test("without quoted words the card names the request as before, and quotes nothing", async (t) => {
     const page = await opened(t, { plans: [asked({ words: "", since: null })] });
     assert.equal((await page.locator(".call .who").innerText()).trim(), "The worker on Ready the harbour asks");
-    assert.equal(await page.locator(".yours").count(), 0);
+    assert.equal(await page.locator(".request").count(), 0);
   });
 });

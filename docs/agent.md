@@ -207,9 +207,9 @@ What VEGA's agent reads and does stays out of the window:
   merge, or a worker that ended as stuck or failed and was not replaced. The permissions and questions of
   VEGA's own agent are cards too. VEGA reads all of it from Fleet and from its agent,
   and keeps no list of its own. A finished result asks nothing, so it is no card.
-- The card names the worker and quotes your request, with the time since that worker's
+- The card names the worker and quotes the request it works on, with the time since its
   Task began. The words are the ones its brief quotes under `The request, quoted as
-  data:`. They take two lines; a press shows all. Without such a quote the card names the
+  data:`. They take two lines; a press shows up to 800 characters. Without such a quote the card names the
   request by its label `vega.fleet.dev/request`, else the Task. The worker's advice
   stands before the choices. It is a go to merge when the id of the
   Question starts with `gate-merge`, and a permission when the text says
@@ -715,11 +715,13 @@ the worker has it, and for no page on a hosted service unless you ask for one.
 - On a phone the bars step aside while you read: when you scroll down in a plan or a page,
   the decision bar, the line under it, the bar with `Send` and the empty notice leave, and
   under a long card the message field does. They are back when you scroll up a little, at
-  the end, when you press a step, and when VEGA has something to say. The head with
+  the end, when you press a step or another card, decision or revision comes, and when VEGA
+  has something to say. The end of the page stays in view when they return. An interface
+  that a worker serves keeps all its bars. The head with
   `Ask` and `Close` stays, and so does a field you write in. For this VEGA adds a few
   lines of script at the end of an HTML page it shows in its frame: they tell the window
-  how far the page is scrolled, two numbers and nothing else. The copy on the disk and the
-  page in your browser stay as the worker wrote them.
+  how far you scrolled and how much is left, two numbers and nothing else. The copy on the
+  disk stays as the worker wrote it.
 - A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment

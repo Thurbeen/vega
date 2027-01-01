@@ -128,11 +128,11 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 .choice.on, .choice.on:enabled:hover, .choice.on:enabled:active { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
 .choice:disabled { cursor: default; background: none; border-style: dashed; color: var(--muted); }
 .choice:disabled kbd { border-bottom-width: 1px; }
-.yours summary { display: block; padding: 7px 12px; border-left: 3px solid var(--line); background: var(--sunk); border-radius: 0 8px 8px 0; cursor: pointer; }
-.yours summary::-webkit-details-marker { display: none; }
-.yours small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
-.yours q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
-.yours[open] q { display: block; }
+.request summary { display: block; padding: 7px 12px; border-left: 3px solid var(--line); background: var(--sunk); border-radius: 0 8px 8px 0; cursor: pointer; }
+.request summary::-webkit-details-marker { display: none; }
+.request small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
+.request q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
+.request[open] q { display: block; }
 .asked { display: flex; flex-direction: column; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
 .asked small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
 .says { display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 12px; color: var(--muted); }
@@ -609,7 +609,7 @@ body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }
   body[data-mode="review"] #compose:not(:has(> :not([hidden], :empty, #line, #shelf, #notice))) { padding-block: 0; }
 }
 @media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
-  body[data-reading] :is(#done, #line, #page > .about:not(.asks), #notice:not(:has(*))), body[data-reading] #page:has(iframe) > .over { display: none; }
+  body[data-reading] :is(#done, #line, #page > .about:not(.asks, .live), #notice:not(:has(*))), body[data-reading] #page:has(iframe[data-copy]) > .over { display: none; }
   body[data-reading] #compose:not(:has(> :not([hidden], :empty, #line, #shelf, #notice))) { padding-block: 0; }
 }
 .chips { display: flex; gap: 4px; }

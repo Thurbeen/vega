@@ -212,6 +212,7 @@ function revisions(artifact: Artifact, now: Copy | undefined, offersLive: boolea
   const step = (isNow: boolean, wanted: number | null, words: string) =>
     button(`step ${isNow ? "now" : ""}`, () => {
       revision = wanted;
+      bringBarsForAJump();
       shell.redraw();
     }, words);
   const shown = now?.revision ?? artifact.revision;

@@ -1,7 +1,22 @@
 <script>
-addEventListener("scroll", ({ target }) => {
-  const place = target === document ? document.scrollingElement : target;
-  if (!place || place.clientHeight < innerHeight / 2) return;
-  parent.postMessage({ vega: "scrolled", top: place.scrollTop, below: place.scrollHeight - place.clientHeight - place.scrollTop }, "*");
-}, { capture: true, passive: true });
+if ([window.parent, window.parent.parent].includes(window.top)) {
+  document.currentScript.remove();
+  const tops = new WeakMap();
+  let isTouched = false;
+  let atItsEnd = null;
+  const tell = (by, below) => window.parent.postMessage({ vega: "scrolled", by, below }, "*");
+  addEventListener("touchstart", () => { isTouched = true; }, { capture: true, passive: true });
+  addEventListener("scroll", ({ target }) => {
+    const place = target === document ? document.scrollingElement : target;
+    if (!place) return;
+    const by = place.scrollTop - (tops.get(place) ?? 0);
+    tops.set(place, place.scrollTop);
+    if (!isTouched || !by || place.clientHeight < innerHeight / 2) return;
+    const below = place.scrollHeight - place.clientHeight - place.scrollTop;
+    atItsEnd = below <= 8 ? place : null;
+    tell(by, below);
+  }, { capture: true, passive: true });
+  addEventListener("resize", () => { if (atItsEnd) atItsEnd.scrollTop = atItsEnd.scrollHeight; });
+  tell(0, 0);
+}
 </script>
