@@ -9,6 +9,7 @@ mod plans;
 mod queries;
 mod raw;
 mod reader;
+mod removals;
 mod run;
 mod terminal;
 mod threads;
@@ -225,6 +226,10 @@ pub enum Action {
     },
     Cleaned {},
     Used {},
+    Removal {
+        version: String,
+        remove: bool,
+    },
     Ask {
         task: String,
         artifact: String,
@@ -282,6 +287,7 @@ pub enum Msg {
     Act(Action, Done),
     Board(Result<Loaded, String>),
     Cleaning(Cleaning),
+    Removals(Vec<clean::Ask>),
     AgentStarted(Box<dyn Agent>),
     AgentFailed(String),
     Agent(core::Event),
@@ -372,6 +378,7 @@ pub enum Effect {
     },
     EndSignIn,
     ReadCleaned,
+    Order(clean::Order),
     StartReader {
         id: u64,
         options: core::Options,
@@ -418,6 +425,7 @@ pub struct Desk {
     pace: Pace,
     cleaning: Option<Cleaning>,
     reads_cleaned: bool,
+    removals: Vec<clean::Ask>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
     handed: BTreeSet<String>,
@@ -481,6 +489,7 @@ impl Desk {
             pace: home::pace(&cfg.home.dir),
             cleaning: None,
             reads_cleaned: false,
+            removals: Vec::new(),
             cfg,
             board: Board::default(),
             artifacts: Vec::new(),
@@ -558,6 +567,7 @@ impl Desk {
                 self.cleaning = Some(cleaning);
                 self.reads_cleaned = false;
             }
+            Msg::Removals(asks) => self.removals = asks,
             Msg::AgentStarted(agent) => {
                 self.agent = Some(agent);
                 self.held_until = None;
@@ -682,6 +692,7 @@ impl Desk {
                 self.is_used(now);
                 Ok(())
             }
+            Action::Removal { version, remove } => self.order(&version, remove),
             Action::Clean { pace } => {
                 let kept = self.cfg.home.keep_pace(pace).map_err(conflict);
                 if kept.is_ok() {
@@ -779,6 +790,7 @@ impl Desk {
                 "ended": self.ended_view(),
                 "held": self.deck.held_view(),
                 "unsent": self.deck.unsent_view(),
+                "removals": self.removals_view(),
                 "commands": self.commands,
                 "requests": asked,
                 "queued": queued,
@@ -850,6 +862,7 @@ impl Desk {
     }
 
     fn quit(&mut self) {
+        self.deck.forget_a_held_removal();
         self.send_held();
         self.quitting = true;
         if let Some(agent) = &mut self.agent {

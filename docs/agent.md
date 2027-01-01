@@ -659,7 +659,7 @@ under its own host alone.
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
 | `GET live-as-allowed/TASK/ARTIFACT/HOST` | the address of an interface at an outside address, as a server-sent event, or none while you have not said yes; `live-once`, `live-for-task` and `live-never` answer that. `HOST` is the host you saw: a yes for another one is refused |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`, `used`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`, `removal`, `used`; on the first screen `install`, `signin`, `terminal` |
 
 The page sends `used` when a key, the pointer or the wheel is used in it, at most once in
 30 seconds. Input inside a page of a worker does not count.
@@ -1036,7 +1036,25 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   One of VEGA's own workers that declared a Finding or a Page stays until you opened it
   in Earlier.
 - A program of yours that works in the checkout, or names it, holds the worker too, also one
-  that you started there. When nothing else holds it, `vega clean` names one such program.
+  that you started there. When nothing holds it that you cannot give up in the window,
+  `vega clean` names one such program.
+- After the same 7 or 30 days, one card in the window asks about all finished workers that only
+  unsaved work holds: files that are not committed, files that git ignores, and commits of a
+  branch that are on no remote. What is gone for good comes first. The card names up to 100
+  files of a kind for each worker, and counts the rest. Any other reason keeps the worker
+  without a card, and `vega clean` says which.
+- There is also no card when Fleet would not keep what the card promises: an ignored file
+  that was added to git all the same, a staged version that differs from the file, a
+  repository inside the checkout, what git keeps of a submodule, a merge, rebase or the like
+  that is not finished, commits that only a name under `refs/worktree` holds, or a folder
+  mounted in it. The last five hold a worker in any case.
+- `Keep` is the advice. VEGA then asks again only when something of it changes. `Remove` acts
+  after the 5 seconds to undo, or as soon as you answer another card, and only when all checks find exactly what the card showed.
+  A file that was written again counts as a change. When VEGA stops before it acts, nothing
+  is removed.
+- Files that git ignores are then gone for good. Fleet keeps the other files at
+  `refs/fleet/preserved/...` in its copy of the repository, by default for 30 days, and the
+  branch stays.
 - For each finished worker, `vega clean` also says what would be lost with it, on Linux:
   files that are not committed or lie beside the checkout, commits of the checked-out
   branch that are on no remote, ignored files that are not proven to be a build, an open

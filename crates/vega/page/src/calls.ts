@@ -1,9 +1,12 @@
 import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, THEN_ENTER, WHAT_TO_CHANGE, whole } from "./cards.ts";
 import { type Action, act } from "./server.ts";
-import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Said, Signing, State } from "./types.ts";
+import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Removals, Said, Signing, State } from "./types.ts";
 
 const LONG_LINE = 140;
 const SHORT_WORDS = 60;
+const FEW_LINES = 3;
+const MOST_NAMED = 3;
+const NAMES_THAT_FIT = 75;
 
 const CHANGING = "The worker is changing this question. The new text comes in a moment.";
 
@@ -72,6 +75,7 @@ interface Given {
 
 const steps = new Map<string, number>();
 const given = new Map<string, Given[]>();
+let opened = "";
 
 const plain = { version: "", task: "", words: "", since: null, context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, ask: null, asked: [], links: [] };
 
@@ -427,6 +431,41 @@ function ofPlan(state: State, plan: Plan, table: Table): Call | null {
   return isReview(plan) ? wholePlan(state, plan, table) : smallQuestion(state, plan, table);
 }
 
+function whoGoes(workers: string[]): string {
+  const names = `${workers.slice(0, -1).join(", ")} and ${workers.at(-1)}`;
+  return workers.length <= MOST_NAMED && names.length <= NAMES_THAT_FIT ? names : `${workers.length} finished workers`;
+}
+
+function removal({ version, workers, lines }: Removals, table: Table): Call {
+  const [one, ...others] = workers;
+  const isOne = !others.length;
+  const more = opened === version ? 0 : Math.max(0, lines.length - FEW_LINES);
+  const settle = (label: string, remove: boolean) => () => table.take("removal", "VEGA", quoted(label), [{ op: "removal", version, remove }]);
+  const them = isOne ? "it" : "them";
+  const showAll = () => {
+    opened = version;
+    table.redraw();
+  };
+  return {
+    ...plain,
+    key: "removal",
+    version,
+    kind: "question",
+    holds: 0,
+    isVega: true,
+    from: "VEGA",
+    worker: "",
+    asks: "asks",
+    question: isOne ? `Remove ${one}? It has work that is saved nowhere else.` : `Remove ${whoGoes(workers)}? They have work that is saved nowhere else.`,
+    context: lines.slice(0, lines.length - more).join("\n"),
+    choices: [
+      { key: "A", label: `Keep ${them}`, then: "VEGA asks again only when something changes.", recommended: true, on: false, take: settle(`Keep ${them}`, false) },
+      { key: "B", label: `Remove ${them}`, then: "Files that git ignores are gone for good. Fleet keeps the other files for a while, and the branch stays.", recommended: false, on: false, take: settle(`Remove ${them}`, true) },
+    ],
+    links: more ? [{ label: `and ${more} more ${more === 1 ? "line" : "lines"}`, act: showAll }] : [],
+  };
+}
+
 export function callsOf(state: State, table: Table): Call[] {
   const ofVega = state.requests.map((ask) => (ask.kind === "permission" ? permission(ask, table) : agentQuestion(ask, table)));
   const ofPlans = state.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state, plan, table));
@@ -435,5 +474,6 @@ export function callsOf(state: State, table: Table): Call[] {
     ...(state.agent === "down" ? [state.signing ? signedOut(state, state.signing, table) : down(state, table)] : []),
     ...ofVega.filter((call) => call !== null),
     ...ofWorkers.sort((a, b) => b.holds - a.holds),
+    ...(state.removals ? [removal(state.removals, table)] : []),
   ];
 }

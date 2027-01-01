@@ -50,6 +50,7 @@ pub struct Runner {
     msgs: Sender<Msg>,
     link: Option<Arc<Link>>,
     sign_in: SignInWatch,
+    cleaning: Option<Sender<clean::Order>>,
 }
 
 impl Runner {
@@ -59,6 +60,7 @@ impl Runner {
             msgs,
             link: None,
             sign_in: SignInWatch::default(),
+            cleaning: None,
         }
     }
 
@@ -234,6 +236,11 @@ impl Runner {
                 let (fleet, msgs) = (self.fleet.beside_the_others(), self.msgs.clone());
                 thread::spawn(move || drop(msgs.send(Msg::Cleaning(clean::cleaning(&fleet)))));
             }
+            Effect::Order(order) => {
+                if let Some(cleaning) = &self.cleaning {
+                    let _ = cleaning.send(order);
+                }
+            }
             Effect::EndSignIn => self.sign_in.end(),
             Effect::StartReader { id, options } => self.start_reader(id, options),
             Effect::Settle(unsettled) => {
@@ -401,12 +408,14 @@ pub fn serve(config: Config) -> Result<String, String> {
         boards.send(Msg::Board(loaded)).is_ok()
     })
     .map_err(|why| plain(&why))?;
-    clean::keep_cleaning(
+    let asks = msgs.clone();
+    runner.cleaning = Some(clean::keep_cleaning(
         Arc::new(config.fleet.beside_the_others()),
         config.parent.clone(),
         config.home.dir.clone(),
         pages::Store::new(config.home.pages()),
-    );
+        move |found| drop(asks.send(Msg::Removals(found))),
+    ));
     let stops = msgs.clone();
     ctrlc::set_handler(move || drop(stops.send(Msg::Stop))).map_err(|why| plain(&why))?;
     let address = config.home.dir.join(ADDRESS_FILE);

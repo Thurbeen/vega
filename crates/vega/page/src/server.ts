@@ -29,6 +29,7 @@ export type Action =
   | { op: "clean"; pace: Pace }
   | { op: "cleaned" }
   | { op: "used" }
+  | { op: "removal"; version: string; remove: boolean }
   | { op: "drop"; exchange: string }
   | { op: "comment"; task: string; artifact: string; revision: number; exchange: string | null; quote: string; text: string }
   | { op: "reply"; task: string; thread: string; text: string }

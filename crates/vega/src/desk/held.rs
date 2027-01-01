@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Action, Desk, conflict};
+use super::{Action, Desk, conflict, removals::is_a_removal};
 use crate::plan::Refused;
 use crate::text::clean;
 use crate::web::Refusal;
@@ -42,6 +42,11 @@ pub(super) struct Deck {
 impl Deck {
     pub(super) fn is_holding(&self) -> bool {
         self.held.is_some()
+    }
+
+    pub(super) fn forget_a_held_removal(&mut self) {
+        self.held
+            .take_if(|held| held.actions.iter().any(is_a_removal));
     }
 
     pub(super) fn held_view(&self) -> Value {
@@ -110,6 +115,7 @@ impl Desk {
             | Action::Send { plan, version, .. } => self.review((plan, version)).map(drop),
             Action::Decide { id, .. } | Action::Answer { id, .. } => self.request(id).map(drop),
             Action::Aside { ended } => self.has_ended(ended),
+            Action::Removal { version, .. } => self.is_what_was_shown(version),
             Action::Say { .. } => Ok(()),
             _ => Err(conflict("this is no answer to a card")),
         }
@@ -180,6 +186,7 @@ impl Desk {
             Action::Decide { id, verdict } => self.decide(&id, verdict),
             Action::Answer { id, answers } => self.answer(&id, answers),
             Action::Aside { ended } => self.set_aside(&ended),
+            Action::Removal { version, remove } => self.order(&version, remove),
             Action::Say { text, files } => self.hear(&text, &files),
             _ => Err(conflict("this is no answer to a card")),
         }
