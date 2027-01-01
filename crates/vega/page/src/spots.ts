@@ -53,6 +53,10 @@ export function wayTo(anchor: string): (() => void) | null {
   return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
 }
 
+export function forgetPlace(): void {
+  frame()?.contentWindow?.[0]?.postMessage({ vega: "show" }, "*");
+}
+
 const PICTURE = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
 const ANSWERS_WITHIN = 5000;
 let frames = 0;

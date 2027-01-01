@@ -28,9 +28,9 @@ body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; 
 #clock { font-variant-numeric: tabular-nums; }
 button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; }
 [data-shows=img] #bar > :not(#size), body:not([data-shows=img]) #size, [data-shows=audio] #stage, [data-shows=audio] #whole, [hidden] { display: none; }
-[data-shows=video] #moment:not(:focus) { position: absolute; opacity: 0; pointer-events: none; }
+[data-shows=video] #moment:not(:focus) { position: absolute; opacity: 0; clip-path: inset(50%); }
 [data-shows=audio] { justify-content: center; }
-@media (pointer: coarse) { [data-shows=video] #moment { display: none; } button { min-width: 44px; min-height: 44px; } #along { height: 44px; } .mark::after { inset: -13px; } #dots:not(:empty) { height: 44px; } .dot { top: 0; width: 44px; height: 44px; margin-left: -22px; } }
+@media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } .mark::after { inset: -13px; } #dots:not(:empty) { height: 44px; } .dot { top: 0; width: 44px; height: 44px; margin-left: -22px; } }
 </style>
 <body data-shows="KIND">
 <div id="stage" tabindex="-1"><div id="frame"><KIND crossorigin="anonymous" src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span><div id="marks"></div></div></div>
@@ -56,8 +56,14 @@ const mark = ({ x, y }) => {
   pin.style.top = `${y * 100}%`;
 };
 let marks = [];
-const clockAt = (time) => `${Math.floor(time / 60)}:${String(Math.floor(time) % 60).padStart(2, "0")}`;
+const clockAt = (time) => {
+  const [hours, minutes, seconds] = [Math.floor(time / 3600), Math.floor(time / 60) % 60, Math.floor(time) % 60];
+  const two = (value) => String(value).padStart(2, "0");
+  return hours ? `${hours}:${two(minutes)}:${two(seconds)}` : `${minutes}:${two(seconds)}`;
+};
+let opened = "";
 const openComment = (one) => {
+  opened = one.id;
   goTo(one);
   top.postMessage({ vega: "open comment", id: one.id }, "*");
 };
@@ -66,16 +72,21 @@ const markButton = (kind, comments, nameWith) => {
   const name = `${nameWith}, ${state}`;
   const made = Object.assign(document.createElement("button"), { type: "button", className: `${kind} ${state}`, title: name });
   made.setAttribute("aria-label", name);
-  let clicks = 0;
-  made.addEventListener("click", () => openComment(comments[clicks++ % comments.length]));
+  made.dataset.comments = comments.map(({ id }) => id).join(" ");
+  made.addEventListener("click", () => openComment(comments[(comments.findIndex(({ id }) => id === opened) + 1) % comments.length]));
   return made;
+};
+const replaceMarks = (holder, made) => {
+  const held = holder.contains(document.activeElement) ? document.activeElement.dataset.comments.split(" ") : [];
+  holder.replaceChildren(...made);
+  made.find((one) => one.dataset.comments.split(" ").some((id) => held.includes(id)))?.focus({ preventScroll: true });
 };
 const isAtMoment = (at) => shown.currentTime > at - 0.1 && shown.currentTime < at + 1;
 const isNow = ({ at }) => !plays || (shown.paused && isAtMoment(at));
 const showPins = () => [...pins.children].forEach((made, index) => (made.hidden = !isNow(pinned()[index])));
 const pinned = () => marks.filter(({ x }) => typeof x === "number");
 const drawPins = () => {
-  pins.replaceChildren(...pinned().map((one) => {
+  replaceMarks(pins, pinned().map((one) => {
     const made = markButton("mark", [one], `Comment ${one.id}`);
     made.textContent = one.id.replace(/^t-/, "");
     made.style.left = `${one.x * 100}%`;
@@ -97,7 +108,7 @@ const closeTogether = () => {
 };
 const drawDots = () => {
   const groups = Number.isFinite(shown.duration) ? closeTogether() : [];
-  dots.replaceChildren(...groups.map((group) => {
+  replaceMarks(dots, groups.map((group) => {
     const [from, to] = [group[0].at, group.at(-1).at];
     const when = from === to ? `at ${clockAt(from)}` : `from ${clockAt(from)} to ${clockAt(to)}`;
     const made = markButton("dot", group, `${group.length} ${group.length === 1 ? "comment" : "comments"} ${when}`);
@@ -131,6 +142,7 @@ size.addEventListener("click", () => {
   const isActual = stage.classList.toggle("actual");
   stage.tabIndex = isActual ? 0 : -1;
   size.textContent = isActual ? "Fit" : "Actual size";
+  size.hidden = !isShrunk();
 });
 if (plays) {
   const drawClock = () => {

@@ -1,4 +1,4 @@
-import { followSpots, frameAt, markPlaces, wayTo } from "./spots.ts";
+import { followSpots, forgetPlace, frameAt, markPlaces, wayTo } from "./spots.ts";
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
@@ -273,10 +273,11 @@ function sourceOf(kind: string, exchange: Exchange): Node | null {
   return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
 }
 
-function costOf({ usage }: Exchange): string {
+function costOf({ usage, firstWordMs }: Exchange): string {
   const n = (count: number) => count.toLocaleString("en-US");
   const dollars = (usage.microDollars / 1e6).toFixed(4);
-  return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
+  const waited = firstWordMs === null ? "" : `First word after ${(firstWordMs / 1000).toFixed(1)} s. `;
+  return `${waited}${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
 }
 
 function bytesOf(text: string): number {
@@ -299,10 +300,7 @@ function asComment(kind: string, exchange: Exchange): string {
 }
 
 function whoAnswers(kind: string, exchange: Exchange): string {
-  const { firstWordMs } = exchange;
-  const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
-  const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1000).toFixed(1)} s`;
-  return `${who}${waited}`;
+  return isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
 }
 
 function isGone(thread: Thread | undefined): boolean {
@@ -560,6 +558,7 @@ function drawQuestion(reading: Reading): void {
   redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
     if (!quoted && !replyTo) return [];
     const forget = button("link", () => {
+      if (places) forgetPlace();
       quoted = "";
       replyTo = "";
       drawFrame();
