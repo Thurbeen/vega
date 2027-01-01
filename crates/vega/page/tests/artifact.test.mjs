@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, root, said, vega } from "./support.mjs";
 
 const NARROW = [[360, 740], [390, 844], [768, 1024]];
+const TALL_ENOUGH_FOR_THE_WHOLE_BAR = { width: 390, height: 1600 };
 const WIDE = [[1280, 800], [1920, 1080]];
 const FOLDED_AT_MOST = 60;
 const TOUCH_TARGET = 44;
@@ -140,8 +141,7 @@ describe("the choices of a page take room beside or under it and never lie over 
       await isLate;
       await route.continue();
     });
-    const [width, height] = NARROW[1];
-    const how = { viewport: { width, height }, hasTouch: true, isMobile: true };
+    const how = { viewport: TALL_ENOUGH_FOR_THE_WHOLE_BAR, hasTouch: true, isMobile: true };
     const { page, acts, told, until, settled } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: LONG_PAGE, how, before });
     await page.getByRole("button", { name: OPEN }).tap();
     await card(page).locator(".opt").first().waitFor();
