@@ -262,8 +262,8 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   leaves the workers whose name, request or line holds it, opens their fold and hides
   the other requests. `Esc` empties the field, and closes the list from an empty one.
   Tab reaches the field; no key of its own does, since `/` is for the input of VEGA.
-  `Ctrl K` finds a worker by the name of its Task or by its request too, after what the
-  window can do, and opens it.
+  `Ctrl K` finds a worker by the name of its Task too, after what the window can do,
+  and opens it.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
   finished, the replaced and those you set aside. Lines join the sessions of one
   request. A green star works, an amber diamond waits for you, a red one is stuck, a
