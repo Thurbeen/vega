@@ -659,8 +659,8 @@ fn notes_a_removal(scene: &Scene, name: &str, uid: &str) {
 }
 
 fn removes(scene: &Scene, name: &str, uid: &str) {
-    notes_a_removal(scene, name, uid);
     scene.fleet(&["delete", "task", name, "--now"]);
+    notes_a_removal(scene, name, uid);
     scene.client.reconcile().expect("the store reconciles");
     let left = scene.client.tasks().expect("tasks");
     assert!(left.iter().all(|task| task.metadata.uid != uid));
@@ -868,6 +868,37 @@ fn what_vega_removed_never_leaves_the_window() {
     rustix::process::kill_process(pid, rustix::process::Signal::KILL).expect("a signal");
     soon("a new watch", || (watched() != before).then_some(()));
     stays();
+}
+
+#[cfg(unix)]
+#[test]
+fn removed_work_is_shown_while_a_store_cannot_be_read_and_the_warning_stays() {
+    let scene = scene();
+    let uid = finishes_a_report(&scene, "docs", "Findings");
+    finishes_a_report(&scene, "site", "News");
+    removes(&scene, "docs", &uid);
+    let [warn, go] = ["warn", "go"].map(|name| scene.home(name));
+    let cases = format!(
+        "*'get board vega-cleaned'*) {};;\n\
+         *' watch'*) ({}; echo 'could not read the Tasks of attic' >&2) & ;;",
+        waits_for(&go),
+        waits_for(&warn)
+    );
+    let fleet = fleet_that(&scene, &cases);
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", fleet);
+    });
+    vega.until("the live worker", |state| {
+        finished_as(state, "News").is_object()
+    });
+    let warns = |state: &Value| state.to_string().contains("could not read the Tasks");
+    fs::write(&warn, "").expect("a store goes away");
+    vega.until("the warning", warns);
+    fs::write(&go, "").expect("the notes are read");
+    let state = vega.until("the removed work", |state| {
+        finished_as(state, "Findings").is_object()
+    });
+    assert!(warns(&state), "{state}");
 }
 
 #[test]

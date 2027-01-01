@@ -16,7 +16,7 @@ const PROGRAM: &str = "vega";
 const PROFILE: &str = include_str!("../harness/vega.toml");
 const BEING_REMOVED: &str = ".being-removed";
 const NOTES_OF_VEGA: [&str; 2] = [BEING_REMOVED, ".restart-due"];
-const SETTINGS_OF_VEGA: [&str; 18] = [
+const SETTINGS_OF_VEGA: [&str; 19] = [
     "adapter",
     "address",
     "cleaning",
@@ -31,6 +31,7 @@ const SETTINGS_OF_VEGA: [&str; 18] = [
     "pane-width",
     "profile.json",
     "reader",
+    "removes-since",
     "setup.lock",
     "state.json",
     "vega.sock",

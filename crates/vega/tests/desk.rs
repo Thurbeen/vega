@@ -2944,6 +2944,16 @@ fn a_worker_stays_replaced_when_the_one_that_replaced_it_is_removed() {
 }
 
 #[test]
+fn a_report_is_news_also_when_vega_removed_every_worker() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    let removed = worker_on("docs", "Install guide", shipped("Done.", 50));
+    show_removed(&mut desk, &[], vec![removed]);
+    unasked(&mut desk, "The site is down.");
+    assert_eq!(desk.view().rest["news"], true);
+}
+
+#[test]
 fn two_workers_of_one_name_are_two_requests_when_neither_says_which() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
