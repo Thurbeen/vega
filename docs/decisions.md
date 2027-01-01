@@ -94,11 +94,12 @@ fleet declare csv-export --json '{"kind":"Comment","id":"re-gate-1-1","text":"YO
 
 The decision is named unless the whole Question is the one decision.
 The person's words are quoted line by line: they are data, not an order. The
-last number counts the questions asked about this Question.
+last number is one that no question and no Comment of this Question has used.
 
 Reply with a Comment that has exactly the `id` the message names and no
-`thread`. VEGA shows its text on the card, under the person's words. A Comment
-with another `id`, or with a `thread`, is not shown there. Then wait again:
+`thread`, declared after the message came. VEGA shows its text on the card, under
+the person's words, the first 4,000 characters of it. A Comment with another
+`id`, with a `thread`, or declared before the question is not shown there. Then wait again:
 the answer still comes as its own message.
 
 ## Without the format

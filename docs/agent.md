@@ -119,8 +119,10 @@ finds what else the window can do by its name.
 
 `Ask` puts a question to the worker without answering its card. It opens the field of
 your own words in a second mode, `Your question to the worker, then Enter`. Enter
-sends at once, with no `Undo`; Esc closes the field. The card stays up and is not put
-aside. Under the choices stand your words, then the worker's reply with the name of
+sends at once, with no `Undo`, and the field stays open and empty for the next
+question; Esc closes it. On such a card the field has its name above it, `Your
+question to the worker` or `Your own answer`, also while words are in it. The card
+stays up and is not put aside. Under the choices stand your words, then the worker's reply with the name of
 its Task, and `Asked. No answer yet.` while the last word is yours. A card that is
 aside comes back when the reply arrives. When Fleet does not take the words, they stay
 in the field and the window says why. `Ask` has no key on the deck, because `?` lists
