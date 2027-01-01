@@ -3223,7 +3223,6 @@ fn words_asked_on_a_card_reach_the_worker_without_an_answer_and_are_on_the_card_
     let scene = bare_scene();
     let mut desk = scratch_desk(&scene);
     desk.update(pilot_asks(json!([the_gate()])));
-    let version = shown_version(&desk);
     assert_eq!(on_the_card(&desk), json!([]));
 
     let (effects, waits) = ask_the_pilot(&mut desk, BERTH);
@@ -3258,8 +3257,7 @@ fn words_asked_on_a_card_reach_the_worker_without_an_answer_and_are_on_the_card_
             .expect("JSON");
     assert_eq!(
         kept,
-        json!({"task": "pilot", "question": "gate",
-            "said": [{"n": 1, "text": BERTH, "version": version, "declared": 1}]})
+        json!({"said": [{"n": 1, "text": BERTH, "declared": 1}]})
     );
 
     let mut restarted = scratch_desk(&scene);
@@ -3388,4 +3386,97 @@ fn what_was_asked_about_a_question_goes_when_it_is_answered_or_withdrawn() {
         !kept_asks(&scene).exists(),
         "the asks outlived the question"
     );
+}
+
+fn kept_said(scene: &Scene) -> Value {
+    let kept: Value =
+        serde_json::from_slice(&fs::read(kept_asks(scene)).expect("the asks are kept"))
+            .expect("JSON");
+    kept["said"].clone()
+}
+
+#[test]
+fn a_comment_declared_before_the_question_was_asked_is_no_reply_to_it() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    let early = comment("re-gate-1", "Said before anybody asked.");
+    desk.update(pilot_asks(json!([the_gate(), early])));
+    asked_and_sent(&mut desk, BERTH);
+    assert_eq!(on_the_card(&desk), json!([{"by": "you", "text": BERTH}]));
+    assert_eq!(
+        kept_said(&scene),
+        json!([{"n": 2, "text": BERTH, "declared": 2}]),
+        "the question took a number the worker had used"
+    );
+    let reply = comment("re-gate-2", "Free from nine.");
+    desk.update(pilot_asks(json!([the_gate(), early, reply])));
+    assert_eq!(
+        on_the_card(&desk),
+        json!([{"by": "you", "text": BERTH}, {"by": "worker", "text": "Free from nine."}])
+    );
+}
+
+#[test]
+fn only_a_comment_declared_after_a_question_was_asked_is_its_reply() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    fs::create_dir_all(kept_asks(&scene).parent().expect("a folder")).expect("the folder");
+    let kept = json!({"said": [{"n": 1, "text": BERTH, "declared": 2}]});
+    fs::write(kept_asks(&scene), kept.to_string()).expect("asks from an earlier run");
+    let before = comment("re-gate-1", "Said before anybody asked.");
+    desk.update(pilot_asks(json!([the_gate(), before])));
+    assert_eq!(on_the_card(&desk), json!([{"by": "you", "text": BERTH}]));
+    let after = comment("re-gate-1", "Free from nine.");
+    desk.update(pilot_asks(json!([the_gate(), before, after])));
+    assert_eq!(
+        on_the_card(&desk),
+        json!([{"by": "you", "text": BERTH}, {"by": "worker", "text": "Free from nine."}])
+    );
+}
+
+#[test]
+fn after_a_lost_asks_file_an_old_reply_is_no_reply_to_a_new_first_question() {
+    for lost in ["removed", "unreadable", "never written"] {
+        let scene = bare_scene();
+        let mut desk = scratch_desk(&scene);
+        let folder = scene.home("home").join("asks");
+        if lost == "never written" {
+            fs::write(&folder, "in the way").expect("a file where the folder belongs");
+        }
+        desk.update(pilot_asks(json!([the_gate()])));
+        asked_and_sent(&mut desk, BERTH);
+        let replied = json!([the_gate(), comment("re-gate-1", "Free from nine.")]);
+        desk.update(pilot_asks(replied.clone()));
+        assert_eq!(on_the_card(&desk)[1]["by"], "worker", "{lost}");
+        match lost {
+            "removed" => fs::remove_file(kept_asks(&scene)).expect("the file goes"),
+            "unreadable" => fs::write(kept_asks(&scene), "not JSON").expect("the file breaks"),
+            _ => fs::remove_file(&folder).expect("the way is free again"),
+        }
+
+        let mut restarted = scratch_desk(&scene);
+        restarted.update(pilot_asks(replied.clone()));
+        assert_eq!(on_the_card(&restarted), json!([]), "{lost}");
+        asked_and_sent(&mut restarted, "And the outer mole?");
+        assert_eq!(
+            on_the_card(&restarted),
+            json!([{"by": "you", "text": "And the outer mole?"}]),
+            "{lost}: an old reply answers a new question"
+        );
+        assert_eq!(kept_said(&scene)[0]["n"], 2, "{lost}");
+    }
+}
+
+#[test]
+fn a_very_long_reply_is_cut_on_the_card_and_says_so() {
+    let scene = bare_scene();
+    let mut desk = scratch_desk(&scene);
+    desk.update(pilot_asks(json!([the_gate()])));
+    asked_and_sent(&mut desk, BERTH);
+    let long = comment("re-gate-1", &"grain ".repeat(20_000));
+    desk.update(pilot_asks(json!([the_gate(), long])));
+    let card = on_the_card(&desk);
+    let shown = card[1]["text"].as_str().expect("the reply");
+    assert_eq!(shown.chars().count(), 4000);
+    assert!(shown.ends_with('…'), "the cut does not show");
 }

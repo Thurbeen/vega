@@ -3,6 +3,9 @@ import { describe, test } from "node:test";
 import { decision, member, plan, stuck, vega, worker, you } from "./support.mjs";
 
 const PHONE = [390, 844];
+const NARROW_PHONE = [360, 740];
+const TO_THE_WORKER = "Your question to the worker";
+const AN_ANSWER = "Your own answer";
 const DESK = [1440, 900];
 const TOUCH_TARGET = 44;
 const HINT = "Your question to the worker, then Enter";
@@ -15,6 +18,8 @@ const options = [
   { key: "B", label: "The outer mole", then: "lighters carry the grain in" },
 ];
 const berth = (more = {}) => plan("berth", [{ id: "berth", question: "Which berth takes the grain ship tonight?", options }], { task: "pilot", request: "Unload the grain ship", ...more });
+const word = plan("word", [{ id: "word", question: "What should the pilot tell the grain ship?", options: [] }], { task: "pilot", request: "Unload the grain ship" });
+const ferry = plan("ferry", [{ id: "ask", question: "Should the ferry wait for the grain ship?", options }], { task: "pilot", request: "Moor the ferry" });
 const tide = plan("tide", [{ id: "tide", question: "Sail with this tide?", options: [{ key: "A", label: "Sail" }, { key: "B", label: "Stay" }] }], { request: "Read the tide table" });
 const crane = { id: "crane", kind: "permission", tool: "Bash", detail: "crane lower --hook 2 --onto quay-wall", always: null };
 const lanterns = stuck("lanterns", { request: "Light the lanterns", summary: "The lantern store is locked." });
@@ -71,7 +76,7 @@ const seen = (page) => page.evaluate(() => {
   return {
     asks: card.querySelector("h2").innerText, card: plain(card.getBoundingClientRect()), scrolls: card.scrollHeight > card.clientHeight + 1,
     foot: all("#calls .call .foot :is(button, a)"), choices: all("#calls .call .choice"), said, waits: card.querySelector(".asked .waits")?.innerText ?? "",
-    field: field && { ...plain(field.getBoundingClientRect()), hint: field.placeholder, name: field.getAttribute("aria-label"), value: field.value, isFocused: document.activeElement === field },
+    field: field && { ...plain(field.getBoundingClientRect()), hint: field.placeholder, name: field.getAttribute("aria-label"), value: field.value, isFocused: document.activeElement === field, label: [...(field.labels ?? [])].filter(isShown).map(words).join(" ") },
     place: document.querySelector("#place").innerText.replace(/\s+/g, " ").trim(), notice: document.querySelector("#notice").innerText, window: { width: innerWidth, height: innerHeight },
   };
 });
@@ -91,6 +96,8 @@ describe("a question to the worker before an answer", { concurrency: 2 }, () => 
     const writing = await seen(window.page);
     assert.deepEqual([writing.field.hint, writing.field.name, writing.field.isFocused], [HINT, "Your question to the worker", true]);
     await window.page.keyboard.type(FREE);
+    assert.equal((await seen(window.page)).field.label, TO_THE_WORKER, "a field with words in it does not say whom they go to");
+    assert.equal(await window.page.getByRole("textbox", { name: TO_THE_WORKER, exact: true }).count(), 1);
     await window.page.keyboard.press("Enter");
     assert.deepEqual(await window.told("query"), { op: "query", plan: "berth", version: "v1", item: "berth", text: FREE });
     await window.page.locator("#calls .asked .waits").waitFor();
@@ -99,8 +106,11 @@ describe("a question to the worker before an answer", { concurrency: 2 }, () => 
     assert.equal(now.asks, "Which berth takes the grain ship tonight?");
     assert.deepEqual(talk(now), [you(FREE)]);
     assert.equal(now.waits, WAITS);
-    assert.equal(now.field, null, "the field stays open after the words went");
-    assert.deepEqual(verbs(now), ["Not now · S", "Ask", "In your own words · O"]);
+    assert.deepEqual([now.field?.value, now.field?.label, now.field?.isFocused], ["", TO_THE_WORKER, true], "the field is not ready for the next question");
+    assert.deepEqual(verbs(now), ["Not now · S", "In your own words · O"]);
+    assert.deepEqual([now.notice, await window.page.locator("#notice").getAttribute("role")], ["Asked pilot.", "status"]);
+    await window.page.keyboard.press("Escape");
+    assert.deepEqual(verbs(await seen(window.page)), ["Not now · S", "Ask", "In your own words · O"]);
     assert.equal(now.place, "‹ 1 of 2 ›", "asking put the card aside");
     assert.deepEqual(window.acts.map(({ op }) => op), ["query"], "asking answered, held or sent something else");
     assert.equal(await window.page.getByRole("button", { name: "Undo" }).count(), 0);
@@ -115,7 +125,7 @@ describe("a question to the worker before an answer", { concurrency: 2 }, () => 
     assert.deepEqual(talk(now), [you(FREE), worker(FROM_NINE)]);
     assert.equal(now.waits, "");
     const [mine, theirs] = now.said;
-    assert.equal(theirs.from, "pilot");
+    assert.deepEqual([mine.from, theirs.from], ["You", "pilot"]);
     assert.ok(theirs.fromSize < theirs.textSize, `the name is ${theirs.fromSize} px beside words of ${theirs.textSize} px`);
     const lowest = Math.max(...now.choices.map(({ bottom }) => bottom));
     assert.ok(mine.top >= lowest && theirs.top >= mine.bottom, `the talk is not under the choices: ${JSON.stringify([lowest, mine.top, theirs.top])}`);
@@ -204,11 +214,79 @@ describe("a question to the worker before an answer", { concurrency: 2 }, () => 
     assert.deepEqual(verbs(await seen(window.page)), ["Not now", "In your own words"]);
     await ownWords(window.page).tap();
     await window.until("the field takes an answer", async () => (await seen(window.page)).field?.hint === "Your answer, then Enter");
+    await window.page.keyboard.type("The");
+    assert.equal((await seen(window.page)).field.label, AN_ANSWER);
+    assert.equal(await window.page.getByRole("textbox", { name: AN_ANSWER, exact: true }).count(), 1);
     assert.deepEqual(verbs(await seen(window.page)), ["Not now", "Ask"]);
-    await window.page.keyboard.type("The inner basin");
+    await window.page.keyboard.type(" inner basin");
     await window.page.keyboard.press("Enter");
     assert.deepEqual((await window.told("hold")).actions, [{ op: "own", plan: "berth", version: "v1", item: "berth", text: "The inner basin" }]);
     assert.ok(!window.acts.some(({ op }) => op === "query"), "the answer went as a question");
+  });
+
+  test("a second question typed right after Enter goes to the worker too, and its letters pick nothing", async (t) => {
+    const window = await opened(t, { plans: [berth(), tide] }, DESK, false);
+    await ask(window.page).click();
+    await window.page.keyboard.type(FREE);
+    await window.page.keyboard.press("Enter");
+    await window.page.keyboard.type("as before, or b?");
+    await window.until("the first question is on the card", async () => (await seen(window.page)).said.length === 1);
+    await window.settled();
+    assert.deepEqual([(await seen(window.page)).field?.value, (await seen(window.page)).field?.isFocused], ["as before, or b?", true]);
+    await window.page.keyboard.press("Enter");
+    assert.equal((await window.told("query", 2)).text, "as before, or b?");
+    await window.until("both questions are on the card", async () => (await seen(window.page)).said.length === 2);
+    const now = await seen(window.page);
+    assert.deepEqual(talk(now), [you(FREE), you("as before, or b?")]);
+    assert.equal(now.place, "‹ 1 of 2 ›", "a letter put the card aside");
+    assert.deepEqual(window.acts.map(({ op }) => op), ["query", "query"], "a letter of the question answered the card");
+  });
+
+  test("on a card without choices a question is never sent as the answer, also the one typed next", async (t) => {
+    const window = await opened(t, { plans: [word] }, DESK, false);
+    const before = await seen(window.page);
+    assert.deepEqual([verbs(before), before.field.label], [["Not now · S", "Ask"], AN_ANSWER]);
+    await ask(window.page).click();
+    await window.until("the field takes a question", async () => (await seen(window.page)).field?.label === TO_THE_WORKER);
+    await window.page.keyboard.type(FREE);
+    await window.page.keyboard.press("Enter");
+    await window.until("the question is on the card", async () => (await seen(window.page)).said.length === 1);
+    await window.settled();
+    assert.equal((await seen(window.page)).field.label, TO_THE_WORKER, "the field became the answer's under the cursor");
+    await window.page.locator("#calls input.own").click();
+    await window.page.keyboard.type("And the outer mole?");
+    await window.page.keyboard.press("Enter");
+    assert.equal((await window.told("query", 2)).text, "And the outer mole?");
+    assert.deepEqual(window.acts.map(({ op }) => op), ["query", "query"], "a question went out as the answer");
+    await window.page.keyboard.press("Escape");
+    await window.until("the field takes the answer again", async () => (await seen(window.page)).field?.label === AN_ANSWER);
+    assert.equal((await seen(window.page)).field.isFocused, false);
+  });
+
+  test("a question typed on a decision named ask stays a question", async (t) => {
+    const window = await opened(t, { plans: [ferry] }, DESK, false);
+    await ask(window.page).click();
+    await window.page.keyboard.type(FREE);
+    await window.page.keyboard.press("Escape");
+    await window.settled();
+    const now = await seen(window.page);
+    assert.deepEqual([now.field?.value, now.field?.label, now.field?.hint], [FREE, TO_THE_WORKER, HINT]);
+    await window.page.locator("#calls input.own").click();
+    await window.page.keyboard.press("Enter");
+    assert.deepEqual(await window.told("query"), { op: "query", plan: "ferry", version: "v1", item: "ask", text: FREE });
+    assert.deepEqual(window.acts.map(({ op }) => op), ["query"]);
+  });
+
+  test("at 360 wide on touch the three verbs are whole, in reach and 44 px high", async (t) => {
+    const { page } = await opened(t, { plans: [berth()] }, NARROW_PHONE, true);
+    const now = await seen(page);
+    assert.deepEqual(verbs(now), ["Not now", "Ask", "In your own words"]);
+    for (const control of now.foot) {
+      assert.ok(control.height >= TOUCH_TARGET && control.width >= TOUCH_TARGET, `${control.says} is ${control.width} by ${control.height}`);
+      assert.ok(control.isOnTop && isInWindow(control, now.window) && control.left >= now.card.left && control.right <= now.card.right, `${control.says} is cut: ${JSON.stringify(control)}`);
+    }
+    const inARow = (a, b) => Math.abs(a.top - b.top) < 1;
+    for (const [nth, control] of now.foot.entries()) for (const other of now.foot.slice(nth + 1)) assert.ok(inARow(control, other) ? control.right <= other.left : control.bottom <= other.top, `${control.says} lies over ${other.says}`);
   });
 
   test("words Fleet did not take stay in the field, and the reason is said", async (t) => {
