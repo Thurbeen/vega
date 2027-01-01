@@ -59,7 +59,7 @@ public final class Watch extends Service {
         told.addAction(Intent.ACTION_USER_PRESENT);
         told.addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED);
         told.addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED);
-        registerReceiver(news, told, Context.RECEIVER_NOT_EXPORTED);
+        registerReceiver(news, told, Context.RECEIVER_EXPORTED);
     }
 
     @Override
