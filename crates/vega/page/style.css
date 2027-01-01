@@ -393,7 +393,7 @@ body[data-mode="review"] #conversation { flex: none; border-top: 1px solid var(-
 }
 #done:has(.later) { background: var(--card); border-top-color: var(--line); }
 .go-send { background: var(--accent); border: 1px solid var(--accent); color: var(--bg); font-weight: 650; font-size: 13px; border-radius: 999px; padding: 4px 14px; cursor: pointer; }
-.go-send:disabled { opacity: .6; cursor: default; }
+.go-send:disabled { cursor: default; background: none; border-color: var(--line); border-style: dashed; color: var(--muted); }
 #document { flex: 1; overflow-y: auto; padding: 22px 28px 60px; position: relative; zoom: var(--text-scale); outline: 0; overflow-wrap: anywhere; }
 #document > * { max-width: 700px; margin-left: auto; margin-right: auto; }
 #document h1 { font-family: var(--display); font-size: 21px; line-height: 1.2; margin-top: 0; margin-bottom: 4px; letter-spacing: -.02em; }

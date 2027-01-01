@@ -1134,6 +1134,7 @@ ${reader}: `;
   var movedAt = -TIME_TO_SEE;
   var changedAt = -TIME_TO_SEE;
   var WHAT_TO_CHANGE = "What should change? Then Enter";
+  var THEN_ENTER = matchMedia("(pointer: coarse)").matches ? "" : ", then Enter";
   function name(item) {
     if (!/[a-z]/i.test(item.id) || item.id === "answer") {
       return item.question.length > 32 ? `${item.question.slice(0, 31)}…` : item.question;
@@ -1279,7 +1280,7 @@ ${reader}: `;
       ),
       item.reason && item.recommend && h("div", { class: "reason" }, ...linked(`Why ${item.recommend}: ${item.reason}`)),
       plan.approves && option("B", ownWordsOf(plan, item) !== void 0, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
-      ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : "Or answer in your own words, then Enter", desk, (text2) => settle(plan, item, { text: text2 }, desk)),
+      ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : `Or answer in your own words${THEN_ENTER}`, desk, (text2) => settle(plan, item, { text: text2 }, desk)),
       stateLine(plan, item, said2, desk),
       ask3 && button("link ask-decision", ask3, "Ask about this decision")
     );
