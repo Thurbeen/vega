@@ -185,6 +185,7 @@ fn run(task: String, here: Option<PathBuf>) -> tauri::Result<()> {
                 .title(title)
                 .inner_size(1180.0, 820.0)
                 .min_inner_size(360.0, 480.0)
+                .disable_drag_drop_handler()
                 .on_navigation(may_show)
                 .on_new_window(|url, _| {
                     open_outside(&url);
