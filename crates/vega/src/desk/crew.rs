@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::finished::was_replaced;
 use super::plans::{ended_badly, ended_key};
+use super::queries::Query;
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::fleet::{AskedTrust, Client, Decl, Task};
 use crate::paths;
@@ -77,6 +78,7 @@ pub enum Deed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Errand {
     Tell(String),
+    Ask(Query),
     Pause,
     Wake,
     Amend,
@@ -89,6 +91,7 @@ impl Errand {
         let ran = match self {
             Self::Trust(asked) => return trust::give(fleet, task, asked),
             Self::Tell(text) => fleet.send(task, &[], text),
+            Self::Ask(query) => fleet.send(task, &[], &query.message(task)),
             Self::Pause => fleet.pause(task),
             Self::Wake => fleet.beside_the_others().wake(task),
             Self::Amend => fleet.amend(task, GO_ON),
@@ -105,6 +108,7 @@ impl Errand {
     fn record(&self, task: &str) -> Option<String> {
         match self {
             Self::Tell(text) => Some(format!("You told {task}: {text}")),
+            Self::Ask(query) => Some(format!("You asked {task}: {}", query.words())),
             Self::Amend => Some(format!("You started {task} again.")),
             Self::Trust(asked) if asked.is_given => Some(format!("You started {task}.")),
             Self::Trust(asked) => Some(format!(
@@ -340,12 +344,14 @@ impl Desk {
             .collect()
     }
 
-    fn send_out(&mut self, task: String, errand: Result<Errand, &str>, done: Done) {
-        let is_ours = self
-            .board
+    pub(super) fn is_ours(&self, task: &str) -> bool {
+        self.board
             .crew()
-            .any(|one| one.name() == task && !one.altered);
-        let errand = if is_ours {
+            .any(|one| one.name() == task && !one.altered)
+    }
+
+    fn send_out(&mut self, task: String, errand: Result<Errand, &str>, done: Done) {
+        let errand = if self.is_ours(&task) {
             errand
         } else {
             Err("VEGA has no such worker")
@@ -414,6 +420,9 @@ impl Desk {
         ended: Result<(), String>,
         done: Done,
     ) {
+        if let Errand::Ask(query) = errand {
+            self.on_asked_worker(task, query, ended.is_ok());
+        }
         if ended.is_ok()
             && let Some(record) = errand.record(task)
         {

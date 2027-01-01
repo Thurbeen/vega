@@ -16,6 +16,7 @@ export type Action =
   | { op: "pick"; plan: string; version: string; item: string; key: string }
   | { op: "own"; plan: string; version: string; item: string; text: string }
   | { op: "send"; plan: string; version: string; answers: Record<string, string> }
+  | { op: "query"; plan: string; version: string; item: string; text: string }
   | { op: "aside"; ended: string }
   | { op: "trust"; task: string; grant: string }
   | { op: "hold"; card: string; said: string; actions: Action[] }

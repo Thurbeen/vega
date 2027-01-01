@@ -5,6 +5,7 @@ mod finished;
 mod held;
 mod past;
 mod plans;
+mod queries;
 mod raw;
 mod reader;
 mod run;
@@ -36,6 +37,7 @@ use crate::web::Refusal;
 
 pub use asks::Asked;
 pub use crew::{Deed, Errand};
+pub use queries::Query;
 pub use reader::{ASK_MODEL, Read, Unsettled};
 pub use run::{ADDRESS_FILE, Runner, serve};
 pub use threads::{Comment, Place};
@@ -176,6 +178,12 @@ pub enum Action {
         plan: String,
         version: String,
         answers: BTreeMap<String, String>,
+    },
+    Query {
+        plan: String,
+        version: String,
+        item: String,
+        text: String,
     },
     Aside {
         ended: String,
@@ -399,6 +407,7 @@ pub struct Desk {
     reviews: BTreeMap<String, Review>,
     readers: reader::Readers,
     comments_on_their_way: BTreeSet<String>,
+    queries: queries::Queries,
     pane_width: Option<u16>,
     opened_on: Option<String>,
     look: Look,
@@ -476,6 +485,7 @@ impl Desk {
             reviews: BTreeMap::new(),
             readers: reader::Readers::new(),
             comments_on_their_way: BTreeSet::new(),
+            queries: queries::Queries::default(),
             arrived: Vec::new(),
             aside: BTreeSet::new(),
             handed: BTreeSet::new(),
@@ -692,6 +702,12 @@ impl Desk {
             Action::Resume { task, artifact } => self.use_interface(&task, &artifact, None),
             Action::Reply { task, thread, text } => return self.reply(task, thread, &text, done),
             Action::Tell { task, text } => return self.tell_worker(task, &text, done),
+            Action::Query {
+                plan,
+                version,
+                item,
+                text,
+            } => return self.ask_worker((&plan, &version), &item, &text, done),
             Action::Trust { task, grant } => return self.trust(task, &grant, done),
             Action::Worker { task, deed } => return self.do_with_worker(task, deed, done),
             Action::Send {

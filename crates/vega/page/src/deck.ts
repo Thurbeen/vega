@@ -40,7 +40,12 @@ let cardBack: { card: HTMLElement; task: string } | null = null;
 let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
+type Words = "own" | "ask";
+const ASK_HINT = "Your question to the worker, then Enter";
 let writing: string | null = null;
+let writes: Words = "own";
+let talk: [card: string, said: number] = ["", 0];
+const asking = new Set<string>();
 let known: State | null = null;
 let isDeaf = false;
 let question = "";
@@ -177,8 +182,8 @@ function step(by: number, shell: Shell): void {
   shell.redraw();
 }
 
-function askedBy({ version, asks, question, context }: Call): string {
-  return JSON.stringify([version, asks, question, context]);
+function askedBy({ version, asks, question, context, asked }: Call): string {
+  return JSON.stringify([version, asks, question, context, asked.length]);
 }
 
 function later(shell: Shell): void {
@@ -210,8 +215,9 @@ function leaveWords(): void {
   part("calls").querySelector<HTMLInputElement>("input.own")?.blur();
 }
 
-function write(card: string, shell: Shell): void {
+function write(card: string, shell: Shell, how: Words = "own"): void {
   writing = card;
+  writes = how;
   shell.redraw();
   const field = part("calls").querySelector<HTMLInputElement>("input.own");
   if (field && !field.disabled && shown[at]?.key === card) field.focus();
@@ -239,35 +245,68 @@ function drawLink({ label, href, act: press }: Link): HTMLElement {
   return href ? outside("link", href, label) : button("link", deliberately(() => press?.()), label);
 }
 
-function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
+function wordsField(draft: string, hint: string, label: string, enter: (text: string) => void): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
     type: "text",
-    name: own.draft,
+    name: draft,
     autocomplete: "off",
-    placeholder: own.hint,
-    "aria-label": "Your own answer",
-    input: () => void drafts.set(own.draft, input.value),
+    placeholder: hint,
+    "aria-label": label,
+    input: () => void drafts.set(draft, input.value),
     keydown: (event) => {
       const { key, isComposing } = event as KeyboardEvent;
       const text = input.value.trim();
       if (key !== "Enter" || isComposing || !text) return;
       event.preventDefault();
-      if (!isSeen()) return;
-      drafts.delete(own.draft);
-      writing = null;
-      input.blur();
-      own.take(text);
-      given.set(call.key, { draft: own.draft, text });
+      if (isSeen()) enter(text);
     },
   });
-  input.value = drafts.get(own.draft) ?? "";
+  input.value = drafts.get(draft) ?? "";
+  return input;
+}
+
+function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
+  const input = wordsField(own.draft, own.hint, "Your own answer", (text) => {
+    drafts.delete(own.draft);
+    writing = null;
+    input.blur();
+    own.take(text);
+    given.set(call.key, { draft: own.draft, text });
+  });
   input.disabled = call.isClosed && !input.value;
   return input;
 }
 
-function isWriting(call: Call): boolean {
-  return !!call.own && (writing === call.key || !!drafts.get(call.own.draft)?.trim() || !call.choices.length);
+function questionToWorker(call: Call, ask: NonNullable<Call["ask"]>, shell: Shell): HTMLInputElement {
+  return wordsField(ask.draft, ASK_HINT, "Your question to the worker", (text) => {
+    if (asking.has(call.key)) return;
+    asking.add(call.key);
+    void ask.send(text).then((why) => {
+      asking.delete(call.key);
+      shell.tell(why);
+      if (!why && drafts.get(ask.draft)?.trim() === text) {
+        drafts.delete(ask.draft);
+        if (writing === call.key) leaveWords();
+      }
+      shell.redraw();
+    });
+  });
+}
+
+function fieldOf(call: Call): Words | null {
+  const isTyped = (draft?: string) => !!draft && !!drafts.get(draft)?.trim();
+  if (writing === call.key && call[writes]) return writes;
+  if (isTyped(call.own?.draft)) return "own";
+  if (isTyped(call.ask?.draft)) return "ask";
+  return call.own && !call.choices.length ? "own" : null;
+}
+
+function drawTalk({ asked, task }: Call): HTMLElement {
+  const said = asked.map(({ by, text }) =>
+    by === "you" ? h("div", { class: "mine" }, ...linked(text)) : h("div", { class: "answer worker" }, h("small", {}, task), h("div", { class: "words" }, ...linked(text))),
+  );
+  return h("div", { class: "asked" }, ...said, asked.at(-1)?.by === "you" && h("p", { class: "waits" }, "Asked. No answer yet."));
 }
 
 function inPartsOfAPath(drawn: Node | string): (Node | string)[] {
@@ -281,6 +320,7 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
   const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
   const about = h("span", {}, ...who, ` ${call.asks}`);
   about.title = call.worker;
+  const field = fieldOf(call);
   return h(
     "article",
     { class: "call", "data-kind": call.kind },
@@ -292,12 +332,15 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
     call.note && h("p", { class: "note" }, ...linked(call.note)),
     call.go && drawGo(call.go, call.isClosed),
-    call.own && isWriting(call) && ownWords(call, call.own),
+    call.asked.length > 0 && drawTalk(call),
+    field === "own" && call.own && ownWords(call, call.own),
+    field === "ask" && call.ask && questionToWorker(call, call.ask, shell),
     h(
       "div",
       { class: "foot" },
       button("link verb", () => later(shell), withKey("Not now", "S")),
-      call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice) => choice.writes) && button("link verb", () => write(call.key, shell), withKey("In your own words", "O")),
+      call.ask && field !== "ask" && button("link verb", () => write(call.key, shell, "ask"), "Ask"),
+      call.own && !call.isClosed && field !== "own" && !call.choices.some((choice) => choice.writes) && button("link verb", () => write(call.key, shell), withKey("In your own words", "O")),
       ...call.links.map(drawLink),
     ),
   );
@@ -362,7 +405,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  redraw(place, [call, call ? isWriting(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
+  redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
   if (call) endOpening();
   else place.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state));
   place.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
@@ -376,6 +419,9 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
   if (card && !before && !next && !back) cameUpOnSkyAt = performance.now();
   markTall();
+  const said = call?.asked.length ?? 0;
+  if (card && call && talk[0] === call.key && said > talk[1]) card.scrollTop = card.scrollHeight;
+  talk = [call?.key ?? "", said];
   redraw(part("place"), [at, shown.length, waits], () => {
     const line = waits > 0 && waitingLine(waits, !call, shell);
     if (!call) return [line];
@@ -516,5 +562,6 @@ export function deckDeeds(shell: Shell): Deed[] {
   const putAside = { name: "Not now: put this card aside", key: "S", run: () => later(shell) };
   const back = { name: "Waiting for you: bring back what is aside", key: "S", run: () => bringBack(shell) };
   const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell) };
-  return [...(call && shown.length > 1 ? several : []), ...(call ? [putAside] : waiting() ? [back] : []), ...(call?.own && !call.isClosed ? [own] : [])];
+  const ask = { name: "Ask the worker about this card", run: () => call && write(call.key, shell, "ask") };
+  return [...(call && shown.length > 1 ? several : []), ...(call ? [putAside] : waiting() ? [back] : []), ...(call?.ask ? [ask] : []), ...(call?.own && !call.isClosed ? [own] : [])];
 }
