@@ -133,6 +133,48 @@ describe("the choices of a page take room beside or under it and never lie over 
     assert.equal((await told("pick")).key, "B");
   });
 
+  test("a line under the bar that comes late moves the bar and lets no press through until the bar is still", async (t) => {
+    let letThrough;
+    const isLate = new Promise((resolve) => (letThrough = resolve));
+    const before = (page) => page.route("**/page/**", async (route) => {
+      await isLate;
+      await route.continue();
+    });
+    const [width, height] = NARROW[1];
+    const how = { viewport: { width, height }, hasTouch: true, isMobile: true };
+    const { page, acts, told, until, settled } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: LONG_PAGE, how, before });
+    await page.getByRole("button", { name: OPEN }).tap();
+    await card(page).locator(".opt").first().waitFor();
+    await page.waitForTimeout(TIME_TO_SEE);
+    const early = await rects(page);
+    letThrough();
+    await until("the bar to move", async () => (await rects(page)).card.top !== early.card.top);
+    await card(page).locator(".opt").nth(1).tap();
+    await settled();
+    assert.deepEqual(acts, []);
+    await page.waitForTimeout(TIME_TO_SEE);
+    await card(page).locator(".opt").nth(1).tap();
+    assert.equal((await told("pick")).key, "B");
+  });
+
+  test("a press beside the one that unfolded the bar lands on no choice that came under the finger", async (t) => {
+    const { page, acts, told, settled } = await onPage(t, NARROW[0], true);
+    await fold(page).tap();
+    await settled();
+    await page.waitForTimeout(TIME_TO_SEE);
+    const { x, y, width, height } = await fold(page).boundingBox();
+    const beside = [x + width - 60, y + height / 2];
+    await page.touchscreen.tap(x + 30, y + height / 2);
+    await page.touchscreen.tap(...beside);
+    await settled();
+    assert.equal(await fold(page).getAttribute("aria-expanded"), "true");
+    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".opt"), beside), true, "a choice came under the finger");
+    assert.deepEqual(acts, []);
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.touchscreen.tap(...beside);
+    assert.equal((await told("pick")).item, "who-counts");
+  });
+
   for (const size of WIDE) {
     test(`beside the page at ${size.join("x")}: the frame ends where the card begins and keeps most of the width`, async (t) => {
       const { page, told } = await onPage(t, size, false);
