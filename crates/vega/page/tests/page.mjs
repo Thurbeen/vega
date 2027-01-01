@@ -836,7 +836,7 @@ test("a question mark shows every key, and closes what it opened", async (t) => 
   await page.keyboard.press("?");
   assert.equal(await sheet(page).getAttribute("aria-label"), "Keys");
   for (const key of ["A B C", "O", "S", "/", "W", "N", "?"]) await sheet(page).getByText(key, { exact: true }).waitFor();
-  await sheet(page).getByText("not now", { exact: true }).waitFor();
+  await sheet(page).locator("span", { hasText: "not now" }).waitFor();
   await page.keyboard.press("b");
   await page.keyboard.press("ArrowRight");
   assert.equal(await asks(page), "What about size?", "the deck does not hear keys behind the sheet");

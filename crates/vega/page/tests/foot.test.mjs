@@ -182,7 +182,7 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     assert.equal((await seen(window.page)).asks, "The agent, Claude, does not run.");
   });
 
-  for (const [whose, state] of Object.entries({ "VEGA that stopped": { agent: "down" }, "a permission of VEGA": { requests: [crane] }, "a stuck worker": { ended: [lanterns] }, "a folder to trust": KINDS["a folder to trust"][0] })) {
+  for (const [whose, state] of Object.entries({ "VEGA that stopped": { agent: "down" }, "a permission of VEGA": { requests: [crane] }, "a stuck worker": { ended: [lanterns] }, "a folder to trust": KINDS["a folder to trust"][0], "a worker that waits to be started": { workers: [member("lanterns", "you")], ended: [stuck("lanterns", { outcome: "trust", summary: "", trust: { ...folder, isGiven: true } })] } })) {
     test(`the card of ${whose} is up again when the page loads again, though it was put aside`, async (t) => {
       const window = await opened(t, state, PHONE, true);
       const { asks } = await seen(window.page);
