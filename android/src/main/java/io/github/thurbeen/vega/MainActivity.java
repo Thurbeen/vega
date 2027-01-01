@@ -225,6 +225,7 @@ public final class MainActivity extends Activity {
     }
 
     void lostThePage(boolean byItsOwnFault) {
+        chooser.give(null);
         screen.removeView(page);
         page.destroy();
         page = webView();
