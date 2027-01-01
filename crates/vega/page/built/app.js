@@ -3974,6 +3974,7 @@ ${reader}: `;
       };
       open5("page");
       place.replaceChildren(asking, frame2, h("div", { class: "over" }), about2);
+      sizesAroundCard.observe(frame2);
     }
     const over = place.querySelector(".over");
     if (!over) return;
@@ -4048,13 +4049,14 @@ ${reader}: `;
     }
     return read2.get(key);
   }
+  var topOfCard;
+  var sizesAroundCard = new ResizeObserver(() => {
+    const now2 = part("page").querySelector(".over")?.getBoundingClientRect().top;
+    if (now2 !== void 0 && topOfCard !== void 0 && now2 !== topOfCard) markMoved();
+    topOfCard = now2;
+  });
   function followPlaceOfCard() {
-    let top2;
-    new ResizeObserver(() => {
-      const now2 = part("page").querySelector(".over")?.getBoundingClientRect().top;
-      if (now2 !== void 0 && top2 !== void 0 && now2 !== top2) markMoved();
-      top2 = now2;
-    }).observe(part("page"));
+    sizesAroundCard.observe(part("page"));
   }
   function markWhatIsNew(plan, item) {
     if (document.hidden) return;

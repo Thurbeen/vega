@@ -308,6 +308,7 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
     };
     open("page");
     place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
+    sizesAroundCard.observe(frame);
   }
   const over = place.querySelector<HTMLElement>(".over");
   if (!over) return;
@@ -389,13 +390,15 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
+let topOfCard: number | undefined;
+const sizesAroundCard = new ResizeObserver(() => {
+  const now = part("page").querySelector(".over")?.getBoundingClientRect().top;
+  if (now !== undefined && topOfCard !== undefined && now !== topOfCard) markMoved();
+  topOfCard = now;
+});
+
 export function followPlaceOfCard(): void {
-  let top: number | undefined;
-  new ResizeObserver(() => {
-    const now = part("page").querySelector(".over")?.getBoundingClientRect().top;
-    if (now !== undefined && top !== undefined && now !== top) markMoved();
-    top = now;
-  }).observe(part("page"));
+  sizesAroundCard.observe(part("page"));
 }
 
 function markWhatIsNew(plan: Plan, item: Decision | undefined): void {
