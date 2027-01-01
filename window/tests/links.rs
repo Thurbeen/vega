@@ -51,7 +51,7 @@ fn state() -> String {
     ]);
     json!({
         "from": 0, "log": [], "agent": "ready", "name": "Claude", "task": "vega", "busy": false,
-        "stopping": false, "asking": "", "finished": [], "news": false, "fleetError": "",
+        "stopping": false, "asking": "", "finished": [], "news": false, "fleetError": "", "away": "",
         "answers": [{"id": 1, "who": "vega", "text": "links", "blocks": blocks}],
         "workers": [], "ended": [], "held": null, "unsent": [], "commands": [], "requests": [],
         "queued": [], "plans": [], "artifacts": [], "reads": false, "asked": [], "threads": [],

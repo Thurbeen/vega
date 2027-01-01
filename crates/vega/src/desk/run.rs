@@ -325,15 +325,14 @@ fn own_screen(terminal: &Terminal, options: &core::Options, inbox: &Receiver<Msg
     visited
 }
 
-fn pages_stay_away(port: u16, why: &web::Error) -> String {
-    let (reason, remedy) = match why {
-        web::Error::Listen(why) if why.kind() == ErrorKind::AddrInUse => (
-            format!("another program holds port {port}"),
-            "Free the port, then restart VEGA.",
-        ),
-        _ => (why.to_string(), "Restart VEGA to try again."),
+fn stays_away(what: &str, port: u16, why: &web::Error) -> String {
+    let reason = match why {
+        web::Error::Listen(why) if why.kind() == ErrorKind::AddrInUse => {
+            format!("another program holds port {port}. Free the port, then restart VEGA.")
+        }
+        _ => format!("port {port} cannot be used. {why}"),
     };
-    format!("Pages of workers do not open on your other devices: {reason}. {remedy}")
+    format!("{what} not open on your other devices: {reason}")
 }
 
 pub fn serve(config: Config) -> Result<String, String> {
@@ -376,14 +375,15 @@ pub fn serve(config: Config) -> Result<String, String> {
                 let port = made.port;
                 Outside::open(Arc::clone(&pages), made, &place.origin, until)
                     .map_err(|why| {
-                        away = pages_stay_away(port, &why);
+                        away = stays_away("Pages of workers do", port, &why);
                         note(&away);
                     })
                     .ok()
             });
-            let at = format!("{} (port {})", place.origin, place.port);
+            let port = place.port;
             if let Err(why) = window.open_at(place, outside, until) {
-                note(&format!("The page does not open at {at}: {why}"));
+                away = stays_away("VEGA does", port, &why);
+                note(&away);
             }
         }
         Err(why) => note(&format!(
