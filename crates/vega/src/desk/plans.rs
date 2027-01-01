@@ -21,6 +21,7 @@ impl From<Refused> for Refusal {
 }
 
 const LONGEST_LIST: usize = 300;
+const LONGEST_WORDS: usize = 800;
 
 type Asked<'a> = (&'a str, &'a str);
 
@@ -184,6 +185,7 @@ impl Desk {
             Some(
                 json!({"key": key, "version": state.version, "asked": self.asked_about(key, state), "intro": state.introduction(), "holds": self.held_up_by(&state.task),
                 "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
+                "words": self.words_of(&state.task), "since": self.start_of(&state.task),
                 "request": self.request_of(&state.task), "change": self.change_of(&state.task),
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
                 "items": state.items, "picks": review.picks(), "own": review.own_words(),
@@ -211,6 +213,15 @@ impl Desk {
         self.worker(task).map(Task::request).unwrap_or_default()
     }
 
+    fn words_of(&self, task: &str) -> String {
+        let words = self.worker(task).map(Task::quoted_request);
+        cut(&words.unwrap_or_default(), LONGEST_WORDS)
+    }
+
+    fn start_of(&self, task: &str) -> Option<u64> {
+        self.worker(task).map(|one| one.metadata.creation_timestamp)
+    }
+
     fn change_of(&self, task: &str) -> String {
         self.worker(task).map(Task::change).unwrap_or_default()
     }
@@ -229,6 +240,7 @@ impl Desk {
             (!self.is_aside(task) && !self.is_replaced(task)).then(|| {
                 json!({"key": ended_key(task), "task": task.name(), "repository": task.repository(),
                     "request": task.request(), "change": task.change(),
+                    "words": cut(&task.quoted_request(), LONGEST_WORDS), "since": task.metadata.creation_timestamp,
                     "outcome": outcome, "summary": summary,
                     "trust": asked.map(|asked| json!({"agent": asked.agent, "name": asked.name, "folders": asked.folders, "settings": asked.settings,
                         "grant": asked.grant, "isGiven": asked.is_given, "hasSession": task.status.has_session()})),

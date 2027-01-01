@@ -12,6 +12,7 @@ import { filesHere, forgetFiles, hasFiles, idsOfFiles, showWhatIsOpened, takeFil
 import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followPlaceOfCard, forget, goTo, leadOn, leavePage, type Shell, stayAt } from "./review.ts";
+import { bringBars, bringBarsWhenChanged, followReading } from "./reading.ts";
 import { act, follow } from "./server.ts";
 import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession, showMoments } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
@@ -75,6 +76,7 @@ const shell: Shell & Desk = {
   },
   tell(why) {
     told = why;
+    if (why) bringBars();
     if (!isPressing()) minding(showTold);
   },
   stay: (item) => stayAt(item.id),
@@ -252,6 +254,8 @@ function draw(): void {
   if (open.what === "thing" && !isFinished(state, open.request)) open = { what: "nothing" };
   drawCrew(state, open.what === "crew" ? open : null, shell);
   drawDeck(state, shell);
+  const plan = planOpen();
+  bringBarsWhenChanged(open, plan?.picks, plan?.own, reviewing || state.held?.card);
   drawEarlier(state, open.what === "earlier", shell);
   drawCleaned(state, shell.tell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);
@@ -513,6 +517,7 @@ window.addEventListener("resize", () => {
 });
 followKeysInPlan();
 followPlaceOfCard();
+followReading();
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();

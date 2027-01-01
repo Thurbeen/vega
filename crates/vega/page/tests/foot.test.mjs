@@ -282,7 +282,7 @@ describe("the verbs at the foot of a card", { concurrency: 2 }, () => {
     const now = await seen(window.page);
     const undo = named(now.sent, "Undo");
     assert.ok(undo.height >= TOUCH_TARGET && undo.width >= TOUCH_TARGET && undo.isOnTop, `Undo is ${undo.width} by ${undo.height}`);
-    assert.ok(isInWindow(undo, now.window) && now.field.top - now.deckEnds <= FARTHEST_FROM_THE_FIELD, "Undo pushes the deck off the field");
+    assert.ok(isInWindow(undo, now.window) && undo.top >= now.deckEnds && now.field.top - undo.bottom <= FARTHEST_FROM_THE_FIELD, "Undo is not between the deck and the field");
     await window.page.getByRole("button", { name: "Undo" }).tap();
     assert.equal((await window.told("undo")).card, "berth");
   });

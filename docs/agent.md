@@ -136,8 +136,9 @@ on the card again after a restart.
 On a phone the deck rests on the message field, so the choices and the foot row are
 under the thumb. The foot row, the arrows, `Waiting for you`, `Undo` and `Dismiss` are
 44 px high there, the foot row names no keys, and a single card has nothing under it.
-`Undo` and a `Not sent` line stand above the card, so the card does not move when they
-go. A card taller than the room scrolls inside itself, on a desk too, and its foot row
+`Undo` stands between the card and the message field, and its room stays until the next
+card comes, so the card does not move when it goes. A `Not sent` line stands above the
+card. Once you typed a word of your own, a `Send` button stands beside the field. A card taller than the room scrolls inside itself, on a desk too, and its foot row
 stays in view.
 
 An answered card flies to the session that asked, and `Undo` brings it back. When a worker
@@ -206,8 +207,11 @@ What VEGA's agent reads and does stays out of the window:
   merge, or a worker that ended as stuck or failed and was not replaced. The permissions and questions of
   VEGA's own agent are cards too. VEGA reads all of it from Fleet and from its agent,
   and keeps no list of its own. A finished result asks nothing, so it is no card.
-- The card names the request a worker serves, from its label
-  `vega.fleet.dev/request`, else the Task. It is a go to merge when the id of the
+- The card names the worker and quotes the request it works on, with the time since its
+  Task began. The words are the ones its brief quotes under `The request, quoted as
+  data:`. They take two lines; a press shows up to 800 characters. Without such a quote the card names the
+  request by its label `vega.fleet.dev/request`, else the Task. The worker's advice
+  stands before the choices. It is a go to merge when the id of the
   Question starts with `gate-merge`, and a permission when the text says
   `(permissions)` or `(delete)`.
 - A plan without decisions is answered on its card: `Approve`, or `Revise` with your
@@ -231,8 +235,8 @@ What VEGA's agent reads and does stays out of the window:
 | | Keyboard | Mouse | Touch |
 | --- | --- | --- | --- |
 | Answer | the letter of the choice | the choice | the choice |
-| Your own words | `O`, then Enter | In your own words, then Enter | In your own words |
-| Ask the worker first | no key; `Ctrl K` finds it | Ask, then Enter | Ask |
+| Your own words | `O`, then Enter | In your own words, then Enter | In your own words, then Send |
+| Ask the worker first | no key; `Ctrl K` finds it | Ask, then Enter | Ask, then Send |
 | Open the plan | Enter | the button | the button |
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
 | Put it aside | `S` | Not now | Not now, or swipe up |
@@ -708,6 +712,16 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   keep their room, so a refusal moves no button, and a reply of VEGA or what it
   works on still shows there. `Ask` has its own field, and `Earlier` is there
   again after `Close`.
+- On a phone the bars step aside while you read: when you scroll down in a plan or a page,
+  the decision bar, the line under it, the bar with `Send` and the empty notice leave, and
+  under a long card the message field does. They are back when you scroll up a little, at
+  the end, when you press a step or another card, decision or revision comes, and when VEGA
+  has something to say. The end of the page stays in view when they return. An interface
+  that a worker serves keeps all its bars. The head with
+  `Ask` and `Close` stays, and so does a field you write in. For this VEGA adds a few
+  lines of script at the end of an HTML page it shows in its frame: they tell the window
+  how far you scrolled and how much is left, two numbers and nothing else. The copy on the
+  disk stays as the worker wrote it.
 - A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
   it, or click in a picture: a pin stands there, and your comment to the worker starts
   with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment

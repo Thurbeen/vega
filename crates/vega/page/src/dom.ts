@@ -31,7 +31,15 @@ export function button(kind: string, act: (event: UIEvent) => void, ...children:
   return h("button", { type: "button", class: kind, click: (event) => act(event as UIEvent) }, ...children);
 }
 
-export const CLOSE = matchMedia("(pointer: coarse)").matches ? "Close" : "Close · Esc";
+export const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
+
+export function besideItsSend(field: HTMLInputElement, shown: HTMLElement = field): HTMLElement {
+  const press = button("send", () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })), "Send");
+  press.addEventListener("mousedown", (event) => event.preventDefault());
+  return IS_TOUCH ? h("div", { class: "writes" }, shown, press) : shown;
+}
+
+export const CLOSE = IS_TOUCH ? "Close" : "Close · Esc";
 
 export function letGoOf({ currentTarget }: Event): void {
   if (currentTarget instanceof HTMLElement) currentTarget.blur();
