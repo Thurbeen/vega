@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::cards::Ended;
 use super::raw::OPEN;
 use super::{Desk, Done, Effect, Who, conflict};
 use crate::fleet::Task;
@@ -215,27 +216,36 @@ impl Desk {
         self.worker(task).map(Task::change).unwrap_or_default()
     }
 
-    pub(super) fn ended_view(&self) -> Vec<Value> {
-        let view = |task: &Task| {
-            let asked = self.asks_for_trust(task).cloned();
+    pub(super) fn ended(&self) -> impl Iterator<Item = (String, &Task, Ended<'_>)> {
+        self.board.workers.iter().filter_map(|task| {
+            let trust = self.asks_for_trust(task);
             let (outcome, summary) = match (&task.status.result, task.outcome()) {
                 (Some(result), Some(outcome)) if ended_badly(task) => {
                     (outcome, result.summary.clone())
                 }
-                (_, None) if asked.is_some() => ("trust", String::new()),
+                (_, None) if trust.is_some() => ("trust", String::new()),
                 (_, None) => ("broken", clean(&task.status.broken()?.message)),
                 _ => return None,
             };
-            (!self.is_aside(task) && !self.is_replaced(task)).then(|| {
-                json!({"key": ended_key(task), "task": task.name(), "repository": task.repository(),
-                    "request": task.request(), "change": task.change(),
-                    "outcome": outcome, "summary": summary,
-                    "trust": asked.map(|asked| json!({"agent": asked.agent, "name": asked.name, "folders": asked.folders, "settings": asked.settings,
-                        "grant": asked.grant, "isGiven": asked.is_given, "hasSession": task.status.has_session()})),
-                    "holds": self.held_up_by(task.name())})
-            })
+            let how = Ended {
+                outcome,
+                summary,
+                trust,
+            };
+            (!self.is_aside(task) && !self.is_replaced(task)).then(|| (ended_key(task), task, how))
+        })
+    }
+
+    pub(super) fn ended_view(&self) -> Vec<Value> {
+        let view = |(key, task, how): (String, &Task, Ended<'_>)| {
+            json!({"key": key, "task": task.name(), "repository": task.repository(),
+                "request": task.request(), "change": task.change(),
+                "outcome": how.outcome, "summary": how.summary,
+                "trust": how.trust.map(|asked| json!({"agent": asked.agent, "name": asked.name, "folders": asked.folders, "settings": asked.settings,
+                    "grant": asked.grant, "isGiven": asked.is_given, "hasSession": task.status.has_session()})),
+                "holds": self.held_up_by(task.name())})
         };
-        self.board.workers.iter().filter_map(view).collect()
+        self.ended().map(view).collect()
     }
 
     pub(super) fn is_aside(&self, task: &Task) -> bool {

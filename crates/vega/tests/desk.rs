@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use support::{Scene, bare_scene, worker};
 use vega::core::{self, Agent, Answer, Ask, Choice, Event, Options, Past, Verdict};
-use vega::desk::{Action, Config, Desk, Effect, Msg, Signal, Who};
+use vega::desk::{Action, Card, Config, Desk, Effect, Msg, Signal, Who};
 use vega::fleet::{Board, Generation, Role, Task};
 use vega::follow::{Loaded, Opened, Page, Shown};
 use vega::home::Home;
@@ -3479,4 +3479,108 @@ fn a_very_long_reply_is_cut_on_the_card_and_says_so() {
     let shown = card[1]["text"].as_str().expect("the reply");
     assert_eq!(shown.chars().count(), 4000);
     assert!(shown.ends_with('…'), "the cut does not show");
+}
+
+fn on_the_phone(desk: &Desk) -> Vec<(String, String)> {
+    let words = |card: Card| (card.who, card.asks);
+    desk.view().waiting.into_iter().map(words).collect()
+}
+
+fn card(who: &str, asks: &str) -> (String, String) {
+    (who.to_owned(), asks.to_owned())
+}
+
+fn harbour(ended: Value) -> Msg {
+    board(
+        &[worker("ferry", json!({})), worker("tug", ended)],
+        &["ferry"],
+    )
+}
+
+#[test]
+fn a_phone_is_told_of_every_card_on_the_deck() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    desk.update(asks("p1", "Bash", "ls /harbour"));
+    desk.update(question(false));
+    let stuck = json!({"result": {"outcome": "stuck", "summary": "No\tberth\u{202e}.\nAll are taken.", "generation": 1}});
+    desk.update(harbour(stuck));
+    assert_eq!(
+        on_the_phone(&desk),
+        [
+            card("VEGA", "May VEGA use Bash?"),
+            card("VEGA", "Which one?"),
+            card("ferry", "X?"),
+            card("tug", "It is stuck: No berth."),
+        ]
+    );
+    let failed = json!({"result": {"outcome": "failed", "summary": "", "generation": 1}});
+    desk.update(harbour(failed));
+    let last = on_the_phone(&desk).pop();
+    assert_eq!(last, Some(card("tug", "It has failed: It gave no reason.")));
+    let long = json!({"result": {"outcome": "stuck", "summary": "x".repeat(900), "generation": 1}});
+    desk.update(harbour(long));
+    let (_, asks) = on_the_phone(&desk).pop().expect("a card");
+    assert_eq!(asks.chars().count(), 140);
+}
+
+#[test]
+fn a_card_leaves_the_phone_with_its_answer_and_comes_back_with_undo() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    desk.update(asks("p1", "Bash", "ls"));
+    let id = "p1".to_owned();
+    let hold = Action::Hold {
+        card: id.clone(),
+        said: "no".to_owned(),
+        actions: vec![Action::Decide {
+            id: id.clone(),
+            verdict: Verdict::Deny,
+        }],
+    };
+    act(&mut desk, hold).expect("held");
+    assert_eq!(on_the_phone(&desk), []);
+    act(&mut desk, Action::Undo { card: id }).expect("taken back");
+    assert_eq!(on_the_phone(&desk).len(), 1);
+}
+
+#[test]
+fn an_agent_that_stops_again_is_a_new_card() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    desk.update(closed());
+    let first = desk.view().waiting;
+    assert_eq!(on_the_phone(&desk)[0].0, "VEGA");
+    desk.update(Msg::Tick);
+    assert_eq!(desk.view().waiting, first, "it is the same card until then");
+    act(&mut desk, Action::Start {}).expect("it starts");
+    assert_eq!(on_the_phone(&desk), []);
+    std::thread::sleep(Duration::from_secs(1));
+    desk.update(closed());
+    assert_ne!(desk.view().waiting[0].id, first[0].id);
+}
+
+#[test]
+fn while_vega_is_used_a_new_card_is_held_back_and_told_two_minutes_after() {
+    let scene = bare_scene();
+    let (mut desk, _, _) = attached(task_desk(&scene));
+    desk.update(asks("before", "Bash", "ls"));
+    let now = Instant::now();
+    let ids = |desk: &Desk| -> Vec<String> {
+        let cards = desk.view().waiting;
+        cards.into_iter().map(|card| card.id).collect()
+    };
+    desk.update_at(Msg::Act(Action::Used {}, mpsc::channel().0), now);
+    desk.update_at(asks("meanwhile", "Bash", "ls"), now);
+    assert_eq!(
+        ids(&desk),
+        ["before"],
+        "what was told stays until it is settled"
+    );
+    desk.update_at(Msg::Tick, now + Duration::from_secs(120));
+    assert_eq!(ids(&desk), ["before"]);
+    decide(&mut desk, "before", Verdict::Once).expect("answered");
+    assert_eq!(ids(&desk), [""; 0], "an answered card is gone at once");
+    desk.update_at(Msg::Tick, now + Duration::from_secs(150));
+    assert_eq!(ids(&desk), ["meanwhile"]);
 }
