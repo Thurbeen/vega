@@ -1,6 +1,6 @@
 import { type Call, callsOf, type Choice, type Go, type Link, type Table } from "./calls.ts";
-import { count, drafts, isStill, TIME_TO_SEE } from "./cards.ts";
-import { button, h, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
+import { count, drafts, isStill, THEN_ENTER, TIME_TO_SEE } from "./cards.ts";
+import { besideItsSend, button, h, IS_TOUCH, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
 import { besideItsLinks, linked } from "./links.ts";
 import { callOff, fallBack, flyTo, growFrom, play, pull, toss } from "./motion.ts";
 import { type Action, act } from "./server.ts";
@@ -13,7 +13,6 @@ import type { State } from "./types.ts";
 const LEAST_TEXT = 63;
 const SWIPE = 50;
 const SLACK = 4;
-const IS_TOUCH = matchMedia("(pointer: coarse)").matches;
 const ASIDE_IN_THIS_TAB = "vega.aside";
 
 interface Pull {
@@ -41,7 +40,7 @@ let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
 type Words = "own" | "ask";
-const ASK_HINT = "Your question to the worker, then Enter";
+const ASK_HINT = `Your question to the worker${THEN_ENTER}`;
 let writing: string | null = null;
 let writes: Words = "own";
 let talk: [card: string, said: number] = ["", 0];
@@ -246,14 +245,30 @@ function drawLink({ label, href, act: press }: Link): HTMLElement {
   return href ? outside("link", href, label) : button("link", deliberately(() => press?.()), label);
 }
 
-function wordsField(words: Map<string, string>, draft: string, name: string, hint: string, label: string, enter: (text: string) => void): HTMLInputElement {
+interface Field {
+  card: string;
+  kind: Words;
+  words: Map<string, string>;
+  draft: string;
+  name: string;
+  hint: string;
+  label: string;
+  enter: (text: string) => void;
+}
+
+function wordsField({ card, kind, words, draft, name, hint, label, enter }: Field): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
     type: "text",
     name,
     autocomplete: "off",
+    enterkeyhint: "send",
     placeholder: hint,
     "aria-label": label,
+    focus: () => {
+      writing = card;
+      writes = kind;
+    },
     input: () => void words.set(draft, input.value),
     keydown: (event) => {
       const { key, isComposing } = event as KeyboardEvent;
@@ -268,52 +283,55 @@ function wordsField(words: Map<string, string>, draft: string, name: string, hin
 }
 
 function underItsName(field: HTMLInputElement): HTMLElement {
-  return h("label", { class: "says" }, h("span", {}, field.getAttribute("aria-label") ?? ""), field);
+  return besideItsSend(field, h("label", { class: "says" }, h("span", {}, field.getAttribute("aria-label") ?? ""), field));
 }
 
 function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
-  const input = wordsField(drafts, own.draft, own.draft, own.hint, "Your own answer", (text) => {
+  const enter = (text: string) => {
     drafts.delete(own.draft);
     writing = null;
     input.blur();
     own.take(text);
     given.set(call.key, { draft: own.draft, text });
-  });
+  };
+  const input = wordsField({ card: call.key, kind: "own", words: drafts, draft: own.draft, name: own.draft, hint: own.hint, label: "Your own answer", enter });
   input.disabled = call.isClosed && !input.value;
   return input;
 }
 
-function typeInQuestion(card: string, text: string): void {
-  if (text) questions.set(card, text);
-  else questions.delete(card);
-  const field = part("calls").querySelector<HTMLInputElement>(`input[name="${CSS.escape(nameOfQuestion(card))}"]`);
+function typeInQuestion(draft: string, text: string): void {
+  if (text) questions.set(draft, text);
+  else questions.delete(draft);
+  const field = part("calls").querySelector<HTMLInputElement>(`input[name="${CSS.escape(nameOfQuestion(draft))}"]`);
   if (field) field.value = text;
 }
 
-function nameOfQuestion(card: string): string {
-  return `ask:${card}`;
+function nameOfQuestion(draft: string): string {
+  return `ask:${draft}`;
 }
 
 function questionToWorker(call: Call, ask: NonNullable<Call["ask"]>, shell: Shell): HTMLInputElement {
-  return wordsField(questions, call.key, nameOfQuestion(call.key), ASK_HINT, "Your question to the worker", (text) => {
+  const { draft } = ask;
+  const enter = (text: string) => {
     if (asking.has(call.key)) return;
     asking.add(call.key);
     writing = call.key;
     writes = "ask";
-    typeInQuestion(call.key, "");
+    typeInQuestion(draft, "");
     void ask.send(text).then((why) => {
       asking.delete(call.key);
-      if (why) typeInQuestion(call.key, [text, questions.get(call.key)?.trim()].filter(Boolean).join(" "));
+      if (why) typeInQuestion(draft, [text, questions.get(draft)?.trim()].filter(Boolean).join(" "));
       shell.tell(why || `Asked ${call.task}.`);
       shell.redraw();
     });
-  });
+  };
+  return wordsField({ card: call.key, kind: "ask", words: questions, draft, name: nameOfQuestion(draft), hint: ASK_HINT, label: "Your question to the worker", enter });
 }
 
 function fieldOf(call: Call): Words | null {
   if (writing === call.key && call[writes]) return writes;
   if (call.own && drafts.get(call.own.draft)?.trim()) return "own";
-  if (call.ask && questions.get(call.key)?.trim()) return "ask";
+  if (call.ask && questions.get(call.ask.draft)?.trim()) return "ask";
   return call.own && !call.choices.length ? "own" : null;
 }
 
@@ -346,7 +364,7 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     call.note && h("p", { class: "note" }, ...linked(call.note)),
     call.go && drawGo(call.go, call.isClosed),
     call.asked.length > 0 && drawTalk(call),
-    field === "own" && call.own && (call.ask ? underItsName(ownWords(call, call.own)) : ownWords(call, call.own)),
+    field === "own" && call.own && (call.ask ? underItsName(ownWords(call, call.own)) : besideItsSend(ownWords(call, call.own))),
     field === "ask" && call.ask && underItsName(questionToWorker(call, call.ask, shell)),
     h(
       "div",
@@ -460,9 +478,16 @@ function leaveRoomForChoices(card: HTMLElement): void {
   if (over > 0) text.style.maxHeight = `${Math.max(LEAST_TEXT, text.offsetHeight - over)}px`;
   text.scrollTop = read;
 }
+  keepRoomOfUndo(!!state.held, top !== before);
 
 export function growBack(): void {
   if (cardBack) growFrom(bodyOf(cardBack.task), cardBack.card);
+function keepRoomOfUndo(isHeld: boolean, isAnotherCard: boolean): void {
+  const sent = part("sent");
+  if (isHeld || isAnotherCard) sent.style.removeProperty("--room");
+  if (isHeld) sent.style.setProperty("--room", `${sent.offsetHeight}px`);
+}
+
   cardBack = null;
 }
 

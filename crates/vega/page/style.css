@@ -154,7 +154,8 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
   #deck:has(.call) { justify-content: flex-end; }
   #place { margin-top: 18px; }
   #place:empty { display: none; }
-  #sent { order: -1; min-height: 0; margin: 0 0 6px; }
+  #sent { min-height: var(--room, 0); margin: 0; }
+  #sent:has(.unsent) { order: -1; min-height: 0; margin-bottom: 6px; }
   #sent:empty { padding: 0; }
 }
 #heavens { position: relative; flex: 0 1 auto; min-height: 0; width: min(820px, 100cqw); height: min(520px, 100cqh - 90px); }
@@ -206,6 +207,11 @@ body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you,
 .over .state:has(.next-open) { position: sticky; bottom: 0; flex: none; background: var(--card); }
 .state .given { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .state .next-open { flex: none; font-size: 12px; line-height: 18px; }
+.writes { display: flex; align-items: flex-end; gap: 8px; }
+.writes > :first-child { flex: 1; min-width: 0; }
+.writes .own { min-height: 44px; }
+.writes:not(:has(.own:placeholder-shown, .own:disabled)) > .send { display: block; }
+.send { display: none; flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 13.5px; font-weight: 650; cursor: pointer; }
 .state .next-open:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .state .next-open:disabled { visibility: hidden; }
 #compose { padding: 6px 22px 12px; display: flex; flex-direction: column; gap: 5px; position: relative; }

@@ -136,8 +136,9 @@ on the card again after a restart.
 On a phone the deck rests on the message field, so the choices and the foot row are
 under the thumb. The foot row, the arrows, `Waiting for you`, `Undo` and `Dismiss` are
 44 px high there, the foot row names no keys, and a single card has nothing under it.
-`Undo` and a `Not sent` line stand above the card, so the card does not move when they
-go. A card taller than the room scrolls inside itself, on a desk too, and its foot row
+`Undo` stands between the card and the message field, and its room stays until the next
+card comes, so the card does not move when it goes. A `Not sent` line stands above the
+card. Once you typed a word of your own, a `Send` button stands beside the field. A card taller than the room scrolls inside itself, on a desk too, and its foot row
 stays in view.
 
 An answered card flies to the session that asked, and `Undo` brings it back. When a worker
@@ -231,8 +232,8 @@ What VEGA's agent reads and does stays out of the window:
 | | Keyboard | Mouse | Touch |
 | --- | --- | --- | --- |
 | Answer | the letter of the choice | the choice | the choice |
-| Your own words | `O`, then Enter | In your own words, then Enter | In your own words |
-| Ask the worker first | no key; `Ctrl K` finds it | Ask, then Enter | Ask |
+| Your own words | `O`, then Enter | In your own words, then Enter | In your own words, then Send |
+| Ask the worker first | no key; `Ctrl K` finds it | Ask, then Enter | Ask, then Send |
 | Open the plan | Enter | the button | the button |
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
 | Put it aside | `S` | Not now | Not now, or swipe up |

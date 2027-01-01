@@ -1,4 +1,4 @@
-import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, WHAT_TO_CHANGE, whole } from "./cards.ts";
+import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, THEN_ENTER, WHAT_TO_CHANGE, whole } from "./cards.ts";
 import { type Action, act } from "./server.ts";
 import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Said, Signing, State } from "./types.ts";
 
@@ -50,7 +50,7 @@ export interface Call {
   isClosed: boolean;
   go: Go | null;
   own: { draft: string; hint: string; take: (text: string) => void } | null;
-  ask: { send: (text: string) => Promise<string> } | null;
+  ask: { draft: string; send: (text: string) => Promise<string> } | null;
   asked: Said[];
   links: Link[];
 }
@@ -216,8 +216,8 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
     go: whole(plan)
       ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted(said), [send]) }
       : null,
-    own: { draft, hint: "Your answer, then Enter", take: (text) => settle({ op: "own", ...about, text }, quoted(text)) },
-    ask: plan.changing ? null : { send: (text) => act({ op: "query", ...about, text }) },
+    own: { draft, hint: `Your answer${THEN_ENTER}`, take: (text) => settle({ op: "own", ...about, text }, quoted(text)) },
+    ask: plan.changing ? null : { draft, send: (text) => act({ op: "query", ...about, text }) },
     asked: plan.asked,
     links: [...stepping(plan.key, at, total, !!said, table), ...behind(state, plan.task, plan.change, "", table)],
   };
@@ -306,7 +306,7 @@ function agentQuestion(request: AgentQuestion, table: Table): Call | null {
     go: ask.several ? { label: "Answer", then: "pick one or more", act: () => finish(quoted(names().join(", "))) } : null,
     own: {
       draft: `${request.id}/${at}`,
-      hint: "Your answer, then Enter",
+      hint: `Your answer${THEN_ENTER}`,
       take: (text) => {
         mine.typed = text;
         if (!ask.several) mine.picked = [];
@@ -352,7 +352,7 @@ function stuck(state: State, ended: Ended, table: Table): Call {
         take: () => table.take(ended.key, ended.request, "“Set it aside”", [aside]),
       },
     ],
-    own: { draft: ended.key, hint: "Tell VEGA what to do with it, then Enter", take: (text) => tellVega(quoted(text), text) },
+    own: { draft: ended.key, hint: `Tell VEGA what to do with it${THEN_ENTER}`, take: (text) => tellVega(quoted(text), text) },
     links: behind(state, ended.task, ended.change, "", table),
   };
 }
