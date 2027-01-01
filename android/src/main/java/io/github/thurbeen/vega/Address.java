@@ -1,18 +1,35 @@
 package io.github.thurbeen.vega;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.security.NetworkSecurityPolicy;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
 
 final class Address {
+    private static final String KEPT_IN = "MainActivity";
+    private static final String KEPT_AS = "address";
     private static final int USUAL_PORT = 443;
     private static final int LAST_PORT = 65535;
 
     private final String origin;
 
-    Address(String origin) {
+    private Address(String origin) {
         this.origin = origin;
+    }
+
+    static SharedPreferences store(Context context) {
+        return context.getSharedPreferences(KEPT_IN, Context.MODE_PRIVATE);
+    }
+
+    static Address kept(Context context) {
+        String origin = store(context).getString(KEPT_AS, null);
+        return origin == null ? null : new Address(origin);
+    }
+
+    void keep(Context context) {
+        store(context).edit().putString(KEPT_AS, origin).apply();
     }
 
     static Address read(String typed) {

@@ -25,4 +25,16 @@
     <string name="stranger_more">Is this the address you gave to “vega set address”?\n\n%s</string>
     <string name="certificate">The certificate of this address is not valid</string>
     <string name="certificate_more">VEGA opens only over a connection your phone can trust.\n\n%s</string>
+    <string name="watching">Tells you when a card waits</string>
+    <string name="watching_channel">Connection to VEGA</string>
+    <string name="cards_channel">Cards that wait for you</string>
+    <string name="asks">%s asks</string>
+    <plurals name="wait">
+        <item quantity="one">%d card waits for you</item>
+        <item quantity="other">%d cards wait for you</item>
+    </plurals>
+    <plurals name="more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
 </resources>

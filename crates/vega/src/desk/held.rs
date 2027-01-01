@@ -68,12 +68,13 @@ impl Deck {
         self.unsent.insert(card, Unsent { taken, why });
     }
 
+    pub(super) fn is_held(&self, card: &str) -> bool {
+        let held = self.held.as_ref();
+        held.is_some_and(|held| held.taken.card == card)
+    }
+
     fn has_an_answer_to(&self, card: &str) -> bool {
-        let is_held = self
-            .held
-            .as_ref()
-            .is_some_and(|held| held.taken.card == card);
-        is_held || self.on_their_way.values().any(|taken| taken.card == card)
+        self.is_held(card) || self.on_their_way.values().any(|taken| taken.card == card)
     }
 }
 

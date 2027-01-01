@@ -17,9 +17,12 @@ def tool(name, *args):
 
 
 class ReleasedApk(unittest.TestCase):
-    def test_it_asks_for_the_network_and_nothing_else(self):
+    def test_it_asks_for_the_network_and_what_a_notice_needs_and_nothing_else(self):
         asked = [line for line in tool("aapt2", "dump", "permissions", APK).splitlines() if "permission" in line]
-        self.assertEqual(asked, ["uses-permission: name='android.permission.INTERNET'"])
+        names = [
+            "INTERNET", "POST_NOTIFICATIONS", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE", "RECEIVE_BOOT_COMPLETED",
+        ]
+        self.assertEqual(sorted(asked), sorted(f"uses-permission: name='android.permission.{name}'" for name in names))
 
     def test_it_holds_no_code_but_vegas_own(self):
         with zipfile.ZipFile(APK) as apk:

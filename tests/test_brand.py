@@ -114,7 +114,7 @@ class Brand(unittest.TestCase):
         self.assertEqual((ROOT / 'window' / 'icons' / 'icon.png').read_bytes(), (BRAND / 'icon.png').read_bytes())
 
     def test_the_android_app_draws_the_icon_and_the_one_colour_mark_of_the_set(self):
-        for name, source in (('mark', 'icon.svg'), ('mark_mono', 'mark-mono.svg')):
+        for name, source in (('mark', 'icon.svg'), ('mark_mono', 'mark-mono.svg'), ('notice', 'mark-mono.svg')):
             with self.subTest(name):
                 self.assertEqual(android_paths(name), svg_paths(source))
         plate = drawing('icon.svg').find(SVG + 'rect').get('fill')

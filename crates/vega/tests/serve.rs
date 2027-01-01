@@ -2207,6 +2207,68 @@ fn path_at_pages(told: &Value) -> String {
     path.to_owned()
 }
 
+fn asks_which_berth(scene: &Scene, gate: &str, question: &str) {
+    let asked = json!({"kind": "Question", "id": gate, "text": "see the harbour plan", "items": [
+        {"id": "berth", "question": question, "options": [
+            {"key": "A", "label": "North quay"}, {"key": "B", "label": "South quay"}]}]});
+    let declared = scene.client.declare("exporter", &asked);
+    declared.expect("the question is declared");
+}
+
+fn waits_at(port: u16) -> BufReader<TcpStream> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("the port answers");
+    let patience = stream.set_read_timeout(Some(PATIENCE));
+    patience.expect("a read timeout");
+    write!(
+        stream,
+        "GET /waiting HTTP/1.1\r\nHost: {OUTSIDE_HOST}\r\n\r\n"
+    )
+    .expect("it is sent");
+    BufReader::new(stream)
+}
+
+fn cards_told(held: &mut BufReader<TcpStream>, count: usize) -> Value {
+    soon("the cards that wait", || {
+        let cards = told(held)["cards"].clone();
+        (cards.as_array()?.len() == count).then_some(cards)
+    })
+}
+
+#[test]
+fn a_phone_is_told_which_cards_wait_and_nothing_new_while_vega_is_used() {
+    let scene = scene();
+    works_for_vega(&scene, &json!([]));
+    asks_which_berth(&scene, "gate-1", "Which berth for the ferry?");
+    let port = free_port();
+    set_address(&scene, &[OUTSIDE, "--port", &port.to_string()]);
+    let vega = start(&scene, |_| {});
+    vega.until("the first question", |state| {
+        state["plans"][0]["question"] == "gate-1"
+    });
+
+    let mut phone = waits_at(port);
+    let cards = cards_told(&mut phone, 1);
+    assert_eq!(cards[0]["who"], "exporter");
+    assert_eq!(cards[0]["asks"], "Which berth for the ferry?");
+    let fields: Vec<&String> = cards[0].as_object().expect("a card").keys().collect();
+    assert_eq!(fields, ["asks", "id", "who"], "no choices and no plan");
+
+    vega.does(json!({"op": "used"}));
+    asks_which_berth(&scene, "gate-2", "Which berth for the tug?");
+    let state = vega.until("both questions", |state| state["plans"][1].is_object());
+    let plans = state["plans"].as_array().expect("plans");
+    let first = plans.iter().find(|plan| plan["question"] == "gate-1");
+    let first = first.expect("the first question");
+    assert_eq!(first["key"], cards[0]["id"]);
+    let (key, version) = (&first["key"], &first["version"]);
+    vega.does(json!({"op": "pick", "plan": key, "version": version, "item": "berth", "key": "A"}));
+    vega.does(json!({"op": "send", "plan": key, "version": version, "answers": {"berth": "A"}}));
+    let next = told(&mut phone);
+    assert_eq!(next, json!({"cards": []}), "the second card is held back");
+    let mut here = vega.hold("waiting").expect("the window's own address");
+    assert_eq!(told(&mut here), json!({"cards": []}));
+}
+
 #[test]
 fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
     let scene = scene();

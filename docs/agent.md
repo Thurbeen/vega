@@ -562,7 +562,10 @@ phone ──▶ https://vega.example.net:8445, your proxy ──▶ 127.0.0.1:87
 - HTML pages of workers, films and pictures show there once you set
   [a second address](#pages-of-workers-on-another-device). Interfaces that workers serve do
   not show on another device yet.
-- On Android, [the app](android.md) remembers the address and says why it cannot be reached.
+- On Android, [the app](android.md) remembers the address, says why it cannot be reached, and
+  [tells you when a card waits](android.md#a-notice-when-a-card-waits). For that it holds one
+  request open, on which VEGA says something only every 4 minutes when nothing changes. A proxy
+  that ends a silent request sooner makes the phone connect again and again: allow at least 5 minutes.
 - `vega set address off` ends it at the next start of VEGA. When the port is taken, VEGA
   waits a few seconds for it, then starts without it and says so in its window.
 
@@ -651,13 +654,17 @@ under its own host alone.
 | --- | --- |
 | `GET state` | the words the window may show, the finished requests, the requests of the agent, the open Questions, the Artifacts and their threads |
 | `GET events` | the same as server-sent events, on each change |
+| `GET waiting` | the cards that wait for you, as server-sent events: `{"cards": [{"id", "who", "asks"}]}` at once and on each change, and a sign of life every 4 minutes. A new card is held back while VEGA is in use and for 2 minutes after; a settled one goes at once. It does not count as an open window |
 | `GET /` | the window's page, which takes scripts and styles only from here |
 | `GET plan/KEY` | the whole plan of one open Question |
 | `GET document/TASK/ARTIFACT` | the text of a declared Markdown file |
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
 | `GET live-as-allowed/TASK/ARTIFACT/HOST` | the address of an interface at an outside address, as a server-sent event, or none while you have not said yes; `live-once`, `live-for-task` and `live-never` answer that. `HOST` is the host you saw: a yes for another one is refused |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`, `removal`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`, `removal`, `used`; on the first screen `install`, `signin`, `terminal` |
+
+The page sends `used` when a key, the pointer or the wheel is used in it, at most once in
+30 seconds. Input inside a page of a worker does not count.
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.
