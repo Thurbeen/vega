@@ -3,7 +3,7 @@ import { answer, answerInWords, answers, count, type Desk, markMoved, markStill,
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
-import { drawCrew, isNamed, needsStart, stateOf } from "./crew.ts";
+import { drawCrew, needsStart, stateOf } from "./crew.ts";
 import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
@@ -153,7 +153,7 @@ function deeds(): Deed[] {
 
 function tasksNamed(typed: string): Deed[] {
   const workers = isReviewing() ? [] : (state?.workers ?? []);
-  return workers.filter((worker) => isNamed(worker, typed)).map((worker) => ({ name: `${worker.name} · ${stateOf(worker)}`, run: () => shell.show({ what: "crew", worker: worker.name }) }));
+  return workers.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase())).map((worker) => ({ name: `${worker.name} · ${stateOf(worker)}`, run: () => shell.show({ what: "crew", worker: worker.name }) }));
 }
 
 function isReviewing(): boolean {

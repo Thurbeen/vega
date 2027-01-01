@@ -313,6 +313,8 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew dd.links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 #crew input { width: 100%; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 #crew input::placeholder { color: var(--muted); }
+#crew .rows { display: contents; }
+#crew .find span:not(:empty) { display: block; margin-top: 14px; }
 @media (pointer: coarse) { #crew input[name="find"] { min-height: 44px; font-size: 16px; } }
 #crew .note { margin: 0; padding-left: 9px; border-left: 3px solid var(--green); color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 #crew .note.refused { border-left-color: var(--accent); color: var(--accent); }

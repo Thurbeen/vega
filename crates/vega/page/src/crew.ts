@@ -42,11 +42,22 @@ interface Note {
 
 let note: Note | null = null;
 const unfolded = new Set<string>();
-let sought = "";
 
-export function isNamed(worker: Worker, typed: string, ...also: string[]): boolean {
-  const asked = typed.trim().toLowerCase();
-  return [worker.name, worker.title, ...also].some((words) => words.toLowerCase().includes(asked));
+interface Finder {
+  find: HTMLElement;
+  field: HTMLInputElement;
+  none: HTMLElement;
+  rows: HTMLElement;
+}
+
+let finder: Finder | null = null;
+
+function sought(): string {
+  return finder?.field.value.trim().toLowerCase() ?? "";
+}
+
+function isSought({ name, title, line }: Worker): boolean {
+  return [name, title, line].some((words) => words.toLowerCase().includes(sought()));
 }
 
 function isStuck({ mark, aside }: Worker): boolean {
@@ -89,8 +100,8 @@ function row(worker: Worker, crew: Crew, shell: Shell): HTMLElement {
 }
 
 function fold(key: string, words: string, lines: () => Child[]): HTMLElement {
-  const made = h("details", { open: !!sought || unfolded.has(key) }, h("summary", { "data-key": key }, words), ...lines());
-  if (!sought) made.addEventListener("toggle", () => (made.open ? unfolded.add(key) : unfolded.delete(key)));
+  const made = h("details", { open: !!sought() || unfolded.has(key) }, h("summary", { "data-key": key }, words), ...lines());
+  if (!sought()) made.addEventListener("toggle", () => (made.open ? unfolded.add(key) : unfolded.delete(key)));
   return made;
 }
 
@@ -114,44 +125,45 @@ export function byRequest(workers: Worker[]): Worker[][] {
   return [...requests.values()];
 }
 
-function finder(shell: Table): HTMLInputElement {
-  const seek = (event: Event) => {
-    if (event instanceof InputEvent && event.isComposing) return;
-    sought = input.value;
-    shell.redraw();
-  };
-  const input = h("input", {
+function finderOf(shell: Table): Finder {
+  if (finder) return finder;
+  const field = h("input", {
     name: "find",
     placeholder: FIND,
     "aria-label": FIND,
     autocomplete: "off",
-    input: seek,
-    compositionend: seek,
+    input: () => shell.redraw(),
     keydown: (event) => {
-      if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.isComposing || !input.value) return;
+      if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || event.isComposing || !field.value) return;
       event.stopPropagation();
-      input.value = "";
-      seek(event);
+      field.value = "";
+      shell.redraw();
     },
   });
-  input.value = sought;
-  return input;
+  const none = h("span", { class: "dim", role: "status" });
+  finder = { field, none, find: h("div", { class: "find" }, field, none), rows: h("div", { class: "rows" }) };
+  return finder;
 }
 
-function list({ workers }: State, crew: Crew, shell: Table): Child[] {
-  const isMany = workers.length > FEW;
-  if (!isMany) sought = "";
-  const requests = byRequest(workers.filter((worker) => isNamed(worker, sought, worker.line)).sort(byPressure));
+function list({ workers }: State, crew: Crew, shell: Shell, none: HTMLElement): Child[] {
+  const requests = byRequest(workers.filter(isSought).sort(byPressure));
   const live = requests.filter((some) => some.some(isInFront));
   const rest = requests.filter((some) => !some.some(isInFront));
   const draw = (some: Worker[][]) => some.map((one) => request(one, crew, shell));
+  none.textContent = requests.length || !sought() ? "" : "No Task is named so.";
   return [
-    h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, "Close · Esc")),
-    isMany && finder(shell),
-    !requests.length && !!sought && h("span", { class: "dim", role: "status" }, "No Task is named so."),
-    live.length ? h("div", {}, ...draw(live)) : !sought && h("div", {}, h("span", { class: "dim" }, "Nothing runs.")),
+    live.length ? h("div", {}, ...draw(live)) : !sought() && h("div", {}, h("span", { class: "dim" }, "Nothing runs.")),
     rest.length > 0 && fold("rest", `${rest.length} ${rest.length === 1 ? "request" : "requests"} finished or asleep`, () => draw(rest)),
   ];
+}
+
+function drawList(state: State, crew: Crew, shell: Table): boolean {
+  const place = part("crew");
+  const { find, field, none, rows } = finderOf(shell);
+  find.hidden = state.workers.length <= FEW;
+  if (find.hidden) field.value = "";
+  const isOpened = redraw(place, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, "Close · Esc")), find, rows]);
+  return redraw(rows, [state.workers, sought()], () => list(state, crew, shell, none)) || isOpened;
 }
 
 function look(worker: string | null, crew: Crew, shell: Shell): void {
@@ -262,8 +274,9 @@ export function drawCrew(state: State, crew: Crew | null, shell: Table): void {
   place.hidden = !crew;
   if (!crew) {
     note = null;
-    sought = "";
     unfolded.clear();
+    if (finder) finder.field.value = "";
+    if (finder) redraw(finder.rows, null, () => []);
     return void redraw(place, null, () => []);
   }
   const worker = state.workers.find(({ name }) => name === crew.worker);
@@ -271,6 +284,6 @@ export function drawCrew(state: State, crew: Crew | null, shell: Table): void {
   const key = held instanceof HTMLElement && place !== held && place.contains(held) ? keyOf(held) : "";
   const drawn = worker
     ? redraw(place, [worker, note, state.plans, state.artifacts, state.finished], () => sheet(worker, state, crew, shell))
-    : redraw(place, [state.workers, sought], () => list(state, crew, shell));
+    : drawList(state, crew, shell);
   if (drawn && key) focusOn(key);
 }
