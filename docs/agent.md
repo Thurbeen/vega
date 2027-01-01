@@ -972,12 +972,15 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
 - The 7 days start when a VEGA that can do this first runs, and again when you turn
   cleaning back on.
 - VEGA removes no worker when Fleet has no `fleet delete --if-unchanged` (before 3.54.0),
-  when Fleet's manager runs another release, or when Fleet's `[archive]` is off. `vega clean`
-  and the window say so.
+  when Fleet's manager runs another release, when Fleet's `[archive]` is off, or when
+  Fleet's settings changed after its manager started. `vega clean` and the window say so.
+- A pace that VEGA cannot read counts as `off`.
 - A removed worker stays in Earlier and on the shelf. Its branch stays in Fleet's copy of the
   repository. A folder that you gave as `file://` is never deleted.
 - A worker that ended `stuck` or `failed` stays until a later one took over its request. So
   does one that still has workers of its own, and one that made a document VEGA has no copy of.
+  One that declared a Finding or a Page stays until you opened it in Earlier.
+- A program that works in the checkout holds the worker, also one that you started there.
 - For each finished worker, `vega clean` also says what would be lost with it, on Linux:
   files that are not committed or lie beside the checkout, commits of the checked-out
   branch that are on no remote, ignored files that are not proven to be a build, an open
@@ -985,7 +988,8 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   An interface you are not done with holds its worker. So does every program that
   still carries the mark `FLEET_TASK_UID` of that worker, also one that `--end` does
   not offer. VEGA cannot see a program without that mark, such as one started through
-  `systemd-run` or an older `tmux` server, nor those of another user or a container.
+  `systemd-run` or an older `tmux` server, nor those of another user or a container,
+  nor one that hides itself from others, as a browser can.
   The files an interface names under `live.saved` hold its worker also after `Done with
   it`. An interface that names none, or names one VEGA cannot find in the workspace, is
   in doubt and holds it too. So does a worker whose folder VEGA cannot find. One that never had

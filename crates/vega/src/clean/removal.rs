@@ -42,7 +42,11 @@ impl Pace {
 impl Cleaner {
     pub(super) fn remove_finished(&self, crew: &[Task], now: u64) -> Result<()> {
         self.take_back_notes_of_the_living(crew)?;
-        let (Some(home), Some(after)) = (self.home(), self.pace().worker_goes_after()) else {
+        let Some(home) = self.home() else {
+            return Ok(());
+        };
+        let Some(after) = self.pace().worker_goes_after() else {
+            home::forget_the_start_of_removals(home)?;
             return Ok(());
         };
         if !crew.iter().any(is_finished_and_asleep) {
@@ -123,7 +127,7 @@ impl Cleaner {
         }
         let (after, all) = read()?;
         Ok(after.filter(|after| {
-            after.version == before.version && loss::waits_on(&after.task, &all).is_empty()
+            after.version == before.version && loss::may_go_with(&after.task, &all)
         }))
     }
 

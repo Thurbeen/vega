@@ -172,8 +172,10 @@ with `Limit: REQUEST, one sentence`: the Finding, the Page, or the check that
 failed and what the evidence shows.
 
 The program `vega` cleans up after a finished worker; a message still wakes its
-session. `vega clean` says what was cleaned and why something stays. A Concluded
-Task keeps its workspace until deletion. Delete only
+session. It also removes a finished Task and its checkout 7 days after its work,
+when nothing is lost with them, unless the user turned that off. `vega clean`
+says what was cleaned and why something stays. A Concluded
+Task keeps its workspace until deletion. You yourself delete only
 when the user authorizes cleanup and the conversation no longer needs it:
 `fleet delete task NAME`. The runtime then removes the worktree and keeps the
 branch; uncommitted work goes to `refs/fleet/preserved/...` in the repository.

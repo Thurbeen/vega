@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use super::output::{
     MARK_OF_A_FLEET_WORKSPACE, Output, checkouts, children, has_tag, is_from_git, is_plain_folder,
-    is_shared, name_of, run_git,
+    is_shared, is_used_by_a_program, name_of, run_git,
 };
 use super::{the_first_of, why_it_stays};
-use crate::fleet::{Change, Client, Task};
+use crate::fleet::{Change, Client, OPENED_LABEL, Task};
 
 const AFTER_LABEL: &str = "vega.fleet.dev/after";
 const SOURCES_OF_A_FLEET_WORKSPACE: &str = ".fleet-sources";
@@ -242,6 +242,10 @@ fn lost_with_folders(
     if task.spec.workspace.is_empty() && has_a_place && !is_known() {
         lost.push("VEGA does not know where it worked".to_owned());
     }
+    let is_in_use = |checkout: &PathBuf| is_used_by_a_program(checkout, checkout).unwrap_or(true);
+    if lost.is_empty() && checkouts.iter().any(is_in_use) {
+        lost.push("a program works in its checkout".to_owned());
+    }
     lost
 }
 
@@ -249,7 +253,21 @@ fn is_part_of_a_name(one: char) -> bool {
     one.is_alphanumeric() || "-_.".contains(one)
 }
 
-pub fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
+fn has_news_nobody_opened(task: &Task) -> bool {
+    let mut declared = task.status.declared.iter();
+    let has_news = declared.any(|fact| ["Finding", "Page"].contains(&fact.kind.as_str()));
+    let opened = task.metadata.labels.get(OPENED_LABEL);
+    let opened = opened.and_then(|label| label.split('.').next()?.parse().ok());
+    let ended = task.status.result.as_ref().map(|result| result.generation);
+    has_news && opened != ended
+}
+
+pub fn may_go_with(task: &Task, all: &[Task]) -> bool {
+    let is_alone = |checkout: &PathBuf| !is_shared(checkout, task, all);
+    waits_on(task, all).is_empty() && checkouts(task).iter().all(is_alone)
+}
+
+fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
     let mut waits = Vec::new();
     for other in all {
         if other.lead() == task.name() && other.outcome().is_none() {
@@ -274,6 +292,9 @@ pub fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
     {
         waits.push("a comment waits for its answer".to_owned());
     }
+    if has_news_nobody_opened(task) {
+        waits.push("it found a problem that nobody opened yet".to_owned());
+    }
     let ended = task
         .outcome()
         .filter(|one| ["stuck", "failed"].contains(one));
@@ -281,6 +302,7 @@ pub fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
         other.metadata.uid != task.metadata.uid
             && other.lead() == task.lead()
             && other.request() == task.request()
+            && task.status.concluded_at() > 0
             && other.metadata.creation_timestamp > task.status.concluded_at()
     };
     if let Some(ended) = ended.filter(|_| !all.iter().any(took_over)) {

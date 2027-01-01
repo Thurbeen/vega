@@ -26,9 +26,6 @@ mod removal {
     use super::Cleaner;
     use crate::fleet::{Result, Task};
 
-    #[derive(Debug, Default)]
-    pub struct Looks;
-
     impl Cleaner {
         pub(super) fn remove_finished(&self, _crew: &[Task], _now: u64) -> Result<()> {
             Ok(())
@@ -97,9 +94,14 @@ mod programs {
     pub fn end(_left: &[Program]) -> bool {
         false
     }
+
+    pub fn started_at(_pid: u32) -> Option<std::time::SystemTime> {
+        None
+    }
 }
 
 use programs::Program;
+pub(crate) use programs::started_at;
 
 const CLEANING_LABEL: &str = "vega.fleet.dev/cleaning";
 const ENDING: &str = "ending-session-";
@@ -290,6 +292,7 @@ pub struct Cleaner {
     pace: Pacing,
     pages: Store,
     is_disk_nearly_full: fn(&Task) -> bool,
+    #[cfg(target_os = "linux")]
     looks: removal::Looks,
 }
 
@@ -313,6 +316,7 @@ impl Cleaner {
             pace: pace.into(),
             pages,
             is_disk_nearly_full: output::disk_is_nearly_full,
+            #[cfg(target_os = "linux")]
             looks: removal::Looks::default(),
         }
     }

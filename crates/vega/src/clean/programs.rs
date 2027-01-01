@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
@@ -84,6 +84,13 @@ fn milliseconds_since_boot() -> Option<u64> {
     let uptime = fs::read_to_string("/proc/uptime").ok()?;
     let seconds: f64 = uptime.split_whitespace().next()?.parse().ok()?;
     Some((seconds * 1000.0) as u64)
+}
+
+pub fn started_at(pid: u32) -> Option<SystemTime> {
+    let started = Program::read(pid)?.started;
+    let after_boot = started.saturating_mul(1000 / TICKS_PER_SECOND);
+    let age = milliseconds_since_boot()?.checked_sub(after_boot)?;
+    SystemTime::now().checked_sub(Duration::from_millis(age))
 }
 
 pub fn still_run_by(task: &Task) -> Option<Vec<Program>> {
