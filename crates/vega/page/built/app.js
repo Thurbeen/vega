@@ -4756,6 +4756,24 @@ ${at2}`;
     });
   }
 
+  // src/used.ts
+  var AT_MOST_EVERY = 3e4;
+  var INPUTS2 = ["keydown", "pointerdown", "pointermove", "wheel"];
+  function isStillPointer(event) {
+    return event instanceof PointerEvent && event.type === "pointermove" && !event.movementX && !event.movementY;
+  }
+  function tellWhenUsed() {
+    let toldAt = -Infinity;
+    const tell4 = (event) => {
+      const { mode } = document.body.dataset;
+      const isInUse2 = !document.hidden && !!mode && mode !== "setup" && !isStillPointer(event);
+      if (!isInUse2 || performance.now() - toldAt < AT_MOST_EVERY) return;
+      toldAt = performance.now();
+      void act({ op: "used" });
+    };
+    for (const input of INPUTS2) window.addEventListener(input, tell4, { capture: true, passive: true });
+  }
+
   // src/app.ts
   var LONG_PASTE = 600;
   var PAUSE_IN_TYPING = 1500;
@@ -5189,6 +5207,7 @@ ${at2}`;
   });
   followKeysInPlan();
   followPlaceOfCard();
+  tellWhenUsed();
   ignoreInputMeantForAPage();
   document.addEventListener("visibilitychange", render);
   keepFocusFromPictures();
