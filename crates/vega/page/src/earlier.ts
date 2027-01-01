@@ -30,8 +30,12 @@ function line(thing: Thing, shell: Shell): HTMLElement {
   return button("past-line", () => shell.show({ what: "thing", request: thing.request }), words, thing.at > 0 && h("small", {}, time(thing.at)));
 }
 
-function fold(title: string, lines: Child[]): Child {
-  return lines.length > 0 && h("details", {}, h("summary", {}, title), ...lines);
+function fold(title: string, lines: Child[], kind = ""): Child {
+  return lines.length > 0 && h("details", { class: kind }, h("summary", {}, title), ...lines);
+}
+
+export function isFinishedWorkInView(): boolean {
+  return !part("earlier-work").querySelector("details.finished:not([open])");
 }
 
 function openLines(place: HTMLElement): HTMLDetailsElement[] {
@@ -57,7 +61,7 @@ function work(things: Thing[], isFolded: boolean, shell: Shell): Child[] {
     ...failed,
     ...(lines.length > FEW ? [fold("Nothing to look at", lines)] : lines),
   ];
-  return isFolded ? [fold(`${things.length} finished`, things.length ? all : [])] : all;
+  return isFolded ? [fold(`${things.length} finished`, things.length ? all : [], "finished")] : all;
 }
 
 function isAtEnd(place: HTMLElement): boolean {
