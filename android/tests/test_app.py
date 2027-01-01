@@ -308,8 +308,10 @@ class App(unittest.TestCase):
         until(lambda: self.vega.loads() > loads, "the page loaded again")
 
     def test_files_of_the_phone_are_given_to_the_page(self):
-        adb("shell", "echo from the phone > /sdcard/Download/vega-note.txt")
-        self.addCleanup(adb, "shell", "rm", "-f", "/sdcard/Download/vega-note.txt")
+        note = "/sdcard/Download/vega-note.txt"
+        adb("shell", f"echo from the phone > {note}")
+        adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", note)
+        self.addCleanup(adb, "shell", "rm", "-f", note)
         self.open_vega()
         tap_words("add")
         says("Camera")
@@ -318,7 +320,9 @@ class App(unittest.TestCase):
         until(the_page_alone, "the page after nothing was chosen")
         self.assertEqual(self.vega.took, {})
         tap_words("add")
-        tap_words("Files", "Documents")
+        tap_words("Files")
+        tap_words("Show roots")
+        tap_words("Downloads")
         tap_words("vega-note.txt")
         until(lambda: self.vega.took, "the file")
         self.assertEqual(self.vega.took, {"/took?vega-note.txt": b"from the phone\n"})
