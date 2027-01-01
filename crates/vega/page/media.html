@@ -15,29 +15,38 @@ body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; 
 #wrong { margin: 0; padding: 8px 12px; text-align: center; }
 #over { position: absolute; inset: 0; cursor: crosshair; }
 #pin { position: absolute; width: 14px; height: 14px; margin: -9px; border: 2px solid #fff; border-radius: 50%; background: #c8372d; box-shadow: 0 0 0 1px #0008; pointer-events: none; }
+.mark { position: absolute; width: 22px; height: 22px; min-width: 0; min-height: 0; margin: -11px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #b45309; box-shadow: 0 0 0 1px #0008; color: #fff; font: 650 11px/1 system-ui, sans-serif; }
+.mark.answered { border-radius: 4px; background: #15803d; }
+.mark::after { content: ""; position: absolute; inset: -2px; }
+#time { flex: 1; min-width: 96px; display: flex; flex-direction: column; }
+#dots { position: relative; height: 0; margin: 0 8px; }
+.dot { position: absolute; top: -4px; width: 16px; height: 14px; min-width: 0; min-height: 0; margin-left: -8px; padding: 0; border: 0; }
+.dot::before { content: ""; display: block; width: 8px; height: 8px; margin: auto; border-radius: 50%; background: #d97706; }
+.dot.answered::before { border-radius: 1px; background: #16a34a; }
 #bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); }
-#along { flex: 1; min-width: 96px; height: 32px; margin: 0; }
+#along { width: 100%; height: 32px; margin: 0; }
 #clock { font-variant-numeric: tabular-nums; }
 button { min-width: 32px; min-height: 32px; padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; }
 [data-shows=img] #bar > :not(#size), body:not([data-shows=img]) #size, [data-shows=audio] #stage, [data-shows=audio] #whole, [hidden] { display: none; }
+[data-shows=video] #moment:not(:focus) { position: absolute; opacity: 0; clip-path: inset(50%); }
 [data-shows=audio] { justify-content: center; }
-@media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } }
+@media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } #along { height: 44px; } .mark::after { inset: -13px; } #dots:not(:empty) { height: 44px; } .dot { top: 0; width: 44px; height: 44px; margin-left: -22px; } }
 </style>
 <body data-shows="KIND">
-<div id="stage" tabindex="-1"><div id="frame"><KIND crossorigin="anonymous" src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span></div></div>
+<div id="stage" tabindex="-1"><div id="frame"><KIND crossorigin="anonymous" src="" alt="The picture of the worker" playsinline></KIND><div id="over"></div><span id="pin" hidden></span><div id="marks"></div></div></div>
 <p id="wrong" role="status" hidden>This film or sound cannot be played here.</p>
 <div id="bar">
 <button type="button" id="size">Actual size</button>
 <button type="button" id="play" aria-label="Play">▶</button>
-<input type="range" id="along" aria-label="Moment" min="0" max="0" step="1" value="0">
+<div id="time"><div id="dots"></div><input type="range" id="along" aria-label="Moment" min="0" max="0" step="1" value="0"></div>
 <span id="clock">0:00</span>
-<button type="button" id="sound" aria-label="Sound" aria-pressed="true">Sound on</button>
 <button type="button" id="whole">Full screen</button>
 <button type="button" id="moment">Comment on this moment</button>
 </div>
 <script>
 const find = (name) => document.querySelector(name);
-const [shown, over, pin, play, along, clock, sound, whole, moment, size, stage, wrong] = ["#frame > :first-child", "#over", "#pin", "#play", "#along", "#clock", "#sound", "#whole", "#moment", "#size", "#stage", "#wrong"].map(find);
+const [shown, over, pin, play, along, clock, whole, moment, size, stage, wrong] = ["#frame > :first-child", "#over", "#pin", "#play", "#along", "#clock", "#whole", "#moment", "#size", "#stage", "#wrong"].map(find);
+const [pins, dots] = ["#marks", "#dots"].map(find);
 const plays = document.body.dataset.shows !== "img";
 const isInTheWindow = parent !== top;
 const tell = (spot) => top.postMessage({ vega: "spot", ...(plays ? { at: shown.currentTime } : {}), ...spot }, "*");
@@ -45,6 +54,72 @@ const mark = ({ x, y }) => {
   pin.hidden = typeof x !== "number";
   pin.style.left = `${x * 100}%`;
   pin.style.top = `${y * 100}%`;
+};
+let marks = [];
+const clockAt = (time) => {
+  const [hours, minutes, seconds] = [Math.floor(time / 3600), Math.floor(time / 60) % 60, Math.floor(time) % 60];
+  const two = (value) => String(value).padStart(2, "0");
+  return hours ? `${hours}:${two(minutes)}:${two(seconds)}` : `${minutes}:${two(seconds)}`;
+};
+let opened = "";
+const openComment = (one) => {
+  opened = one.id;
+  goTo(one);
+  top.postMessage({ vega: "open comment", id: one.id }, "*");
+};
+const markButton = (kind, comments, nameWith) => {
+  const state = comments.some((one) => one.state === "open") ? "open" : "answered";
+  const name = `${nameWith}, ${state}`;
+  const made = Object.assign(document.createElement("button"), { type: "button", className: `${kind} ${state}`, title: name });
+  made.setAttribute("aria-label", name);
+  made.dataset.comments = comments.map(({ id }) => id).join(" ");
+  made.addEventListener("click", () => openComment(comments[(comments.findIndex(({ id }) => id === opened) + 1) % comments.length]));
+  return made;
+};
+const replaceMarks = (holder, made) => {
+  const held = document.hasFocus() && holder.contains(document.activeElement) ? document.activeElement.dataset.comments.split(" ") : [];
+  holder.replaceChildren(...made);
+  made.find((one) => one.dataset.comments.split(" ").some((id) => held.includes(id)))?.focus({ preventScroll: true });
+};
+const isAtMoment = (at) => shown.currentTime > at - 0.1 && shown.currentTime < at + 1;
+const isNow = ({ at }) => !plays || (shown.paused && isAtMoment(at));
+const showPins = () => [...pins.children].forEach((made, index) => (made.hidden = !isNow(pinned()[index])));
+const pinned = () => marks.filter(({ x }) => typeof x === "number");
+const drawPins = () => {
+  replaceMarks(pins, pinned().map((one) => {
+    const made = markButton("mark", [one], `Comment ${one.id}`);
+    made.textContent = one.id.replace(/^t-/, "");
+    made.style.left = `${one.x * 100}%`;
+    made.style.top = `${one.y * 100}%`;
+    return made;
+  }));
+  showPins();
+};
+const isTouched = matchMedia("(pointer: coarse)").matches;
+const closeTogether = () => {
+  const secondsUnderADot = (shown.duration * (isTouched ? 44 : 16)) / Math.max(1, dots.clientWidth);
+  const groups = [];
+  for (const one of marks.filter(({ at }) => typeof at === "number").sort((a, b) => a.at - b.at)) {
+    const last = groups.at(-1);
+    if (last && one.at - last[0].at < secondsUnderADot) last.push(one);
+    else groups.push([one]);
+  }
+  return groups;
+};
+const drawDots = () => {
+  const groups = Number.isFinite(shown.duration) ? closeTogether() : [];
+  replaceMarks(dots, groups.map((group) => {
+    const [from, to] = [group[0].at, group.at(-1).at];
+    const when = from === to ? `at ${clockAt(from)}` : `from ${clockAt(from)} to ${clockAt(to)}`;
+    const made = markButton("dot", group, `${group.length} ${group.length === 1 ? "comment" : "comments"} ${when}`);
+    made.style.left = `${Math.min(1, from / shown.duration) * 100}%`;
+    return made;
+  }));
+};
+const drawMarks = (given) => {
+  marks = given.filter(({ state }) => state !== "settled");
+  drawPins();
+  drawDots();
 };
 const turn = () => (shown.paused ? shown.play().catch(() => {}) : shown.pause());
 over.addEventListener("click", ({ clientX, clientY }) => {
@@ -56,17 +131,23 @@ over.addEventListener("click", ({ clientX, clientY }) => {
   tell(spot);
 });
 moment.hidden = !isInTheWindow;
+const isShrunk = () => stage.classList.contains("actual") || shown.naturalWidth > shown.clientWidth + 1;
+new ResizeObserver(() => {
+  size.hidden = !isShrunk();
+  drawDots();
+}).observe(stage.parentElement);
+shown.addEventListener("load", () => (size.hidden = !isShrunk()));
 whole.hidden = !document.fullscreenEnabled;
 size.addEventListener("click", () => {
   const isActual = stage.classList.toggle("actual");
   stage.tabIndex = isActual ? 0 : -1;
   size.textContent = isActual ? "Fit" : "Actual size";
+  size.hidden = !isShrunk();
 });
 if (plays) {
   const drawClock = () => {
-    const seconds = Math.floor(shown.currentTime);
     along.value = shown.currentTime;
-    clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    clock.textContent = clockAt(shown.currentTime);
     along.setAttribute("aria-valuetext", clock.textContent);
   };
   const drawPlay = () => {
@@ -76,8 +157,10 @@ if (plays) {
   shown.addEventListener("durationchange", () => {
     along.disabled = !Number.isFinite(shown.duration);
     if (!along.disabled) along.max = shown.duration;
+    drawDots();
   });
   shown.addEventListener("timeupdate", drawClock);
+  for (const change of ["timeupdate", "seeking", "pause", "play"]) shown.addEventListener(change, showPins);
   shown.addEventListener("pause", drawPlay);
   shown.addEventListener("play", () => {
     mark({});
@@ -87,11 +170,6 @@ if (plays) {
   along.addEventListener("input", () => {
     mark({});
     shown.currentTime = Number(along.value);
-  });
-  sound.addEventListener("click", () => {
-    shown.muted = !shown.muted;
-    sound.textContent = shown.muted ? "Sound off" : "Sound on";
-    sound.setAttribute("aria-pressed", String(!shown.muted));
   });
   whole.addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()));
   moment.addEventListener("click", () => {
@@ -150,8 +228,7 @@ const pictureAt = async ({ at, ...spot }) => {
   shown.pause();
   if (typeof at === "number" && Math.floor(shown.currentTime) !== at) shown.currentTime = at;
   await isStill();
-  const isAtTheMoment = typeof at !== "number" || Math.abs(shown.currentTime - at - 0.5) < 0.6;
-  return isAtTheMoment ? drawn(spot) : "";
+  return typeof at !== "number" || isAtMoment(at) ? drawn(spot) : "";
 };
 let handedOver = Promise.resolve();
 const handOver = ({ id, ...wanted }) => {
@@ -164,6 +241,7 @@ addEventListener("message", ({ source, data }) => {
   if (source !== top) return;
   if (data?.vega === "look") wear(data);
   if (data?.vega === "show") goTo(data);
+  if (data?.vega === "marks") drawMarks(data.marks);
   if (data?.vega === "look at") handOver(data);
 });
 const load = () => (shown.src = location.pathname);
@@ -174,6 +252,7 @@ shown.addEventListener("error", () => {
   wrong.hidden = !plays;
 });
 load();
+top.postMessage({ vega: "ready" }, "*");
 </script>
 </body>
 </html>

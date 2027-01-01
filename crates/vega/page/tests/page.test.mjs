@@ -4206,18 +4206,20 @@ test("? asks about the whole plan, and is a letter in a box", async (t) => {
   assert.equal(besides(acts, "read").length, 1);
 });
 
-test("an answer grows as it is written, with the time to its first word", async (t) => {
+test("an answer grows as it is written, and its time to the first word is with its cost", async (t) => {
   const waiting = exchange({ stage: "waiting", answer: "", source: null, firstWordMs: null });
   const { page, show, until } = await withPane(t, { asked: [waiting] });
   const said = page.locator("[data-exchange=x1] .answer");
   await said.getByText("Reading the plan…").waitFor();
   show({ asked: [{ ...waiting, answer: "At most", firstWordMs: 1300 }] });
   await said.getByText("At most").waitFor();
-  assert.match(await said.innerText(), /first word 1\.3 s/);
+  assert.doesNotMatch(await said.innerText(), /first word/i);
   assert.equal(await page.locator(".cursor").count(), 1);
   show({ asked: [exchange()] });
   await page.getByText("At most an hour.").waitFor();
   await until("the end of the cursor", async () => (await page.locator(".cursor").count()) === 0);
+  await page.locator("[data-exchange=x1]").getByRole("button", { name: "Cost" }).click();
+  await page.getByText(/^First word after 1\.3 s\. .* tokens read/).waitFor();
 });
 
 test("the stream follows its end, and stays where it is read", async (t) => {
@@ -4628,7 +4630,7 @@ test("what the repository says names its file, and says who looked", async (t) =
   await item.getByText("Looking in the repository…").waitFor();
   show({ asked: [exchange({ scope: "repository", answer: "At most 50,000.", source })] });
   await item.getByText("From src/queue.rs:2: const LIMIT: usize = 50_000;").waitFor();
-  assert.match(await item.innerText(), /repository reader · read only · first word 1\.3 s/);
+  assert.match(await item.innerText(), /repository reader · read only/);
   show({ asked: [exchange({ scope: "repository", stage: "silent", answer: "", source: null })] });
   await item.getByText("The reader found nothing on it in the plan or the repository, and can miss what is there. one, who wrote it, may know.").waitFor();
   assert.equal(await item.getByRole("button", { name: "Look in the repository" }).count(), 0);
@@ -4698,7 +4700,7 @@ const redThenGreen = () => (recorded ??= (async () => {
       paper.fillRect(0, 0, 64, 36);
     }, 40);
     recorder.start();
-    await new Promise((over) => setTimeout(over, 3000));
+    await new Promise((over) => setTimeout(over, 5000));
     recorder.stop();
     await ended;
     clearInterval(drawing);
@@ -4721,7 +4723,7 @@ async function viewing(t, tag, { isBroken, failures = 0, ...how } = {}) {
       return Promise.resolve();
     };
     globalThis.told = [];
-    addEventListener("message", ({ data }) => globalThis.told.push(data));
+    addEventListener("message", ({ data }) => data.vega !== "ready" && globalThis.told.push(data));
   });
   await page.route("http://viewer.test/**", async (route) => {
     const inside = { "/top": "/holder", "/holder": "/shot" }[new URL(route.request().url()).pathname];
@@ -4770,8 +4772,7 @@ test("the first click in a film starts it and is no comment", async (t) => {
   const { frame, told } = await viewing(t, "video");
   await frame.locator("#over").click({ position: { x: 40, y: 20 } });
   assert.equal(await frame.locator("video").getAttribute("data-played"), "yes");
-  await frame.getByRole("button", { name: "Comment on this moment" }).click();
-  assert.deepEqual(await told(1), [{ vega: "spot", at: 0 }]);
+  assert.deepEqual(await told(0), []);
 });
 
 for (const tag of ["video", "audio"]) {
@@ -4779,8 +4780,8 @@ for (const tag of ["video", "audio"]) {
     const { page, frame, shown } = await viewing(t, tag, phone);
     for (const height of [640, 180]) {
       await page.setViewportSize({ width: 390, height });
-      const boxes = await Promise.all((await frame.locator("button:visible, input:visible").all()).map((one) => one.boundingBox()));
-      assert.ok(boxes.length >= 4);
+      const boxes = await Promise.all((await frame.locator("button:visible:not([data-shows=video] #moment), input:visible").all()).map((one) => one.boundingBox()));
+      assert.equal(boxes.length, 3);
       for (const box of boxes) {
         assert.ok(Math.min(box.width, box.height) > 43.9, JSON.stringify(box));
         assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= height - 12, JSON.stringify([height, box]));
@@ -4970,7 +4971,8 @@ test("an answer about a film says that it is read from one frame", async (t) => 
   await page.getByRole("button", { name: ASK }).click();
   const about = { revision: 1, quote: "at 0:42", source: null };
   show({ asked: [exchange(about), exchange({ ...about, id: "x2", stage: "silent", answer: "" })] });
-  await page.getByText("Read from this one frame. Check it there.").waitFor();
+  await page.locator("#stream").getByText("quick reader · one frame, no motion, no sound").first().waitFor();
+  assert.equal(await page.getByText(/Unsure|Read from/).count(), 0);
   await page.getByText("This frame does not show it.").waitFor();
   assert.equal(await page.getByText("Unsure").count(), 0);
 });
@@ -5087,6 +5089,18 @@ test("a question gets no frame of a moment that the person moved to after it", a
   assert.equal((await page.evaluate(() => globalThis.told))[0].picture, "");
 });
 
+test("a question about one second gets no frame of the next", async (t) => {
+  const { page, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await page.evaluate(() => {
+    const viewer = frames[0].frames[0];
+    viewer.postMessage({ vega: "look at", id: "q1", at: 1 }, "*");
+    viewer.postMessage({ vega: "show", at: 2 }, "*");
+  });
+  await page.waitForFunction(() => globalThis.told.length);
+  assert.equal((await page.evaluate(() => globalThis.told))[0].picture, "");
+});
+
 for (const tag of ["img", "video"]) {
   test(`what does not load with permission for pictures is still shown, ${tag}`, async (t) => {
     const { frame, shown } = await viewing(t, tag, { failures: 1 });
@@ -5105,6 +5119,202 @@ test("a film that breaks off later says so and does not start again", async (t) 
   });
   await frame.locator("#wrong").waitFor();
   assert.equal(await shown.evaluate(() => document.querySelector("video").currentTime), 2);
+});
+
+const marksOf = (...marks) => ({ vega: "marks", marks });
+
+test("a picture has a pin for each comment, and a click on it opens that comment and is no new spot", async (t) => {
+  const { frame, say, told } = await viewing(t, "img");
+  await say(marksOf({ id: "t-1", state: "open", x: 0.25, y: 0.5 }, { id: "t-2", state: "answered", x: 0.75, y: 0.5 }));
+  const first = frame.getByRole("button", { name: "Comment t-1, open" });
+  await first.waitFor();
+  const [picture, pin] = await Promise.all([frame.locator("img"), first].map((one) => one.boundingBox()));
+  assert.ok(Math.abs((pin.x + pin.width / 2 - picture.x) / picture.width - 0.25) < 0.01 && Math.abs((pin.y + pin.height / 2 - picture.y) / picture.height - 0.5) < 0.01);
+  assert.equal(await first.innerText(), "1");
+  await frame.getByRole("button", { name: "Comment t-2, answered" }).click();
+  assert.deepEqual(await told(1), [{ vega: "open comment", id: "t-2" }]);
+  await say(marksOf());
+  await first.waitFor({ state: "detached" });
+});
+
+test("a film has a dot on its timeline for each moment with comments, and shows a pin only at its moment", async (t) => {
+  const { frame, say, told, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await say(marksOf({ id: "t-1", state: "open", at: 2, x: 0.25, y: 0.5 }, { id: "t-2", state: "answered", at: 2 }, { id: "t-3", state: "open", at: 3 }));
+  await shown.evaluate(() => {
+    const film = document.querySelector("video");
+    Object.defineProperty(film, "duration", { get: () => 4 });
+    film.dispatchEvent(new Event("durationchange"));
+  });
+  const dot = frame.getByRole("button", { name: "2 comments at 0:02, open" });
+  await dot.waitFor();
+  assert.equal(await frame.getByRole("button", { name: /comments? at / }).count(), 2);
+  const [along, at] = await Promise.all([frame.locator("#along"), dot].map((one) => one.boundingBox()));
+  assert.ok(Math.abs(at.x + at.width / 2 - along.x - along.width / 2) < 2, JSON.stringify({ along, at }));
+  const pin = frame.getByRole("button", { name: "Comment t-1, open" });
+  assert.equal(await pin.isVisible(), false);
+  await dot.click();
+  await pin.waitFor();
+  assert.equal(await shown.evaluate(() => document.querySelector("video").currentTime), 2);
+  assert.deepEqual(await told(1), [{ vega: "open comment", id: "t-1" }]);
+  await say({ vega: "show", at: 3 });
+  await pin.waitFor({ state: "hidden" });
+});
+
+test("comments close together share one dot, and each click on it goes to the next", async (t) => {
+  const { page, frame, say, told, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await shown.evaluate(() => Object.defineProperty(document.querySelector("video"), "duration", { get: () => 100 }));
+  await say(marksOf({ id: "t-1", state: "open", at: 3 }, { id: "t-2", state: "open", at: 2 }, { id: "t-3", state: "open", at: 60 }));
+  const dot = frame.getByRole("button", { name: "2 comments from 0:02 to 0:03, open" });
+  await dot.waitFor();
+  await frame.getByRole("button", { name: "1 comment at 1:00, open" }).waitFor();
+  for (const width of [700, 620, 900]) {
+    await dot.click();
+    await page.setViewportSize({ width, height: 600 });
+    await shown.waitForFunction((wide) => innerWidth === wide, width);
+    await shown.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  }
+  assert.deepEqual((await told(3)).map(({ id }) => id), ["t-2", "t-1", "t-2"]);
+  assert.match(await shown.evaluate(() => document.activeElement.getAttribute("aria-label") ?? ""), /^2 comments from/);
+});
+
+test("an answered comment looks different without its colour, and a settled one has no mark", async (t) => {
+  const { frame, say, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await shown.evaluate(() => Object.defineProperty(document.querySelector("video"), "duration", { get: () => 100 }));
+  const places = [{ at: 0, x: 0.2, y: 0.5 }, { at: 30 }];
+  await say(marksOf(...places.flatMap((place) => ["open", "answered", "settled"].map((state, index) => ({ id: `t-${index}`, state, ...place, at: place.at + (place.at && index * 30) })))));
+  await frame.getByRole("button", { name: "1 comment at 1:00, answered" }).waitFor();
+  const shapes = (kind, before) => shown.evaluate(([name, pseudo]) => [...document.querySelectorAll(name)].map((one) => getComputedStyle(one, pseudo).borderRadius), [kind, before]);
+  const [pins, dots] = [await shapes(".mark", null), (await shapes(".dot", "::before")).slice(1)];
+  assert.deepEqual([pins.length, new Set(pins).size, dots.length, new Set(dots).size], [2, 2, 2, 2]);
+});
+
+test("the viewer shows only the controls that do something", async (t) => {
+  const seen = async (tag, how) => {
+    const { frame, shown } = await viewing(t, tag, how);
+    if (tag === "video") await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+    return frame.locator("#bar button:not(.dot)").evaluateAll((all) => all.filter((one) => one.checkVisibility({ opacityProperty: true })).map((one) => one.textContent));
+  };
+  assert.deepEqual(await seen("video"), ["▶", "Full screen"]);
+  assert.deepEqual(await seen("audio"), ["▶", "Comment on this moment"]);
+  assert.deepEqual(await seen("img"), ["Actual size"]);
+  assert.deepEqual(await seen("img", { viewport: { width: 1800, height: 1000 } }), []);
+});
+
+test("new marks do not take the keyboard from a text box outside the film", async (t) => {
+  const { page, frame, say, shown } = await viewing(t, "img");
+  await say(marksOf({ id: "t-1", state: "open", x: 0.5, y: 0.5 }));
+  await frame.getByRole("button", { name: "Comment t-1, open" }).click();
+  await shown.evaluate(() => Object.defineProperty(document, "activeElement", { get: () => document.querySelector(".mark") }));
+  await page.evaluate(() => document.body.append(document.createElement("textarea")));
+  await page.locator("textarea").click();
+  await page.keyboard.type("Is this ");
+  await say(marksOf({ id: "t-1", state: "answered", x: 0.5, y: 0.5 }));
+  await frame.getByRole("button", { name: "Comment t-1, answered" }).waitFor();
+  await page.keyboard.type("right?");
+  assert.equal(await page.locator("textarea").inputValue(), "Is this right?");
+});
+
+test("a dot after the first hour has the time as a comment writes it", async (t) => {
+  const { frame, say, shown } = await viewing(t, "video");
+  await shown.waitForFunction(() => document.querySelector("video").readyState >= 2);
+  await shown.evaluate(() => Object.defineProperty(document.querySelector("video"), "duration", { get: () => 7200 }));
+  await say(marksOf({ id: "t-1", state: "open", at: 3725 }));
+  await frame.getByRole("button", { name: "1 comment at 1:02:05, open" }).waitFor();
+});
+
+test("Actual size goes away when Fit changes nothing", async (t) => {
+  const { page, frame, shown } = await viewing(t, "img");
+  await frame.getByRole("button", { name: "Actual size" }).click();
+  await page.setViewportSize({ width: 1800, height: 1000 });
+  await shown.waitForFunction(() => innerWidth === 1800);
+  await frame.getByRole("button", { name: "Fit" }).click();
+  assert.equal(await frame.locator("#size").isVisible(), false);
+});
+
+test("a place that is taken back in the pane leaves the film too", async (t) => {
+  const { page, viewer } = await withFilm(t, `<button>spot</button><p></p><script>addEventListener("message", ({ data }) => data.vega === "show" && (document.querySelector("p").textContent = JSON.stringify(data))); document.querySelector("button").onclick = () => top.postMessage(${JSON.stringify(aSpot)}, "*")</script>`);
+  await viewer.locator("button").click();
+  await page.getByRole("button", { name: "Ask without this passage" }).click();
+  await viewer.getByText('{"vega":"show"}', { exact: true }).waitFor();
+});
+
+test("a place goes from the film when the pane is closed without a word", async (t) => {
+  const { page, viewer } = await withFilm(t, `<button>spot</button><p></p><script>addEventListener("message", ({ data }) => data.vega === "show" && (document.querySelector("p").textContent = JSON.stringify(data))); document.querySelector("button").onclick = () => top.postMessage(${JSON.stringify(aSpot)}, "*")</script>`);
+  await viewer.locator("button").click();
+  await page.locator("#passage").getByText("at 0:42").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#pane").waitFor({ state: "hidden" });
+  await viewer.getByText('{"vega":"show"}', { exact: true }).waitFor();
+});
+
+test("the keyboard reaches a comment on the moment of a film", async (t) => {
+  const { frame, told } = await viewing(t, "video", phone);
+  await frame.locator("#whole").focus();
+  await frame.locator("#whole").press("Tab");
+  assert.equal(await frame.locator("#moment").evaluate((one) => one.checkVisibility({ opacityProperty: true })), true);
+  await frame.locator("#moment").press("Enter");
+  assert.deepEqual(await told(1), [{ vega: "spot", at: 0 }]);
+});
+
+for (const tag of ["img", "video"]) {
+  test(`the marks are large enough for a finger and none covers another or the timeline, ${tag}`, async (t) => {
+    const { frame, say, shown } = await viewing(t, tag, phone);
+    if (tag === "video") await shown.evaluate(() => Object.defineProperty(document.querySelector("video"), "duration", { get: () => 100 }));
+    await say(marksOf(...[0, 10, 22, 35, 60, 97].map((at, index) => ({ id: `t-${index}`, state: "open", at, ...(tag === "img" ? { x: at / 100, y: 0.5 } : {}) }))));
+    await frame.locator(tag === "img" ? ".mark" : ".dot").first().waitFor();
+    const { small, covered } = await shown.evaluate((isImage) => {
+      const marks = [...document.querySelectorAll(isImage ? ".mark" : ".dot")];
+      const reaches = (one, x, y) => document.elementFromPoint(x, y) === one;
+      const middle = (one) => {
+        const { left, top, width, height } = one.getBoundingClientRect();
+        return [left + width / 2, top + height / 2];
+      };
+      const [x, y] = middle(marks[1]);
+      const small = [[-21, 0], [21, 0], [0, -21], [0, 21]].filter(([right, down]) => !reaches(marks[1], x + right, y + down));
+      const along = document.querySelector("#along");
+      const covered = marks.filter((one) => !reaches(one, ...middle(one))).length + (isImage || reaches(along, ...middle(along)) ? 0 : 1);
+      return { small, covered };
+    }, tag === "img");
+    assert.deepEqual({ small, covered }, { small: [], covered: 0 });
+  });
+}
+
+const listens = `<button>t-2</button><p></p><script>addEventListener("message", ({ data }) => data.vega === "marks" && (document.querySelector("p").textContent = JSON.stringify(data.marks))); document.querySelector("button").onclick = () => top.postMessage({ vega: "open comment", id: "t-2" }, "*"); top.postMessage({ vega: "ready" }, "*")</script>`;
+
+test("the viewer gets the places of the comments on this revision and none of their words, and a click there opens the comment", async (t) => {
+  const { page, viewer, show } = await withFilm(t, listens);
+  const threads = [
+    thread({ id: "t-1", revision: 1, quote: "" }),
+    thread({ id: "t-2", revision: 1, quote: "at 0:42, spot 31% · 40%" }),
+    thread({ id: "t-3", revision: 2, quote: "at 0:50" }),
+  ];
+  show({ threads });
+  await viewer.getByText('[{"id":"t-2","state":"open","at":42,"x":0.31,"y":0.4}]', { exact: true }).waitFor();
+  await viewer.locator("button").click();
+  await page.locator("#stream .lit").getByText("at 0:42, spot 31% · 40%").waitFor();
+  assert.equal(await page.locator("#pane").isVisible(), true);
+});
+
+test("the viewer gets the places again when the film is closed and opened", async (t) => {
+  const { page, viewer, show } = await withFilm(t, listens);
+  show({ threads: [thread({ id: "t-2", revision: 1, quote: "at 0:42" })] });
+  await viewer.getByText('"at":42').waitFor();
+  await page.locator("#review").getByRole("button", { name: "Close", exact: true }).first().click();
+  await page.getByRole("button", { name: OPEN }).click();
+  await viewer.getByText('"at":42').waitFor();
+});
+
+test("a page of a worker gets no places, and opens no comment", async (t) => {
+  const page_ = { ...film, copies: [{ ...film.copies[0], places: null }] };
+  const { page, viewer, show, settled } = await withFilm(t, listens, { shown: page_ });
+  show({ threads: [thread({ id: "t-2", revision: 1, quote: "at 0:42" })] });
+  await viewer.locator("button").click();
+  await settled();
+  assert.equal(await viewer.locator("p").textContent(), "");
+  assert.equal(await page.locator("#pane").isVisible(), false);
 });
 
 test("a live interface next to a film cannot pass off a picture or a place", async (t) => {
@@ -5137,7 +5347,7 @@ test("an answer about a document keeps its source when the next revision is a fi
   const artifacts = [{ ...nextFilm.artifacts[0], copies: [{ ...first, places: null }, second] }];
   show({ ...nextFilm, artifacts, asked: [exchange({ revision: 1 })] });
   await page.locator("#stream").getByText("for at most an hour").waitFor();
-  assert.equal(await page.getByText("Check it there.").count(), 0);
+  assert.equal(await page.locator("#stream").getByText("quick reader · one frame").count(), 0);
 });
 
 test("a page of a worker can put no words of its own into a comment", async (t) => {

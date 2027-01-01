@@ -1,4 +1,4 @@
-import { followSpots, frameAt, wayTo } from "./spots.ts";
+import { followSpots, forgetPlace, frameAt, markPlaces, wayTo } from "./spots.ts";
 import type { Desk } from "./cards.ts";
 import { button, h, isField, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
@@ -131,6 +131,7 @@ function seenIn(revision: number): (typeof SEEN)["img"] | null {
 
 function forgetIdlePassage(): void {
   if (question.value.trim()) return;
+  if (quoted && places) forgetPlace();
   quoted = "";
   replyTo = "";
 }
@@ -264,10 +265,8 @@ function answerOf(kind: string, exchange: Exchange): string {
 
 function sourceOf(kind: string, exchange: Exchange): Node | null {
   const { stage, source } = exchange;
-  if (stage !== "said") return null;
+  if (stage !== "said" || seenIn(exchange.revision)) return null;
   const read = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
-  const seen = seenIn(exchange.revision);
-  if (seen) return h("small", {}, `Read from ${seen.from}. Check it there.`);
   if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read} backs this answer.`);
   const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
   const before = `From ${from[source.part]}: `;
@@ -275,10 +274,11 @@ function sourceOf(kind: string, exchange: Exchange): Node | null {
   return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
 }
 
-function costOf({ usage }: Exchange): string {
+function costOf({ usage, firstWordMs }: Exchange): string {
   const n = (count: number) => count.toLocaleString("en-US");
   const dollars = (usage.microDollars / 1e6).toFixed(4);
-  return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
+  const waited = firstWordMs === null ? "" : `First word after ${(firstWordMs / 1000).toFixed(1)} s. `;
+  return `${waited}${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
 }
 
 function bytesOf(text: string): number {
@@ -301,10 +301,7 @@ function asComment(kind: string, exchange: Exchange): string {
 }
 
 function whoAnswers(kind: string, exchange: Exchange): string {
-  const { firstWordMs } = exchange;
-  const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
-  const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1000).toFixed(1)} s`;
-  return `${who}${waited}`;
+  return isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
 }
 
 function isGone(thread: Thread | undefined): boolean {
@@ -562,6 +559,7 @@ function drawQuestion(reading: Reading): void {
   redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
     if (!quoted && !replyTo) return [];
     const forget = button("link", () => {
+      if (places) forgetPlace();
       quoted = "";
       replyTo = "";
       drawFrame();
@@ -631,6 +629,7 @@ export function drawAsked(document: (Document & { copies: Copy[] }) | undefined,
   const isAbout = (one: Exchange | Thread) => one.task === now?.task && one.artifact === now.artifact;
   asked = all.asked.filter(isAbout);
   threads = all.threads.filter(isAbout);
+  markPlaces(places ? threads.filter((one) => one.revision === now?.revision) : []);
   if (isPaneOpen() && now && whom !== "worker" && prepared !== whatIsRead(now)) prepareReader();
   drawWidth(width);
   drawFrame();
@@ -779,7 +778,7 @@ followSpots((anchor) => {
   }
   turnTo("worker");
   openPane(anchor);
-});
+}, openComment);
 part("tab-text").addEventListener("click", () => showTab("text"));
 part("tab-pane").addEventListener("click", () => showTab("pane"));
 part("document").addEventListener("mouseup", () => setTimeout(offerToAsk));
