@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { SCREENS } from "./screens.mjs";
+import { ON_A_PHONE_ONLY, SCREENS } from "./screens.mjs";
 import { root } from "./support.mjs";
 
 const SIZES = ["1180x760", "1600x900"];
@@ -18,7 +18,7 @@ const picture = async (t, open, size, from) => {
 describe("the window on a desktop looks as it did before the change", { skip, concurrency: 4 }, () => {
   const was = pathToFileURL(`${resolve(before ?? ".")}/`);
   for (const size of SIZES) {
-    for (const [screen, open] of Object.entries(SCREENS)) {
+    for (const [screen, open] of Object.entries(SCREENS).filter(([screen]) => !ON_A_PHONE_ONLY.has(screen))) {
       test(`${screen} at ${size}`, async (t) => {
         const [then, now] = [await picture(t, open, size, was), await picture(t, open, size, root)];
         assert.ok(then.equals(now), `${screen} at ${size} is drawn differently`);

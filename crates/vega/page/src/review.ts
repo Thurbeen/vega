@@ -2,7 +2,7 @@ import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPane
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
-import { button, h, isField, isInSight, keepTyping, part, redraw } from "./dom.ts";
+import { button, h, isField, keepTyping, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
 import { drawInterface, isInterface } from "./live.ts";
 import { HERE, isElsewhere } from "./place.ts";
@@ -12,7 +12,6 @@ import type { Artifact, Block, Copy, Decision, Open, Plan, State } from "./types
 const CHIPS = 3;
 const ABOVE = 140;
 const EDGE = 16;
-const ROOM_BELOW = 75;
 const BROWSER_STARTS_WITHIN = 30_000;
 
 const read = new Map<string, Block[] | null>();
@@ -24,6 +23,7 @@ let latest = Symbol("none");
 let shownIn = "";
 let question = "";
 let onCard: string | null = null;
+let isFolded = false;
 let sendable = "";
 let sendableAt = 0;
 let answeredFrom: Element | null = null;
@@ -39,6 +39,7 @@ export interface Shell extends Desk {
 export function forget(): void {
   current = null;
   onCard = null;
+  isFolded = false;
   revision = null;
   answered = null;
 }
@@ -98,6 +99,7 @@ export function followKeysInPlan(): void {
 export function goTo(plan: Plan, id: string): void {
   current = id;
   answered = null;
+  isFolded = false;
   const place = part("document");
   const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
   if (slot) {
@@ -306,9 +308,31 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
     };
     open("page");
     place.replaceChildren(asking, frame, h("div", { class: "over" }), about);
+    sizesAroundCard.observe(frame);
   }
   const over = place.querySelector<HTMLElement>(".over");
-  if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => (plan && item ? [decisionCard(plan, item, placeOf(plan, item), shell, asksAbout(item, canAsk))] : []));
+  if (!over) return;
+  const hadFocus = document.activeElement?.matches("#page > .over > .fold");
+  redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => {
+    if (!plan || !item) return [];
+    const which = placeOf(plan, item);
+    return [foldOf(which), decisionCard(plan, item, which, shell, asksAbout(item, canAsk))];
+  });
+  showFold(over);
+  if (hadFocus) over.querySelector<HTMLElement>(".fold")?.focus({ preventScroll: true });
+}
+
+function foldOf(place: string): HTMLElement {
+  return button("fold", ({ currentTarget }) => {
+    isFolded = !isFolded;
+    markMoved();
+    if (currentTarget instanceof HTMLElement && currentTarget.parentElement) showFold(currentTarget.parentElement);
+  }, place);
+}
+
+function showFold(over: HTMLElement): void {
+  over.classList.toggle("folded", isFolded);
+  over.querySelector(".fold")?.setAttribute("aria-expanded", String(!isFolded));
 }
 
 export function leavePage(): void {
@@ -372,26 +396,15 @@ function fetchBlocks(key: string, route: string, shell: Shell): Block[] | null |
   return read.get(key);
 }
 
-function isCutOff(over: HTMLElement): boolean {
-  const [words, state] = ["input.own", ".state"].map((one) => over.querySelector(one)?.getBoundingClientRect());
-  return !!words && !!state && words.bottom > Math.min(state.top, over.getBoundingClientRect().bottom);
-}
+let topOfCard: number | undefined;
+const sizesAroundCard = new ResizeObserver(() => {
+  const now = part("page").querySelector(".over")?.getBoundingClientRect().top;
+  if (now !== undefined && topOfCard !== undefined && now !== topOfCard) markMoved();
+  topOfCard = now;
+});
 
-export function pinCard(): void {
-  const page = part("page");
-  const over = page.querySelector<HTMLElement>(".over");
-  if (!over || !isInSight(over) || (over.dataset.pinned === question && !isCutOff(over))) return;
-  over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
-  over.dataset.pinned = question;
-}
-
-export function followSizeOfPage(minding: (change: () => void) => void): void {
-  new ResizeObserver(() => minding(pinCard)).observe(part("page"));
-}
-
-export function pinCardAnew(): void {
-  part("page").querySelector(".over")?.removeAttribute("data-pinned");
-  pinCard();
+export function followPlaceOfCard(): void {
+  sizesAroundCard.observe(part("page"));
 }
 
 function markWhatIsNew(plan: Plan, item: Decision | undefined): void {

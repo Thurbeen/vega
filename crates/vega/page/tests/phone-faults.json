@@ -143,6 +143,9 @@
    "#box": "1180x820 390x844",
    "#page input.own \"Your own answer\"": "1180x820 390x844"
   },
+  "plan-page-folded": {
+   "#box": "390x844"
+  },
   "quiet": {
    "#box": "1180x820 390x844"
   },
@@ -184,6 +187,9 @@
  "no-way": {
   "pane-typing": {
    "no way to press the question box": "844x190"
+  },
+  "plan-page-folded": {
+   "no way to press the fold of the decision": "844x190"
   },
   "session": {
    "no way to press a session": "844x190 844x390"
@@ -326,6 +332,17 @@
    "#steps button.link.close \"Close\"": "1180x820 390x844",
    "#steps button.now \"Decision 0, A0\"": "1180x820 390x844",
    "#steps button.step.now \"now 0 · A0\"": "1180x820 390x844"
+  },
+  "plan-page-folded": {
+   "#page a \"Open in your browser\"": "390x844",
+   "#steps button \"Decision 0, B0\"": "390x844",
+   "#steps button \"Decision 0, C0\"": "390x844",
+   "#steps button \"Decision 0, D0\"": "390x844",
+   "#steps button.ask-open \"Ask?\"": "390x844",
+   "#steps button.link \"all 0\"": "390x844",
+   "#steps button.link.close \"Close\"": "390x844",
+   "#steps button.now \"Decision 0, A0\"": "390x844",
+   "#steps button.step.now \"now 0 · A0\"": "390x844"
   },
   "quiet": {
    "#to-earlier": "1180x820 390x844"
@@ -498,8 +515,11 @@
    "#steps kbd": "1180x820 390x844"
   },
   "plan-page": {
-   "#page span": "1180x820 390x844",
+   "#page span": "1180x820",
    "#steps kbd": "1180x820 390x844"
+  },
+  "plan-page-folded": {
+   "#steps kbd": "390x844"
   },
   "quiet": {
    "#to-earlier": "1180x820 390x844"

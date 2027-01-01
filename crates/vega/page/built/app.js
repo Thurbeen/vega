@@ -1177,6 +1177,9 @@ ${reader}: `;
   function markMoved() {
     movedAt = performance.now();
   }
+  function markStill() {
+    movedAt = -TIME_TO_SEE;
+  }
   function isStill() {
     return performance.now() - movedAt >= TIME_TO_SEE;
   }
@@ -3723,7 +3726,6 @@ ${reader}: `;
   var CHIPS = 3;
   var ABOVE = 140;
   var EDGE = 16;
-  var ROOM_BELOW = 75;
   var BROWSER_STARTS_WITHIN = 3e4;
   var read2 = /* @__PURE__ */ new Map();
   var current2 = null;
@@ -3735,6 +3737,7 @@ ${reader}: `;
   var shownIn = "";
   var question3 = "";
   var onCard = null;
+  var isFolded = false;
   var sendable2 = "";
   var sendableAt = 0;
   var answeredFrom = null;
@@ -3742,6 +3745,7 @@ ${reader}: `;
   function forget() {
     current2 = null;
     onCard = null;
+    isFolded = false;
     revision = null;
     answered = null;
   }
@@ -3791,6 +3795,7 @@ ${reader}: `;
   function goTo2(plan, id) {
     current2 = id;
     answered = null;
+    isFolded = false;
     const place = part("document");
     const slot = place.querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) {
@@ -3980,9 +3985,29 @@ ${reader}: `;
       };
       open5("page");
       place.replaceChildren(asking, frame2, h("div", { class: "over" }), about2);
+      sizesAroundCard.observe(frame2);
     }
     const over = place.querySelector(".over");
-    if (over) redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => plan && item ? [decisionCard(plan, item, placeOf2(plan, item), shell3, asksAbout(item, canAsk))] : []);
+    if (!over) return;
+    const hadFocus = document.activeElement?.matches("#page > .over > .fold");
+    redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => {
+      if (!plan || !item) return [];
+      const which = placeOf2(plan, item);
+      return [foldOf(which), decisionCard(plan, item, which, shell3, asksAbout(item, canAsk))];
+    });
+    showFold(over);
+    if (hadFocus) over.querySelector(".fold")?.focus({ preventScroll: true });
+  }
+  function foldOf(place) {
+    return button("fold", ({ currentTarget }) => {
+      isFolded = !isFolded;
+      markMoved();
+      if (currentTarget instanceof HTMLElement && currentTarget.parentElement) showFold(currentTarget.parentElement);
+    }, place);
+  }
+  function showFold(over) {
+    over.classList.toggle("folded", isFolded);
+    over.querySelector(".fold")?.setAttribute("aria-expanded", String(!isFolded));
   }
   function leavePage() {
     closePage();
@@ -4041,23 +4066,14 @@ ${reader}: `;
     }
     return read2.get(key);
   }
-  function isCutOff(over) {
-    const [words3, state2] = ["input.own", ".state"].map((one) => over.querySelector(one)?.getBoundingClientRect());
-    return !!words3 && !!state2 && words3.bottom > Math.min(state2.top, over.getBoundingClientRect().bottom);
-  }
-  function pinCard() {
-    const page = part("page");
-    const over = page.querySelector(".over");
-    if (!over || !isInSight(over) || over.dataset.pinned === question3 && !isCutOff(over)) return;
-    over.style.setProperty("--top", `${Math.max(EDGE, page.clientHeight - over.scrollHeight - ROOM_BELOW)}px`);
-    over.dataset.pinned = question3;
-  }
-  function followSizeOfPage(minding2) {
-    new ResizeObserver(() => minding2(pinCard)).observe(part("page"));
-  }
-  function pinCardAnew() {
-    part("page").querySelector(".over")?.removeAttribute("data-pinned");
-    pinCard();
+  var topOfCard;
+  var sizesAroundCard = new ResizeObserver(() => {
+    const now2 = part("page").querySelector(".over")?.getBoundingClientRect().top;
+    if (now2 !== void 0 && topOfCard !== void 0 && now2 !== topOfCard) markMoved();
+    topOfCard = now2;
+  });
+  function followPlaceOfCard() {
+    sizesAroundCard.observe(part("page"));
   }
   function markWhatIsNew(plan, item) {
     if (document.hidden) return;
@@ -4509,6 +4525,7 @@ ${at2}`;
     },
     close() {
       const isLeavingWorker = open4.what === "crew" && part("crew").contains(document.activeElement);
+      if (open4.what === "plan" || open4.what === "artifact") markStill();
       open4 = { what: "nothing" };
       closePop();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -4660,7 +4677,6 @@ ${at2}`;
     const wasTyping = mayBeTyping();
     minding(() => {
       keepingTheStar(draw3);
-      pinCard();
       fitNotice();
     });
     if (wasTyping && !mayBeTyping()) hearNoKeys();
@@ -4902,12 +4918,11 @@ ${at2}`;
     render();
   });
   window.addEventListener("resize", () => {
-    minding(pinCardAnew);
     fitNotice();
     if (told2 && isReadingAll()) readAll();
   });
   followKeysInPlan();
-  followSizeOfPage(minding);
+  followPlaceOfCard();
   ignoreInputMeantForAPage();
   document.addEventListener("visibilitychange", render);
   keepFocusFromPictures();

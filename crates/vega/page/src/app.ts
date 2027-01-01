@@ -1,5 +1,5 @@
 import { askByKey, closePane, leaveReader } from "./ask.ts";
-import { answer, answerInWords, answers, count, type Desk, markMoved, nextOpen, ownWordsBox, withUnsentWords } from "./cards.ts";
+import { answer, answerInWords, answers, count, type Desk, markMoved, markStill, nextOpen, ownWordsBox, withUnsentWords } from "./cards.ts";
 import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
@@ -11,7 +11,7 @@ import { drawEarlier, drawThing } from "./earlier.ts";
 import { filesHere, forgetFiles, hasFiles, idsOfFiles, showWhatIsOpened, takeFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
-import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
+import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followPlaceOfCard, forget, goTo, leadOn, leavePage, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession, showMoments } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
@@ -51,6 +51,7 @@ const shell: Shell & Desk = {
   },
   close() {
     const isLeavingWorker = open.what === "crew" && part("crew").contains(document.activeElement);
+    if (open.what === "plan" || open.what === "artifact") markStill();
     open = { what: "nothing" };
     closePop();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -222,7 +223,6 @@ function render(): void {
   const wasTyping = mayBeTyping();
   minding(() => {
     keepingTheStar(draw);
-    pinCard();
     fitNotice();
   });
   if (wasTyping && !mayBeTyping()) hearNoKeys();
@@ -498,12 +498,11 @@ followPresses(() => {
   render();
 });
 window.addEventListener("resize", () => {
-  minding(pinCardAnew);
   fitNotice();
   if (told && isReadingAll()) readAll();
 });
 followKeysInPlan();
-followSizeOfPage(minding);
+followPlaceOfCard();
 ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();

@@ -1910,13 +1910,15 @@ test("a long message to VEGA does not cut off the choices of a plan on a page", 
   assert.deepEqual(await canBeHit(page), [true, true, true]);
 });
 
-const canBeHit = (page) => page.evaluate(() => {
+const canBeHit = (page, { scrolledTo = false } = {}) => page.evaluate((scrolledTo) => {
   const answers = [...document.querySelectorAll("#review .opt, #review input.own")];
   return answers.map((one) => {
+    if (scrolledTo) one.scrollIntoView({ block: "center", behavior: "instant" });
     const { x, y, width, height } = one.getBoundingClientRect();
     return one.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   });
-});
+}, scrolledTo);
+const DOCKS_BESIDE_FROM = 900;
 const reply = (paragraphs) => ({ busy: true, asking: "make the exports faster", answers: [{ id: 1, who: "vega", text: "Two started.", blocks: Array.from({ length: paragraphs }, () => said("Two workers started, and both of them write to the same table for now.")) }] });
 
 for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [360, 640, "wide"]]) {
@@ -1933,9 +1935,8 @@ for (const [width, height, letters] of [[1180, 760], [900, 640], [360, 640], [36
       for (const paragraphs of [1, 4]) {
         show(reply(paragraphs));
         await settled();
-        const isTight = width === 360 && paragraphs === 4;
-        const wanted = isTight ? ["Approve", "Revise"] : ["Approve", "Revise", "the box"];
-        assert.deepEqual((await canBeHit(page)).slice(0, wanted.length), wanted.map(() => true), `${paragraphs} paragraphs`);
+        const wanted = ["Approve", "Revise", "the box"];
+        assert.deepEqual((await canBeHit(page, { scrolledTo: width < DOCKS_BESIDE_FROM })).slice(0, wanted.length), wanted.map(() => true), `${paragraphs} paragraphs`);
         const footer = await page.locator("#page .about").last().boundingBox();
         const below = await page.locator("#done, #conversation").evaluateAll((all) => Math.min(...all.filter((one) => one.offsetHeight).map((one) => one.getBoundingClientRect().top)));
         assert.ok(footer.y + footer.height <= below + 1, "the line under the page covers nothing");
@@ -1958,11 +1959,14 @@ test("the card of a plan is at its place when the pane before it closes", async 
   assert.equal(await topOf(page, "Revise"), y);
 });
 
-const placesOfAll = (page, where) => page.evaluate((where) => [...document.querySelectorAll(where)].flatMap((one) => {
+const placesOfAll = (page, where, { withinDock = false } = {}) => page.evaluate(({ where, withinDock }) => [...document.querySelectorAll(where)].flatMap((one) => {
   const { x, y, width, height } = one.getBoundingClientRect();
   const decision = one.closest("[data-decision]")?.dataset.decision ?? "";
-  return one.matches(".roomy *") ? [] : [`${decision} ${one.tagName} ${[x, y, width, height].map(Math.round)}`];
-}), where);
+  const dock = withinDock ? one.closest("#page > .over") : null;
+  const from = dock ? dock.getBoundingClientRect().top - dock.scrollTop : 0;
+  const sticks = (part) => !!part && part !== dock && (getComputedStyle(part).position === "sticky" || sticks(part.parentElement));
+  return one.matches(".roomy *") || (dock && sticks(one)) ? [] : [`${decision} ${one.tagName} ${[x, y - from, width, height].map(Math.round)}`];
+}), { where, withinDock });
 const IN_PLAN = "#review button, #review input";
 const LONG_WORDS = "Keep the old table for a month, copy the rows at night, and tell everybody who reads it before it goes away for good.";
 const noMore = "This question changed while you answered it. Read it again, then answer.";
@@ -2010,12 +2014,13 @@ for (const [width, height] of [[1180, 640], [900, 480], [360, 640]]) {
           const first = end === "end" ? ids.at(-1) : ids[0];
           if (end === "end") await page.locator("#document").evaluate((place) => place.scrollTo({ top: place.scrollHeight, behavior: "instant" }));
           await canAnswer(page);
-          const before = await placesOfAll(page, IN_PLAN);
+          const within = { withinDock: kind === "on a page" && width < DOCKS_BESIDE_FROM };
+          const before = await placesOfAll(page, IN_PLAN, within);
           for (const [act, does] of Object.entries(actsInPlan)) {
             await does({ page, first, told, show, open, refuse: (said) => (why = said) });
             await settled();
             await canAnswer(page);
-            assert.deepEqual(await placesOfAll(page, IN_PLAN), before, act);
+            assert.deepEqual(await placesOfAll(page, IN_PLAN, within), before, act);
           }
         });
       }
@@ -3961,7 +3966,7 @@ async function leftFullScreen(t, prepare = () => {}) {
   await page.evaluate(prepare);
   await page.evaluate(() => document.addEventListener("fullscreenchange", () => (document.body.dataset.wasFull = "yes"), { once: true }));
   await page.getByRole("button", { name: OPEN }).click();
-  const { x, y, width, height } = await page.locator("#page .over button").first().boundingBox();
+  const { x, y, width, height } = await page.locator("#page .over .opt").first().boundingBox();
   const target = [x + width / 2, y + height / 2];
   const full = () => page.evaluate(() => !!document.fullscreenElement);
   const isShownFull = () => page.evaluate(() => !!document.fullscreenElement && document.body.dataset.wasFull === "yes");
@@ -3993,7 +3998,7 @@ test("a press that begins just after full screen answers nothing, however long i
   await page.mouse.up();
   await settled();
   assert.deepEqual(acts, []);
-  await page.locator("#page .over button").first().focus();
+  await page.locator("#page .over .opt").first().focus();
   await page.keyboard.press("Enter");
   await until("the answer of the keyboard", () => acts.length === 1);
 });
