@@ -74,6 +74,7 @@ jobs:
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
               - 'scripts/ci/pack.sh'
+              - 'scripts/ci/check-archive.sh'
               - 'LICENSE'
               - '.github/workflows/ci.yml'
               - '.github/workflows/cd.yml'
@@ -86,6 +87,7 @@ jobs:
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
               - 'scripts/ci/pack.sh'
+              - 'scripts/ci/check-archive.sh'
               - 'LICENSE'
               - '.github/workflows/ci.yml'
               - '.github/workflows/cd.yml'
@@ -97,6 +99,7 @@ jobs:
               - '.github/workflows/ci.yml'
             gate:
               - 'scripts/ci/pack.sh'
+              - 'scripts/ci/check-archive.sh'
               - 'scripts/ci/checksums.sh'
               - 'get.sh'
               - 'install.sh'
@@ -276,8 +279,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, archive: tar.gz }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, archive: zip }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -291,20 +294,10 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          ARCHIVE: ${{ matrix.archive }}
         run: |
           VEGA_RELEASE_VERSION=0.0.0-ci cargo build --release --locked --target "$TARGET" -p vega --bin vega
           scripts/ci/pack.sh v0.0.0-ci "$TARGET" "target/$TARGET/release" dist
-          name="vega-v0.0.0-ci-$TARGET"
-          if [ "$ARCHIVE" = zip ]; then
-            7z x -bso0 "dist/$name.zip"
-            binary=vega.exe
-          else
-            tar -xzf "dist/$name.tar.gz"
-            binary=vega
-          fi
-          test "$("./$name/$binary" version | tr -d '\r')" = "vega 0.0.0-ci"
-          test "$(ls "$name" | LC_ALL=C sort | tr '\n' ' ')" = "LICENSE crates install.ps1 install.sh release.sums tasks $binary vega.toml workspace "
+          scripts/ci/check-archive.sh v0.0.0-ci "$TARGET" dist
 
   android:
     name: Android app, on Android ${{ matrix.android }}

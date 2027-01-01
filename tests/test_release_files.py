@@ -62,6 +62,20 @@ class ReleaseFiles(unittest.TestCase):
                          packed - {'release.sums'})
         self.assertTrue(os.access(folder / 'install.sh', os.X_OK))
 
+    def test_the_packed_vega_must_say_the_version_of_its_archive(self):
+        for says, passes in (('0.1.0', True), ('0.0.0-dev', False)):
+            built = self.tmp / f'built-{says}'
+            built.mkdir()
+            (built / 'vega').write_text(f'#!/bin/sh\necho "vega {says}"\n')
+            (built / 'vega').chmod(0o755)
+            dist = self.tmp / f'dist-{says}'
+            self.run_script('pack.sh', 'v0.1.0', TARGET, str(built), str(dist))
+            checked = subprocess.run(['bash', str(ROOT / 'scripts/ci/check-archive.sh'), 'v0.1.0', TARGET, str(dist)],
+                                     cwd=ROOT, text=True, capture_output=True, timeout=60)
+            self.assertEqual(checked.returncode == 0, passes, checked.stdout + checked.stderr)
+            if not passes:
+                self.assertIn('the packed vega says "vega 0.0.0-dev", not "vega 0.1.0"', checked.stderr)
+
     def test_a_version_without_v_gives_the_same_name(self):
         (self.dist / 'vega-v0.1.0-sha256sums.txt').unlink()
         self.run_script('checksums.sh', '0.1.0', str(self.dist))
