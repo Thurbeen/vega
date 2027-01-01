@@ -213,7 +213,7 @@ describe("a question to the worker before an answer", { concurrency: 2 }, () => 
     await window.page.locator("#calls input.own").waitFor();
     assert.deepEqual(verbs(await seen(window.page)), ["Not now", "In your own words"]);
     await ownWords(window.page).tap();
-    await window.until("the field takes an answer", async () => (await seen(window.page)).field?.hint === "Your answer, then Enter");
+    await window.until("the field takes an answer", async () => (await seen(window.page)).field?.hint === "Your answer");
     await window.page.keyboard.type("The");
     assert.equal((await seen(window.page)).field.label, AN_ANSWER);
     assert.equal(await window.page.getByRole("textbox", { name: AN_ANSWER, exact: true }).count(), 1);

@@ -20,6 +20,7 @@ const MODEL: &str = include_str!("../../page/built/model.js");
 const MODEL_VIEWER: &str = include_str!("../../page/model.html");
 const MEDIA_VIEWER: &str = include_str!("../../page/media.html");
 const HOLDER: &str = include_str!("../../page/holder.html");
+const TELLS_ITS_SCROLL: &str = include_str!("../../page/scrolled.html");
 const CONNECTIONS: &str = "Connection-Allowlist";
 const HELD: &str = "held";
 const COMES_BACK_WITHIN: Duration = Duration::from_secs(5);
@@ -449,15 +450,32 @@ impl Page {
                     let viewer = MEDIA_VIEWER.replace("KIND", tag);
                     return web::reply(exchange, 200, HTML, viewer.as_bytes(), headers);
                 }
+                if is_html(&file) && is_framed(asked) {
+                    return web::send_with_an_end(
+                        exchange,
+                        asked,
+                        HTML,
+                        found,
+                        TELLS_ITS_SCROLL,
+                        headers,
+                    );
+                }
                 web::send_file(exchange, asked, kind(&file), found, headers);
             }
             None if shown && is_html(&self.main) => match read(&self.main) {
+                Some(main) if is_framed(asked) => {
+                    web::send_with_an_end(exchange, asked, HTML, main, TELLS_ITS_SCROLL, headers);
+                }
                 Some(main) => web::send_file(exchange, asked, HTML, main, headers),
                 None => web::not_found(exchange),
             },
             None => web::not_found(exchange),
         }
     }
+}
+
+fn is_framed(asked: &Asked<'_>) -> bool {
+    asked.request.only("Sec-Fetch-Dest") == Some("iframe") && !asked.request.has("Range")
 }
 
 fn asks_for_a_file(asked: &Asked<'_>) -> bool {

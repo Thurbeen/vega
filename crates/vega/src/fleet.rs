@@ -712,17 +712,23 @@ impl Task {
         named.is_some_and(|request| !clean(request).trim().is_empty())
     }
 
-    pub fn order(&self) -> String {
+    pub fn quoted_request(&self) -> String {
         let brief = clean_lines(&self.spec.brief);
-        let mut lines = brief.lines().map(str::trim);
-        let is_marked = lines.any(|line| line.starts_with(QUOTED_REQUEST));
+        let lines = brief.lines().map(str::trim);
         let quoted = lines
+            .skip_while(|line| !line.starts_with(QUOTED_REQUEST))
+            .skip(1)
             .skip_while(|line| line.is_empty())
             .map_while(|line| line.strip_prefix('>'));
-        let quoted: Vec<&str> = quoted.map(str::trim).collect();
-        if is_marked && !quoted.is_empty() {
-            return quoted.join("\n");
+        quoted.map(str::trim).collect::<Vec<_>>().join("\n")
+    }
+
+    pub fn order(&self) -> String {
+        let quoted = self.quoted_request();
+        if !quoted.is_empty() {
+            return quoted;
         }
+        let brief = clean_lines(&self.spec.brief);
         let is_setup = |part: &str| SETUP_OF_A_BRIEF.iter().any(|setup| part.starts_with(setup));
         let mut parts = brief.split("\n\n").map(str::trim);
         let order = parts.find(|part| !part.is_empty() && !is_setup(part));

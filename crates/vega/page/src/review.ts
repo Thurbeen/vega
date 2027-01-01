@@ -1,9 +1,10 @@
 import { type Reading, askAboutDecision, askButton, drawAsked, drawMarks, isPaneOpen, showText } from "./ask.ts";
 import { type Around, draw } from "./blocks.ts";
 import type { Call } from "./calls.ts";
-import { answer, answerInWords, count, decisionCard, type Desk, isReview, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
+import { answer, answerInWords, count, decisionCard, type Desk, isReview, isStill, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, isField, keepTyping, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
+import { bringBarsForAJump } from "./reading.ts";
 import { drawInterface, isInterface } from "./live.ts";
 import { HERE, isElsewhere } from "./place.ts";
 import { blocks, keyOf, type Opened, openPage, type Reach } from "./server.ts";
@@ -97,6 +98,7 @@ export function followKeysInPlan(): void {
 }
 
 export function goTo(plan: Plan, id: string): void {
+  bringBarsForAJump();
   current = id;
   answered = null;
   isFolded = false;
@@ -210,6 +212,7 @@ function revisions(artifact: Artifact, now: Copy | undefined, offersLive: boolea
   const step = (isNow: boolean, wanted: number | null, words: string) =>
     button(`step ${isNow ? "now" : ""}`, () => {
       revision = wanted;
+      bringBarsForAJump();
       shell.redraw();
     }, words);
   const shown = now?.revision ?? artifact.revision;
@@ -423,7 +426,7 @@ function sendBar(plan: Plan, after: Call | undefined, shell: Shell): Node[] {
   const total = plan.items.length;
   const answered = plan.items.filter((item) => answer(plan, item) !== null).length;
   const press = button("go-send", (event) => {
-    if (event.detail <= 1 && performance.now() - sendableAt >= TIME_TO_SEE) shell.send(plan);
+    if (event.detail <= 1 && isStill() && performance.now() - sendableAt >= TIME_TO_SEE) shell.send(plan);
   }, plan.sending ? "Sending" : `Send ${count(total, "answer")}`);
   press.disabled = !isDone || plan.sending || plan.changing;
   const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";

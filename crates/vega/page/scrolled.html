@@ -1,0 +1,28 @@
+<script>
+if ([window.parent, window.parent.parent].includes(window.top)) {
+  document.currentScript.remove();
+  const tops = new WeakMap();
+  let isTouched = false;
+  let atItsEnd = null;
+  let height = innerHeight;
+  addEventListener("touchstart", () => { isTouched = true; }, { capture: true, passive: true });
+  addEventListener("scroll", ({ target }) => {
+    const place = target === document ? document.scrollingElement : target;
+    if (!place) return;
+    const by = place.scrollTop - (tops.get(place) ?? 0);
+    tops.set(place, place.scrollTop);
+    if (!isTouched || !by || place.clientHeight < innerHeight / 2) return;
+    const below = place.scrollHeight - place.clientHeight - place.scrollTop;
+    atItsEnd = below <= 8 ? place : null;
+    window.parent.postMessage({ vega: "scrolled", by, below }, "*");
+  }, { capture: true, passive: true });
+  addEventListener("resize", () => {
+    const lost = height - innerHeight;
+    height = innerHeight;
+    const isWriting = document.activeElement?.matches("input, textarea, select, [contenteditable]");
+    if (!atItsEnd || lost <= 0 || isWriting) return;
+    atItsEnd.scrollTop += lost;
+    tops.set(atItsEnd, atItsEnd.scrollTop);
+  });
+}
+</script>

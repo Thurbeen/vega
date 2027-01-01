@@ -50,7 +50,7 @@ impl Request {
         found.next().is_none().then_some(first.as_str())
     }
 
-    fn has(&self, name: &str) -> bool {
+    pub(crate) fn has(&self, name: &str) -> bool {
         self.headers
             .iter()
             .any(|(field, _)| field.eq_ignore_ascii_case(name))

@@ -1,4 +1,4 @@
-import { button, h, letGoOf } from "./dom.ts";
+import { besideItsSend, button, h, IS_TOUCH, letGoOf } from "./dom.ts";
 import { besideItsLinks, linked } from "./links.ts";
 import { act } from "./server.ts";
 import type { Decision, Plan } from "./types.ts";
@@ -9,8 +9,8 @@ const SHORT = 3;
 export const TIME_TO_SEE = 400;
 let movedAt = -TIME_TO_SEE;
 let changedAt = -TIME_TO_SEE;
-export const WHAT_TO_CHANGE = "What should change? Then Enter";
-const THEN_ENTER = matchMedia("(pointer: coarse)").matches ? "" : ", then Enter";
+export const WHAT_TO_CHANGE = `What should change?${IS_TOUCH ? "" : " Then Enter"}`;
+export const THEN_ENTER = IS_TOUCH ? "" : ", then Enter";
 
 export interface Desk {
   tell(why: string): void;
@@ -93,6 +93,7 @@ function ownWords(key: string, hint: string, desk: Desk, send: (text: string) =>
     type: "text",
     name: key,
     autocomplete: "off",
+    enterkeyhint: "send",
     placeholder: hint,
     "aria-label": "Your own answer",
     input: () => void drafts.set(key, input.value),
@@ -183,7 +184,7 @@ export function decisionCard(plan: Plan, item: Decision, place: string, desk: De
     ),
     item.reason && item.recommend && h("div", { class: "reason" }, ...linked(`Why ${item.recommend}: ${item.reason}`)),
     plan.approves && option("B", ownWordsOf(plan, item) !== undefined, false, "Revise", "", () => ownWordsBox(plan, item)?.focus(), true),
-    ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : `Or answer in your own words${THEN_ENTER}`, desk, (text) => settle(plan, item, { text }, desk)),
+    besideItsSend(ownWords(`${plan.key}/${item.id}`, plan.approves ? WHAT_TO_CHANGE : `Or answer in your own words${THEN_ENTER}`, desk, (text) => settle(plan, item, { text }, desk))),
     stateLine(plan, item, said, desk),
     ask && button("link ask-decision", ask, "Ask about this decision"),
   );
