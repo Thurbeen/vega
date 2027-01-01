@@ -9,6 +9,7 @@ use crate::clean::Pace;
 use crate::files::Files;
 
 const PACE: &str = "cleaning";
+const REMOVES_SINCE: &str = "removes-since";
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -221,6 +222,9 @@ impl Home {
     }
 
     pub fn keep_pace(&self, pace: Pace) -> io::Result<()> {
+        if pace == Pace::Off {
+            forget_the_start_of_removals(&self.dir)?;
+        }
         write_private(
             &self.dir.join(PACE),
             format!("{}\n", pace.name()).as_bytes(),
@@ -271,6 +275,22 @@ impl Home {
 pub fn pace(home: &Path) -> Pace {
     let kept = fs::read_to_string(home.join(PACE)).unwrap_or_default();
     Pace::named(kept.trim()).unwrap_or_default()
+}
+
+pub fn removes_since(home: &Path) -> Option<u64> {
+    let kept = fs::read_to_string(home.join(REMOVES_SINCE)).ok()?;
+    kept.trim().parse().ok()
+}
+
+pub fn start_removals(home: &Path, now: u64) -> io::Result<()> {
+    write_private(&home.join(REMOVES_SINCE), format!("{now}\n").as_bytes())
+}
+
+pub fn forget_the_start_of_removals(home: &Path) -> io::Result<()> {
+    match fs::remove_file(home.join(REMOVES_SINCE)) {
+        Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn make_private(dir: &Path) -> io::Result<()> {

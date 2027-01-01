@@ -1,13 +1,13 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::fleet::{Board, Client, Result, Task};
+use crate::fleet::{Board, Change, Client, Result, Task};
 use crate::home;
 use crate::pages::Store;
 use crate::text::clean;
@@ -19,6 +19,26 @@ mod loss;
 mod output;
 #[cfg(target_os = "linux")]
 mod programs;
+#[cfg(target_os = "linux")]
+mod removal;
+#[cfg(not(target_os = "linux"))]
+mod removal {
+    use super::Cleaner;
+    use crate::fleet::{Result, Task};
+
+    #[derive(Debug, Default)]
+    pub struct Looks;
+
+    impl Cleaner {
+        pub(super) fn remove_finished(&self, _crew: &[Task], _now: u64) -> Result<()> {
+            Ok(())
+        }
+
+        pub(super) fn goes_in(&self, _task: &Task, _now: u64) -> Option<u64> {
+            None
+        }
+    }
+}
 #[cfg(not(target_os = "linux"))]
 mod loss {
     use crate::fleet::{Change, Client, Task};
@@ -147,6 +167,8 @@ pub struct Cleaned {
     pub what: String,
     #[serde(skip_serializing)]
     pub uid: String,
+    #[serde(skip_serializing)]
+    pub stays: bool,
     #[serde(skip_deserializing)]
     pub at: u64,
 }
@@ -154,6 +176,8 @@ pub struct Cleaned {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cleaning {
     pub ends_sessions: Option<bool>,
+    pub why_no_worker_goes: Option<&'static str>,
+    pub removes_workers: Option<bool>,
     pub done: Option<Vec<Cleaned>>,
 }
 
@@ -167,8 +191,11 @@ pub fn cleaning(client: &Client) -> Cleaning {
         let newest = all.into_iter().rev().take(LISTED_IN_WINDOW);
         newest.map(in_plain_words).collect()
     };
+    let why_no_worker_goes = client.why_no_worker_goes().ok();
     Cleaning {
         ends_sessions: client.pauses_only_if_idle().ok(),
+        why_no_worker_goes: why_no_worker_goes.flatten(),
+        removes_workers: why_no_worker_goes.map(|why| why.is_none()),
         done: cleaned(client).ok().map(newest_first),
     }
 }
@@ -179,7 +206,18 @@ pub fn cleaned(client: &Client) -> Result<Vec<Cleaned>> {
         at: event["time"].as_u64().unwrap_or_default(),
         ..Cleaned::deserialize(&event["data"]).unwrap_or_default()
     });
-    Ok(read.collect())
+    Ok(what_still_holds(read.collect()))
+}
+
+fn what_still_holds(all: Vec<Cleaned>) -> Vec<Cleaned> {
+    let noted = all.iter().enumerate();
+    let noted = noted.filter(|(_, one)| !one.uid.is_empty());
+    let last: BTreeMap<String, usize> = noted.map(|(at, one)| (one.uid.clone(), at)).collect();
+    let holds = |(at, one): &(usize, Cleaned)| {
+        one.uid.is_empty() || (!one.stays && last.get(&one.uid) == Some(at))
+    };
+    let all = all.into_iter().enumerate().filter(holds);
+    all.map(|(_, one)| one).collect()
 }
 
 pub fn noted_removals(client: &Client) -> Result<Vec<String>> {
@@ -252,6 +290,7 @@ pub struct Cleaner {
     pace: Pacing,
     pages: Store,
     is_disk_nearly_full: fn(&Task) -> bool,
+    looks: removal::Looks,
 }
 
 #[derive(Debug, Clone)]
@@ -274,6 +313,7 @@ impl Cleaner {
             pace: pace.into(),
             pages,
             is_disk_nearly_full: output::disk_is_nearly_full,
+            looks: removal::Looks::default(),
         }
     }
 
@@ -300,17 +340,18 @@ impl Cleaner {
 
     pub fn pass(&self, now: u64) -> Result<()> {
         let mut first_failure = Ok(());
-        for task in self.crew()? {
-            let is_due = |after| now >= last_heard(&task).saturating_add(after);
+        let crew = self.crew()?;
+        for task in &crew {
+            let is_due = |after| now >= last_heard(task).saturating_add(after);
             let is_due = self.pace().session_ends_after().is_some_and(is_due);
-            first_failure = first_failure.and(self.step(&task, is_due, AskedBy::Nobody));
+            first_failure = first_failure.and(self.step(task, is_due, AskedBy::Nobody));
             let is_due = |task: &Task| self.build_output_is_due(task, now);
-            if is_due(&task) {
-                let removed = self.remove_build_output(&task, is_due);
+            if is_due(task) {
+                let removed = self.remove_build_output(task, is_due);
                 first_failure = first_failure.and(removed.map(drop));
             }
         }
-        first_failure
+        first_failure.and(self.remove_finished(&crew, now))
     }
 
     pub fn clean_now(&self, name: &str) -> std::result::Result<String, String> {
@@ -462,14 +503,17 @@ impl Cleaner {
     }
 
     fn tell(&self, task: &Task, key: &str, what: &str) -> Result<()> {
+        self.publish(task, key, &json!({"task": task.name(), "what": what}))
+    }
+
+    fn publish(&self, task: &Task, key: &str, data: &Value) -> Result<()> {
         if self.client.oldest_event(BOARD)?.is_none() {
             let retention = json!({"maxAgeSeconds": A_YEAR_IN_SECONDS});
             self.client
                 .apply(&json!({"apiVersion": "fleet/v1alpha1", "kind": "Board",
                 "metadata": {"name": BOARD}, "spec": {"retention": retention}}))?;
         }
-        let data = json!({"task": task.name(), "what": what});
-        self.client.publish(BOARD, key, task.name(), &data)
+        self.client.publish(BOARD, key, task.name(), data)
     }
 
     fn next(&self, task: &Task, now: u64) -> String {
@@ -533,11 +577,31 @@ impl Cleaner {
         ))
     }
 
+    fn held_by(&self, task: &Task, all: &[Task], changes: &[Change]) -> Vec<String> {
+        let mut held = entered::held_by(&self.client, &self.pages, task);
+        held.extend(match programs::still_run_by(task) {
+            Some(running) => {
+                let running = running
+                    .iter()
+                    .map(|one| format!("{} ({})", one.name, one.pid));
+                the_first_of("still running", &running.collect())
+            }
+            None => Some("whether a program of it still runs is unknown".to_owned()),
+        });
+        held.extend(loss::held_by(&self.client, task, all, changes));
+        held
+    }
+
     pub fn report(&self) -> Result<String> {
         let mut lines = vec![match self.pace() {
             Pace::Off => "Clean up is off. `vega clean --pace on` turns it on.".to_owned(),
             pace => format!("Clean up is {}.", pace.name()),
         }];
+        if let Ok(Some(why)) = self.client.why_no_worker_goes()
+            && self.pace() != Pace::Off
+        {
+            lines.push(why.to_owned());
+        }
         let now = now();
         let all = self.client.tasks()?;
         let crew = self.crew()?;
@@ -547,19 +611,16 @@ impl Cleaner {
             let output = self
                 .next_for_build_output(task, &all, now)
                 .unwrap_or_default();
-            let mut held = entered::held_by(&self.client, &self.pages, task);
-            held.extend(match programs::still_run_by(task) {
-                Some(running) => {
-                    let running = running
-                        .iter()
-                        .map(|one| format!("{} ({})", one.name, one.pid));
-                    the_first_of("still running", &running.collect())
-                }
-                None => Some("whether a program of it still runs is unknown".to_owned()),
-            });
-            held.extend(loss::held_by(&self.client, task, &all, &changes));
+            let held = self.held_by(task, &all, &changes);
             let next = self.next(task, now);
-            format!("{}: {next}{output}. {}", task.name(), in_a_sentence(&held))
+            let goes = self.goes_in(task, now).filter(|_| held.is_empty());
+            let goes = goes.map(|waits| format!(". VEGA removes it in {}", span(waits)));
+            format!(
+                "{}: {next}{output}. {}{}",
+                task.name(),
+                in_a_sentence(&held),
+                goes.unwrap_or_default()
+            )
         }));
         let cleaned = match cleaned(&self.client) {
             Ok(cleaned) => cleaned,

@@ -384,6 +384,7 @@ pub struct Manager {
     pub holder: Option<String>,
     pub supervisor: Option<Supervisor>,
     pub version: Option<String>,
+    pub config: Option<PathBuf>,
 }
 
 #[derive(Default, Deserialize)]
@@ -545,6 +546,10 @@ const REQUEST_LABEL: &str = "vega.fleet.dev/request";
 pub const BY_LABEL: &str = "vega.fleet.dev/by";
 const WORKFLOW_LABEL: &str = "workflow.fleet.dev/uid";
 const ONLY_IF_IDLE: &str = "--if-idle";
+const ONLY_IF_UNCHANGED: &str = "--if-unchanged";
+const CANNOT_REMOVE: &str = "VEGA removes no worker: the Fleet that runs cannot do it safely.";
+const KEEPS_NO_ARCHIVE: &str =
+    "VEGA removes no worker: Fleet's archive is off, so no record of it would stay.";
 const CLEANED: &str = "vega.cleaned";
 const USUAL_WAIT: Duration = Duration::from_secs(20);
 const WAKE_WAIT: Duration = Duration::from_secs(60);
@@ -946,6 +951,25 @@ impl Board {
     }
 }
 
+fn keeps_an_archive(config: &Path) -> bool {
+    let read = fs::read_to_string(config).ok();
+    let table = read.and_then(|raw| raw.parse::<toml::Table>().ok());
+    table.is_some_and(|table| match table.get("archive") {
+        None => true,
+        Some(archive) => match archive.get("enabled") {
+            None => archive.is_table(),
+            Some(enabled) => enabled.as_bool() == Some(true),
+        },
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct Versioned {
+    pub task: Task,
+    pub version: u64,
+    pub is_being_deleted: bool,
+}
+
 pub fn fake_only(config: &str) -> bool {
     let Ok(table) = config.parse::<toml::Table>() else {
         return false;
@@ -1105,6 +1129,35 @@ impl Client {
         Ok(tasks)
     }
 
+    pub fn versioned_tasks(&self) -> Result<Vec<Versioned>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Marks {
+            resource_version: u64,
+            deletion_timestamp: Option<Value>,
+        }
+        #[derive(Deserialize)]
+        struct Marked {
+            metadata: Marks,
+        }
+        let raw = self.run(&["list", "task", "--json"])?;
+        let all: Value = Self::parse("list", &raw)?;
+        let all = all.get("items").unwrap_or(&all).to_string();
+        let marks: Vec<Marked> = Self::parse("list", all.as_bytes())?;
+        let tasks: Vec<Task> = Self::parse("list", all.as_bytes())?;
+        let both = tasks.into_iter().zip(marks);
+        Ok(both
+            .map(|(mut task, Marked { metadata })| {
+                task.sanitise();
+                Versioned {
+                    task,
+                    version: metadata.resource_version,
+                    is_being_deleted: metadata.deletion_timestamp.is_some(),
+                }
+            })
+            .collect())
+    }
+
     fn change_requests(&self) -> Result<Vec<Value>> {
         let raw = self.run(&["list", "changerequest", "--json"])?;
         let all: Value = Self::parse("list", &raw)?;
@@ -1238,10 +1291,36 @@ impl Client {
         self.run(&["pause", task]).map(drop)
     }
 
-    pub fn pauses_only_if_idle(&self) -> Result<bool> {
+    fn manager_of_this_release(&self) -> Result<Option<Manager>> {
         let versions = self.versions()?;
         let manager = versions.manager.filter(|manager| manager.held);
-        if manager.is_none_or(|manager| manager.version != versions.version) {
+        Ok(manager.filter(|manager| manager.version == versions.version))
+    }
+
+    pub fn why_no_worker_goes(&self) -> Result<Option<&'static str>> {
+        let Some(manager) = self.manager_of_this_release()? else {
+            return Ok(Some(CANNOT_REMOVE));
+        };
+        let help = self.run(&["delete", "--help"])?;
+        if !String::from_utf8_lossy(&help).contains(ONLY_IF_UNCHANGED) {
+            return Ok(Some(CANNOT_REMOVE));
+        }
+        let config_of_manager = manager.config.as_deref().unwrap_or(&self.config);
+        let keeps_all = [&self.config, config_of_manager]
+            .into_iter()
+            .all(keeps_an_archive);
+        Ok((!keeps_all).then_some(KEEPS_NO_ARCHIVE))
+    }
+
+    pub fn delete_if_unchanged(&self, read: &Versioned) -> Result<()> {
+        let version = read.version.to_string();
+        let name = read.task.name();
+        self.run(&["delete", "task", name, ONLY_IF_UNCHANGED, &version])
+            .map(drop)
+    }
+
+    pub fn pauses_only_if_idle(&self) -> Result<bool> {
+        if self.manager_of_this_release()?.is_none() {
             return Ok(false);
         }
         let help = self.run(&["pause", "--help"])?;

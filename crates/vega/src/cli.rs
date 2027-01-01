@@ -3,11 +3,11 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::clean::{Cleaner, Pace};
+use crate::clean::{Cleaner, Pace, Pacing};
 use crate::core::Programs;
 use crate::desk::{self, Config};
 use crate::fleet::{Client, Role};
-use crate::home::{self, Home};
+use crate::home::Home;
 use crate::pages::Store;
 use crate::repository::Repository;
 use crate::setup::{Mode, Setup};
@@ -251,7 +251,7 @@ fn clean_up(task: &str, asked: &Asked) -> Result<String, String> {
     let cleaner = Cleaner::new(
         Arc::new(client()?),
         task,
-        home::pace(&home.dir),
+        Pacing::KeptIn(home.dir.clone()),
         Store::new(home.pages()),
     );
     match (&asked.words[1..], &asked.end) {

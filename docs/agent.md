@@ -964,7 +964,19 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   user, such as a container.
 - The next build makes it again. Nothing says when a file in `node_modules` or `.venv`
   was changed by hand, so those stay.
-- Everything else in the checkout stays, and so does the Task.
+- On Linux, a finished worker goes 7 days after the same moment, or 30 days with `slower`:
+  its Task, and the checkout Fleet made for it. It goes only when `vega clean` finds nothing
+  that would be lost with it. VEGA checks it all twice, the second time right before, and
+  Fleet deletes it only when its Task has not changed since that read.
+- The 7 days start when a VEGA that can do this first runs, and again when you turn
+  cleaning back on.
+- VEGA removes no worker when Fleet has no `fleet delete --if-unchanged` (before 3.54.0),
+  when Fleet's manager runs another release, or when Fleet's `[archive]` is off. `vega clean`
+  and the window say so.
+- A removed worker stays in Earlier and on the shelf. Its branch stays in Fleet's copy of the
+  repository. A folder that you gave as `file://` is never deleted.
+- A worker that ended `stuck` or `failed` stays until a later one took over its request. So
+  does one that still has workers of its own, and one that made a document VEGA has no copy of.
 - For each finished worker, `vega clean` also says what would be lost with it, on Linux:
   files that are not committed or lie beside the checkout, commits of the checked-out
   branch that are on no remote, ignored files that are not proven to be a build, an open
@@ -975,7 +987,8 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   `systemd-run` or an older `tmux` server, nor those of another user or a container.
   The files an interface names under `live.saved` hold its worker also after `Done with
   it`. An interface that names none, or names one VEGA cannot find in the workspace, is
-  in doubt and holds it too. So does a worker without a folder that VEGA knows.
+  in doubt and holds it too. So does a worker whose folder VEGA cannot find. One that never had
+  a folder holds nothing.
   Other branches and stashes are not looked at: they stay in Fleet's copy of the
   repository. A checkout with a repository of its own holds its worker for that reason.
   Commits count as saved when the merged change ends at exactly that commit, or when a
@@ -985,7 +998,7 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   keeps of `HEAD`, which drops them after 30 days unless git is set otherwise. It does
   not see what a worker dropped itself, with `reset`, `rebase`, `commit --amend`,
   `checkout -B` or `branch -D`, nor what it left with `checkout --orphan` or with
-  `rebase BASE BRANCH`. VEGA only says this; it removes no Task and no checkout.
+  `rebase BASE BRANCH`.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
   events. In the window, `Clean up` at the top of Earlier lists the newest 50 and sets the
   pace: `On`, `Slower` or `Off`, the same setting as `vega clean --pace`. VEGA reads the

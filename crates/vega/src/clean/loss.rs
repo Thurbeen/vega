@@ -225,17 +225,22 @@ fn lost_with_folders(
     if holds_more_than(&checkouts) {
         lost.push("files beside its checkout".to_owned());
     }
-    if task.spec.workspace.is_empty() {
-        let holds_files = |folder: &PathBuf| match children(folder) {
-            Ok(files) => !files.is_empty(),
-            Err(why) => why.kind() != ErrorKind::NotFound,
-        };
-        let roots = client.workspace_roots(task);
-        if roots.iter().any(holds_files) {
-            lost.push("files that are in no repository".to_owned());
-        } else if !roots.iter().any(|root| root.is_dir()) {
-            lost.push("VEGA does not know where it worked".to_owned());
-        }
+    let holds_files = |folder: &PathBuf| match children(folder) {
+        Ok(files) => !files.is_empty(),
+        Err(why) => why.kind() != ErrorKind::NotFound,
+    };
+    let worked_in = if task.spec.workspace.is_empty() {
+        client.workspace_roots(task)
+    } else {
+        vec![client.scratch_workspace(task.name())]
+    };
+    if worked_in.iter().any(holds_files) {
+        lost.push("files that are in no repository".to_owned());
+    }
+    let has_a_place = task.status.workspace.is_some();
+    let is_known = || worked_in.iter().any(|root| root.is_dir());
+    if task.spec.workspace.is_empty() && has_a_place && !is_known() {
+        lost.push("VEGA does not know where it worked".to_owned());
     }
     lost
 }
@@ -244,11 +249,13 @@ fn is_part_of_a_name(one: char) -> bool {
     one.is_alphanumeric() || "-_.".contains(one)
 }
 
-fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
+pub fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
     let mut waits = Vec::new();
     for other in all {
         if other.lead() == task.name() && other.outcome().is_none() {
             waits.push(format!("{} still works for it", other.name()));
+        } else if other.lead() == task.name() {
+            waits.push(format!("{} is a worker of it", other.name()));
         }
         let after = other.metadata.labels.get(AFTER_LABEL);
         let is_after_it = after.is_some_and(|names| {
@@ -266,6 +273,18 @@ fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
         .any(|thread| thread.state == "open")
     {
         waits.push("a comment waits for its answer".to_owned());
+    }
+    let ended = task
+        .outcome()
+        .filter(|one| ["stuck", "failed"].contains(one));
+    let took_over = |other: &Task| {
+        other.metadata.uid != task.metadata.uid
+            && other.lead() == task.lead()
+            && other.request() == task.request()
+            && other.metadata.creation_timestamp > task.status.concluded_at()
+    };
+    if let Some(ended) = ended.filter(|_| !all.iter().any(took_over)) {
+        waits.push(format!("it ended {ended}, and no later worker took over"));
     }
     waits
 }

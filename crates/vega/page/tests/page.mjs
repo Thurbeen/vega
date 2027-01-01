@@ -2777,10 +2777,19 @@ test("a page whose worker is gone can be asked about, and offers nobody to comme
   const pane = page.locator("#pane");
   assert.equal(await pane.getByRole("button", { name: /comment|Reply|Ask log/ }).count(), 0);
   assert.equal(await pane.getByText("may know").count(), 0);
-  assert.equal(await page.locator("#who button").count(), 1);
+  assert.equal(await page.locator("#who").isVisible(), false, "one choice is no choice");
   await page.keyboard.type("What changed?");
   await page.keyboard.press("Enter");
   assert.equal((await told("ask")).task, "log");
+});
+
+test("a page whose worker is gone still offers the repository beside the quick reader", async (t) => {
+  const state = { finished: [ended("Changelog", { tasks: ["log"] })], artifacts: [made("log", { gone: true })], repositories: { log: { name: "shop" } } };
+  const { page } = await vega(t, state);
+  await openFinished(page);
+  await openPane(page);
+  assert.equal(await page.locator("#who button").count(), 2);
+  assert.equal(await page.locator("#who").isVisible(), true);
 });
 
 test("a page whose worker is gone has no pane when nobody can answer", async (t) => {
@@ -6962,6 +6971,24 @@ test("Earlier sets how VEGA cleans up and lists what it cleaned", async (t) => {
   await settled();
   assert.match(await place.innerText(), /What was cleaned cannot be read now\./);
   assert.equal(acts.filter(({ op }) => op === "clean").length, 2);
+});
+
+test("Earlier says when a finished worker goes, or why none does", async (t) => {
+  const cleaning = { pace: "on", read: true, endsSessions: true, removesOutput: true, removesWorkers: true, whyNoWorkerGoes: null, done: [] };
+  const { page, show, settled } = await vega(t, { cleaning });
+  await page.keyboard.press("n");
+  const place = page.locator("#earlier-cleaned");
+  await place.getByText("Clean up", { exact: true }).click();
+  const says = async (words) => {
+    await settled();
+    assert.ok((await place.locator("[role=status]").innerText()).endsWith(words));
+  };
+  await says("A finished worker and its checkout go 7 days after its work, when nothing is lost with them.");
+  show({ cleaning: { ...cleaning, pace: "slower" } });
+  await says("go 30 days after its work, when nothing is lost with them.");
+  const whyNoWorkerGoes = "VEGA removes no worker: the Fleet that runs cannot do it safely.";
+  show({ cleaning: { ...cleaning, removesWorkers: false, whyNoWorkerGoes } });
+  await says(whyNoWorkerGoes);
 });
 
 test("a pace that VEGA cannot keep is not shown as chosen", async (t) => {

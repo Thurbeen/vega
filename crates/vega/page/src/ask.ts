@@ -585,7 +585,8 @@ function drawQuestion(reading: Reading): void {
     drawFrame();
     question.focus({ preventScroll: true });
   };
-  part("who").hidden = question.hidden || replyTo !== "" || (!reads && whom === "worker");
+  const hasOneChoice = isWorkerGone && !(reads && checkout);
+  part("who").hidden = question.hidden || hasOneChoice || replyTo !== "" || (!reads && whom === "worker");
   redraw(part("who"), [kind, places, task, whom, reads, checkout, isWorkerGone], () => [
     choice("", whom === "reader", chooses("reader"), h("b", {}, "Quick reader"), h("br"), seenIn(reading.revision)?.only ?? `this ${kind} only`),
     reads && checkout && repositoryChoice(checkout, chooses("repository")),

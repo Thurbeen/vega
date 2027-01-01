@@ -457,7 +457,7 @@ fn tell_all(
                 continue;
             }
             (Ok(News::Changed(board)), _) => board,
-            (Ok(News::ReadWhatIsRemoved), Some(last)) if trouble.is_none() => last.board.clone(),
+            (Ok(News::ReadWhatIsRemoved), Some(last)) => last.board.clone(),
             (Ok(News::ReadWhatIsRemoved), _) => continue,
             (Err(RecvTimeoutError::Timeout), Some(last)) if trouble.is_none() => last.board.clone(),
             (Err(RecvTimeoutError::Timeout), _) => {
@@ -474,8 +474,14 @@ fn tell_all(
         last_from_fleet = Some(board.clone());
         let loaded = reader.read(board, last.as_ref().map_or(&[], |last| &last.plans));
         look_again = Instant::now() + AGAIN;
-        let news = trouble.take().is_some() || last.as_ref() != Some(&loaded);
-        if news && !tell(Ok(loaded.clone())) {
+        let has_recovered = is_from_fleet && trouble.take().is_some();
+        let is_news = has_recovered || last.as_ref() != Some(&loaded);
+        if is_news && !tell(Ok(loaded.clone())) {
+            return;
+        }
+        if let Some(why) = trouble.as_ref().filter(|_| is_news)
+            && !tell(Err(why.clone()))
+        {
             return;
         }
         last = Some(loaded);
