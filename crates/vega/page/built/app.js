@@ -1970,11 +1970,19 @@ ${reader}: `;
     const isLast = plan.items.every((one) => one === item || answer(plan, one) !== null);
     const about2 = { plan: plan.key, version: plan.version, item: item.id };
     const draft = `${plan.key}/${item.id}`;
+    const unasked = () => plan.items.findIndex((one) => table.hasQuestion(`${plan.key}/${one.id}`));
+    const goToTheQuestion = () => {
+      table.tell("Your question to the worker is not sent yet. Send it, or empty its field.");
+      if (isField(document.activeElement)) return table.redraw();
+      steps.set(plan.key, unasked());
+      table.showQuestion(plan.key);
+    };
     const settle3 = (action, said3) => {
       steps.delete(plan.key);
-      if (isLast) return table.take(plan.key, plan.request, said3, [action]);
+      if (isLast && unasked() < 0) return table.take(plan.key, plan.request, said3, [action]);
       void act(action).then((why) => {
         if (why && action.op === "own") drafts.set(draft, action.text);
+        if (isLast && !why && unasked() >= 0) return goToTheQuestion();
         table.tell(why);
         table.redraw();
       });
@@ -2006,7 +2014,7 @@ ${reader}: `;
       reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option2) => advised(option2.key))] ?? item.recommend}: ${item.reason}` : "",
       note: plan.changing ? CHANGING : said2 && `Your answer: ${said2}. It is not sent yet.`,
       isClosed: plan.changing,
-      go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted2(said2), [send2]) } : null,
+      go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => unasked() < 0 ? table.take(plan.key, plan.request, quoted2(said2), [send2]) : goToTheQuestion() } : null,
       own: { draft, hint: `Your answer${THEN_ENTER}`, take: (text2) => settle3({ op: "own", ...about2, text: text2 }, quoted2(text2)) },
       ask: plan.changing ? null : { draft, send: (text2) => act({ op: "query", ...about2, text: text2 }) },
       asked: plan.asked,
@@ -3056,6 +3064,7 @@ ${reader}: `;
   var cardBack = null;
   var cameUpOnSkyAt = -Infinity;
   var changedAt2 = 0;
+  var isNotSeenYet = false;
   var shown2 = [];
   var ASK_HINT = `Your question to the worker${THEN_ENTER}`;
   var writing = null;
@@ -3092,7 +3101,7 @@ ${reader}: `;
     return IS_TOUCH ? verb : `${verb} · ${key}`;
   }
   function tableOf(shell3) {
-    return { ...shell3, write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
+    return { ...shell3, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => showQuestion(card, shell3), write: (card) => write(card, shell3), take: (card, from, said2, actions) => void take(shell3, card, `${said2} · ${from}`, actions) };
   }
   function calls(state2, shell3) {
     const open5 = callsOf(state2, tableOf(shell3));
@@ -3215,6 +3224,10 @@ ${reader}: `;
     if (field2 && !field2.disabled && shown2[at]?.key === card) field2.focus();
     else hearNoKeys();
   }
+  function showQuestion(card, shell3) {
+    changedAt2 = performance.now();
+    write(card, shell3, "ask");
+  }
   function drawChoice(choice2, isClosed) {
     const press2 = button(
       `choice${choice2.recommended ? " advised" : ""}${choice2.on ? " on" : ""}`,
@@ -3248,11 +3261,11 @@ ${reader}: `;
       },
       input: () => void words3.set(draft, input.value),
       keydown: (event) => {
-        const { key, isComposing } = event;
+        const { key, isComposing, repeat } = event;
         const text2 = input.value.trim();
         if (key !== "Enter" || isComposing || !text2) return;
         event.preventDefault();
-        if (isSeen()) enter(text2);
+        if (!repeat && isSeen()) enter(text2);
       }
     });
     input.value = words3.get(draft) ?? "";
@@ -3415,7 +3428,11 @@ ${reader}: `;
     const isAlone = shown2.length < 2;
     const place2 = part("calls");
     const isDrawnAgain = redraw(place2, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => call ? [drawCall(call, shell3)] : nothing());
-    if (isDrawnAgain && isInSight(place2)) bringBars();
+    isNotSeenYet ||= isDrawnAgain;
+    if (isNotSeenYet && isInSight(place2)) {
+      isNotSeenYet = false;
+      bringBars();
+    }
     const age = place2.querySelector(".quoted small");
     if (call && age) age.textContent = nameOfRequest(call);
     if (call) endOpening();
@@ -3424,7 +3441,6 @@ ${reader}: `;
     const asked5 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
     if (asked5 !== question2 && isInSight(place2)) {
       question2 = asked5;
-      bringBars();
       changedAt2 = performance.now();
     }
     const card = place2.querySelector(".call");

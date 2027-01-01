@@ -125,7 +125,9 @@ question to the worker` or `Your own answer`, also while words are in it. The ca
 stays up and is not put aside. Under the choices stand your words, then the worker's reply with the name of
 its Task, and `Asked. No answer yet.` while the last word is yours. A card that is
 aside comes back when the reply arrives. When Fleet does not take the words, they stay
-in the field and the window says why. `Ask` has no key on the deck, because `?` lists
+in the field and the window says why. Words that you typed there and did not send are not
+lost either: when you answer the card, it stays, shows them again and says that they are
+not sent. Send them, or empty the field, then send your answer. `Ask` has no key on the deck, because `?` lists
 the keys there; `Ctrl K` finds it as `Ask the worker about this card`. It is not on a
 card that opens a plan or its decisions, where the questions are asked inside, nor on a
 card of VEGA's own, a stuck worker, a folder to trust or a sign-in. What you asked is

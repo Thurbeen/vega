@@ -24,7 +24,7 @@ interface Pull {
   isMoving: boolean;
 }
 
-type Shell = Omit<Table, "take" | "write">;
+type Shell = Omit<Table, "take" | "write" | "hasQuestion" | "showQuestion">;
 
 let order: string[] = [];
 const NONE = -1;
@@ -39,6 +39,7 @@ let at = 0;
 let cardBack: { card: HTMLElement; task: string } | null = null;
 let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
+let isNotSeenYet = false;
 let shown: Call[] = [];
 type Words = "own" | "ask";
 const ASK_HINT = `Your question to the worker${THEN_ENTER}`;
@@ -81,7 +82,7 @@ function withKey(verb: string, key: string): string {
 }
 
 function tableOf(shell: Shell): Table {
-  return { ...shell, write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
+  return { ...shell, hasQuestion: (draft) => !!questions.get(draft)?.trim(), showQuestion: (card) => showQuestion(card, shell), write: (card) => write(card, shell), take: (card, from, said, actions) => void take(shell, card, `${said} · ${from}`, actions) };
 }
 
 export function calls(state: State, shell: Shell): Call[] {
@@ -225,6 +226,11 @@ function write(card: string, shell: Shell, how: Words = "own"): void {
   else hearNoKeys();
 }
 
+function showQuestion(card: string, shell: Shell): void {
+  changedAt = performance.now();
+  write(card, shell, "ask");
+}
+
 function drawChoice(choice: Choice, isClosed: boolean): HTMLElement {
   const press = button(
     `choice${choice.recommended ? " advised" : ""}${choice.on ? " on" : ""}`,
@@ -272,11 +278,11 @@ function wordsField({ card, kind, words, draft, name, hint, label, enter }: Fiel
     },
     input: () => void words.set(draft, input.value),
     keydown: (event) => {
-      const { key, isComposing } = event as KeyboardEvent;
+      const { key, isComposing, repeat } = event as KeyboardEvent;
       const text = input.value.trim();
       if (key !== "Enter" || isComposing || !text) return;
       event.preventDefault();
-      if (isSeen()) enter(text);
+      if (!repeat && isSeen()) enter(text);
     },
   });
   input.value = words.get(draft) ?? "";
@@ -454,7 +460,11 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const isAlone = shown.length < 2;
   const place = part("calls");
   const isDrawnAgain = redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
-  if (isDrawnAgain && isInSight(place)) bringBars();
+  isNotSeenYet ||= isDrawnAgain;
+  if (isNotSeenYet && isInSight(place)) {
+    isNotSeenYet = false;
+    bringBars();
+  }
   const age = place.querySelector(".quoted small");
   if (call && age) age.textContent = nameOfRequest(call);
   if (call) endOpening();
@@ -463,7 +473,6 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
     question = asked;
-    bringBars();
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");

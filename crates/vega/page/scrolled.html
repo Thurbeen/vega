@@ -2,9 +2,14 @@
 if ([window.parent, window.parent.parent].includes(window.top)) {
   document.currentScript.remove();
   const tops = new WeakMap();
+  const left = (place) => place.scrollHeight - place.clientHeight - place.scrollTop;
   let isTouched = false;
+  let isReported = false;
   let atItsEnd = null;
   let height = innerHeight;
+  let resizedAt = -Infinity;
+  const SETTLES_WITHIN = 200;
+  addEventListener("load", () => { if (isReported) window.parent.postMessage({ vega: "loaded" }, "*"); });
   addEventListener("touchstart", () => { isTouched = true; }, { capture: true, passive: true });
   addEventListener("scroll", ({ target }) => {
     const place = target === document ? document.scrollingElement : target;
@@ -12,17 +17,22 @@ if ([window.parent, window.parent.parent].includes(window.top)) {
     const by = place.scrollTop - (tops.get(place) ?? 0);
     tops.set(place, place.scrollTop);
     if (!isTouched || !by || place.clientHeight < innerHeight / 2) return;
-    const below = place.scrollHeight - place.clientHeight - place.scrollTop;
+    const below = left(place);
     atItsEnd = below <= 8 ? place : null;
+    const isSettling = performance.now() - resizedAt < SETTLES_WITHIN;
+    if (isSettling && by > 0 && !atItsEnd) return;
+    isReported = true;
     window.parent.postMessage({ vega: "scrolled", by, below }, "*");
   }, { capture: true, passive: true });
   addEventListener("resize", () => {
     const lost = height - innerHeight;
     height = innerHeight;
+    resizedAt = performance.now();
     const isWriting = document.activeElement?.matches("input, textarea, select, [contenteditable]");
     if (!atItsEnd || lost <= 0 || isWriting) return;
     atItsEnd.scrollTop += lost;
     tops.set(atItsEnd, atItsEnd.scrollTop);
+    if (left(atItsEnd) > 8) atItsEnd = null;
   });
 }
 </script>

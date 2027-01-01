@@ -110,6 +110,88 @@ describe("a question to the worker stays what and where it was typed", { concurr
     assert.equal(acts.some(({ op }) => op === "hold" || op === "own"), false);
   });
 
+  for (const [name, plans] of [["the only decision", [berth]], ["the last of two decisions", [both]]]) {
+    test(`typed and not sent, it is not lost when ${name} is answered`, async (t) => {
+      const window = await opened(t, plans, DESK);
+      const { page, acts } = window;
+      const [one] = plans;
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page.keyboard.insertText("How heavy is the load?");
+      await page.keyboard.press("Escape");
+      for (const { id, question } of one.items) {
+        await page.locator("#calls h2", { hasText: question }).waitFor();
+        await page.waitForTimeout(TIME_TO_SEE);
+        await page.locator(".choice").first().click();
+        await window.until("the choice", async () => acts.some(({ op, item }) => op === "pick" && item === id));
+      }
+      await window.until("a word about the question", async () => /question to the worker is not sent/.test(await page.locator("#notice").innerText()));
+      await page.locator("#calls h2", { hasText: one.items[0].question }).waitFor();
+      assert.equal(await field(page).inputValue(), "How heavy is the load?");
+      assert.deepEqual(acts.filter(({ op }) => op === "hold"), []);
+      assert.equal(acts.filter(({ op }) => op === "pick").length, one.items.length);
+      await field(page).fill("");
+      await page.waitForTimeout(TIME_TO_SEE);
+      await page.getByRole("button", { name: /Send the answers?$/ }).click();
+      assert.equal((await window.told("hold")).actions[0].op, "send");
+    });
+  }
+
+  test("typed beside own words that are not sent either, it is the question that is shown", async (t) => {
+    const { page, acts, until } = await opened(t, [berth], DESK);
+    const type = async (button, words) => {
+      await page.getByRole("button", { name: button }).click();
+      await page.keyboard.insertText(words);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(TIME_TO_SEE);
+    };
+    await type(/^Ask$/, "How heavy is the load?");
+    await type(/In your own words/, "the outer buoy");
+    await page.locator(".choice").first().click();
+    await until("the question in view", async () => (await field(page).inputValue()) === "How heavy is the load?");
+    assert.ok(await page.evaluate(() => document.activeElement.matches("#calls input.own")), "the question has the focus");
+    assert.equal(acts.some(({ op }) => op === "hold"), false);
+  });
+
+  test("typed and not sent, it takes no words that are meant for VEGA while the answer is on its way", async (t) => {
+    const { page, acts } = await opened(t, [berth], DESK);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.keyboard.insertText("How heavy is the load?");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.route("**/act", async (route) => {
+      await new Promise((done) => setTimeout(done, 700));
+      await route.continue();
+    });
+    await page.locator(".choice").first().click();
+    const line = page.locator("#line textarea, #line input").first();
+    await line.click();
+    await page.keyboard.type("please stop the export", { delay: 60 });
+    assert.equal(await line.inputValue(), "please stop the export");
+    assert.match(await page.locator("#notice").innerText(), /question to the worker is not sent/);
+    assert.equal(acts.some(({ op }) => op === "hold" || op === "query"), false);
+  });
+
+  test("typed and not sent, a second Enter does not send it", async (t) => {
+    const { page, acts, until } = await opened(t, [berth], DESK);
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.keyboard.insertText("How heavy is the load?");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.locator(".choice").first().click();
+    await until("the question in view", () => page.evaluate(() => document.activeElement.matches("#calls input.own")));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    assert.equal(acts.some(({ op }) => op === "query" || op === "hold"), false);
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.keyboard.press("Enter");
+    await until("the question to go", () => acts.some(({ op }) => op === "query"));
+  });
+
   test("typed on one of two decisions, it goes with that one and not with the one in view", async (t) => {
     const window = await opened(t, [both], DESK);
     const { page, told } = window;
