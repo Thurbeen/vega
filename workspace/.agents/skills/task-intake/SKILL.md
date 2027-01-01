@@ -25,17 +25,15 @@ DNS-like Task name.
 
 Record the user's ordering and limits on the Tasks, not in your memory:
 
-- Serial work: create every Task in the lane now. Dispatch the first; create
-  each later one with `dispatch` false and label `vega.fleet.dev/after` naming
-  its predecessor. Parallel lanes are Tasks without `after`. Skipped work gets
-  no Task.
+- Serial work: create every Task now. Dispatch the first; later ones have
+  `dispatch` false and label `vega.fleet.dev/after` naming their predecessor.
+  Parallel lanes are Tasks without `after`. Skipped work gets no Task.
 - Limits such as `draft-only no-merge`: label `vega.fleet.dev/limits` and state
   them in the brief.
-- A decision only the user can make before the work starts: create the Task
-  with `dispatch` false and label `vega.fleet.dev/needs`, then ask.
-- Label `vega.fleet.dev/request` with a short title, shared by its Tasks.
-- When another Task leads this one, its design or its parts, label
-  `vega.fleet.dev/lead` with that Task's name: the window ties the two.
+- A decision only the user can make first: create the Task with
+  `dispatch` false and label `vega.fleet.dev/needs`, then ask.
+- Label `vega.fleet.dev/request` with a short title, shared by its Tasks, and
+  `vega.fleet.dev/lead` with the Task leading it, if any.
 
 status-digest shows these labels and how to change them.
 
