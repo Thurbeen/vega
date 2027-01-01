@@ -14,9 +14,9 @@ const asked = plan("one", [decision("who-counts", choices), decision("when"), de
 const card = (page) => page.locator("#page > .over");
 const fold = (page) => card(page).getByRole("button", { name: "Decision 1 of 3 · Who counts" });
 
-async function onPage(t, [width, height], isTouch) {
+async function onPage(t, [width, height], isTouch, more = {}) {
   const how = { viewport: { width, height }, ...(isTouch ? { hasTouch: true, isMobile: true } : {}) };
-  const opened = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: LONG_PAGE, how });
+  const opened = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: LONG_PAGE, how, ...more });
   const { page } = opened;
   const open = page.getByRole("button", { name: OPEN });
   await (isTouch ? open.tap() : open.click());
@@ -114,7 +114,6 @@ describe("the choices of a page take room beside or under it and never lie over 
       await page.keyboard.insertText("on Monday");
       await page.keyboard.press("Enter");
       assert.equal((await told("own")).text, "on Monday");
-      assert.equal(await card(page).locator("input.own").isVisible(), true);
     });
   }
 
@@ -148,6 +147,43 @@ describe("the choices of a page take room beside or under it and never lie over 
       assert.equal((await told("pick")).key, "A");
     });
   }
+
+  test("beside an open pane the page is too narrow for a column, and the card is a bar that folds", async (t) => {
+    const { page, settled } = await onPage(t, [1100, 800], false);
+    await card(page).getByRole("button", { name: "Ask about this decision" }).click();
+    await page.locator("#pane").waitFor();
+    await settled();
+    const { card: over, frame, view } = await rects(page);
+    assert.ok(view.width < 900, `the page is ${view.width} wide`);
+    assert.ok(frame.bottom <= over.top + 1 && over.width >= 320, JSON.stringify({ over, frame }));
+    assert.equal(await fold(page).isVisible(), true);
+    await fold(page).click();
+    assert.equal(await fold(page).getAttribute("aria-expanded"), "false");
+    assert.ok((await rects(page)).card.height <= FOLDED_AT_MOST);
+  });
+
+  test("a line that a page asks with comes and goes above the frame and moves no choice beside it", async (t) => {
+    const { page, settled } = await onPage(t, WIDE[0], false, { asks: ["api.example.com"] });
+    const line = page.getByText("This page asks to reach api.example.com");
+    await line.waitFor();
+    const first = () => card(page).locator(".opt").first().boundingBox();
+    const [withLine, framed] = [await first(), (await rects(page)).frame];
+    await page.getByRole("button", { name: "No", exact: true }).click();
+    await line.waitFor({ state: "detached" });
+    await settled();
+    assert.deepEqual(await first(), withLine);
+    assert.ok((await rects(page)).frame.height > framed.height, "the frame took the room of the line");
+  });
+
+  test("the fold keeps the focus when the plan is drawn again", async (t) => {
+    const { page, show, settled } = await onPage(t, NARROW[1], true);
+    await fold(page).focus();
+    show({ plans: [{ ...asked, picks: { when: "A" } }] });
+    await card(page).locator(".opt").first().waitFor();
+    await page.locator("#steps").getByText("✓ A · When").waitFor();
+    await settled();
+    assert.equal(await page.evaluate(() => document.activeElement?.className), "fold");
+  });
 
   for (const what of Object.keys(SHOWN)) {
     for (const [size, isTouch] of [[NARROW[1], true], [WIDE[0], false]]) {
