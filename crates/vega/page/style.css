@@ -128,11 +128,11 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 .choice.on, .choice.on:enabled:hover, .choice.on:enabled:active { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
 .choice:disabled { cursor: default; background: none; border-style: dashed; color: var(--muted); }
 .choice:disabled kbd { border-bottom-width: 1px; }
-.request summary { display: block; padding: 7px 12px; border-left: 3px solid var(--line); background: var(--sunk); border-radius: 0 8px 8px 0; cursor: pointer; }
-.request summary::-webkit-details-marker { display: none; }
-.request small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
-.request q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
-.request[open] q { display: block; }
+.quoted summary { display: block; padding: 7px 12px; border-left: 3px solid var(--line); background: var(--sunk); border-radius: 0 8px 8px 0; cursor: pointer; }
+.quoted summary::-webkit-details-marker { display: none; }
+.quoted small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
+.quoted q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; font-size: 14px; }
+.quoted[open] q { display: block; }
 .asked { display: flex; flex-direction: column; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
 .asked small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
 .says { display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 12px; color: var(--muted); }

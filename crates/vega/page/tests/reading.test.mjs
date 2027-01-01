@@ -8,8 +8,10 @@ const DESK = { viewport: { width: 1280, height: 800 } };
 const ALMOST_ALL = 0.85;
 const UNTIL_THEY_MAY_LEAVE_AGAIN = 2100;
 const reports = await readFile(new URL("scrolled.html", root), "utf8").catch(() => "");
+const holder = await readFile(new URL("holder.html", root), "utf8");
+const held = (page) => holder.replace("SANDBOX", "allow-scripts").replace("ADDRESS", `data:text/html,${encodeURIComponent(page)}`);
 const lines = Array.from({ length: 90 }, (_, n) => `Berth ${n + 1} is free until the tide turns, and the harbour master knows it.`);
-const body = `<body style="margin:0"><pre id="wide" style="width:200px;min-height:80vh;overflow:auto">${"a long line of the log ".repeat(20)}</pre>${lines.map((line) => `<p>${line}</p>`).join("")}${reports}</body>`;
+const body = `<!DOCTYPE html><body style="margin:0"><pre id="wide" style="width:200px;min-height:80vh;overflow:auto">${"a long line of the log ".repeat(20)}</pre>${lines.map((line) => `<p>${line}</p>`).join("")}${reports}</body>`;
 const documents = new Proxy({}, { get: () => [...lines.map(said), { kind: "decision", id: "pier" }] });
 const pier = { ...decision("pier", [option("A", "The north pier"), option("B", "The mole")]), question: "Which pair of cranes unloads first?" };
 const asked = plan("one", [pier, decision("light")], { artifact: "plan", revision: 1 });
@@ -144,6 +146,45 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     assert.ok(await shows(page, "#page > .over"));
   });
 
+  test("a page read to its end moves no further than the bars take, also when it grew, and not under a field", async (t) => {
+    const window = await opened(t, onPage);
+    const { page } = window;
+    await scrollPage(page, 300);
+    await areAside(window, "#page > .over");
+    await scrollPage(page, 100000);
+    await areBack(window, "#page > .over");
+    await window.settled();
+    const inView = () => inFrame(page, () => {
+      const last = [...document.querySelectorAll("p")].find((one) => one.textContent.startsWith("Berth 90 "));
+      return innerHeight - last.getBoundingClientRect().bottom;
+    });
+    const before = await inView();
+    await inFrame(page, () => document.body.insertAdjacentHTML("beforeend", "<p style='height:3000px'>More berths</p><input><p style='height:150px'>The last berth</p>"));
+    await page.setViewportSize({ width: 390, height: 744 });
+    await window.settled();
+    assert.ok(Math.abs((await inView()) - before) <= 2, `${before}, then ${await inView()}`);
+    await scrollPage(page, 100000);
+    await inFrame(page, () => document.querySelector("input").focus({ preventScroll: true }));
+    await page.setViewportSize({ width: 390, height: 644 });
+    await window.settled();
+    const field = await inFrame(page, () => {
+      const { top, bottom } = document.querySelector("input").getBoundingClientRect();
+      return { top, bottom, window: innerHeight };
+    });
+    assert.ok(field.top >= 0 && field.bottom <= field.window, JSON.stringify(field));
+  });
+
+  test("a card drawn again from its top has the message field again", async (t) => {
+    const window = await vega(t, { plans: [manifest] }, { how: PHONE });
+    const { page } = window;
+    await window.settled();
+    await page.locator("#calls .call").evaluate((card) => card.scrollBy(0, 60));
+    await areAside(window, "#line");
+    window.show({ plans: [{ ...manifest, holds: 3 }] });
+    await page.locator("#calls .holds").waitFor();
+    await areBack(window, "#line");
+  });
+
   test("another card, and the next decision of a card, bring the message field back", async (t) => {
     const two = { ...manifest, items: [...manifest.items, decision("lantern")] };
     for (const [plans, goOn] of [
@@ -169,10 +210,31 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await areAside(window, "#done");
     await page.getByRole("button", { name: "r1", exact: true }).tap();
     await areBack(window, "#done");
-    await page.waitForTimeout(UNTIL_THEY_MAY_LEAVE_AGAIN);
-    await scrollPage(page, 300);
+  });
+
+  test("through VEGA's own frame a page says nothing until it is read, and the next page brings the bars back", async (t) => {
+    const window = await opened(t, onPage, PHONE, { body: held(`${body}<script>addEventListener("next", () => { location.href = "data:text/html,<p>A short page</p>"; })</script>`) });
+    const { page } = window;
+    await page.evaluate(() => {
+      window.told = [];
+      addEventListener("message", ({ data }) => window.told.push(data));
+    });
+    const inner = async () => {
+      const outer = await (await page.locator("#page iframe").elementHandle()).contentFrame();
+      const unsure = outer.getByRole("button", { name: "Show the page all the same" });
+      if (await unsure.isVisible()) await unsure.click();
+      return (await outer.locator("iframe").elementHandle()).contentFrame();
+    };
+    const frame = await inner();
+    await frame.getByText("Berth 9 is free").waitFor();
+    await window.settled();
+    assert.deepEqual(await page.evaluate(() => window.told), []);
+    await frame.evaluate(() => {
+      dispatchEvent(new Event("touchstart"));
+      scrollBy(0, 300);
+    });
     await areAside(window, "#done");
-    await inFrame(page, (reports) => { location.href = `data:text/html,${encodeURIComponent(`<p>A short page</p>${reports}`)}`; }, reports);
+    await frame.evaluate(() => { dispatchEvent(new Event("next")); });
     await areBack(window, "#done");
   });
 
@@ -190,6 +252,16 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await window.page.waitForTimeout(1200);
     await window.until("a press counts", async () => {
       await window.page.evaluate(() => document.querySelector("#page .opt").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+      return window.acts.some(({ op }) => op === "pick");
+    });
+  });
+
+  test("the bars that came back stay long enough for an answer, however often a page sends them away", async (t) => {
+    const sly = `<body><script>const say = (by) => parent.postMessage({ vega: "scrolled", by, below: 99999 }, "*"); const turn = () => { say(5000); setTimeout(() => say(-5000), 1680); }; turn(); setInterval(turn, 2030)</script></body>`;
+    const window = await opened(t, onPage, PHONE, { body: sly });
+    const { page } = window;
+    await window.until("a choice that can be pressed", async () => {
+      if (await shows(page, "#page .opt")) await page.locator("#page .opt").first().evaluate((one) => one.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
       return window.acts.some(({ op }) => op === "pick");
     });
   });

@@ -2352,14 +2352,14 @@ ${reader}: `;
   var tops = /* @__PURE__ */ new WeakMap();
   var gone3 = 0;
   var jumpedAt = -Infinity;
-  var leftAt = -Infinity;
+  var backSince = -Infinity;
   var shown = "";
   var isReading = () => document.body.hasAttribute("data-reading");
   var bars = () => [...document.querySelectorAll(BARS)];
   function setAside(isAside) {
     gone3 = 0;
     if (isReading() === isAside) return;
-    if (isAside) leftAt = performance.now();
+    if (!isAside) backSince = performance.now();
     document.body.toggleAttribute("data-reading", isAside);
     markMoved();
   }
@@ -2383,7 +2383,7 @@ ${reader}: `;
     const inTheWay = bars();
     const room = inTheWay.reduce((sum, bar) => sum + bar.offsetHeight, 0);
     const isInUse2 = inTheWay.some((bar) => bar.contains(document.activeElement) && bar.querySelector("input, textarea") === document.activeElement);
-    if (gone3 >= DELIBERATE && below > room + LEFT_TO_READ && !isInUse2 && now2 - leftAt >= LEAVES_AGAIN_AFTER) setAside(true);
+    if (gone3 >= DELIBERATE && below > room + LEFT_TO_READ && !isInUse2 && now2 - backSince >= LEAVES_AGAIN_AFTER) setAside(true);
   }
   function isScrolled(data) {
     const { vega: vega2, by, below } = data ?? {};
@@ -3287,7 +3287,7 @@ ${reader}: `;
     return since ? `The request · started ${ago(since)}` : "The request";
   }
   function drawRequest(call) {
-    return h("details", { class: "request" }, h("summary", {}, h("small", {}, nameOfRequest(call)), h("q", {}, call.words)));
+    return h("details", { class: "quoted" }, h("summary", {}, h("small", {}, nameOfRequest(call)), h("q", {}, call.words)));
   }
   function drawCall(call, shell3) {
     const who = call.isVega ? [h("b", {}, call.from)] : call.words ? [h("b", {}, call.task)] : ["The worker on ", h("b", {}, call.from)];
@@ -3376,8 +3376,9 @@ ${reader}: `;
     top = call?.key ?? null;
     const isAlone = shown2.length < 2;
     const place2 = part("calls");
-    redraw(place2, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => call ? [drawCall(call, shell3)] : nothing());
-    const age = place2.querySelector(".request small");
+    const isDrawnAgain = redraw(place2, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => call ? [drawCall(call, shell3)] : nothing());
+    if (isDrawnAgain && isInSight(place2)) bringBars();
+    const age = place2.querySelector(".quoted small");
     if (call && age) age.textContent = nameOfRequest(call);
     if (call) endOpening();
     else place2.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state2));
@@ -3385,7 +3386,6 @@ ${reader}: `;
     const asked5 = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
     if (asked5 !== question2 && isInSight(place2)) {
       question2 = asked5;
-      bringBars();
       changedAt2 = performance.now();
     }
     const card = place2.querySelector(".call");

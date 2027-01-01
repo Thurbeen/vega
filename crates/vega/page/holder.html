@@ -29,8 +29,14 @@ const show = () => {
 };
 addEventListener("hashchange", () => { if (!frame.hidden) show(); });
 button.addEventListener("click", show);
+let isRead = false;
+frame.addEventListener("load", () => {
+  if (isRead) parent.postMessage({ vega: "scrolled", by: 0, below: 0 }, "*");
+  isRead = false;
+});
 addEventListener("message", ({ source, data }) => {
   if (window.top === window || source !== frame.contentWindow || data?.vega !== "scrolled") return;
+  isRead = true;
   parent.postMessage({ vega: "scrolled", by: Number(data.by), below: Number(data.below) }, "*");
 });
 if (stopsCalls()) show();

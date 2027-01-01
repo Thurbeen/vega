@@ -360,7 +360,7 @@ function nameOfRequest({ since }: Call): string {
 }
 
 function drawRequest(call: Call): HTMLElement {
-  return h("details", { class: "request" }, h("summary", {}, h("small", {}, nameOfRequest(call)), h("q", {}, call.words)));
+  return h("details", { class: "quoted" }, h("summary", {}, h("small", {}, nameOfRequest(call)), h("q", {}, call.words)));
 }
 
 function drawCall(call: Call, shell: Shell): HTMLElement {
@@ -453,8 +453,9 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
-  const age = place.querySelector(".request small");
+  const isDrawnAgain = redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
+  if (isDrawnAgain && isInSight(place)) bringBars();
+  const age = place.querySelector(".quoted small");
   if (call && age) age.textContent = nameOfRequest(call);
   if (call) endOpening();
   else place.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state));
@@ -462,7 +463,6 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   const asked = JSON.stringify([call?.key, call?.version, call?.asks, call?.question]);
   if (asked !== question && isInSight(place)) {
     question = asked;
-    bringBars();
     changedAt = performance.now();
   }
   const card = place.querySelector<HTMLElement>(".call");

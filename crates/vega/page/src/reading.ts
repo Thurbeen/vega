@@ -18,7 +18,7 @@ interface Scrolled {
 const tops = new WeakMap<Element, number>();
 let gone = 0;
 let jumpedAt = -Infinity;
-let leftAt = -Infinity;
+let backSince = -Infinity;
 let shown = "";
 
 const isReading = () => document.body.hasAttribute("data-reading");
@@ -27,7 +27,7 @@ const bars = () => [...document.querySelectorAll<HTMLElement>(BARS)];
 function setAside(isAside: boolean): void {
   gone = 0;
   if (isReading() === isAside) return;
-  if (isAside) leftAt = performance.now();
+  if (!isAside) backSince = performance.now();
   document.body.toggleAttribute("data-reading", isAside);
   markMoved();
 }
@@ -55,7 +55,7 @@ function read(by: number, below: number): void {
   const inTheWay = bars();
   const room = inTheWay.reduce((sum, bar) => sum + bar.offsetHeight, 0);
   const isInUse = inTheWay.some((bar) => bar.contains(document.activeElement) && bar.querySelector("input, textarea") === document.activeElement);
-  if (gone >= DELIBERATE && below > room + LEFT_TO_READ && !isInUse && now - leftAt >= LEAVES_AGAIN_AFTER) setAside(true);
+  if (gone >= DELIBERATE && below > room + LEFT_TO_READ && !isInUse && now - backSince >= LEAVES_AGAIN_AFTER) setAside(true);
 }
 
 function isScrolled(data: unknown): data is Scrolled {

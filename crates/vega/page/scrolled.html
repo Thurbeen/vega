@@ -4,7 +4,7 @@ if ([window.parent, window.parent.parent].includes(window.top)) {
   const tops = new WeakMap();
   let isTouched = false;
   let atItsEnd = null;
-  const tell = (by, below) => window.parent.postMessage({ vega: "scrolled", by, below }, "*");
+  let height = innerHeight;
   addEventListener("touchstart", () => { isTouched = true; }, { capture: true, passive: true });
   addEventListener("scroll", ({ target }) => {
     const place = target === document ? document.scrollingElement : target;
@@ -14,9 +14,13 @@ if ([window.parent, window.parent.parent].includes(window.top)) {
     if (!isTouched || !by || place.clientHeight < innerHeight / 2) return;
     const below = place.scrollHeight - place.clientHeight - place.scrollTop;
     atItsEnd = below <= 8 ? place : null;
-    tell(by, below);
+    window.parent.postMessage({ vega: "scrolled", by, below }, "*");
   }, { capture: true, passive: true });
-  addEventListener("resize", () => { if (atItsEnd) atItsEnd.scrollTop = atItsEnd.scrollHeight; });
-  tell(0, 0);
+  addEventListener("resize", () => {
+    const lost = height - innerHeight;
+    height = innerHeight;
+    const isWriting = document.activeElement?.matches("input, textarea, select, [contenteditable]");
+    if (atItsEnd && lost > 0 && !isWriting) atItsEnd.scrollTop += lost;
+  });
 }
 </script>
