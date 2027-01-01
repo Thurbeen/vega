@@ -1222,6 +1222,11 @@ fn what_would_be_lost_stops_the_removal() {
                 "source": {"path": "gone.html", "media": "text/html"}});
             work.change(|task| task["status"]["declared"] = json!([fact]));
         }),
+        ("a document whose declaration cannot be read", |work| {
+            let fact = json!({"kind": "Artifact", "id": "page", "title": "Page", "revision": 1,
+                "source": "page.html"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
         ("another Task in its checkout", |work| {
             work.scene
                 .fleet(&["apply", "-f", &work.a_neighbour_as_a_file()]);
@@ -1231,6 +1236,15 @@ fn what_would_be_lost_stops_the_removal() {
             write(&folder.join("report.md"), "mine");
         }),
     ]);
+}
+
+#[test]
+fn a_worker_whose_checkout_another_task_uses_says_so() {
+    let work = Work::all_saved();
+    work.scene
+        .fleet(&["apply", "-f", &work.a_neighbour_as_a_file()]);
+    let told = work.told();
+    assert!(told.contains("another Task uses its checkout"), "{told}");
 }
 
 #[test]
@@ -1480,6 +1494,25 @@ fn settings_that_fleet_has_not_read_yet_stop_the_removal() {
             "{what}: {said}"
         );
     }
+}
+
+#[test]
+fn an_older_file_put_behind_the_link_to_the_settings_stops_the_removal() {
+    let work = Work::all_saved();
+    let config = work.scene.client.config();
+    let (real, older) = (
+        config.with_extension("real"),
+        config.with_extension("older"),
+    );
+    fs::copy(config, &older).expect("an older file");
+    fs::rename(config, &real).expect("moved");
+    std::os::unix::fs::symlink(&real, config).expect("a link");
+    let (cleaner, due) = work.week_later("");
+    let said = cleaner.report().expect("a report");
+    assert!(!said.contains("VEGA removes no worker"), "{said}");
+    fs::rename(older, real).expect("moved");
+    cleaner.pass(due).expect("a pass");
+    assert_eq!(work.tries(), 0);
 }
 
 #[test]
