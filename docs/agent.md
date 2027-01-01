@@ -616,8 +616,8 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   goes back to it, and the `×` next to it while you write takes it back. In a sound, `Comment on this moment` takes the time.
   Each comment on the revision that you see has its mark until it is settled: a numbered
   pin in a picture, a dot on the timeline of a film or a sound. Open ones are round,
-  answered ones square. A click on a mark opens its comment, and a dot also goes to its
-  moment. Comments close together share a dot, and each click on it goes to the next one.
+  answered ones square. A click on a mark opens its comment, or that of the nearest
+  pin where pins overlap, and a dot also goes to its moment. Comments close together share a dot, and each click on it goes to the next one.
   The pins of a film show while it is paused at their moment.
   While you write a question or a reply, a click only offers `Ask` and `Comment`, and
   changes nothing that you typed. `Actual size` shows a picture that was made smaller to fit.
