@@ -207,7 +207,7 @@ const goTo = ({ at, x, y }) => {
 const WIDEST = 1568;
 const LONGEST = 700_000;
 const SEEKS_WITHIN = 4000;
-const PAINTS_WITHIN = 1000;
+const PAINTS_WITHIN = 500;
 const ring = (paper, { x, y }) => {
   const { width, height } = paper.canvas;
   const size = Math.max(width, height);
@@ -249,24 +249,27 @@ const nextPaint = () => new Promise((painted) => {
   shown.requestVideoFrameCallback?.(painted);
   setTimeout(painted, 50);
 });
-const isOfMoment = (frame, at) => frame.timestamp / 1e6 > at - 0.1 && frame.timestamp / 1e6 < at + 1;
-const drawnAt = async (at, spot) => {
-  for (const began = performance.now(); ; await nextPaint()) {
+const isOfNow = (frame) => frame.timestamp / 1e6 > shown.currentTime - 1 && frame.timestamp / 1e6 < shown.currentTime + 0.1;
+const drawnWhenPainted = async (at, spot) => {
+  const began = performance.now();
+  while (isAtMoment(at)) {
     const frame = paintedFrame();
     if (!frame) return drawn(spot);
-    const isLate = performance.now() - began > PAINTS_WITHIN;
-    const picture = isOfMoment(frame, at) || isLate ? drawn(spot, frame) : null;
-    frame.close();
-    if (picture !== null) return picture;
+    try {
+      if (isOfNow(frame) || performance.now() - began > PAINTS_WITHIN) return drawn(spot, frame);
+    } finally {
+      frame.close();
+    }
+    await nextPaint();
   }
+  return "";
 };
 const pictureAt = async ({ at, ...spot }) => {
   if (!plays) return drawn(spot);
   shown.pause();
-  if (typeof at !== "number") return (await isStill(), drawn(spot));
-  if (Math.floor(shown.currentTime) !== at) shown.currentTime = at;
+  if (typeof at === "number" && Math.floor(shown.currentTime) !== at) shown.currentTime = at;
   await isStill();
-  return isAtMoment(at) ? drawnAt(at, spot) : "";
+  return typeof at === "number" ? drawnWhenPainted(at, spot) : drawn(spot);
 };
 let handedOver = Promise.resolve();
 const handOver = ({ id, ...wanted }) => {

@@ -1177,7 +1177,8 @@ virtual screen, where `ffmpeg` makes the video and the sound they play:
 ```
 
 `tests/side-by-side.test.mjs` runs the tests of `tests/page.mjs` side by side in one
-Chromium, as many at once as the machine has processors; `VEGA_TESTS_AT_ONCE`
+Chromium, four at once or as many as the machine has processors when it has
+fewer; `VEGA_TESTS_AT_ONCE`
 names another number, and `1` runs them one after another. Each test has its
 own fake VEGA and its own page, so none may keep what it changes in a variable
 of the file. `VEGA_PART=1/2` runs every second test and `VEGA_PART=2/2` the

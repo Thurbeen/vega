@@ -1450,8 +1450,7 @@ test("the second question of VEGA's own agent is not answered by the key of the 
   const asking = { ...several, asks: several.asks.map((ask) => ({ ...ask, several: false })) };
   const { page, acts, settled } = await vega(t, { requests: [asking] });
   await canAnswer(page);
-  await page.keyboard.press("a");
-  await page.keyboard.press("a");
+  await page.keyboard.type("aa");
   await settled();
   assert.deepEqual(acts, []);
 });
