@@ -548,6 +548,10 @@ const WORKFLOW_LABEL: &str = "workflow.fleet.dev/uid";
 const ONLY_IF_IDLE: &str = "--if-idle";
 const ONLY_IF_UNCHANGED: &str = "--if-unchanged";
 const CANNOT_REMOVE: &str = "VEGA removes no worker: the Fleet that runs cannot do it safely.";
+const ONLY_ON_LINUX: &str =
+    "VEGA removes no worker: it can check what would be lost only on Linux.";
+const HAS_OLD_SETTINGS: &str = "VEGA removes no worker: Fleet's settings changed after it started. \
+     Start Fleet again.";
 const KEEPS_NO_ARCHIVE: &str =
     "VEGA removes no worker: Fleet's archive is off, so no record of it would stay.";
 const CLEANED: &str = "vega.cleaned";
@@ -1298,6 +1302,9 @@ impl Client {
     }
 
     pub fn why_no_worker_goes(&self) -> Result<Option<&'static str>> {
+        if !cfg!(target_os = "linux") {
+            return Ok(Some(ONLY_ON_LINUX));
+        }
         let Some(manager) = self.manager_of_this_release()? else {
             return Ok(Some(CANNOT_REMOVE));
         };
@@ -1309,7 +1316,16 @@ impl Client {
         let keeps_all = [&self.config, config_of_manager]
             .into_iter()
             .all(keeps_an_archive);
-        Ok((!keeps_all).then_some(KEEPS_NO_ARCHIVE))
+        if !keeps_all {
+            return Ok(Some(KEEPS_NO_ARCHIVE));
+        }
+        let changed = fs::metadata(config_of_manager).and_then(|file| file.modified());
+        let started = manager.pid().and_then(crate::clean::started_at);
+        let has_read_them = changed
+            .ok()
+            .zip(started)
+            .is_some_and(|(changed, started)| changed < started);
+        Ok((!has_read_them).then_some(HAS_OLD_SETTINGS))
     }
 
     pub fn delete_if_unchanged(&self, read: &Versioned) -> Result<()> {

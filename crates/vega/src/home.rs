@@ -273,8 +273,11 @@ impl Home {
 }
 
 pub fn pace(home: &Path) -> Pace {
-    let kept = fs::read_to_string(home.join(PACE)).unwrap_or_default();
-    Pace::named(kept.trim()).unwrap_or_default()
+    match fs::read_to_string(home.join(PACE)) {
+        Ok(kept) => Pace::named(kept.trim()).unwrap_or(Pace::Off),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Pace::default(),
+        Err(_) => Pace::Off,
+    }
 }
 
 pub fn removes_since(home: &Path) -> Option<u64> {

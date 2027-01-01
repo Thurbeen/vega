@@ -263,9 +263,9 @@ fn holds_a_mount(folder: &Path) -> io::Result<bool> {
     Ok(places.any(|place| unescaped(place).starts_with(folder)))
 }
 
-fn is_used_by_a_program(checkout: &Path, output: &Path) -> io::Result<bool> {
-    let name = output.as_os_str().as_bytes();
-    let is_named = |text: Vec<u8>| text.windows(name.len()).any(|part| part == name);
+pub(super) fn is_used_by_a_program(checkout: &Path, output: &Path) -> io::Result<bool> {
+    let name = output.to_string_lossy();
+    let is_named = |text: Vec<u8>| String::from_utf8_lossy(&text).contains(&*name);
     let is_another = |pid: u32| pid != std::process::id();
     let programs = children(Path::new("/proc"))?;
     let mut programs = programs
