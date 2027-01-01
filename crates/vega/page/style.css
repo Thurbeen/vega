@@ -146,7 +146,8 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 #heavens > .vega { position: absolute; inset: 50% auto auto 50%; width: 46px; height: 46px; margin: -23px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--green); cursor: pointer; }
 #heavens .core { width: 100%; height: 100%; } #heavens .core path, #workers .core path { fill: currentColor; stroke: none; }
 #heavens .star { position: absolute; inset: 50% auto auto 50%; display: grid; grid-template: 30px 14px / 100%; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--display); font-size: 12px; line-height: 14px; letter-spacing: 0; cursor: pointer; }
-#heavens .star > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#heavens .star > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; }
+#heavens .star:is(.told, .you, .stuck, :active) > span { opacity: 1; }
 #heavens .bare { grid-template: 100% / 100%; border-radius: 50%; } #heavens .bare > span { display: none; }
 #heavens .star .glyph { pointer-events: none; width: 15px; height: 15px; }
 #heavens .waits .glyph { width: 12px; height: 12px; }
@@ -155,10 +156,10 @@ body[data-look="sky"] #heavens::before, body[data-look="sky"] #heavens :is(.you,
 #heavens::before { --glow: var(--green); width: 84px; height: 84px; } #heavens .you::before { --glow: var(--amber); } #heavens .stuck::before { --glow: var(--accent); }
 #heavens :is(.you, .stuck)::before { width: 44px; height: 44px; } body[data-look="sky"] #heavens :is(.you, .stuck):not(.bare)::before { top: 15px; }
 #heavens.tiny::before { visibility: hidden; }
-#heavens .asleep .glyph { width: 9px; height: 9px; opacity: .6; } #heavens .asleep .glyph path { fill: var(--muted); } #heavens .asleep > span { opacity: .75; }
+#heavens .asleep .glyph { width: 9px; height: 9px; opacity: .6; } #heavens .asleep .glyph path { fill: var(--muted); } #heavens .asleep:is(.told, :active) > span { opacity: .75; }
 #heavens .you .glyph, #heavens .stuck .glyph { width: 17px; height: 17px; }
 #heavens .star:is(:hover, :focus-visible) { color: var(--text); } #heavens .star:is(:hover, :focus-visible) .glyph { opacity: 1; scale: 1.3; }
-#session-name { min-height: 1.4em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+#session-name { min-height: 1.4em; line-height: 1.4; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .nothing:has(#heavens) { gap: 4px; }
 .sign { position: relative; width: 120px; height: 133px; }
 .sign svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -539,6 +540,7 @@ button.entry { cursor: pointer; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #document { scroll-behavior: smooth; }
+  #heavens .star > span { transition: opacity .15s; }
   .tile .picture { transition: transform .12s var(--ease); }
   .tile:hover .picture { transform: translateY(-2px); }
   .choice { transition: transform .12s var(--ease), box-shadow .12s, border-color .12s; }

@@ -91,8 +91,8 @@ never removed for you.
 
 ```text
 the deck          only what needs you, one card on top; else "Nothing needs you."
-the sky           there while no card is: each session a star around VEGA with
-                  its name, tied to the one it follows. Without sessions, the sign of VEGA
+the sky           there while no card is: each session a star around VEGA, tied to
+                  the one it follows. Without sessions, the sign of VEGA
 a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
 your order        a strip above the input while VEGA works on it, then one answer
@@ -282,8 +282,7 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   the [app for Android](android.md) it names the app too, and says so when the app is
   older than VEGA: `VEGA 0.68.0 · app 0.61.0, older than VEGA`.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
-  finished, the replaced and those you set aside. Each star has the name of its Task and
-  opens by either. A green star works, an amber diamond waits for you, a red one is stuck, a
+  finished, the replaced and those you set aside. A green star works, an amber diamond waits for you, a red one is stuck, a
   hollow one waits, a dim point is asleep. A star keeps its place until the sky has to
   make room for a new one, or has much more room than before. A reload lays the sky anew.
 - A line means "follows". A worker that another one leads stands beyond it and is tied to
@@ -292,8 +291,18 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   It changes what is drawn, not who answers a question. A lead that is gone, a Task that
   names itself and a circle of leads draw no line to a lead. A lead that is done stays as
   a quiet star while one that follows it is there.
-- No two names lie over each other, and a long name is cut. When they do not all fit,
-  those that wait for you, are stuck or lead others come first, then as many as fit.
+- A star shows the name of its Task only when that helps. One that waits for you or is
+  stuck always has it. Point at a star, reach it by key or press it, and it shows its
+  name when it has a place for one, with the names of the worker it follows and of those
+  that follow it.
+  A long touch on a phone names the star under the finger, and a tap opens the worker,
+  whose sheet starts with the name. A screen reader hears every name, as the list of
+  workers shows them.
+- Each name has its own place under its star, also while it is not shown, and a press
+  there opens the worker too. No two names lie over each other, and a long name is cut.
+  When they do not all fit, those that wait for you, are stuck or lead others have a
+  place first, then as many as fit. Nothing moves when a name comes or goes: it fades in
+  briefly, and at once in Calm or with reduced motion.
 - In the sky a session that starts comes out of the star of VEGA and its line is drawn.
   One that ends drifts away, or falls onto the shelf when its request has something
   there. The sessions of a finished request leave together. None of it plays beside a
