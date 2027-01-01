@@ -109,6 +109,32 @@ describe("a question to the worker stays what and where it was typed", { concurr
     assert.equal(acts.some(({ op }) => op === "hold" || op === "own"), false);
   });
 
+  for (const [name, plans] of [["the only decision", [berth]], ["the last of two decisions", [both]]]) {
+    test(`typed and not sent, it is not lost when ${name} is answered`, async (t) => {
+      const window = await opened(t, plans, DESK);
+      const { page, acts } = window;
+      const [one] = plans;
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page.keyboard.insertText("How heavy is the load?");
+      await page.keyboard.press("Escape");
+      for (const { id, question } of one.items) {
+        await page.locator("#calls h2", { hasText: question }).waitFor();
+        await page.waitForTimeout(TIME_TO_SEE);
+        await page.locator(".choice").first().click();
+        await window.until("the choice", async () => acts.some(({ op, item }) => op === "pick" && item === id));
+      }
+      await window.until("a word about the question", async () => /question to the worker is not sent/.test(await page.locator("#notice").innerText()));
+      await page.locator("#calls h2", { hasText: one.items[0].question }).waitFor();
+      assert.equal(await field(page).inputValue(), "How heavy is the load?");
+      assert.deepEqual(acts.filter(({ op }) => op === "hold"), []);
+      assert.equal(acts.filter(({ op }) => op === "pick").length, one.items.length);
+      await field(page).fill("");
+      await page.waitForTimeout(TIME_TO_SEE);
+      await page.getByRole("button", { name: /Send the answers?$/ }).click();
+      assert.equal((await window.told("hold")).actions[0].op, "send");
+    });
+  }
+
   test("typed on one of two decisions, it goes with that one and not with the one in view", async (t) => {
     const window = await opened(t, [both], DESK);
     const { page, told } = window;

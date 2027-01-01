@@ -66,6 +66,7 @@ export interface Table {
   show(open: Open): void;
   tell(why: string): void;
   redraw(): void;
+  hasQuestion(draft: string): boolean;
 }
 
 interface Given {
@@ -179,11 +180,18 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
   const isLast = plan.items.every((one) => one === item || answer(plan, one) !== null);
   const about = { plan: plan.key, version: plan.version, item: item.id };
   const draft = `${plan.key}/${item.id}`;
+  const unasked = () => plan.items.findIndex((one) => table.hasQuestion(`${plan.key}/${one.id}`));
+  const goToTheQuestion = () => {
+    steps.set(plan.key, unasked());
+    table.tell("Your question to the worker is not sent yet. Send it, or empty its field.");
+    table.redraw();
+  };
   const settle = (action: Action, said: string) => {
     steps.delete(plan.key);
-    if (isLast) return table.take(plan.key, plan.request, said, [action]);
+    if (isLast && unasked() < 0) return table.take(plan.key, plan.request, said, [action]);
     void act(action).then((why) => {
       if (why && action.op === "own") drafts.set(draft, action.text);
+      if (isLast && !why && unasked() >= 0) return goToTheQuestion();
       table.tell(why);
       table.redraw();
     });
@@ -220,7 +228,7 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
       : said && `Your answer: ${said}. It is not sent yet.`,
     isClosed: plan.changing,
     go: whole(plan)
-      ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted(said), [send]) }
+      ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => (unasked() < 0 ? table.take(plan.key, plan.request, quoted(said), [send]) : goToTheQuestion()) }
       : null,
     own: { draft, hint: `Your answer${THEN_ENTER}`, take: (text) => settle({ op: "own", ...about, text }, quoted(text)) },
     ask: plan.changing ? null : { draft, send: (text) => act({ op: "query", ...about, text }) },

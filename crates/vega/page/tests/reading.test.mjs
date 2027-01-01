@@ -197,6 +197,8 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
       document.dispatchEvent(new Event("visibilitychange"));
     }, isLocked);
     await lock(true);
+    window.show({ plans: [{ ...manifest, holds: 3 }] });
+    await window.settled();
     window.show({ plans: [plan("short", [{ ...decision("tide"), question: "Sail with this tide?" }])] });
     await page.locator("#calls h2", { hasText: "Sail with this tide?" }).waitFor({ state: "attached" });
     await lock(false);
@@ -217,6 +219,39 @@ describe("room to read on a phone", { concurrency: 2 }, () => {
     await window.settled();
     await page.waitForTimeout(300);
     assert.ok(await shows(page, "#page > .over"));
+    const at = await inFrame(page, () => scrollY);
+    await page.setViewportSize({ width: 390, height: 744 });
+    await window.settled();
+    await page.setViewportSize({ width: 390, height: 644 });
+    await window.settled();
+    assert.equal(await inFrame(page, () => scrollY), at);
+  });
+
+  test("a page whose pictures are slow keeps the room while it is read", async (t) => {
+    const slow = held(body.replace("</body>", "<img src='https://slow.example/one.png'></body>"));
+    let letGo;
+    const gate = new Promise((done) => { letGo = done; });
+    const before = (page) => page.route("https://slow.example/**", async (route) => {
+      await gate;
+      await route.abort();
+    });
+    const window = await opened(t, onPage, PHONE, { body: slow, before });
+    const { page } = window;
+    const outer = await (await page.locator("#page iframe").elementHandle()).contentFrame();
+    const unsure = outer.getByRole("button", { name: "Show the page all the same" });
+    if (await unsure.isVisible()) await unsure.click();
+    const frame = await (await outer.locator("iframe").elementHandle()).contentFrame();
+    await frame.getByText("Berth 9 is free").waitFor();
+    await frame.evaluate(() => {
+      dispatchEvent(new Event("touchstart"));
+      scrollBy(0, 300);
+    });
+    await areAside(window, "#done");
+    letGo();
+    await frame.waitForLoadState("load");
+    await window.settled();
+    await page.waitForTimeout(300);
+    assert.equal(await shows(page, "#done"), false);
   });
 
   test("another card, and the next decision of a card, bring the message field back", async (t) => {

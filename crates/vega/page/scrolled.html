@@ -2,6 +2,7 @@
 if ([window.parent, window.parent.parent].includes(window.top)) {
   document.currentScript.remove();
   const tops = new WeakMap();
+  const left = (place) => place.scrollHeight - place.clientHeight - place.scrollTop;
   let isTouched = false;
   let atItsEnd = null;
   let height = innerHeight;
@@ -12,9 +13,9 @@ if ([window.parent, window.parent.parent].includes(window.top)) {
     const by = place.scrollTop - (tops.get(place) ?? 0);
     tops.set(place, place.scrollTop);
     if (!isTouched || !by || place.clientHeight < innerHeight / 2) return;
-    const below = place.scrollHeight - place.clientHeight - place.scrollTop;
+    const below = left(place);
     atItsEnd = below <= 8 ? place : null;
-    window.parent.postMessage({ vega: "scrolled", by, below }, "*");
+    window.parent.postMessage({ vega: "scrolled", by, below, isLoading: document.readyState !== "complete" }, "*");
   }, { capture: true, passive: true });
   addEventListener("resize", () => {
     const lost = height - innerHeight;
@@ -23,6 +24,7 @@ if ([window.parent, window.parent.parent].includes(window.top)) {
     if (!atItsEnd || lost <= 0 || isWriting) return;
     atItsEnd.scrollTop += lost;
     tops.set(atItsEnd, atItsEnd.scrollTop);
+    if (left(atItsEnd) > 8) atItsEnd = null;
   });
 }
 </script>
