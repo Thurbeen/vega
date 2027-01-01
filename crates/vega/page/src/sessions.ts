@@ -1,7 +1,7 @@
-import { type Area, type Figure, figuresOf, layAnew, type Star } from "./constellations.ts";
+import { type Area, type Figure, figuresOf, layAnew, type Point, type Star, type Tie } from "./constellations.ts";
 import { type Body, drawCorner, loudInCorner } from "./corner.ts";
 import { byRequest, countInWords, isInFront, markOf, stateOf, tieOf } from "./crew.ts";
-import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, starOfVega, svg } from "./dom.ts";
+import { button, drawing, h, isInSight, isSkyInSight, line, part, STAR, starOfVega, stretch, svg } from "./dom.ts";
 import { clearTheAir, comeOut, leave, type Leaver, leaverOf } from "./moments.ts";
 import { aimAnew, isStill } from "./motion.ts";
 import type { Mark, Worker } from "./types.ts";
@@ -38,6 +38,7 @@ let wayBack: (() => Element | undefined) | null = null;
 let area: Area = { width: 580, height: 420 };
 let openAll = () => {};
 let figures: Figure[] = [];
+let drawn = new Map<Tie, SVGElement>();
 
 export function hasSessions(): boolean {
   return sessions.size > 0;
@@ -47,14 +48,22 @@ export function heavens(): HTMLElement[] {
   return [sky, title];
 }
 
+function showsName(name: string): boolean {
+  return !!sessions.get(name)?.button.matches(".told, .you, .stuck");
+}
+
+function endsOf({ of, lead, ends, bare }: Tie): [Point, Point] {
+  return [(showsName(lead) ? ends : bare)[0], (showsName(of) ? ends : bare)[1]];
+}
+
 function drawFigures(): void {
   const brightest = 0.1 * Math.min(1, CROWD / Math.max(1, stars.length));
   const light = GLOW.map(([offset, share]) => svg("stop", { offset, "stop-opacity": (brightest * share).toFixed(3) }));
   const glow = svg("radialGradient", { id: "glow" }, ...light);
+  drawn = new Map(figures.flatMap(({ leash, lines }) => [leash, ...lines]).map((tie) => [tie, line(endsOf(tie), tie.lead ? { "data-of": tie.of } : { class: "leash", "data-of": tie.of })]));
   const art = figures.flatMap(({ centre, glow, leash, lines }) => [
     svg("circle", { cx: centre.x.toFixed(1), cy: centre.y.toFixed(1), r: glow.toFixed(0), fill: "url(#glow)" }),
-    line(leash.ends, { class: "leash", "data-of": leash.of }),
-    ...lines.map(({ of, ends }) => line(ends, { "data-of": of })),
+    ...[leash, ...lines].map((tie) => drawn.get(tie)!),
   ]);
   disc.setAttribute("viewBox", `${-area.width / 2} ${-area.height / 2} ${area.width} ${area.height}`);
   disc.replaceChildren(svg("defs", {}, glow), ...art);
@@ -119,6 +128,7 @@ function name(session: Element | null): void {
   const reached = [...sessions.values()].find(({ button }) => button === session)?.worker;
   const isNear = ({ name, leader }: Worker) => !!reached && (name === reached.name || name === reached.leader || leader === reached.name);
   for (const { button, worker } of sessions.values()) button.classList.toggle("told", isNear(worker));
+  for (const [tie, tied] of drawn) stretch(tied, endsOf(tie));
 }
 
 function show({ button, worker, mark }: Session): void {
