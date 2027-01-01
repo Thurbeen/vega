@@ -394,7 +394,7 @@ plan of 3,643 words, at list price:
 
 On a subscription nothing is billed per question; it counts against your usage.
 
-Each answer names the time from Enter to its first word. Measured through VEGA with
+`Cost` under an answer also names the time from Enter to its first word. Measured through VEGA with
 `haiku` on an invented plan of 3,190 words, the pane open for three seconds first:
 
 | Question | First word | Median | Within the target |
@@ -612,13 +612,20 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   address: the next opening starts empty.
 - A film, a sound or a picture opens in a small viewer of VEGA. Pause a film and click in
   it, or click in a picture: a pin stands there, and your comment to the worker starts
-  with the place, such as `at 0:42, spot 31% · 40%`. `Comment on this moment` takes the
-  time alone. A click on that place in the comment goes back to it.
+  with the place, such as `at 0:42, spot 31% · 40%`. A click on that place in the comment
+  goes back to it, and the `×` next to it while you write takes it back. In a sound, `Comment on this moment` takes the time.
+  Each comment on the revision that you see has its mark until it is settled: a numbered
+  pin in a picture, a dot on the timeline of a film or a sound. Open ones are round,
+  answered ones square. A click on a mark opens its comment, and a dot also goes to its
+  moment. Comments close together share a dot, and each click on it goes to the next one.
+  The pins of a film show while it is paused at their moment.
   While you write a question or a reply, a click only offers `Ask` and `Comment`, and
-  changes nothing that you typed. `Actual size` shows a large picture without shrinking it.
+  changes nothing that you typed. `Actual size` shows a picture that was made smaller to fit.
 - The viewer opens only for an artifact that is itself a film, a sound or a picture. What a
   page embeds stays as it is, and so does an SVG, which can hold a script of its own.
-- The viewer gives the window numbers, a time and a place, and one picture when you ask. The
+- The window gives the viewer the number, the state and the place of each comment, and none
+  of its words. The viewer gives the window numbers, a time and a place, and one picture
+  when you ask. The
   window writes the text, so a page of a worker can put no words of its own into a comment.
 - The quick reader sees a picture, or the one frame of a film at the moment that you chose.
   It sees no motion and hears no sound, and the pane says so. The viewer draws the frame

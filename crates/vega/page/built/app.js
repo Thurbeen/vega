@@ -170,6 +170,9 @@
     const spot = spotOf(anchor);
     return spot ? () => frame()?.contentWindow?.[0]?.postMessage({ vega: "show", ...spot }, "*") : null;
   }
+  function forgetPlace() {
+    frame()?.contentWindow?.[0]?.postMessage({ vega: "show" }, "*");
+  }
   var PICTURE = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
   var ANSWERS_WITHIN = 5e3;
   var frames = 0;
@@ -193,12 +196,27 @@
       viewer.postMessage({ vega: "look at", id, ...spotOf(quote) }, "*");
     });
   }
-  function followSpots(chosen2) {
+  var marks = [];
+  function sendMarks() {
+    frame()?.contentWindow?.[0]?.postMessage({ vega: "marks", marks }, "*");
+  }
+  function markPlaces(threads2) {
+    const found = threads2.flatMap(({ id, state: state2, quote }) => {
+      const spot = spotOf(quote);
+      return spot ? [{ id, state: state2, ...spot }] : [];
+    });
+    if (JSON.stringify(found) === JSON.stringify(marks)) return;
+    marks = found;
+    sendMarks();
+  }
+  function followSpots(chosen2, open5) {
     addEventListener("message", ({ source, data }) => {
       const held2 = frame();
-      const isPageInIt = !!held2?.contentWindow && source === held2.contentWindow[0];
-      const wasUsed = !!held2 && document.activeElement === held2;
-      const anchor = isPageInIt && wasUsed ? anchorOf(data) : "";
+      if (!held2?.contentWindow || source !== held2.contentWindow[0]) return;
+      if (data?.vega === "ready" && marks.length) sendMarks();
+      if (document.activeElement !== held2) return;
+      if (data?.vega === "open comment" && marks.some(({ id }) => id === data.id)) open5(data.id);
+      const anchor = anchorOf(data);
       if (anchor) chosen2(anchor);
     });
   }
@@ -508,6 +526,7 @@
   }
   function forgetIdlePassage() {
     if (question.value.trim()) return;
+    if (quoted && places) forgetPlace();
     quoted = "";
     replyTo = "";
   }
@@ -621,20 +640,19 @@
   }
   function sourceOf(kind, exchange) {
     const { stage, source } = exchange;
-    if (stage !== "said") return null;
+    if (stage !== "said" || seenIn(exchange.revision)) return null;
     const read3 = isFromRepository(exchange) ? `the ${kind} or the repository` : `the ${kind}`;
-    const seen2 = seenIn(exchange.revision);
-    if (seen2) return h("small", {}, `Read from ${seen2.from}. Check it there.`);
     if (!source) return h("small", { class: "unsure" }, `Unsure: no passage of ${read3} backs this answer.`);
     const from = { artifact: `the ${kind}`, decisions: "the decisions", changes: "what changed between revisions", brief: "the brief of the Task", repository: source.place ?? "the repository" };
     const before = `From ${from[source.part]}: `;
     const isShown = source.part === "artifact" || source.part === "decisions";
     return isShown ? quoteButton(source.quote, before, () => placeOf(source)) : h("div", { class: "quote" }, ...linked(`${before}${source.quote}`));
   }
-  function costOf({ usage }) {
+  function costOf({ usage, firstWordMs }) {
     const n = (count2) => count2.toLocaleString("en-US");
     const dollars = (usage.microDollars / 1e6).toFixed(4);
-    return `${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
+    const waited = firstWordMs === null ? "" : `First word after ${(firstWordMs / 1e3).toFixed(1)} s. `;
+    return `${waited}${n(usage.read)} tokens read, ${n(usage.cached)} of them from the cache; ${n(usage.written)} written. $${dollars} at list price; on a subscription it counts against your usage instead.`;
   }
   function bytesOf(text2) {
     return new TextEncoder().encode(text2).length;
@@ -655,10 +673,7 @@ ${reader}: `;
     return room > bytesOf("…") ? `${before}${fitting(exchange.answer, room)}` : exchange.question;
   }
   function whoAnswers(kind, exchange) {
-    const { firstWordMs } = exchange;
-    const who = isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
-    const waited = firstWordMs === null ? "" : ` · first word ${(firstWordMs / 1e3).toFixed(1)} s`;
-    return `${who}${waited}`;
+    return isFromRepository(exchange) ? "repository reader · read only" : `quick reader · ${seenIn(exchange.revision)?.only ?? `this ${kind} only`}`;
   }
   function isGone(thread) {
     return !!thread && thread.revision !== searched && searched === now?.revision && gone2.has(thread.id);
@@ -890,6 +905,7 @@ ${reader}: `;
     redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
       if (!quoted && !replyTo) return [];
       const forget2 = button("link", () => {
+        if (places) forgetPlace();
         quoted = "";
         replyTo = "";
         drawFrame();
@@ -954,6 +970,7 @@ ${reader}: `;
     const isAbout = (one) => one.task === now?.task && one.artifact === now.artifact;
     asked = all.asked.filter(isAbout);
     threads = all.threads.filter(isAbout);
+    markPlaces(places ? threads.filter((one) => one.revision === now?.revision) : []);
     if (isPaneOpen() && now && whom !== "worker" && prepared !== whatIsRead(now)) prepareReader();
     drawWidth(width);
     drawFrame();
@@ -1088,7 +1105,7 @@ ${reader}: `;
     }
     turnTo("worker");
     openPane(anchor);
-  });
+  }, openComment);
   part("tab-text").addEventListener("click", () => showTab("text"));
   part("tab-pane").addEventListener("click", () => showTab("pane"));
   part("document").addEventListener("mouseup", () => setTimeout(offerToAsk));
@@ -3787,8 +3804,8 @@ ${reader}: `;
         const own = ownWordsOf(plan, item) !== void 0;
         const done2 = answer(plan, item) !== null;
         const before = done2 ? `✓ ${own ? "yours" : pickOf(plan, item)}` : String(at2 + 1);
-        const marks = [String(at2 + 1), "✓ yours", ...item.options.map(({ key }) => `✓ ${key}`)];
-        return button(`step ${mark(item)}`, () => jump(item.id), withRoomFor(`${before} · ${name(item)}`, marks.map((one) => `${one} · ${name(item)}`)));
+        const marks2 = [String(at2 + 1), "✓ yours", ...item.options.map(({ key }) => `✓ ${key}`)];
+        return button(`step ${mark(item)}`, () => jump(item.id), withRoomFor(`${before} · ${name(item)}`, marks2.map((one) => `${one} · ${name(item)}`)));
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
