@@ -5282,6 +5282,35 @@ for (const tag of ["img", "video"]) {
   });
 }
 
+test("a tap goes to the pin whose centre is nearest, not to the one on top, and Enter to the pin that has the keyboard", async (t) => {
+  const { page, frame, say, told } = await viewing(t, "img", phone);
+  const picture = await frame.locator("img").boundingBox();
+  const near = 0.5 + 17 / picture.width;
+  await say(marksOf({ id: "t-1", state: "open", x: 0.5, y: 0.5 }, { id: "t-2", state: "open", x: near, y: 0.5 }));
+  await frame.locator(".mark").nth(1).waitFor();
+  const tapAt = (x) => page.touchscreen.tap(picture.x + x * picture.width, picture.y + picture.height / 2);
+  await tapAt(0.5);
+  await tapAt(near);
+  await frame.locator(".mark").first().press("Enter");
+  assert.deepEqual((await told(3)).map(({ id }) => id), ["t-1", "t-2", "t-1"]);
+});
+
+test("a dot at the start of a film leaves the whole of Play free, also for a finger", async (t) => {
+  for (const how of [{}, phone]) {
+    const { frame, say, shown } = await viewing(t, "video", how);
+    await say(marksOf({ id: "t-1", state: "open", at: 0 }));
+    await frame.locator(".dot").waitFor();
+    const taken = await shown.evaluate(() => {
+      const play = document.querySelector("#play");
+      const { left, right, top, bottom } = play.getBoundingClientRect();
+      const across = Array.from({ length: Math.floor(right - left) - 1 }, (_, step) => left + 1 + step);
+      const down = Array.from({ length: Math.floor(bottom - top) - 9 }, (_, step) => top + 5 + step);
+      return across.filter((x) => down.some((y) => document.elementFromPoint(x, y) !== play)).length;
+    });
+    assert.equal(taken, 0);
+  }
+});
+
 const listens = `<button>t-2</button><p></p><script>addEventListener("message", ({ data }) => data.vega === "marks" && (document.querySelector("p").textContent = JSON.stringify(data.marks))); document.querySelector("button").onclick = () => top.postMessage({ vega: "open comment", id: "t-2" }, "*"); top.postMessage({ vega: "ready" }, "*")</script>`;
 
 test("the viewer gets the places of the comments on this revision and none of their words, and a click there opens the comment", async (t) => {
