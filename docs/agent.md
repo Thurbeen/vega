@@ -165,6 +165,11 @@ What VEGA's agent reads and does stays out of the window:
   long as Fleet keeps the note and the archived Task. When a read fails, VEGA hides
   nothing and tries again. A Task that you delete yourself goes from both.
 - `Esc` stops VEGA only while it works on your order; else it dismisses the newest line.
+- An answer is a card above the input, as high as its text and at most as high as the
+  window leaves once the input and a strip of the ground above are in sight. Beside a
+  card that needs you, and over a plan, it keeps a third of the height. Longer text
+  scrolls in the card: its upper edge fades while text is above it, and `Dismiss` stays
+  at the upper corner of the line you read, one for each unread line.
 
 - A card is a call: a question of a worker, a plan to approve, a permission, a go to
   merge, or a worker that ended as stuck or failed and was not replaced. The permissions and questions of

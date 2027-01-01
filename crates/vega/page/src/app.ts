@@ -345,6 +345,11 @@ function drawAnswers({ answers: shown }: State): void {
     }),
   );
   part("answer").hidden = !shown.length;
+  markTextAbove();
+}
+
+function markTextAbove(): void {
+  part("answer").classList.toggle("scrolled", part("answer").scrollTop > 0);
 }
 
 function drawUnder(): void {
@@ -552,6 +557,7 @@ document.addEventListener(
   },
   true,
 );
+part("answer").addEventListener("scroll", markTextAbove);
 part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", actInWindow, true);

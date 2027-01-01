@@ -225,8 +225,18 @@ body[data-mode="review"] #to-earlier { display: none; }
 #box.over { border-color: var(--amber); border-style: dashed; }
 #strip .link { align-self: flex-end; font-size: 12px; }
 #answer { display: flex; flex-direction: column; gap: 6px; max-height: 34vh; overflow-y: auto; }
-#answer > div { flex: none; display: flex; gap: 14px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; }
-#answer .link { flex: none; font-size: 12px; line-height: 1.8; }
+#answer.scrolled { mask-image: linear-gradient(transparent, #000 14px); }
+#answer > div { flex: none; display: grid; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 13px; }
+#answer > div > * { grid-area: 1 / 1; }
+#answer .said { font-size: 14.5px; }
+#answer .said::before { content: ""; float: right; width: 58px; height: 18px; }
+#answer .link { position: sticky; top: 10px; justify-self: end; align-self: start; padding-left: 10px; border-radius: 0 0 0 8px; background: var(--card); font-size: 12px; line-height: 1.8; }
+@media (pointer: coarse) {
+  #answer .said::before { height: 36px; }
+  #answer .link { top: 1px; min-height: 44px; margin: -9px -13px 0 0; padding-right: 13px; border-top-right-radius: 9px; }
+}
+body[data-mode="quiet"]:has(#answer:not([hidden])):not(:has(.call)) #deck { flex: 1 0 min(64px, 8vh); }
+body[data-mode="quiet"]:has(#answer:not([hidden])):not(:has(.call)) :is(#conversation, #compose, #answer) { flex: 0 1 auto; min-height: 0; max-height: none; }
 .said { flex: 1; min-width: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; zoom: var(--text-scale); }
 .said.error { color: var(--accent); }
 .said p { margin: 0 0 8px; white-space: pre-wrap; } .said > :last-child, .said li > :last-child { margin-bottom: 0; }
