@@ -207,6 +207,15 @@ test("what VEGA asked, what it reported and what failed keep their place, each i
   assert.deepEqual(await look(line(page, "The oil crew").locator("p")), await look(line(page, "The gate is green").locator("p")));
 });
 
+test("finished work that stands folded above the conversation is not looked at until its fold is opened", async (t) => {
+  const { page, acts, told, settled } = await open(t, PHONE, { finished: [ended("Hello world", { opened: false })] });
+  await settled();
+  assert.deepEqual(acts.filter((act) => act.op === "looked").flatMap((act) => act.seen), [], "nothing of it was in view");
+  await page.locator("#earlier-work details > summary").tap();
+  const looked = await told("looked");
+  assert.deepEqual(looked.seen.map((one) => one.request), ["Hello world"]);
+});
+
 test("Clean up, opened from Ctrl K, comes into view above a long conversation", async (t) => {
   const { page, settled } = await vega(t, { log: CONVERSATION }, { how: DESKTOP });
   await page.keyboard.press("Control+k");

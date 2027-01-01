@@ -175,4 +175,23 @@ describe("an answer of VEGA can be read to its end and put away from there", { c
     assert.deepEqual(await told("dismiss"), { op: "dismiss", answer: 4 });
     await until("the answers to go", async () => !(await page.locator("#answer").isVisible()));
   });
+
+  test("the list of commands stays in the window above a long answer", async (t) => {
+    const { page, settled } = await answered(t, { answers: [longAnswer(4)] }, PHONE, true);
+    await page.locator("#box").fill("/");
+    await page.locator("#slash button").first().waitFor();
+    await settled();
+    const { top, bottom } = await page.locator("#slash").evaluate((one) => one.getBoundingClientRect().toJSON());
+    assert.ok(top >= 0 && bottom <= PHONE[1], `the list spans ${top} to ${bottom}`);
+    assert.equal(await page.locator("#slash button").first().evaluate((one) => { const { left, top } = one.getBoundingClientRect(); return document.elementFromPoint(left + 8, top + 8)?.closest("button") === one; }), true, "its first command can be pressed");
+  });
+
+  for (const [name, size, isTouch] of [["a phone", PHONE, true], ["a desktop", DESK, false]]) {
+    test(`on ${name}, Copy of an answer that begins with code is clear of Dismiss`, async (t) => {
+      const code = { id: 5, who: "vega", text: "x", blocks: [{ kind: "code", lang: "sh", text: "harbour count --walls 4" }, ...paragraphs(1, 2)] };
+      const { page } = await answered(t, { answers: [code] }, size, isTouch);
+      const isOnTop = await page.locator("#answer .copy").evaluate((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return document.elementFromPoint(left + width / 2, top + height / 2) === one; });
+      assert.equal(isOnTop, true, "Copy can be pressed");
+    });
+  }
 });
