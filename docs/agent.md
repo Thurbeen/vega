@@ -97,7 +97,8 @@ a plan            it fills the window, each decision at its place in the text;
                   the top line says what is left, and one button sends all answers
 your order        a strip above the input while VEGA works on it, then one answer
 the shelf         above the input: what was made since you looked, four at most
-Earlier           a word beside the input, or N: everything that is finished
+Earlier           a word beside the input, or N: what you and VEGA said, as a chat,
+                  and above it everything that is finished
 the corner        top right beside a card: the same sky in small. It opens the workers,
                   as W and the star of VEGA do
 ```
@@ -127,8 +128,8 @@ What VEGA's agent reads and does stays out of the window:
 | the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Starting.` leaves by itself |
 | a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it. If something of a failed request is on the shelf, its picture has the mark too |
 | an error | the same place as an answer, until you dismiss it or write |
-| the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
-| the last words of any other turn, and VEGA's own notes | Earlier, under `What was said`, one line each; the rest on a click. They put a mark on the word `Earlier` until you open it. A message that carries nothing, such as `Standing by.`, is left out; reading the board again after a start is no news |
+| the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click. While Earlier has a conversation to show, these lines are folded under one line at its top, such as `2 finished` |
+| the last words of any other turn, and VEGA's own notes | Earlier, in the conversation, whole. They put a mark on the word `Earlier` until you open it. A message that carries nothing, such as `Standing by.`, is left out; reading the board again after a start is no news |
 | the brief, messages from Fleet, tool calls, and the words between them | never; `/raw` shows them in the agent's own screen |
 
 - A request is finished when each worker with its label has a result for the last
@@ -150,6 +151,13 @@ What VEGA's agent reads and does stays out of the window:
 - What you opened is the label `vega.fleet.dev/opened` on the worker's Task, so every
   window agrees: the generation of its result and a short hash of each limit you saw.
   Opening Earlier counts for all that has no unseen limit.
+- Earlier reads as a chat, the oldest words at the top, and opens at the newest. Your
+  message is a box at the end side; VEGA's answer follows it, whole, in the text of the
+  window. A note such as `Stopped.` is a small line under the message it belongs to, and
+  an error begins with `Error.`. A table is as wide as its words and scrolls inside
+  itself when that is wider than the sheet. The window has no time of a message, so
+  Earlier shows none. On a touch screen a sheet closes with `Close`; `Esc` is named only
+  where a keyboard is.
 - A worker whose removal is noted on the Board `vega-cleaned` stays in Earlier and on the
   shelf. VEGA reads its Task from Fleet's archive, and shows the copies it kept of what
   the worker made. Nobody is left to answer a comment there; what was said stays, and
@@ -323,7 +331,7 @@ Enter ──▶ your words and the path of each file ──▶ the agent opens t
 - Your account alone may read the files on Linux. One you take out is deleted at once, one you
   never send after a day, and one you sent after 30 days. A file stays as long as a worker
   has its folder. `vega remove` deletes them all. VEGA writes no name of a file to a log.
-- `What was said` shows the files of a message, also after a restart with Claude. A picture
+- The conversation in Earlier shows the files of a message, also after a restart with Claude. A picture
   that was deleted shows as its name.
 - A new worker on this machine can get the folder of a file in its workspace, and a running
   one the path in a message. Fleet does not copy a file to another machine.
@@ -965,7 +973,7 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   `checkout -B` or `branch -D`, nor what it left with `checkout --orphan` or with
   `rebase BASE BRANCH`. VEGA only says this; it removes no Task and no checkout.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
-  events. In the window, `Clean up` at the end of Earlier lists the newest 50 and sets the
+  events. In the window, `Clean up` at the top of Earlier lists the newest 50 and sets the
   pace: `On`, `Slower` or `Off`, the same setting as `vega clean --pace`. VEGA reads the
   list, and a pace that was set in a terminal, when you open `Clean up`. A new pace also
   holds for a pass that runs.
