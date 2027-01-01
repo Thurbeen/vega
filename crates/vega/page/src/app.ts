@@ -7,7 +7,7 @@ import { drawCrew, needsStart, stateOf } from "./crew.ts";
 import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
-import { drawEarlier, drawThing } from "./earlier.ts";
+import { drawEarlier, drawThing, isFinishedWorkInView } from "./earlier.ts";
 import { filesHere, forgetFiles, hasFiles, idsOfFiles, showWhatIsOpened, takeFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
@@ -306,7 +306,7 @@ let looked = "";
 function tellWhatYouSee({ finished, news }: State): void {
   if (document.hidden) return;
   const earlier = open.what === "earlier";
-  const isSeen = (one: Finished) => (open.what === "thing" ? one.request === open.request : earlier && !one.marked);
+  const isSeen = (one: Finished) => (open.what === "thing" ? one.request === open.request : earlier && !one.marked && isFinishedWorkInView());
   const seen = finished.filter((one) => !one.opened && isSeen(one)).map(({ request, at, limits }) => ({ request, at, limits }));
   const now = seen.length || (earlier && news) ? JSON.stringify([seen, earlier, news]) : "";
   if (now === looked) return;
@@ -345,6 +345,11 @@ function drawAnswers({ answers: shown }: State): void {
     }),
   );
   part("answer").hidden = !shown.length;
+  markTextAbove();
+}
+
+function markTextAbove(): void {
+  part("answer").classList.toggle("scrolled", part("answer").scrollTop > 0);
 }
 
 function drawUnder(): void {
@@ -552,6 +557,8 @@ document.addEventListener(
   },
   true,
 );
+part("answer").addEventListener("scroll", markTextAbove);
+part("earlier-work").addEventListener("toggle", render, true);
 part("to-earlier").addEventListener("click", showEarlier);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", actInWindow, true);

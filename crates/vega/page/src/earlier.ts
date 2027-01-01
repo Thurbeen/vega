@@ -1,28 +1,28 @@
-import { draw, words } from "./blocks.ts";
-import { button, h, type Child, part, redraw } from "./dom.ts";
+import { draw } from "./blocks.ts";
+import { button, CLOSE, h, type Child, part, redraw } from "./dom.ts";
 import { sentFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { outside, pageButton, picture, type Shell, type Thing, thingOf, tile, time, wentWell } from "./things.ts";
 import type { Entry, State } from "./types.ts";
 
-const ONE_LINE = 120;
 const FEW = 5;
+const REPLY = "→ ";
 
-function firstLine(entry: Entry): string {
-  const [first] = entry.blocks ?? [];
-  const said = first && "spans" in first ? words(first.spans) : (entry.text.trim().split("\n")[0] ?? "");
-  return said.length > ONE_LINE ? `${said.slice(0, ONE_LINE - 1)}…` : said;
+part("earlier-close").textContent = CLOSE;
+
+function told(who: string, ...inside: Child[]): HTMLElement {
+  return h("li", { "data-who": who }, ...inside);
 }
 
-function whole(entry: Entry): Node[] {
-  return entry.blocks?.length ? draw(entry.blocks, {}) : [h("p", {}, ...linked(entry.text))];
+function asked(text: string): HTMLElement[] {
+  return text.split("\n").map((line) => (line.startsWith(REPLY) ? told("you", ...linked(line.slice(REPLY.length))) : told("vega", ...linked(line))));
 }
 
-function said(entry: Entry): HTMLElement {
-  const line = firstLine(entry);
-  const isWhole = line === entry.text.trim();
+function said(entry: Entry): HTMLElement[] {
+  if (entry.who === "answer") return asked(entry.text);
   const files = entry.files?.length ? [sentFiles(entry.files)] : [];
-  return h("li", { "data-who": entry.who }, ...(isWhole ? linked(line) : [h("details", {}, h("summary", {}, line), ...whole(entry))]), ...files);
+  const words = entry.blocks?.length ? draw(entry.blocks, {}) : linked(entry.text);
+  return [told(entry.who, entry.who === "error" && h("b", {}, "Error. "), ...words, ...files)];
 }
 
 function line(thing: Thing, shell: Shell): HTMLElement {
@@ -30,8 +30,12 @@ function line(thing: Thing, shell: Shell): HTMLElement {
   return button("past-line", () => shell.show({ what: "thing", request: thing.request }), words, thing.at > 0 && h("small", {}, time(thing.at)));
 }
 
-function fold(title: string, lines: Child[]): Child {
-  return lines.length > 0 && h("details", {}, h("summary", {}, title), ...lines);
+function fold(title: string, lines: Child[], kind = ""): Child {
+  return lines.length > 0 && h("details", { class: kind }, h("summary", {}, title), ...lines);
+}
+
+export function isFinishedWorkInView(): boolean {
+  return !part("earlier-work").querySelector("details.finished:not([open])");
 }
 
 function openLines(place: HTMLElement): HTMLDetailsElement[] {
@@ -39,7 +43,7 @@ function openLines(place: HTMLElement): HTMLDetailsElement[] {
 }
 
 function nameOf(line: HTMLDetailsElement): string {
-  return line.querySelector("summary")?.firstChild?.textContent ?? "";
+  return line.querySelector("summary")?.textContent?.replace(/\d+/g, "") ?? "";
 }
 
 function redrawLines(place: HTMLElement, key: unknown, lines: () => Child[]): void {
@@ -48,25 +52,33 @@ function redrawLines(place: HTMLElement, key: unknown, lines: () => Child[]): vo
   for (const line of place.querySelectorAll("details")) line.open = wereOpen.has(nameOf(line));
 }
 
-function work(things: Thing[], shell: Shell): Child[] {
-  if (!things.length) return [h("p", { class: "dim" }, "Nothing is finished yet.")];
+function work(things: Thing[], isFolded: boolean, shell: Shell): Child[] {
   const made = things.filter((thing) => thing.isMade);
   const failed = made.filter((thing) => !wentWell(thing)).map((thing) => line(thing, shell));
   const lines = things.filter((thing) => !thing.isMade).map((thing) => line(thing, shell));
-  return [
+  const all = [
     made.length > 0 && h("div", { class: "tiles" }, ...made.map((thing) => tile(thing, false, shell))),
     ...failed,
     ...(lines.length > FEW ? [fold("Nothing to look at", lines)] : lines),
   ];
+  return isFolded ? [fold(`${things.length} finished`, things.length ? all : [], "finished")] : all;
+}
+
+function isAtEnd(place: HTMLElement): boolean {
+  return place.scrollTop + place.clientHeight >= place.scrollHeight - 2;
 }
 
 export function drawEarlier(state: State, isOpen: boolean, shell: Shell): void {
-  part("earlier").hidden = !isOpen;
+  const place = part("earlier");
+  const staysAtEnd = isOpen && (place.hidden || isAtEnd(place));
+  place.hidden = !isOpen;
   if (!isOpen) return;
   const things = state.finished.map((one) => thingOf(one, state));
-  redrawLines(part("earlier-work"), things, () => work(things, shell));
-  redrawLines(part("earlier-words"), state.log, () => state.log.map(said).reverse());
-  part("earlier-said").hidden = !state.log.length;
+  const isSaid = state.log.length > 0;
+  redrawLines(part("earlier-work"), [things, isSaid], () => (things.length || isSaid ? work(things, isSaid, shell) : [h("p", { class: "dim" }, "Nothing is finished yet.")]));
+  redraw(part("earlier-words"), state.log, () => state.log.flatMap(said));
+  part("earlier-words").hidden = !isSaid;
+  if (staysAtEnd) place.scrollTop = place.scrollHeight;
 }
 
 function mainButton({ look }: Thing, shell: Shell): Child {
@@ -89,7 +101,7 @@ function sheet(thing: Thing, shell: Shell): Child[] {
     ...thing.others.changes.map((change) => outside("link", change, "Its change")),
   ];
   return [
-    h("div", { class: "head" }, h("b", {}, ...linked(thing.title)), button("link", shell.close, "Close · Esc")),
+    h("div", { class: "head" }, h("b", {}, ...linked(thing.title)), button("link", shell.close, CLOSE)),
     thing.look && h("div", { class: "big" }, picture({ ...thing, marked: false }, true)),
     ...thing.limits.map((limit) => h("p", { class: "limit" }, h("b", {}, "Limit. "), ...linked(limit))),
     ...thing.results.map((result) => h("p", {}, ...linked(result))),
