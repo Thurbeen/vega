@@ -263,7 +263,7 @@ fn holds_a_mount(folder: &Path) -> io::Result<bool> {
     Ok(places.any(|place| unescaped(place).starts_with(folder)))
 }
 
-pub(super) fn is_used_by_a_program(checkout: &Path, output: &Path) -> io::Result<bool> {
+pub(super) fn program_that_uses(checkout: &Path, output: &Path) -> io::Result<Option<u32>> {
     let name = output.to_string_lossy();
     let is_named = |text: Vec<u8>| String::from_utf8_lossy(&text).contains(&*name);
     let is_another = |pid: u32| pid != std::process::id();
@@ -271,7 +271,7 @@ pub(super) fn is_used_by_a_program(checkout: &Path, output: &Path) -> io::Result
     let mut programs = programs
         .iter()
         .filter(|path| name_of(path).parse().is_ok_and(is_another));
-    Ok(programs.any(|program| {
+    let found = programs.find(|program| {
         let works_there =
             fs::read_link(program.join("cwd")).is_ok_and(|at| at.starts_with(checkout));
         let open = children(&program.join("fd")).unwrap_or_default();
@@ -281,7 +281,8 @@ pub(super) fn is_used_by_a_program(checkout: &Path, output: &Path) -> io::Result
             || ["cmdline", "maps"]
                 .iter()
                 .any(|text| fs::read(program.join(text)).is_ok_and(is_named))
-    }))
+    });
+    Ok(found.and_then(|program| name_of(program).parse().ok()))
 }
 
 fn is_nearly_full(free: u64, all: u64) -> bool {
@@ -308,7 +309,7 @@ impl Output {
     pub(super) fn proven(checkout: &Path, path: PathBuf) -> io::Result<Option<Self>> {
         let is_safe = is_a_profile_of_cargo(&path)?
             && !holds_a_mount(&path)?
-            && !is_used_by_a_program(checkout, &path)?
+            && program_that_uses(checkout, &path)?.is_none()
             && git_knows_nothing_of(checkout, &path);
         if !is_safe {
             return Ok(None);

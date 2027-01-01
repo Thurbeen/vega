@@ -552,6 +552,8 @@ const ONLY_ON_LINUX: &str =
     "VEGA removes no worker: it can check what would be lost only on Linux.";
 const HAS_OLD_SETTINGS: &str = "VEGA removes no worker: Fleet's settings changed after it started. \
      Start Fleet again.";
+const MAY_HAVE_OLD_SETTINGS: &str =
+    "VEGA removes no worker: it cannot tell which settings Fleet started with.";
 const KEEPS_NO_ARCHIVE: &str =
     "VEGA removes no worker: Fleet's archive is off, so no record of it would stay.";
 const CLEANED: &str = "vega.cleaned";
@@ -1319,13 +1321,14 @@ impl Client {
         if !keeps_all {
             return Ok(Some(KEEPS_NO_ARCHIVE));
         }
-        let changed = fs::metadata(config_of_manager).and_then(|file| file.modified());
-        let started = manager.pid().and_then(crate::clean::started_at);
-        let has_read_them = changed
-            .ok()
-            .zip(started)
-            .is_some_and(|(changed, started)| changed < started);
-        Ok((!has_read_them).then_some(HAS_OLD_SETTINGS))
+        let is_current = manager
+            .pid()
+            .and_then(|pid| crate::clean::started_after_the_last_change(pid, config_of_manager));
+        Ok(match is_current {
+            Some(true) => None,
+            Some(false) => Some(HAS_OLD_SETTINGS),
+            None => Some(MAY_HAVE_OLD_SETTINGS),
+        })
     }
 
     pub fn delete_if_unchanged(&self, read: &Versioned) -> Result<()> {
