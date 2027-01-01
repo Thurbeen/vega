@@ -98,7 +98,7 @@ of Doom's vocabulary; names, commands and evidence stay exact.
 ## How it works
 
 ```text
-you ──request──▶ VEGA ──fleet apply (parent labels)──▶ Fleet ──▶ worker Task
+you ──request──▶ VEGA ──vega dispatch (trust, parent labels)──▶ Fleet ──▶ worker Task
  ▲                ▲                                       │       (own worktree)
  └──reply─────────┴─ Questions, Artifacts, results ◀──────┘
 ```

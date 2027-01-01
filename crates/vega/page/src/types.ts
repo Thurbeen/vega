@@ -75,6 +75,7 @@ export interface Ended {
   repository: string;
   outcome: string;
   summary: string;
+  trust?: { agent: string; name: string; folders: string[]; settings: string; grant: string | null; isGiven: boolean; hasSession: boolean } | null;
   holds: number;
 }
 

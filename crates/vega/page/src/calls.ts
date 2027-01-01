@@ -317,7 +317,9 @@ function agentQuestion(request: AgentQuestion, table: Table): Call | null {
 }
 
 function stuck(state: State, ended: Ended, table: Table): Call {
-  const about = ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
+  const about = ended.trust
+    ? ended.trust.isGiven ? `${ended.task} waits for its start: its agent trusts ${ended.trust.name} now.` : `${ended.task} waits: ${ended.trust.agent} asks whether to trust ${ended.trust.folders.join(" and ") || ended.trust.name}.`
+    : ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
   const aside: Action = { op: "aside", ended: ended.key };
   const tellVega = (said: string, text: string) => table.take(ended.key, ended.request, said, [aside, { op: "say", text: `${about} ${text}` }]);
   const [question, context] = headline(ended.summary || "It gave no reason.", 0);
@@ -348,6 +350,30 @@ function stuck(state: State, ended: Ended, table: Table): Call {
     ],
     own: { draft: ended.key, hint: "Tell VEGA what to do with it, then Enter", take: (text) => tellVega(quoted(text), text) },
     links: behind(state, ended.task, ended.change, "", table),
+  };
+}
+
+function trusting(state: State, ended: Ended, asked: NonNullable<Ended["trust"]>, table: Table): Call {
+  const now = (action: Action) => () => void act(action).then(table.tell);
+  const choice = { recommended: false, on: false };
+  const card = stuck(state, ended, table);
+  const choices = [
+    ...(asked.isGiven ? [{ ...choice, label: "Start it", then: "", take: now({ op: "trust", task: ended.task, grant: "" }) }] : []),
+    ...(asked.grant ? [{ ...choice, label: "Trust it", then: "It lasts, and the worker goes on.", take: now({ op: "trust", task: ended.task, grant: asked.grant }) }] : []),
+    ...(asked.hasSession ? [{ ...choice, label: "Open its session", then: "You answer there.", take: now({ op: "worker", task: ended.task, deed: "session" }) }] : []),
+    ...card.choices,
+  ];
+  const numbered = choices.map((one, at) => ({ ...one, key: LETTERS[at]! }));
+  if (asked.isGiven) return { ...card, kind: "question", asks: "waits for you to start it", question: `Its agent trusts ${asked.name} now.`, context: "", choices: numbered };
+  const [named, their] = asked.folders.length > 1 ? [`these ${asked.folders.length} folders`, "their"] : [asked.name, "its"];
+  return {
+    ...card,
+    kind: "question",
+    asks: "waits for you to trust its folder",
+    question: asked.grant ? `Trust ${named} for ${asked.agent}?` : `${asked.agent} asks whether to trust ${named}.`,
+    context: `The agent then reads ${their} settings and can run ${their} code without asking.`,
+    code: [...asked.folders, asked.grant ? `Kept in ${asked.settings}` : ""].filter(Boolean).join("\n"),
+    choices: numbered,
   };
 }
 
@@ -398,7 +424,7 @@ function ofPlan(state: State, plan: Plan, table: Table): Call | null {
 export function callsOf(state: State, table: Table): Call[] {
   const ofVega = state.requests.map((ask) => (ask.kind === "permission" ? permission(ask, table) : agentQuestion(ask, table)));
   const ofPlans = state.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state, plan, table));
-  const ofWorkers = [...ofPlans, ...state.ended.map((ended) => stuck(state, ended, table))].filter((call) => call !== null);
+  const ofWorkers = [...ofPlans, ...state.ended.map((ended) => (ended.trust ? trusting(state, ended, ended.trust, table) : stuck(state, ended, table)))].filter((call) => call !== null);
   return [
     ...(state.agent === "down" ? [state.signing ? signedOut(state, state.signing, table) : down(state, table)] : []),
     ...ofVega.filter((call) => call !== null),

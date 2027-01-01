@@ -51,6 +51,8 @@ class MissionControl(unittest.TestCase):
         (bin_dir / 'fleet').symlink_to(Path(fleet).resolve())
         (bin_dir / 'codex').write_text('#!/bin/sh\nexit 0\n')
         (bin_dir / 'codex').chmod(0o755)
+        (bin_dir / 'vega').write_text('#!/bin/sh\n[ "$1" = dispatch ] && shift && exec fleet apply -f "$@"\n')
+        (bin_dir / 'vega').chmod(0o755)
         for skill in ['thurstack', 'fleet-worker']:
             (self.tmp / '.agents/skills' / skill).mkdir(parents=True)
             (self.tmp / '.agents/skills' / skill / 'SKILL.md').write_text(f'---\nname: {skill}\n---\n')
@@ -107,7 +109,7 @@ class MissionControl(unittest.TestCase):
     def test_news_that_asks_nothing_gets_no_text(self):
         shape = text('prompts/mission-control.md').split('## Reply shape', 1)[1].split('\n## ', 1)[0]
         flat = ' '.join(shape.split())
-        self.assertIn('Under way. an order', flat)
+        self.assertIn('Starting. an order', flat)
         self.assertIn('Otherwise write no text, at most `Standing by.`: progress and results show themselves. Without a window, news is a `Done:` line.', flat)
         self.assertNotIn('Dispatched:', flat)
         for asset in GUIDANCE:
@@ -147,6 +149,17 @@ class MissionControl(unittest.TestCase):
         for reference in references:
             skill, linked = reference.split('/references/', 1)
             self.assertIn(f'references/{linked}', text(f'{skill}/SKILL.md'), reference)
+
+    def test_every_dispatch_goes_through_the_trust_check(self):
+        for skill in ['task-intake', 'recurring-dispatch', 'workflow-dispatch', 'status-digest']:
+            body = text(f'.agents/skills/{skill}/SKILL.md')
+            self.assertNotIn('fleet apply', body, skill)
+            self.assertIn('vega dispatch', body, skill)
+        trust = ' '.join(text('.agents/skills/task-intake/references/trust.md').split())
+        self.assertIn('which folder, for which agent, and what trust allows', trust)
+        self.assertIn('Never write trust', trust)
+        self.assertIn('run `vega trust`', text('.agents/skills/recurring-dispatch/SKILL.md'))
+        self.assertIn('Never say a worker is under way before', ' '.join(text('.agents/skills/task-intake/SKILL.md').split()))
 
     def test_task_status_checks_a_result_as_a_numbered_list(self):
         status = text('.agents/skills/task-status/SKILL.md')

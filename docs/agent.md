@@ -124,7 +124,7 @@ What VEGA's agent reads and does stays out of the window:
 | Text | Where |
 | --- | --- |
 | your own words | the strip while VEGA works on them, then Earlier |
-| the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Under way.` leaves by itself |
+| the last words of a turn you started | the answer above the input, until you dismiss it, write again or get the next one. `Starting.` leaves by itself |
 | a line `Limit:` of any other turn | an amber mark on the finished request it names, until you open that. While that request is not finished, is stuck or failed, or is not named, the same place as an answer, until you dismiss it. If something of a failed request is on the shelf, its picture has the mark too |
 | an error | the same place as an answer, until you dismiss it or write |
 | the result of a worker | a line in Earlier, such as `Hello world: done`; the rest on a click |
@@ -243,6 +243,7 @@ or the corner           a mark, its Task's name, a state in words,    its reques
 | --- | --- | --- |
 | green star | `at work` | its agent works, or nothing below holds |
 | amber diamond | `waits for you` | a Question of it is open, whatever else it waits for; the deck has the card |
+| amber diamond | `waits for you` | its agent asks whether to trust its folder, at its start or after a pause. The deck has the card, for a scheduled run too. For Claude Code, `Trust it` on the card writes that folder into the settings of its account, and the worker starts or starts again. The card names every folder and the settings file. Only your press does this: no command of VEGA gives trust. A held worker whose folder is trusted by then has `Start it` in its place. When VEGA cannot tell which account the worker uses, the card has no `Trust it` |
 | hollow diamond | `waits for …` | its agent rests, and it waits for checks on its change, for its own workers, for the plan of its request, for the worker that started it, for input or for its start |
 | red diamond | `stuck` | its result is `stuck` or `failed`, or Fleet reports a problem with its session. The deck has the card, except for a worker that another worker started |
 | tick | `done` | it has a result for the last thing it was asked |
@@ -1152,6 +1153,8 @@ starts) and its Task. Remove everything with `rm -rf /tmp/vega-try`.
 | `vega setup --json` | the same list and steps as one JSON object per line; without `--yes` it only lists |
 | `vega setup --yes --only PART,PART` | the yes covers only these parts, named as in the JSON list |
 | `vega where` | what `vega serve` would be here |
+| `vega dispatch FILE` | gives a manifest of a Task, a CronTask or a Workflow to Fleet, once its agent trusts every folder it works in. Else it starts nothing and names the folder, the agent and where the agent keeps its trust. `-` reads stdin, `--create-only` changes nothing that exists |
+| `vega trust` | names each scheduled job with a folder that its agent does not trust |
 | `vega look NAME` | shows the session of a worker in this terminal, and takes your keys; `Ctrl+]` leaves it |
 | `vega clean` | says for each finished worker what [cleaning](#clean-up) does next or why it stays, and what was cleaned |
 | `vega clean NAME` | ends the session of one finished worker now, without the wait; when it already sleeps, its build output goes too; every other check holds |

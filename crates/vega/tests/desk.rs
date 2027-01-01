@@ -2296,11 +2296,11 @@ fn an_answer_stays_until_it_is_dismissed_or_the_next_words_go() {
 }
 
 #[test]
-fn under_way_leaves_by_itself_and_an_answer_does_not() {
+fn starting_leaves_by_itself_and_an_answer_does_not() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
     let start = Instant::now();
-    for (text, stays) in [("Under way.", false), ("Two workers run.", true)] {
+    for (text, stays) in [("Starting.", false), ("Two workers run.", true)] {
         say(&mut desk, "go");
         desk.update_at(told(text), start);
         desk.update_at(done(), start);

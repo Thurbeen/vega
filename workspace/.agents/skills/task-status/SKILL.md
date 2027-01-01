@@ -29,7 +29,8 @@ diagnostic when verification itself requires substantive work.
 | --- | --- |
 | Pending with dispatch false | Work has not been authorized to start. |
 | `WorkspaceUnsupported` attention | The runtime cannot make one of the workspace URLs; nothing spawned. A corrected URL needs a new Task. |
-| `TrustUnmapped` or `WorkspaceUntrusted` attention | The agent does not trust its workspace, or Fleet has no way to tell it to. Report the condition's message to the user; never answer a trust dialog yourself. |
+| `TrustUnmapped` or `WorkspaceUntrusted` attention | The agent does not trust its workspace, or Fleet has no way to tell it to. Tell the user which folder waits for their trust and that they answer in its session; the window has a card. Never answer a trust dialog yourself. |
+| `MessageHeld` with reason `DialogOpen` after a resume | A question is open in the session, often trust in a folder asked anew. No message arrives until the user answers it. |
 | Spawned without a True `Briefed` condition | The brief is not confirmed delivered, so the work has not started. Never resend the brief or `fleet send` it. |
 | Briefed | Brief delivery is recorded; completion is not yet recorded. |
 | `BriefUndelivered` or `DeliveryQueued` attention | The text waits on a person, such as a dialog in the session. Report the condition's message to the user. |

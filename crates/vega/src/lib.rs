@@ -29,6 +29,7 @@ mod sign_in;
 pub mod supplies;
 mod terminal_window;
 pub mod text;
+pub mod trust;
 pub mod web;
 
 pub use cli::run;

@@ -110,6 +110,7 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 .call p.note { color: var(--text); }
 .call:has(.choice) h2 + p { overflow-y: auto; touch-action: pan-y; }
 .call .code { margin: 0; max-height: 180px; overflow-y: auto; }
+.call[data-kind="question"] .code { max-height: none; }
 .choice { display: flex; gap: 14px; align-items: center; width: 100%; min-height: 54px; text-align: left; color: var(--text); background: var(--key); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; cursor: pointer; }
 .choice + .choice { margin-top: -3px; }
 .choice kbd { flex: none; min-width: 28px; height: 28px; padding: 0 6px; display: grid; place-items: center; font-family: var(--display); font-size: 12.5px; font-weight: 700; background: var(--card); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 7px; }
@@ -496,6 +497,9 @@ button.entry { cursor: pointer; }
 @media (max-width: 640px) {
   #deck { padding: 4px 12px; }
   .call h2 { font-size: 18px; }
+  .call:has(.code):has(.choice + .choice + .choice + .choice) { gap: 8px; }
+  .call:has(.code):has(.choice + .choice + .choice + .choice) .choice { min-height: 44px; padding-block: 7px; }
+  .call:has(.code):has(.choice + .choice + .choice + .choice) .choice small { display: none; }
   #compose { padding-left: 14px; padding-right: 14px; }
   #compose > #slash { left: 14px; width: calc(100% - 28px); }
   #document { padding: 16px 16px 50px; }

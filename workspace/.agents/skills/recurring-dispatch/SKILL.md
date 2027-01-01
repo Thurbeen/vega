@@ -57,7 +57,8 @@ alone; the brief's Settings and Limits apply to every run.
 ```
 
 Write it to `dispatch/NAME.json`, apply it with
-`fleet apply -f dispatch/NAME.json --create-only`, then subscribe to its runs'
+`vega dispatch dispatch/NAME.json --create-only`, which makes no schedule whose
+agent does not trust a folder (see `references/trust.md` in task-intake), then subscribe to its runs'
 results and Questions:
 
 ```sh
@@ -80,7 +81,10 @@ request and its schedule in UTC.
 - A run's result reaches you as a fleet-events notice: check it with
   task-status, and report a failed run at once: `historyLimit` deletes older
   finished runs, failed or not.
-- Change the schedule or brief: edit the file and `fleet apply -f` it. It
+- Nobody watches a run start, and trust can go away. Whenever you look at the
+  schedules, run `vega trust`: it names each schedule with a folder that its
+  agent does not trust. Tell the user.
+- Change the schedule or brief: edit the file and `vega dispatch` it. It
   applies from the next run; runs already made keep their brief.
 - Pause: set `spec.suspend` to `true` and apply; `false` resumes. Running
   runs go on.

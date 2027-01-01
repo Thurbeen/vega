@@ -13,11 +13,13 @@ use crate::repository::Repository;
 use crate::setup::{Mode, Setup};
 use crate::supplies::Supplies;
 use crate::text::count;
-use crate::{address, demo, first, inbox, look, pack, paths, plan_mode, plans_with, version, web};
+use crate::{
+    address, demo, first, inbox, look, pack, paths, plan_mode, plans_with, trust, version, web,
+};
 
 const HOME_PROGRAMS_ADDED: &str = "VEGA_ADDED_HOME_PROGRAMS";
 const FIND_HOME_PROGRAMS: &str = "Your shell does not look in ~/.local/bin, where these programs are. Run this, and add it at the end of your shell's profile: export PATH=\"$HOME/.local/bin:$PATH\"";
-const USAGE: &str = "Commands: start, serve, setup, remove, set, plan-mode, where, look, clean, page pack, pages prune, post, seed, version";
+const USAGE: &str = "Commands: start, serve, setup, remove, set, plan-mode, dispatch, trust, where, look, clean, page pack, pages prune, post, seed, version";
 
 #[derive(Debug, Default)]
 struct Asked {
@@ -28,6 +30,7 @@ struct Asked {
     task: Option<String>,
     yes: bool,
     json: bool,
+    create_only: bool,
     for_window: bool,
     repository: Option<String>,
     ports: address::Ports,
@@ -56,7 +59,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             asked.words.push(arg.clone());
             continue;
         }
-        let Some(flag) = arg.strip_prefix('-') else {
+        let Some(flag) = arg.strip_prefix('-').filter(|flag| !flag.is_empty()) else {
             asked.words.push(arg.clone());
             continue;
         };
@@ -92,6 +95,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             }
             "yes" => asked.yes = true,
             "json" => asked.json = true,
+            "create-only" => asked.create_only = true,
             "only" => asked.only = Some(value()?.split(',').map(str::to_owned).collect()),
             "for-window" => asked.for_window = true,
             "quiet" | "still" => return Err(went(arg)),
@@ -151,6 +155,14 @@ pub fn run_with(args: &[String], supplies: &Supplies) -> Result<String, String> 
             asked.repository.as_deref(),
         ),
         Some("plan-mode") => plan_in_plan_mode(&asked.words[1..]),
+        Some("dispatch") => match &asked.words[1..] {
+            [file] => trust::dispatch(&client()?, file, asked.create_only),
+            _ => Err("dispatch takes the file of one manifest, or -".to_owned()),
+        },
+        Some("trust") => match &asked.words[1..] {
+            [] => trust::schedules(&client()?, &task()?),
+            _ => Err("trust takes nothing: it looks at the scheduled jobs".to_owned()),
+        },
         Some("where") => Ok(client()?.where_am_i(&task()?, in_task().as_deref()).1),
         Some("seed") => seed(&task()?, asked.words.get(1).map(String::as_str)),
         Some("post") => post(&asked.words[1..]),

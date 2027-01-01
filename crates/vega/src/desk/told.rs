@@ -8,7 +8,7 @@ use super::{Desk, Entry, Who, conflict};
 use crate::text::cut;
 use crate::web::Refusal;
 
-const UNDER_WAY: &str = "Under way";
+const STARTING: &str = "Starting";
 const LIMIT: &str = "Limit:";
 const TIME_TO_SEE: Duration = Duration::from_secs(7);
 const LONGEST_ORDER: usize = 300;
@@ -83,7 +83,7 @@ impl Who {
 }
 
 fn leaves_by_itself(text: &str) -> bool {
-    text.trim().trim_end_matches(['.', '…']) == UNDER_WAY
+    text.trim().trim_end_matches(['.', '…']) == STARTING
 }
 
 fn limits_in(text: &str) -> impl Iterator<Item = &str> {
