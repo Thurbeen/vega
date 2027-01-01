@@ -9,6 +9,13 @@ fn version_of(asks: &[Ask]) -> String {
     prints.collect::<Vec<_>>().join("/")
 }
 
+fn worst_first(ask: &Ask) -> impl Iterator<Item = (bool, Loss, String)> {
+    let mut lines: Vec<&(Loss, String)> = ask.lines.iter().collect();
+    lines.sort_by_key(|(loss, _)| *loss);
+    let numbered = lines.into_iter().enumerate();
+    numbered.map(|(at, (loss, line))| (at > 0, *loss, format!("{} · {line}", ask.task)))
+}
+
 pub(super) fn is_a_removal(action: &Action) -> bool {
     matches!(action, Action::Removal { remove: true, .. })
 }
@@ -24,16 +31,10 @@ impl Desk {
         let Some((version, workers)) = self.removals_shown() else {
             return Value::Null;
         };
-        let mut lines: Vec<(Loss, String)> = self
-            .removals
-            .iter()
-            .flat_map(|ask| {
-                let of_it = ask.lines.iter();
-                of_it.map(|(loss, line)| (*loss, format!("{} · {line}", ask.task)))
-            })
-            .collect();
-        lines.sort_by_key(|(loss, _)| *loss);
-        let lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
+        let mut lines: Vec<(bool, Loss, String)> =
+            self.removals.iter().flat_map(worst_first).collect();
+        lines.sort_by_key(|(has_one_before, loss, _)| (*has_one_before, *loss));
+        let lines: Vec<String> = lines.into_iter().map(|(_, _, line)| line).collect();
         json!({"version": version, "workers": workers, "lines": lines})
     }
 

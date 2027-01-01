@@ -459,7 +459,7 @@ impl Found {
         let settings = self.settings.iter();
         lines.extend(settings.map(|dir| {
             format!(
-                "  the window's settings, pages and unsent answers in {}",
+                "  the window's settings, pages, questions and unsent answers in {}",
                 dir.display()
             )
         }));

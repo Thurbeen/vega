@@ -2011,7 +2011,7 @@ fn what_you_remove_or_keep_goes_to_the_cleaning_after_the_time_to_undo() {
 }
 
 #[test]
-fn what_is_gone_for_good_is_named_first_whoever_has_it() {
+fn every_worker_has_a_line_before_any_has_two_and_the_worst_loss_leads() {
     use vega::clean::{Ask, Loss};
     let of = |task: &str, lines: Vec<(Loss, String)>| Ask {
         uid: format!("u-{task}"),
@@ -2041,8 +2041,8 @@ fn what_is_gone_for_good_is_named_first_whoever_has_it() {
         removals["lines"],
         json!([
             "site · c is ignored by git",
-            "site · 1 commit is on no remote",
             "docs · a is not committed",
+            "site · 1 commit is on no remote",
             "site · b is not committed"
         ])
     );
