@@ -6,7 +6,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 const TWO = {
   version: "v1",
   workers: ["docs", "site"],
-  lines: ["site · cache is ignored by git", "site · film.mp4 is ignored by git", "site · 2 commits are on no remote", "docs · draft.md is not committed", "docs · notes.txt is not committed"],
+  lines: ["site · cache is ignored by git", "docs · draft.md is not committed", "site · film.mp4 is ignored by git", "site · 2 commits are on no remote", "docs · notes.txt is not committed"],
 };
 const ONE = { version: "v2", workers: ["docs"], lines: ["docs · notes.txt is not committed"] };
 const card = (page) => page.locator("#calls .call");
@@ -16,7 +16,7 @@ test("one card asks about all finished workers with unsaved work, and Keep is re
   const { page, show, settled } = await vega(t, { removals: TWO });
   const text = await card(page).innerText();
   assert.match(text, /VEGA asks\s+Remove docs and site\? They have work that is saved nowhere else\./);
-  assert.match(text, /site · cache is ignored by git\s+site · film\.mp4 is ignored by git\s+site · 2 commits are on no remote/);
+  assert.match(text, /site · cache is ignored by git\s+docs · draft\.md is not committed\s+site · film\.mp4 is ignored by git/);
   assert.match(text, /Keep them\s*RECOMMENDED\s+VEGA asks again only when something changes\./i);
   assert.match(text, /Remove them\s+Files that git ignores are gone for good\. Fleet keeps the other files for a while, and the branch stays\./);
   assert.equal(await card(page).locator(".choice").count(), 2);
@@ -55,7 +55,7 @@ test("the rest of a long list opens by touch, and the next list is short again",
   await isRead(page);
   await card(page).getByRole("button", { name: "and 2 more lines" }).tap();
   await settled();
-  assert.match(await card(page).innerText(), /docs · draft\.md is not committed\s+docs · notes\.txt is not committed/);
+  assert.match(await card(page).innerText(), /site · 2 commits are on no remote\s+docs · notes\.txt is not committed/);
   assert.equal(await card(page).getByRole("button", { name: /more line/ }).count(), 0);
   show({ removals: { ...TWO, version: "v3" } });
   await settled();

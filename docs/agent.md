@@ -1033,7 +1033,8 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   `vega clean` names one such program.
 - After the same 7 or 30 days, one card in the window asks about all finished workers that only
   unsaved work holds: files that are not committed, files that git ignores, and commits of a
-  branch that are on no remote. What is gone for good comes first. The card names up to 100
+  branch that are on no remote. The worst loss of each worker comes first, then
+  the other lines; in both parts, what is gone for good leads. The card names up to 100
   files of a kind for each worker, and counts the rest. Any other reason keeps the worker
   without a card, and `vega clean` says which.
 - There is also no card when Fleet would not keep what the card promises: an ignored file
@@ -1087,7 +1088,7 @@ once. `--yes` answers for you.
 | --- | --- |
 | every Task that runs from this VEGA's folder, with its session, at once | its workers, which go on without VEGA |
 | the release's own files in `~/.local/share/vega`, and the link `~/.local/bin/vega` | every other file there: what you added or changed, and a `.git`. The folder then gets the name `vega.kept.…` |
-| the window's settings, pages and unsent answers in `~/.config/vega` | files there that VEGA did not write, `workspace`, which can hold work, a folder that is a link and one that `VEGA_HOME` names |
+| the window's settings, pages, questions and unsent answers in `~/.config/vega` | files there that VEGA did not write, `workspace`, which can hold work, a folder that is a link and one that `VEGA_HOME` names |
 | `harnesses/vega.toml` beside Fleet's config | the same file when you changed it or another Task uses it |
 | | Fleet, Claude Code with its sign-in and conversations, and the other tools |
 

@@ -184,6 +184,7 @@ fn one_yes_takes_vega_away_and_leaves_the_rest() {
         "build-it",
         ".local/share/vega",
         ".config/vega",
+        "questions",
     ] {
         assert!(said.contains(named), "{named}: {said}");
     }
