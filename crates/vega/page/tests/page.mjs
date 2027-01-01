@@ -2741,12 +2741,10 @@ test("Earlier has one plain line for a finished request, and the rest on a click
   });
   await page.keyboard.press("n");
   const [sheet, thing] = [page.locator("#earlier"), page.locator("#thing")];
-  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc Changelog Hello world: done What was said Clean up");
-  await sheet.getByText("What was said").click();
-  assert.deepEqual(await sheet.locator("#earlier-words > li").allInnerTexts(), ["Done: hello, shipped.", "Two.", "What runs?"]);
-  assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), false);
-  await sheet.getByText("Done: hello, shipped.").first().click();
-  assert.equal(await sheet.getByText("The worktree is clean.").isVisible(), true);
+  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc 2 finished Clean up What runs? Two. Done: hello, shipped. The worktree is clean.");
+  assert.deepEqual((await sheet.locator("#earlier-words > li").allInnerTexts()).map(inWords), ["What runs?", "Two.", "Done: hello, shipped. The worktree is clean."]);
+  assert.equal(await sheet.getByText("Hello world: done").isVisible(), false);
+  await sheet.getByText("2 finished").click();
   await sheet.getByText("Hello world: done").click();
   assert.equal(await sheet.isVisible(), false);
   assert.equal(inWords(await thing.innerText()), "Hello world Close · Esc hello world printed hello, exit code 0. done · 1 worker Evidence · 1 Not checked · 1");
@@ -2834,11 +2832,10 @@ test("what was said on a page stays to be read when its worker goes and nobody e
 
 test("news leaves an open line of Earlier open", async (t) => {
   const long = { ...word("Two."), text: "Two.\n\nBoth write.", blocks: [said("Two."), said("Both write.")] };
-  const { page, show, settled } = await vega(t, { log: [long] });
+  const { page, show, settled } = await vega(t, { finished: [ended("Hello world")], log: [long] });
   await page.keyboard.press("n");
-  await page.getByText("What was said").click();
-  await page.locator("#earlier-words summary").click();
-  show({ finished: [ended("Install guide")], log: [long, word("Three.")] });
+  await page.getByText("1 finished").click();
+  show({ finished: [ended("Hello world"), ended("Install guide")], log: [long, word("Three.")] });
   await settled();
   assert.equal(await page.getByRole("button", { name: "Install guide: done" }).isVisible(), true);
   assert.equal(await page.getByText("Both write.").isVisible(), true);
@@ -4045,10 +4042,7 @@ const at = (place) => `https://example.test/${place}?a=1&b=(2)`;
 const see = (place) => `See ${at(place)}.`;
 const linking = (words, href) => ({ kind: "para", spans: [{ kind: "link", href, spans: [{ kind: "text", text: words }] }] });
 const openCard = (page) => page.getByRole("button", { name: OPEN }).click();
-const openEarlier = async (page) => {
-  await page.keyboard.press("n");
-  await page.getByText("What was said").click();
-};
+const openEarlier = (page) => page.keyboard.press("n");
 const openThing = async (page) => {
   await page.keyboard.press("n");
   await page.locator("#earlier .past-line").first().click();
@@ -7231,12 +7225,11 @@ test("what was said shows its files, and a name is never more than words", async
   const files = [attached("login.png"), attached(evil), { ...attached("gone.txt"), kind: "picture" }];
   const { page, until } = await vega(t, { log: [{ who: "you", text: "", files }, { who: "you", text: "words", files: [attached("a.pdf")] }] });
   await page.locator("#to-earlier").click();
-  await page.locator("#earlier-said summary").first().click();
   const shown = page.locator("#earlier-words .file");
   assert.equal(await shown.count(), 4);
   await until("the picture that is gone to be a name", async () => (await page.locator("#earlier-words .file img").count()) === 1);
-  assert.equal(await shown.nth(2).locator(".name").innerText(), evil);
-  assert.equal(await shown.nth(2).getAttribute("title"), evil);
+  assert.equal(await shown.nth(1).locator(".name").innerText(), evil);
+  assert.equal(await shown.nth(1).getAttribute("title"), evil);
   assert.notEqual(await page.title(), "ran");
   await page.locator("#earlier-close").click();
   await give(page, "drop", [evil], { at: "body" });
