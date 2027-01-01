@@ -16,7 +16,7 @@ export const PAGE = '<p style="height:3000px">page</p><p id="b1">the second</p>'
 export const today = () => new Date().toLocaleDateString("sv");
 export const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "",
-  workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], reads: true, asked: [], repositories: {}, threads: [], paneWidth: null,
+  workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], opens: ["picture", "pdf", "text"], reads: true, asked: [], repositories: {}, threads: [], paneWidth: null,
   look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
 };
 
@@ -45,9 +45,15 @@ before(async () => {
 });
 after(() => browser.close());
 
-export async function vega(t, more, { refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1", from = root } = {}) {
+const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/p+EPmQAAAABJRU5ErkJggg==", "base64");
+const KINDS = { png: "picture", pdf: "pdf", txt: "text", svg: "text" };
+export const aFile = (name, size = 2000) => ({ name, mimeType: "", buffer: name.endsWith(".png") ? PICTURE : Buffer.alloc(size, "a") });
+export const attached = (name, id = name) => ({ id, name, size: 2000, kind: KINDS[name.split(".").pop()] ?? "other" });
+
+export async function vega(t, more, { takes = () => 200, refuses = () => "", documents = {}, asks = [], mistake = false, opens = true, body = PAGE, how = {}, on = browser, live = null, policy = "", before = () => {}, host = "127.0.0.1", from = root } = {}) {
   let state = { ...quiet, opened: today(), ...more };
   const acts = [];
+  const uploads = [];
   const streams = new Set();
   const held = [];
   const openPages = new Set();
@@ -106,6 +112,14 @@ export async function vega(t, more, { refuses = () => "", documents = {}, asks =
       return response.writeHead(200, { "Content-Type": "text/event-stream" }).write(`retry: 50\ndata: ${JSON.stringify(opened)}\n\n`);
     }
     if (request.url.startsWith("/worker/")) return response.setHeader("Content-Type", "text/html").end(body);
+    if (request.url === "/file") {
+      const bytes = Buffer.concat(await request.toArray());
+      const name = decodeURIComponent(request.headers["x-file-name"]);
+      const status = await takes(name);
+      uploads.push({ name, size: bytes.length, status });
+      return response.writeHead(status).end(JSON.stringify({ ...attached(name), size: bytes.length }));
+    }
+    if (request.url.startsWith("/file/")) return request.url.endsWith(".png") ? response.setHeader("Content-Type", "image/png").end(PICTURE) : response.writeHead(404).end();
     if (request.url === "/act" && request.method !== "POST") return response.writeHead(404).end();
     if (request.url === "/act") {
       const act = JSON.parse(Buffer.concat(await request.toArray()).toString());
@@ -143,7 +157,7 @@ export async function vega(t, more, { refuses = () => "", documents = {}, asks =
     server.close();
   };
   const dropPages = () => openPages.forEach((response) => response.end());
-  return { page, acts, held, dropPages, looked, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
+  return { page, uploads, acts, held, dropPages, looked, show, change, told, until, stop, settled: () => page.waitForTimeout(EVENT_LAG * 3) };
 }
 
 export const several = {

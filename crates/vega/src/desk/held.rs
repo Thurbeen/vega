@@ -179,7 +179,7 @@ impl Desk {
             Action::Decide { id, verdict } => self.decide(&id, verdict),
             Action::Answer { id, answers } => self.answer(&id, answers),
             Action::Aside { ended } => self.set_aside(&ended),
-            Action::Say { text } => self.hear(&text),
+            Action::Say { text, files } => self.hear(&text, &files),
             _ => Err(conflict("this is no answer to a card")),
         }
     }

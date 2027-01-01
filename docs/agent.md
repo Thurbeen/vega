@@ -280,6 +280,32 @@ or the corner           a mark, a state in words, one plain line      its reques
 | `Start it again`, on a stuck worker | after a result `stuck` or `failed` it adds to the brief (`fleet amend`), since a restart alone leaves that result standing. When Fleet reports a problem with the session, a restart does not help, so VEGA's agent is told, once, to look at why, and to start a new worker only if Fleet cannot go on with this one |
 | `Open its session` | runs `vega look NAME` in a terminal of this machine, or gives you the command when none opens. `Ctrl+]` leaves the session, and the worker goes on. Arrow and function keys are not tried on Windows |
 
+### Files in a message
+
+The paperclip beside the field adds pictures or any other file to a message. You can also
+paste a picture, or drop files anywhere in the window. They show above the field until you
+send them, and the `×` takes one out again.
+
+```text
+paperclip · paste · drop ──▶ files/<random id>/photo.png in VEGA's home
+Enter ──▶ your words and the path of each file ──▶ the agent opens them
+```
+
+- A message holds up to 10 files of up to 50 MB each. Each one goes to VEGA when you add it.
+  Enter waits until all are there. When one does not arrive, or VEGA refuses the message,
+  words and files stay. `Try again` on the file, or Enter, sends it again.
+- Claude opens pictures (PNG, JPEG, GIF, WebP), PDF and text. Codex opens pictures and text.
+  Any other file says that VEGA passes it on unread.
+- The type comes from the first bytes of a file, never from its name. Only the four kinds
+  of picture are drawn. SVG and HTML show as a name.
+- Your account alone may read the files on Linux. One you take out is deleted at once, one you
+  never send after a day, and one you sent after 30 days. A file stays as long as a worker
+  has its folder. `vega remove` deletes them all. VEGA writes no name of a file to a log.
+- `What was said` shows the files of a message, also after a restart with Claude. A picture
+  that was deleted shows as its name.
+- A new worker on this machine can get the folder of a file in its workspace, and a running
+  one the path in a message. Fleet does not copy a file to another machine.
+
 ### Questions and comments on a plan or document
 
 `Ask` on the top line of a plan or document, or `?`, opens a pane on the right.

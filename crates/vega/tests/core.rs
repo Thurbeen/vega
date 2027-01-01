@@ -526,6 +526,78 @@ fn codex_takes_one_turn_at_a_time_and_closing_ends_it() {
     agent.close();
 }
 
+const ORANGE: &[u8] = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x40\x00\x00\x00\x40\x08\x02\x00\x00\x00\x25\x0b\xe6\x89\x00\x00\x00\x4c\x49\x44\x41\x54\x78\xda\xed\xcf\x41\x09\x00\x00\x08\x04\xb0\x8b\x6e\x73\x2f\x82\x6f\x61\xb0\x02\xcb\x4e\x5e\x8b\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\xc0\xa5\xf9\x81\xf1\x5a\x67\x86\xdd\x7f\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+
+#[test]
+#[ignore = "asks the real Claude, on your login: VEGA_ADAPTER=... cargo nextest run --run-ignored only"]
+fn the_real_claude_opens_the_files_of_a_message_without_a_question() {
+    let adapter = std::env::var_os("VEGA_ADAPTER").expect("VEGA_ADAPTER names an adapter folder");
+    let (work, home) = (tempfile::tempdir(), tempfile::tempdir());
+    let (work, home) = (work.expect("a folder"), home.expect("another"));
+    let kept = vega::files::Files::open(home.path().join("files")).expect("files");
+    let sent: Vec<_> = [("a.png", ORANGE), ("b.txt", b"the word is HELIOTROPE\n")]
+        .iter()
+        .map(|(name, bytes)| {
+            let mut arriving = kept.receive(name).expect("a file");
+            arriving.write_all(bytes).expect("its bytes");
+            kept.send(&arriving.arrived().expect("it is whole"))
+                .expect("it is sent")
+        })
+        .collect();
+    let mut options = Options {
+        dir: work.path().to_owned(),
+        model: "haiku".to_owned(),
+        mode: "default".to_owned(),
+        may_read: vec![kept.dir().to_owned()],
+        ..Options::default()
+    };
+    options.programs.on_path = true;
+    options.programs.adapters = adapter.into();
+    let (mut agent, events) = core::start("claude", options).expect("claude starts");
+    let asked =
+        "Which one colour fills the picture, and which word is in the text? Answer in one line.";
+    agent
+        .send(&vega::files::said_with(asked, &sent))
+        .expect("it is sent");
+    let mut said = String::new();
+    loop {
+        match events.recv_timeout(PATIENCE).expect("an event") {
+            Event::Text(text) => said.push_str(&text),
+            Event::Done { .. } => break,
+            Event::Permission { .. } | Event::Failed { .. } | Event::Closed { .. } => {
+                panic!("claude did not just read them: {said}")
+            }
+            _ => {}
+        }
+    }
+    assert!(said.to_lowercase().contains("orange"), "{said}");
+    assert!(said.contains("HELIOTROPE"), "{said}");
+}
+
+#[cfg(unix)]
+#[test]
+fn codex_is_given_the_pictures_of_a_message() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("a folder");
+    let (codex, heard) = (dir.path().join("codex"), dir.path().join("heard"));
+    let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", heard.display());
+    std::fs::write(&codex, script).expect("a codex");
+    let runs = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&codex, runs).expect("it runs");
+    let mut options = Options::default();
+    options.programs.named.insert("codex".to_owned(), codex);
+    let (mut agent, events) = core::start("codex", options).expect("codex starts");
+    let picture = PathBuf::from("/files/a b.png");
+    agent.send_with("look", &[picture]).expect("a turn");
+    let ended = |event| matches!(event, Event::Failed { .. });
+    while !ended(events.recv_timeout(PATIENCE).expect("an event")) {}
+    let heard = std::fs::read_to_string(heard).expect("what it was given");
+    assert!(
+        heard.ends_with("--image=/files/a b.png\n--\nlook\n"),
+        "{heard}"
+    );
+}
+
 #[test]
 fn the_stand_in_holds_a_conversation_and_asks_before_it_acts() {
     let (mut agent, events) = core::start(

@@ -299,6 +299,32 @@ impl Exchange {
         Ok(body)
     }
 
+    pub(super) fn body_into(
+        &mut self,
+        length: usize,
+        patience: Duration,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        self.patience = patience;
+        let mut part = std::mem::take(&mut self.spare);
+        part.truncate(length);
+        out.write_all(&part)?;
+        let mut left = length - part.len();
+        part.resize(PIECE, 0);
+        while left > 0 {
+            self.renew();
+            let room = part.get_mut(..left.min(PIECE)).unwrap_or_default();
+            let size = self.read(room)?;
+            if size == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            out.write_all(room.get(..size).unwrap_or_default())?;
+            left -= size;
+        }
+        self.renew();
+        Ok(())
+    }
+
     pub(super) fn renew(&mut self) {
         let now = Instant::now();
         self.deadline = now.checked_add(self.patience).unwrap_or(now);

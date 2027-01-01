@@ -5,6 +5,7 @@ pub mod cli;
 pub mod core;
 pub mod demo;
 pub mod desk;
+pub mod files;
 pub mod first;
 pub mod fleet;
 pub mod follow;

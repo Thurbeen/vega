@@ -8,6 +8,7 @@ import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys,
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
 import { drawEarlier, drawThing } from "./earlier.ts";
+import { filesHere, forgetFiles, hasFiles, idsOfFiles, showWhatIsOpened, takeFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
 import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followSizeOfPage, forget, goTo, leadOn, leavePage, pinCard, pinCardAnew, type Shell, stayAt } from "./review.ts";
@@ -254,6 +255,7 @@ function draw(): void {
   part("to-earlier").title = state.news ? "VEGA wrote something here" : "";
   drawStrip(state);
   drawAnswers(state);
+  showWhatIsOpened(state.opens);
   const isNew = !workers.length && !state.finished.length && !state.log.length;
   box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
   drawUnder();
@@ -405,9 +407,22 @@ function empty(): void {
   drawSlash();
 }
 
+async function waitForFiles(): Promise<string> {
+  box.readOnly = true;
+  shell.tell("");
+  const why = await filesHere();
+  box.readOnly = false;
+  return why;
+}
+
 async function say(typed: string): Promise<void> {
+  if (box.readOnly) return;
   const text = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
-  if (!text) return;
+  if (!text && !hasFiles()) return;
+  const missing = hasFiles() ? await waitForFiles() : "";
+  const files = idsOfFiles();
+  if (missing || (!text && !files.length)) return shell.tell(missing);
+  if (files.length) return sayWithFiles(text, files);
   const kept = { typed, pasted };
   empty();
   const why = await act({ op: "say", text });
@@ -418,6 +433,16 @@ async function say(typed: string): Promise<void> {
     fit();
     drawChips();
   }
+}
+
+async function sayWithFiles(text: string, files: string[]): Promise<void> {
+  box.readOnly = true;
+  const why = await act({ op: "say", text, files });
+  box.readOnly = false;
+  shell.tell(why);
+  if (why) return;
+  forgetFiles(files);
+  empty();
 }
 
 box.addEventListener("input", () => {
@@ -455,6 +480,7 @@ box.addEventListener("keydown", (event) => {
     else void say(box.value);
   }
 });
+takeFiles((why) => shell.tell(why));
 followPresses(() => {
   minding(showTold);
   render();

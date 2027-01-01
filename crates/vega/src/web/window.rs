@@ -10,10 +10,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Asked, Exchange, GUARDS, LOOPBACK, Limits, Listener, Result, Rules, Site, TICK};
+use super::{BODY_LIMIT, http, not_found, path_of, random_hex, send_file, whole_file};
 use super::{DOCUMENT_LIMIT, plain_file, refuse, reply, same};
-use super::{http, not_found, random_hex};
 use crate::address::Place;
 use crate::desk::{Action, Entry, View};
+use crate::files::Files;
 use crate::markdown;
 use crate::pages::{FRAMES, Outside, Reach, Server};
 use crate::text::clean_typed;
@@ -31,6 +32,8 @@ const DECIDES_REACH: [&str; 6] = [
     "live-for-task",
     "live-never",
 ];
+const PICTURE_POLICY: &str = "default-src 'none'; sandbox";
+const FILE_PATIENCE: Duration = Duration::from_secs(30);
 const ACT_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +107,7 @@ struct Desk {
     hub: Arc<Hub>,
     act: Act,
     pages: OnceLock<Arc<Server>>,
+    files: OnceLock<Files>,
 }
 
 struct Local {
@@ -129,6 +133,7 @@ pub fn open(hub: Arc<Hub>, act: Act, limits: Limits) -> Result<Window> {
         hub,
         act,
         pages: OnceLock::new(),
+        files: OnceLock::new(),
     });
     let listener = Listener::open(limits, LOOPBACK, |_| Local { token, desk })?;
     Ok(Window {
@@ -149,6 +154,10 @@ impl Window {
 
     pub fn show_pages_of(&self, pages: Arc<Server>) {
         let _ = self.listener.site().desk.pages.set(pages);
+    }
+
+    pub fn keep_files_in(&self, files: Files) {
+        let _ = self.listener.site().desk.files.set(files);
     }
 
     pub fn open_at(&mut self, place: Place, pages: Option<Outside>) -> Result<()> {
@@ -325,9 +334,11 @@ impl Desk {
             }
             ("events", "GET") => drop(self.events(exchange, asked, outside)),
             ("act", "POST") => self.act(exchange, asked),
+            ("file", "POST") => self.receive(exchange, asked),
             (route, "GET") => match route.split_once('/') {
                 Some(("plan", key)) => self.plan(exchange, key),
                 Some(("document", key)) => self.document(exchange, key),
+                Some(("file", id)) => self.picture(exchange, asked, id),
                 Some(("live", key)) => self.interface(exchange, asked, key),
                 Some(("live-as-allowed", key)) => {
                     self.framed(exchange, asked, key, Reach::AsAllowed);
@@ -370,12 +381,13 @@ impl Desk {
         let pictures = outside
             .map(|outside| outside.origin().to_owned())
             .or_else(here)
-            .unwrap_or("'none'".to_owned());
+            .map(|origin| format!("{origin} "))
+            .unwrap_or_default();
         let frames = outside.map_or(FRAMES.to_owned(), |outside| {
             format!("{} {FRAMES}", outside.origin())
         });
         let policy = format!(
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pictures}; frame-src {frames}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src {pictures}'self'; frame-src {frames}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         );
         reply(exchange.under(policy), 200, kind, body.as_bytes(), &[]);
     }
@@ -494,10 +506,48 @@ impl Desk {
         out.flush()
     }
 
-    fn act(&self, mut exchange: Exchange, asked: &Asked<'_>) {
-        let ours = |origin: &str| asked.origins.iter().any(|ours| ours == origin);
-        if !asked.request.only("Origin").is_some_and(ours) {
+    fn picture(&self, exchange: Exchange, asked: &Asked<'_>, id: &str) {
+        let found = self.files.get().and_then(|files| files.picture(id));
+        let opened = found.and_then(|(path, kind)| Some((whole_file(&path)?, kind)));
+        match opened {
+            Some((file, kind)) => {
+                let exchange = exchange.under(PICTURE_POLICY.to_owned());
+                send_file(exchange, asked, kind, file, &[]);
+            }
+            None => not_found(exchange),
+        }
+    }
+
+    fn receive(&self, mut exchange: Exchange, asked: &Asked<'_>) {
+        if !is_from_our_page(asked) {
             return refuse(exchange, 403, "wrong origin");
+        }
+        if asked.request.only("Content-Type") != Some("application/octet-stream") {
+            return refuse(exchange, 415, "the bytes of a file only");
+        }
+        let Some(files) = self.files.get() else {
+            return not_found(exchange);
+        };
+        let name = asked.request.only("X-File-Name").and_then(path_of);
+        let Some(name) = name else {
+            return refuse(exchange, 400, "a file needs a name");
+        };
+        let arrived = files.receive(&name).and_then(|mut arriving| {
+            exchange.body_into(asked.request.length, FILE_PATIENCE, &mut arriving)?;
+            arriving.arrived()
+        });
+        match arrived {
+            Ok(file) => json_reply(exchange, json!(file).to_string().as_bytes()),
+            Err(why) => refuse(exchange, 500, &format!("The file was not kept: {why}")),
+        }
+    }
+
+    fn act(&self, mut exchange: Exchange, asked: &Asked<'_>) {
+        if !is_from_our_page(asked) {
+            return refuse(exchange, 403, "wrong origin");
+        }
+        if asked.request.length > BODY_LIMIT {
+            return refuse(exchange, 413, "body too large");
         }
         let kind = asked.request.only("Content-Type");
         if !kind.is_some_and(|kind| kind.starts_with("application/json")) {
@@ -521,6 +571,11 @@ impl Desk {
             Err(_) => refuse(exchange, 500, "VEGA gave no answer"),
         }
     }
+}
+
+fn is_from_our_page(asked: &Asked<'_>) -> bool {
+    let ours = |origin: &str| asked.origins.iter().any(|ours| ours == origin);
+    asked.request.only("Origin").is_some_and(ours)
 }
 
 fn start_events(exchange: Exchange, chunked: bool) -> io::Result<TcpStream> {

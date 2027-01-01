@@ -16,10 +16,20 @@ export type Block =
   | { kind: "rule" }
   | { kind: "decision"; id: string };
 
+export type Kind = "picture" | "pdf" | "text" | "other";
+
+export interface Attached {
+  id: string;
+  name: string;
+  size: number;
+  kind: Kind;
+}
+
 export interface Entry {
   who: "you" | "answer" | "vega" | "report" | "note" | "error";
   text: string;
   blocks?: Block[];
+  files?: Attached[];
 }
 
 export interface Option {
@@ -267,6 +277,7 @@ export interface State {
   queued: { text: string }[];
   plans: Plan[];
   artifacts: Artifact[];
+  opens: Kind[];
   reads: boolean;
   asked: Exchange[];
   repositories: Record<string, Checkout>;

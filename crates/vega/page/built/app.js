@@ -77,11 +77,11 @@
     listen("blur", ({ target }) => target === window && letGo(pressed));
   }
   var drawn = /* @__PURE__ */ new WeakMap();
-  function redraw(place, key, draw3) {
+  function redraw(place, key, draw4) {
     const now2 = JSON.stringify(key);
     if (drawn.get(place) === now2) return false;
     drawn.set(place, now2);
-    keepTyping(place, () => place.replaceChildren(...draw3().filter((child) => !!child)));
+    keepTyping(place, () => place.replaceChildren(...draw4().filter((child) => !!child)));
     return true;
   }
   var kept = /* @__PURE__ */ new WeakMap();
@@ -100,11 +100,11 @@
       else place.insertBefore(element, next3);
     }
   }
-  function keepTyping(place, draw3) {
+  function keepTyping(place, draw4) {
     const active = document.activeElement;
     const typing = isField(active) && place.contains(active) ? active : null;
     const at2 = typing?.selectionStart ?? null;
-    draw3();
+    draw4();
     if (typing?.name && !typing.isConnected) {
       const again = [...place.querySelectorAll("input, textarea")].filter(isField).find((field2) => field2.name === typing.name);
       again?.focus({ preventScroll: true });
@@ -754,9 +754,9 @@ ${reader}: `;
     redraw(item.querySelector(".who"), who, () => [who]);
     redraw(item.querySelector(".arriving"), [said2, arrives], () => arrives ? [said2, h("i", { class: "cursor" })] : linked(said2));
   }
-  function keepingTheKeyboard(item, draw3) {
+  function keepingTheKeyboard(item, draw4) {
     const pressed2 = item.contains(document.activeElement) ? document.activeElement : null;
-    draw3();
+    draw4();
     if (!(pressed2 instanceof HTMLButtonElement) || pressed2.isConnected) return;
     const again = [...item.querySelectorAll("button")].find((one) => one.textContent === pressed2.textContent);
     again?.focus({ preventScroll: true });
@@ -1652,11 +1652,11 @@ ${reader}: `;
     const requests = byRequest([...workers].sort(byPressure));
     const live = requests.filter((some) => some.some(isInFront));
     const rest = requests.filter((some) => !some.some(isInFront));
-    const draw3 = (some) => some.map((one) => request(one, crew, shell3));
+    const draw4 = (some) => some.map((one) => request(one, crew, shell3));
     return [
       h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell3.close, "Close · Esc")),
-      h("div", {}, ...live.length ? draw3(live) : [h("span", { class: "dim" }, "Nothing runs.")]),
-      rest.length > 0 && fold("rest", `${rest.length} ${rest.length === 1 ? "request" : "requests"} finished or asleep`, () => draw3(rest))
+      h("div", {}, ...live.length ? draw4(live) : [h("span", { class: "dim" }, "Nothing runs.")]),
+      rest.length > 0 && fold("rest", `${rest.length} ${rest.length === 1 ? "request" : "requests"} finished or asleep`, () => draw4(rest))
     ];
   }
   function look(worker, crew, shell3) {
@@ -1690,7 +1690,7 @@ ${reader}: `;
   }
   function field({ name: name4 }, shell3) {
     const key = `crew/${name4}`;
-    const tell3 = () => {
+    const tell4 = () => {
       const text2 = input.value.trim();
       if (!text2) return;
       const forget2 = () => {
@@ -1707,7 +1707,7 @@ ${reader}: `;
       keydown: (event) => {
         if (!(event instanceof KeyboardEvent) || event.key !== "Enter" || event.isComposing) return;
         event.preventDefault();
-        tell3();
+        tell4();
       }
     });
     input.value = drafts.get(key) ?? "";
@@ -3194,9 +3194,9 @@ ${reader}: `;
     if (!done.length) return h("p", {}, "Nothing was cleaned yet.");
     return h("ul", {}, ...done.map(({ task, what, at: at2 }) => h("li", {}, `${task}: ${what} `, h("small", {}, time(at2)))));
   }
-  function chips(chosen2, tell3) {
+  function chips(chosen2, tell4) {
     return PACES.map(([pace, name4]) => {
-      const chip = button("chip", () => void act({ op: "clean", pace }).then(tell3), name4);
+      const chip = button("chip", () => void act({ op: "clean", pace }).then(tell4), name4);
       chip.setAttribute("aria-pressed", String(pace === chosen2));
       return chip;
     });
@@ -3213,10 +3213,10 @@ ${reader}: `;
     if (refused) wasShown = false;
   }
   part("earlier-cleaned").addEventListener("toggle", readWhenShown);
-  function drawCleaned({ cleaning }, tell3) {
+  function drawCleaned({ cleaning }, tell4) {
     const paces = part("paces");
     const at2 = [...paces.children].findIndex((chip) => chip === document.activeElement);
-    const isNew = redraw(paces, cleaning.pace, () => chips(cleaning.pace, tell3));
+    const isNew = redraw(paces, cleaning.pace, () => chips(cleaning.pace, tell4));
     const again = paces.children[at2];
     if (isNew && again instanceof HTMLElement) again.focus({ preventScroll: true });
     redraw(part("pace-means"), about(cleaning), () => [about(cleaning)]);
@@ -3228,6 +3228,177 @@ ${reader}: `;
     place.open = true;
     place.querySelector("summary")?.focus({ preventScroll: true });
     place.scrollIntoView({ block: "nearest" });
+  }
+
+  // src/files.ts
+  var MOST = 10;
+  var MB = 1 << 20;
+  var LARGEST_MB = 50;
+  var LONGEST_ENDING = 4;
+  var LONGEST_NAME = 200;
+  var PAPERCLIP = "M13.6 7.6l-5.5 5.5a3.3 3.3 0 0 1-4.7-4.7l5.8-5.8a2.2 2.2 0 0 1 3.1 3.1l-5.7 5.7a1.1 1.1 0 0 1-1.6-1.6l5.2-5.2";
+  var added = [];
+  var opens = [];
+  var tell = () => {
+  };
+  function inBytes(size) {
+    if (size < 1e3) return `${size} B`;
+    return size < MB ? `${Math.ceil(size / 1024)} KB` : `${(size / MB).toFixed(size < 10 * MB ? 1 : 0)} MB`;
+  }
+  function endingOf(name4) {
+    const ending = name4.includes(".") ? name4.split(".").pop() ?? "" : "";
+    return ending.length > 0 && ending.length <= LONGEST_ENDING ? ending.toUpperCase() : "";
+  }
+  function sheetOf(name4) {
+    return h("i", { "aria-hidden": "true" }, endingOf(name4) || drawing("", "M4 1.5h5l3 3v10H4zM9 1.5v3h3"));
+  }
+  function smallPicture({ id, name: name4, kind }) {
+    if (kind !== "picture") return sheetOf(name4);
+    const picture3 = h("img", { src: `file/${id}`, alt: "", decoding: "async" });
+    picture3.addEventListener("error", () => picture3.replaceWith(sheetOf(name4)));
+    return picture3;
+  }
+  function sentFiles(files) {
+    return h("div", { class: "files" }, ...files.map((file) => h("span", { class: "file" }, smallPicture(file), h("span", { class: "name" }, file.name))));
+  }
+  function aboutIt({ stage, sent, file, attached }) {
+    if (stage === "failed") return "Try again";
+    if (stage === "arriving") return `${Math.floor(100 * sent / Math.max(1, file.size))}% of ${inBytes(file.size)}`;
+    const isOpened = !attached || opens.includes(attached.kind);
+    return isOpened ? inBytes(file.size) : `${inBytes(file.size)} · VEGA passes it on unread`;
+  }
+  function drawOne(one) {
+    const { file, stage, attached } = one;
+    const words3 = h("span", { class: "name" }, file.name, h("small", {}, aboutIt(one)));
+    const shown3 = [attached ? smallPicture(attached) : sheetOf(file.name), words3];
+    const body = stage === "failed" ? button("again", () => upload(one), ...shown3) : h("span", { class: "again" }, ...shown3);
+    const out = button("out", () => takeOut(one), "×");
+    out.setAttribute("aria-label", `Take out ${file.name}`);
+    return h("div", { class: `file ${stage}`, title: file.name }, body, out);
+  }
+  function draw2() {
+    part("files").hidden = !added.length;
+    part("files").replaceChildren(...added.map(drawOne));
+  }
+  function bringIntoSight(one) {
+    part("files").children[added.indexOf(one)]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  function drawProgress(one) {
+    const words3 = part("files").children[added.indexOf(one)]?.querySelector("small");
+    if (words3) words3.textContent = aboutIt(one);
+  }
+  function upload(one) {
+    const request2 = new XMLHttpRequest();
+    Object.assign(one, { stage: "arriving", sent: 0, request: request2 });
+    one.settled = new Promise((settled2) => {
+      request2.upload.addEventListener("progress", ({ loaded }) => {
+        one.sent = loaded;
+        drawProgress(one);
+      });
+      request2.addEventListener("loadend", () => {
+        const isHere = request2.status === 200;
+        one.stage = isHere ? "here" : "failed";
+        one.attached = isHere ? JSON.parse(request2.responseText) : null;
+        if (added.includes(one)) {
+          if (!isHere) tell(didNotArrive([one]));
+          draw2();
+          if (!isHere) bringIntoSight(one);
+        }
+        settled2();
+      });
+    });
+    request2.open("POST", "file");
+    request2.setRequestHeader("Content-Type", "application/octet-stream");
+    request2.setRequestHeader("X-File-Name", encodeURIComponent(sendable(one.file.name)));
+    request2.send(one.file);
+    draw2();
+  }
+  function sendable(name4) {
+    return [...name4].slice(-LONGEST_NAME).join("").replace(new RegExp("\\p{Surrogate}", "gu"), "_");
+  }
+  function didNotArrive(failed) {
+    return `${failed.map(({ file }) => file.name).join(", ")} did not arrive.`;
+  }
+  function takeOut(one) {
+    added = added.filter((other) => other !== one);
+    one.request?.abort();
+    if (one.attached) void act({ op: "detach", file: one.attached.id });
+    draw2();
+    part("box").focus();
+  }
+  function add(files) {
+    const all = [...files];
+    const large = all.filter(({ size }) => size > LARGEST_MB * MB);
+    const fitting2 = all.filter((file) => !large.includes(file));
+    const room = MOST - added.length;
+    const why = large.map(({ name: name4, size }) => `${name4} is ${inBytes(size)}. VEGA takes files up to ${LARGEST_MB} MB.`);
+    if (fitting2.length > room) why.push(`A message holds up to ${MOST} files.`);
+    tell(why.join(" "));
+    for (const file of fitting2.slice(0, Math.max(0, room))) {
+      const one = { file, stage: "arriving", sent: 0, attached: null, request: null, settled: Promise.resolve() };
+      added.push(one);
+      upload(one);
+    }
+  }
+  function hasFiles() {
+    return added.length > 0;
+  }
+  async function filesHere() {
+    added.filter(({ stage }) => stage === "failed").forEach(upload);
+    while (added.some(({ stage }) => stage === "arriving")) await Promise.all(added.map(({ settled: settled2 }) => settled2));
+    const failed = added.filter(({ stage }) => stage === "failed");
+    return failed.length ? didNotArrive(failed) : "";
+  }
+  function idsOfFiles() {
+    return added.flatMap(({ attached }) => attached ? [attached.id] : []);
+  }
+  function forgetFiles(ids) {
+    added = added.filter(({ attached }) => !attached || !ids.includes(attached.id));
+    draw2();
+  }
+  function showWhatIsOpened(kinds) {
+    if (kinds.join() === opens.join()) return;
+    opens = kinds;
+    draw2();
+  }
+  function carriesFiles(event) {
+    return !!event.dataTransfer?.types.includes("Files") && document.body.dataset.mode !== "setup";
+  }
+  function hasAFolder({ items: items2 }) {
+    return [...items2].some((item) => item.webkitGetAsEntry()?.isDirectory);
+  }
+  function takeFiles(says) {
+    tell = says;
+    const chooser = part("chooser");
+    const box2 = part("box");
+    const isOver = (is) => box2.classList.toggle("over", is);
+    part("attach").append(drawing("", PAPERCLIP));
+    part("attach").addEventListener("click", () => chooser.click());
+    chooser.addEventListener("change", () => {
+      add(chooser.files ?? []);
+      chooser.value = "";
+      box2.focus();
+    });
+    box2.addEventListener("paste", (event) => {
+      const { clipboardData: pasted2 } = event;
+      if (!pasted2?.files.length || pasted2.getData("text")) return;
+      event.preventDefault();
+      add(pasted2.files);
+    });
+    document.addEventListener("dragover", (event) => {
+      if (!carriesFiles(event)) return;
+      event.preventDefault();
+      isOver(true);
+    });
+    document.addEventListener("dragleave", (event) => !event.relatedTarget && isOver(false));
+    document.addEventListener("drop", (event) => {
+      if (!carriesFiles(event) || !event.dataTransfer) return;
+      event.preventDefault();
+      isOver(false);
+      if (hasAFolder(event.dataTransfer)) return tell("VEGA takes files, not a folder.");
+      add(event.dataTransfer.files);
+      box2.focus();
+    });
   }
 
   // src/earlier.ts
@@ -3244,7 +3415,8 @@ ${reader}: `;
   function said(entry) {
     const line3 = firstLine(entry);
     const isWhole = line3 === entry.text.trim();
-    return h("li", { "data-who": entry.who }, ...isWhole ? linked(line3) : [h("details", {}, h("summary", {}, line3), ...whole2(entry))]);
+    const files = entry.files?.length ? [sentFiles(entry.files)] : [];
+    return h("li", { "data-who": entry.who }, ...isWhole ? linked(line3) : [h("details", {}, h("summary", {}, line3), ...whole2(entry))], ...files);
   }
   function line2(thing, shell3) {
     const words3 = h("span", {}, `${thing.title}: ${thing.ended}`);
@@ -3358,13 +3530,13 @@ ${reader}: `;
   function inBrowser(url) {
     return h("a", { href: url, target: "_blank", rel: "noreferrer noopener" }, "Open in your browser");
   }
-  function tell({ task, id }, text2) {
+  function tell2({ task, id }, text2) {
     return act({ op: "comment", task, artifact: id, revision: current?.revision ?? 0, exchange: null, quote: "", text: text2 });
   }
   async function finish(artifact, url) {
     const text2 = `I am done with your interface at ${url}. Stop its server, and keep the files it saved.`;
     const revision2 = current?.revision ?? 0;
-    return await tell(artifact, text2) || act({ op: "finish", task: artifact.task, artifact: artifact.id, revision: revision2 });
+    return await tell2(artifact, text2) || act({ op: "finish", task: artifact.task, artifact: artifact.id, revision: revision2 });
   }
   function doneWithIt(artifact, url) {
     const refusal = h("span", { class: "refusal", role: "status" });
@@ -3447,7 +3619,7 @@ ${reader}: `;
     const press2 = button("main", async ({ detail }) => {
       if (detail > 1) return;
       press2.disabled = true;
-      const refused = await tell(artifact, text2);
+      const refused = await tell2(artifact, text2);
       press2.disabled = false;
       if (!refused) {
         asked2.set(key, text2);
@@ -3473,7 +3645,7 @@ ${reader}: `;
   }
   async function resume(artifact) {
     const text2 = `I opened your interface at ${artifact.live} again. Keep its server running, or start it again at this address, detached from your session.`;
-    return await tell(artifact, text2) || act({ op: "resume", task: artifact.task, artifact: artifact.id });
+    return await tell2(artifact, text2) || act({ op: "resume", task: artifact.task, artifact: artifact.id });
   }
   function finished(artifact) {
     const { task } = artifact;
@@ -3523,7 +3695,7 @@ ${reader}: `;
   var shownIn = "";
   var question3 = "";
   var onCard = null;
-  var sendable = "";
+  var sendable2 = "";
   var sendableAt = 0;
   var answeredFrom = null;
   var answered = null;
@@ -3848,8 +4020,8 @@ ${reader}: `;
       markChanged();
     }
     const sends = next2(plan) ? "" : `${plan.key}/${plan.version}`;
-    if (sends !== sendable) sendableAt = performance.now();
-    sendable = sends;
+    if (sends !== sendable2) sendableAt = performance.now();
+    sendable2 = sends;
   }
   function sendBar(plan, after2, shell3) {
     const isDone = !next2(plan);
@@ -3955,8 +4127,8 @@ ${reader}: `;
   }
   function press(label, op = "install", kind = "go-send") {
     return button(kind, () => {
-      tell2("");
-      void act({ op }).then(tell2);
+      tell3("");
+      void act({ op }).then(tell3);
     }, label);
   }
   function signIn(signing, command) {
@@ -3986,9 +4158,9 @@ ${reader}: `;
     ];
   }
   function lost() {
-    tell2(NO_ANSWER);
+    tell3(NO_ANSWER);
   }
-  function tell2(why) {
+  function tell3(why) {
     told = why;
     part("setup-notice").replaceChildren(...linked(why));
   }
@@ -4018,14 +4190,14 @@ ${reader}: `;
     }
     if (step3 === "person" && named2) {
       const command = named2.run ? code(named2.run) : h("p", {}, ...linked(named2.command));
-      const opens = ["system", "vega"].includes(named2.part) && !!named2.run;
+      const opens2 = ["system", "vega"].includes(named2.part) && !!named2.run;
       if (named2.run === "claude auth login") return signIn(setup.signing, command);
       return [
         h("h1", {}, name3(named2)),
         h("p", {}, ...linked(named2.detail)),
         command,
-        opens && press("Run it in a terminal", "terminal"),
-        h("p", { class: "dim" }, `${named2.run && !opens ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`)
+        opens2 && press("Run it in a terminal", "terminal"),
+        h("p", { class: "dim" }, `${named2.run && !opens2 ? "Run it in a terminal of yours. " : ""}This page goes on by itself once it is done.`)
       ];
     }
     if (step3 === "failed") {
@@ -4047,7 +4219,7 @@ ${reader}: `;
     document.body.dataset.mode = "setup";
     if (setup.next && VEGA_ON_THIS_MACHINE.test(setup.next)) return location.replace(setup.next);
     const now2 = `${setup.step} ${setup.part?.part ?? ""}`;
-    if (told && (told === NO_ANSWER || now2 !== toldOn)) tell2("");
+    if (told && (told === NO_ANSWER || now2 !== toldOn)) tell3("");
     toldOn = now2;
     redraw(part("setup"), setup, () => [h("div", {}, ...shown2(setup), h("p", { id: "setup-notice", role: "status" }, ...linked(told)))]);
   }
@@ -4066,9 +4238,9 @@ ${reader}: `;
     const shownWhen = { system: DARK, dark: "all", light: "not all" }[look2.theme];
     for (const { media } of darkRules) if (media.mediaText !== shownWhen) media.mediaText = shownWhen;
   }
-  function lookDeeds(current3, tell3) {
+  function lookDeeds(current3, tell4) {
     const look2 = current3();
-    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current3(), ...change }).then(tell3) });
+    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current3(), ...change }).then(tell4) });
     return [
       isDark(look2) ? choose("Light colours", { theme: "light" }) : choose("Dark colours", { theme: "dark" }),
       ...look2.theme === "system" ? [] : [choose("Dark or light as the system says", { theme: "system" })],
@@ -4440,7 +4612,7 @@ ${at2}`;
     const wasInPage = document.activeElement instanceof HTMLIFrameElement;
     const wasTyping = mayBeTyping();
     minding(() => {
-      keepingTheStar(draw2);
+      keepingTheStar(draw3);
       pinCard();
       fitNotice();
     });
@@ -4449,7 +4621,7 @@ ${at2}`;
     const plan = planOpen();
     if (plan) focusWayOn(plan);
   }
-  function draw2() {
+  function draw3() {
     if (!state) return;
     wear(state.look);
     const others2 = calls(state, shell2).filter((one) => open4.what !== "plan" || one.key !== open4.key);
@@ -4473,6 +4645,7 @@ ${at2}`;
     part("to-earlier").title = state.news ? "VEGA wrote something here" : "";
     drawStrip(state);
     drawAnswers(state);
+    showWhatIsOpened(state.opens);
     const isNew = !workers.length && !state.finished.length && !state.log.length;
     box.placeholder = isNew ? EXAMPLE : "Tell VEGA";
     drawUnder();
@@ -4599,9 +4772,21 @@ ${at2}`;
     drawChips();
     drawSlash();
   }
+  async function waitForFiles() {
+    box.readOnly = true;
+    shell2.tell("");
+    const why = await filesHere();
+    box.readOnly = false;
+    return why;
+  }
   async function say(typed) {
+    if (box.readOnly) return;
     const text2 = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
-    if (!text2) return;
+    if (!text2 && !hasFiles()) return;
+    const missing2 = hasFiles() ? await waitForFiles() : "";
+    const files = idsOfFiles();
+    if (missing2 || !text2 && !files.length) return shell2.tell(missing2);
+    if (files.length) return sayWithFiles(text2, files);
     const kept3 = { typed, pasted };
     empty();
     const why = await act({ op: "say", text: text2 });
@@ -4612,6 +4797,15 @@ ${at2}`;
       fit();
       drawChips();
     }
+  }
+  async function sayWithFiles(text2, files) {
+    box.readOnly = true;
+    const why = await act({ op: "say", text: text2, files });
+    box.readOnly = false;
+    shell2.tell(why);
+    if (why) return;
+    forgetFiles(files);
+    empty();
   }
   box.addEventListener("input", () => {
     marked = 0;
@@ -4647,6 +4841,7 @@ ${at2}`;
       } else void say(box.value);
     }
   });
+  takeFiles((why) => shell2.tell(why));
   followPresses(() => {
     minding(showTold);
     render();

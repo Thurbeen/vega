@@ -345,6 +345,10 @@ pub fn serve(config: Config) -> Result<String, String> {
     let store = pages::Store::new(kept);
     store.sweep();
     window.show_pages_of(Arc::clone(&pages));
+    match config.home.files() {
+        Ok(files) => window.keep_files_in(files),
+        Err(why) => note(&format!("Files cannot be added to a message: {why}")),
+    }
     match Address::kept(&config.home.dir) {
         Ok(None) => {}
         Ok(Some(address)) => {

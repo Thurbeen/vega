@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::clean::{self, Cleaning, Pace};
 use crate::core::{self, Agent, Programs};
+use crate::files::{self, Attached};
 use crate::fleet::{Board, Client, Role};
 use crate::follow::{Loaded, Shown};
 use crate::home::{self, Home, Look, Theme, Waiting};
@@ -76,6 +77,8 @@ pub struct Entry {
     pub text: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<Block>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Attached>,
     #[serde(skip)]
     pub turn: u32,
 }
@@ -86,6 +89,7 @@ impl Entry {
             who,
             text,
             blocks: Vec::new(),
+            files: Vec::new(),
             turn: 0,
         };
         entry.draw();
@@ -126,6 +130,11 @@ pub struct View {
 pub enum Action {
     Say {
         text: String,
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    Detach {
+        file: String,
     },
     Stop {},
     Dismiss {
@@ -370,6 +379,7 @@ pub enum Effect {
 #[derive(Debug)]
 struct Queued {
     text: String,
+    files: Vec<Attached>,
     proof: String,
     is_yours: bool,
 }
@@ -419,6 +429,7 @@ pub struct Desk {
     retold: u8,
     refused: u8,
     held_until: Option<Instant>,
+    files_swept: Option<Instant>,
     told: told::Told,
     out: Vec<Effect>,
 }
@@ -427,6 +438,17 @@ fn conflict(why: impl ToString) -> Refusal {
     Refusal {
         status: 409,
         why: why.to_string(),
+    }
+}
+
+impl Queued {
+    fn in_words(&self) -> String {
+        let names = files::names(&self.files);
+        match (self.text.is_empty(), names.is_empty()) {
+            (_, true) => self.text.clone(),
+            (true, false) => names,
+            (false, false) => format!("{names} · {}", self.text),
+        }
     }
 }
 
@@ -476,6 +498,7 @@ impl Desk {
             retold: 0,
             refused: 0,
             held_until: None,
+            files_swept: None,
             told: told::Told::default(),
             out: Vec::new(),
         }
@@ -504,7 +527,10 @@ impl Desk {
             }
             Msg::Stop => self.quit(),
             Msg::Act(action, done) => self.act(action, done, now),
-            Msg::Board(loaded) => self.on_board(loaded),
+            Msg::Board(loaded) => {
+                self.on_board(loaded);
+                self.sweep_files_when_due(now);
+            }
             Msg::Cleaning(cleaning) => {
                 self.pace = home::pace(&self.cfg.home.dir);
                 self.cleaning = Some(cleaning);
@@ -544,7 +570,8 @@ impl Desk {
 
     fn act(&mut self, action: Action, done: Done, now: Instant) {
         let acted = match action {
-            Action::Say { text } => self.hear(&text),
+            Action::Say { text, files } => self.hear(&text, &files),
+            Action::Detach { file } => self.take_file_out(&file),
             Action::Stop {} => self.stop_turn(),
             Action::Dismiss { answer } => self.dismiss(answer),
             Action::Looked { seen, earlier } => {
@@ -693,7 +720,7 @@ impl Desk {
             .queued
             .iter()
             .filter(|queued| queued.is_yours)
-            .map(|queued| json!({"text": queued.text}))
+            .map(|queued| json!({"text": queued.in_words()}))
             .collect();
         let asked: Vec<Value> = self.asked.iter().map(Asked::view).collect();
         View {
@@ -721,6 +748,7 @@ impl Desk {
                 "queued": queued,
                 "plans": self.plans_view(),
                 "artifacts": self.artifacts,
+                "opens": core::opens(&self.agent_name()),
                 "reads": self.has_a_reader(),
                 "asked": self.asked_view(),
                 "repositories": self.checkouts_view(),
@@ -766,7 +794,12 @@ impl Desk {
     }
 
     fn say(&mut self, who: Who, text: &str) {
+        self.say_with(who, text, Vec::new());
+    }
+
+    fn say_with(&mut self, who: Who, text: &str, files: Vec<Attached>) {
         let mut said = Entry::new(who, clean_lines(text));
+        said.files = files;
         said.turn = self.turn();
         let said = Arc::new(said);
         if who == Who::Error {

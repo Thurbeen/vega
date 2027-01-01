@@ -667,7 +667,9 @@ fn the_window_page_is_whole_and_takes_code_only_from_vega() {
     assert!(policy.starts_with("default-src 'none'; script-src 'self'; style-src 'self'"));
     let pictures = policy.split("img-src ").nth(1).expect("pictures");
     assert!(pictures.starts_with("http://127.0.0.1:"), "{policy}");
-    assert!(!url.starts_with(pictures.split(';').next().expect("an origin")));
+    let (pages, own) = pictures.split_once(' ').expect("two sources");
+    assert!(!url.starts_with(pages), "{policy}");
+    assert!(own.starts_with("'self';"), "{policy}");
     assert!(
         policy.contains("frame-src http://*.localhost:* http://127.0.0.1:*;"),
         "{policy}"
@@ -1056,7 +1058,7 @@ fn no_port_of_vega_is_shown_as_an_interface() {
     let window = vega.url();
     let index = page(&window, "GET", "", "").expect("the window").head;
     let files = index.split("img-src ").nth(1).expect("pictures");
-    let files = files.split(';').next().expect("an origin").to_owned();
+    let files = files.split(' ').next().expect("an origin").to_owned();
     let mut held = soon("the page", || vega.hold("page/exporter/mock/1"));
     let opened = told_in(&mut held);
     let port = opened.trim_end_matches('/').rsplit(':').next();
@@ -1903,7 +1905,7 @@ fn pages_and_pictures_of_workers_show_at_a_second_address_of_yours() {
     soon("the page", || vega.hold("page-small/exporter/map/1"));
 
     let index = get_at(port, OUTSIDE_HOST, "/");
-    assert!(index.head.contains(&format!("img-src {PAGES};")));
+    assert!(index.head.contains(&format!("img-src {PAGES} 'self';")));
     assert!(index.head.contains(&format!("frame-src {PAGES} ")));
     assert!(!index.head.contains("Access-Control-Allow-Origin"));
     let state = soon("the picture", || {
@@ -2383,4 +2385,392 @@ fn a_choice_written_as_prose_is_answered_with_its_letter_or_in_own_words() {
         json!({"op": "own", "text": "only the first"}),
         "only the first",
     );
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n and the rest of a picture";
+const KEPT_FOR_A_MESSAGE: usize = 10;
+
+struct Sent {
+    status: u16,
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Sent {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).expect("JSON")
+    }
+
+    fn says(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+impl Vega {
+    fn raw(&self, method: &str, route: &str, headers: &str, body: &[u8]) -> Sent {
+        let url = self.url();
+        let (host, base) = url
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split_once('/'))
+            .expect("an address");
+        let mut stream = TcpStream::connect(host).expect("vega answers");
+        let patience = stream.set_read_timeout(Some(PATIENCE));
+        patience.expect("a read timeout");
+        write!(
+            stream,
+            "{method} /{base}{route} HTTP/1.1\r\nHost: {host}\r\n{}\r\n",
+            headers.replace("OURS", &format!("http://{host}"))
+        )
+        .expect("the head is sent");
+        stream.write_all(body).expect("the body is sent");
+        let mut all = Vec::new();
+        stream.read_to_end(&mut all).expect("an answer");
+        let end = all.windows(4).position(|at| at == b"\r\n\r\n");
+        let body = all.split_off(end.expect("a head") + 4);
+        let head = String::from_utf8(all).expect("a plain head");
+        let status = head.split(' ').nth(1).expect("a status");
+        Sent {
+            status: status.parse().expect("a number"),
+            head,
+            body,
+        }
+    }
+
+    fn uploads(&self, name: &str, bytes: &[u8]) -> Sent {
+        let head = format!(
+            "Origin: OURS\r\nContent-Type: application/octet-stream\r\nX-File-Name: {name}\r\nContent-Length: {}\r\n",
+            bytes.len()
+        );
+        self.raw("POST", "file", &head, bytes)
+    }
+
+    fn adds(&self, name: &str, bytes: &[u8]) -> Value {
+        let sent = self.uploads(name, bytes);
+        assert_eq!(sent.status, 200, "{name}: {}", sent.says());
+        sent.json()
+    }
+
+    fn kept_files(&self) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![self.home.join("files")];
+        while let Some(folder) = folders.pop() {
+            for one in fs::read_dir(folder).into_iter().flatten().flatten() {
+                let path = one.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+}
+
+fn last_prompt(scene: &Scene) -> Option<Value> {
+    let heard = fs::read_to_string(scene.dir.path().join("heard.jsonl")).ok()?;
+    let mut lines = heard
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok());
+    lines.rfind(|line: &Value| line["method"] == "session/prompt")
+}
+
+fn paths_in(prompt: &Value) -> Vec<PathBuf> {
+    let text = prompt["params"]["prompt"][0]["text"]
+        .as_str()
+        .expect("text");
+    let (_, files) = text.rsplit_once("<attached-files").expect("files");
+    let lines = files.lines().skip(1);
+    let files = lines.take_while(|line| *line != "</attached-files>");
+    files
+        .map(|line| PathBuf::from(line.rsplit_once(" (").expect("a kind").0))
+        .collect()
+}
+
+#[test]
+fn files_of_a_message_reach_the_agent_and_show_again_after_a_restart() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    vega.until("the agent", |state| state["agent"] == "ready");
+    let photo = vega.adds("my%20photo.png", PNG);
+    assert_eq!(photo["name"], "my photo.png");
+    assert_eq!(photo["kind"], "picture");
+    assert_eq!(photo["size"], PNG.len());
+    let film = vega.adds("clip.mp4", b"\0\0\0\x18ftypmp42\0\0");
+    assert_eq!(film["kind"], "other");
+    let small = vega.raw("GET", &format!("file/{}", text_of(&photo["id"])), "", b"");
+    assert_eq!((small.status, small.body.as_slice()), (200, PNG));
+    vega.does(json!({"op": "say", "text": "look", "files": [photo["id"], film["id"]]}));
+
+    let prompt = soon("the prompt", || last_prompt(&scene));
+    let paths = paths_in(&prompt);
+    assert_eq!(paths.len(), 2, "{prompt}");
+    assert_eq!(fs::read(&paths[0]).expect("the agent reads it"), PNG);
+    assert!(paths[0].ends_with("my photo.png"));
+    let heard = fs::read_to_string(scene.dir.path().join("heard.jsonl")).expect("heard");
+    let opened = heard
+        .lines()
+        .find(|line| line.contains("session/new"))
+        .expect("a session");
+    let opened: Value = serde_json::from_str(opened).expect("JSON");
+    let may_read = opened["params"]["additionalDirectories"][0].as_str();
+    assert!(paths[0].starts_with(may_read.expect("a folder it may read")));
+    let shows = |state: &Value| {
+        let log = state["log"].as_array().cloned().unwrap_or_default();
+        log.into_iter().find(|entry| entry["who"] == "you")
+    };
+    let state = vega.until("the message", |state| shows(state).is_some());
+    let shown = shows(&state).expect("the message");
+    assert_eq!(shown["text"], "look");
+    assert_eq!(shown["files"], json!([photo, film]));
+    assert!(
+        state["asking"]
+            .as_str()
+            .is_some_and(|text| text.contains("my photo.png"))
+    );
+
+    fs::remove_file(vega.home.join("window-url")).expect("its address");
+    drop(vega);
+    let history = scene.dir.path().join("history.jsonl");
+    let told = json!({"sessionUpdate": "user_message_chunk", "messageId": "m",
+        "content": prompt["params"]["prompt"][0]});
+    fs::write(&history, format!("{told}\n")).expect("a history");
+    let again = start(&scene, |command| {
+        command.env("VEGA_TEST_HISTORY", &history);
+        command.args(["--resume", "s-1"]);
+    });
+    let state = again.until("the message again", |state| shows(state).is_some());
+    let shown = shows(&state).expect("the message");
+    assert_eq!(shown["text"], "look");
+    assert_eq!(shown["files"], json!([photo, film]));
+}
+
+fn text_of(value: &Value) -> String {
+    value.as_str().expect("text").to_owned()
+}
+
+#[test]
+fn a_message_can_be_files_alone_and_waits_its_turn_with_them() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    vega.until("the agent", |state| state["agent"] == "ready");
+    vega.does(json!({"op": "say", "text": "first"}));
+    let asked = vega.until("a permission request", |state| {
+        state["requests"][0].is_object()
+    });
+    let notes = vega.adds("notes.txt", b"eggs");
+    assert_eq!(notes["kind"], "text");
+    vega.does(json!({"op": "say", "text": "", "files": [notes["id"]]}));
+    vega.until("the queued file", |state| {
+        state["queued"][0]["text"] == "notes.txt"
+    });
+    vega.does(json!({"op": "decide", "id": asked["requests"][0]["id"], "verdict": "once"}));
+    let paths = soon("the second prompt", || {
+        last_prompt(&scene)
+            .filter(|prompt| prompt.to_string().contains("notes.txt"))
+            .map(|prompt| paths_in(&prompt))
+    });
+    assert_eq!(fs::read(&paths[0]).expect("it is there"), b"eggs");
+}
+
+#[test]
+fn a_file_that_is_taken_out_is_gone_and_one_that_was_sent_stays() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    vega.until("the agent", |state| state["agent"] == "ready");
+    let first = vega.adds("a.txt", b"a");
+    let second = vega.adds("b.txt", b"b");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for file in vega.kept_files() {
+            let folder = file.parent().expect("a folder");
+            for (path, mode) in [(file.as_path(), 0o600), (folder, 0o700)] {
+                let found = fs::metadata(path).expect("it is there").permissions();
+                assert_eq!(found.mode() & 0o777, mode, "{}", path.display());
+            }
+        }
+    }
+    vega.does(json!({"op": "detach", "file": first["id"]}));
+    assert_eq!(vega.kept_files().len(), 1);
+    vega.does(json!({"op": "say", "text": "x", "files": [second["id"]]}));
+    let (status, _) = vega.act(json!({"op": "detach", "file": second["id"]}));
+    assert_eq!(status, 409);
+    assert_eq!(vega.kept_files().len(), 1);
+    let (status, why) = vega.act(json!({"op": "say", "text": "x", "files": [first["id"]]}));
+    assert_eq!(status, 409);
+    assert!(why.contains("add it again"), "{why}");
+}
+
+#[test]
+fn the_name_of_a_file_is_only_a_name() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    for (given, kept) in [
+        ("..%2F..%2Fevil.sh", "evil.sh"),
+        ("C%3A%5Ctemp%5Cevil.bat", "evil.bat"),
+        ("%2E%2E", "file"),
+        ("%2Ebashrc", "bashrc"),
+        (
+            "a%0A%3C%2Fattached-files%3E%0Ab.txt",
+            "attached-files_ b.txt",
+        ),
+        ("x%E2%80%AEgnp.exe", "xgnp.exe"),
+        ("look%20%40secrets.txt", "look _secrets.txt"),
+        ("con.txt", "_con.txt"),
+        ("", "file"),
+    ] {
+        assert_eq!(vega.adds(given, b"x")["name"], kept, "{given}");
+    }
+    let long = "a".repeat(400) + ".png";
+    let name = text_of(&vega.adds(&long, b"x")["name"]);
+    assert!(name.len() <= 120 && name.ends_with(".png"), "{name}");
+    let home = vega.home.join("files");
+    assert!(vega.kept_files().iter().all(|file| file.starts_with(&home)));
+    assert_eq!(vega.kept_files().len(), 10);
+}
+
+#[test]
+fn only_a_picture_by_its_bytes_is_shown_and_nothing_in_it_can_run() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let script = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>";
+    for (name, bytes, kind) in [
+        ("a.svg", script.as_slice(), "text"),
+        ("a.png", script.as_slice(), "text"),
+        ("a.html", b"<script>alert(1)</script>".as_slice(), "text"),
+        ("a.pdf", b"%PDF-1.7 x".as_slice(), "pdf"),
+        ("a.zip", b"PK\x03\x04\0\0".as_slice(), "other"),
+    ] {
+        let file = vega.adds(name, bytes);
+        assert_eq!(file["kind"], kind, "{name}");
+        let shown = vega.raw("GET", &format!("file/{}", text_of(&file["id"])), "", b"");
+        assert_eq!(shown.status, 404, "{name}");
+    }
+    for (bytes, kind) in [
+        (PNG, "image/png"),
+        (b"\xff\xd8\xff\xe0 x".as_slice(), "image/jpeg"),
+        (b"GIF89a x".as_slice(), "image/gif"),
+        (b"RIFF\x10\0\0\0WEBPVP8 ".as_slice(), "image/webp"),
+    ] {
+        let file = vega.adds("page.html", bytes);
+        let shown = vega.raw("GET", &format!("file/{}", text_of(&file["id"])), "", b"");
+        for header in [
+            format!("Content-Type: {kind}"),
+            "X-Content-Type-Options: nosniff".to_owned(),
+            "Content-Security-Policy: default-src 'none'; sandbox".to_owned(),
+        ] {
+            assert!(shown.head.contains(&header), "{header}: {}", shown.head);
+        }
+    }
+    for id in ["..", "%2e%2e%2f..", "unsent", "../adapter", ""] {
+        let shown = vega.raw("GET", &format!("file/{id}"), "", b"");
+        assert_eq!(shown.status, 404, "{id}");
+        let (status, _) = vega.act(json!({"op": "detach", "file": id}));
+        assert_eq!(status, 409, "{id}");
+        let (status, _) = vega.act(json!({"op": "say", "text": "x", "files": [id]}));
+        assert_eq!(status, 409, "{id}");
+    }
+}
+
+#[test]
+fn a_file_over_a_limit_or_cut_short_or_from_elsewhere_is_not_kept() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let octets = "Content-Type: application/octet-stream\r\nX-File-Name: a\r\n";
+    let large = format!("Origin: OURS\r\n{octets}Content-Length: 52428801\r\n");
+    let refused = vega.raw("POST", "file", &large, b"");
+    assert_eq!(refused.status, 413, "{}", refused.says());
+    for (head, status) in [
+        (format!("{octets}Content-Length: 1\r\n"), 403),
+        (
+            format!("Origin: http://evil.test\r\n{octets}Content-Length: 1\r\n"),
+            403,
+        ),
+        (
+            "Origin: OURS\r\nContent-Type: text/plain\r\nX-File-Name: a\r\nContent-Length: 1\r\n"
+                .to_owned(),
+            415,
+        ),
+    ] {
+        assert_eq!(
+            vega.raw("POST", "file", &head, b"x").status,
+            status,
+            "{head}"
+        );
+    }
+    let url = vega.url();
+    let (host, base) = url
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split_once('/'))
+        .expect("an address");
+    let mut cut = TcpStream::connect(host).expect("vega answers");
+    write!(cut, "POST /{base}file HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n{octets}Content-Length: 100\r\n\r\nhalf").expect("half of it is sent");
+    soon("the half file", || {
+        (!vega.kept_files().is_empty()).then_some(())
+    });
+    drop(cut);
+    soon("the half file to go", || {
+        vega.kept_files().is_empty().then_some(())
+    });
+
+    let ids: Vec<Value> = (0..=KEPT_FOR_A_MESSAGE)
+        .map(|_| vega.adds("a.txt", b"a")["id"].clone())
+        .collect();
+    let (status, why) = vega.act(json!({"op": "say", "text": "x", "files": ids}));
+    assert_eq!(status, 409);
+    assert!(why.contains("10 files"), "{why}");
+}
+
+#[test]
+fn a_large_file_that_arrives_slowly_is_whole() {
+    let scene = scene();
+    let vega = start(&scene, |_| {});
+    let whole: Vec<u8> = (0..3_000_000u32).map(|at| (at % 251) as u8).collect();
+    let url = vega.url();
+    let (host, base) = url
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split_once('/'))
+        .expect("an address");
+    let mut slow = TcpStream::connect(host).expect("vega answers");
+    write!(slow, "POST /{base}file HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Type: application/octet-stream\r\nX-File-Name: big\r\nContent-Length: {}\r\n\r\n", whole.len()).expect("the head is sent");
+    for part in whole.chunks(1_000_000) {
+        slow.write_all(part).expect("a part is sent");
+        thread::sleep(Duration::from_secs(2));
+    }
+    let mut answer = String::new();
+    slow.read_to_string(&mut answer).expect("an answer");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let kept = vega.kept_files();
+    assert_eq!(fs::read(&kept[0]).expect("it is kept"), whole);
+}
+
+#[cfg(unix)]
+#[test]
+fn old_files_go_unless_a_worker_has_them() {
+    use std::time::SystemTime;
+    let scene = scene();
+    let kept = scene.dir.path().join("home").join("files");
+    let old = [("1", 31, false), ("2", 31, true), ("3", 29, true)];
+    let folder = |digit: &str| kept.join(digit.repeat(32));
+    for (digit, days, _) in old {
+        let folder = folder(digit);
+        fs::create_dir_all(&folder).expect("a folder");
+        fs::write(folder.join("a.txt"), "a").expect("a file");
+        let before = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+        let opened = fs::File::open(&folder).expect("the folder");
+        opened.set_modified(before).expect("the folder is older");
+    }
+    let yours = kept.join("mine");
+    fs::create_dir_all(&yours).expect("a folder of another name");
+    let given = format!("file://{}", folder("2").display());
+    works_for_vega(&scene, &json!(["file:///tmp", given]));
+    let _vega = start(&scene, |_| {});
+    soon("the old file to go", || {
+        (!folder("1").exists()).then_some(())
+    });
+    for (digit, _, stays) in old {
+        assert_eq!(folder(digit).exists(), stays, "{digit}");
+    }
+    assert!(yours.exists());
 }

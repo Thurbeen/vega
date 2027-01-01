@@ -325,7 +325,13 @@ impl Client {
             own.insert("tools".to_owned(), self.options.tools.clone().into());
             own.insert("strictMcpConfig".to_owned(), true.into());
         }
+        let may_read = self
+            .options
+            .may_read
+            .iter()
+            .map(|dir| dir.to_string_lossy());
         json!({"cwd": self.options.dir.to_string_lossy(), "mcpServers": [],
+            "additionalDirectories": may_read.collect::<Vec<_>>(),
             "_meta": {"claudeCode": {"options": own}, "systemPrompt": {"append": self.options.system}}})
     }
 

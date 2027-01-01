@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
-import { root, EVENT_LAG, today, quiet, option, plan, decision, permission, TIME_TO_SEE, OPEN, stuck, member, browser, vega, several, three, word, ended, fullShelf, htmlPlan, atWork, four, said, written, plannedBlocks, planned, exchange, you, worker, thread, reviewing, ASK, long, part, setup, login, rows, sessions, running, crowd } from "./support.mjs";
+import { aFile, attached, root, EVENT_LAG, today, quiet, option, plan, decision, permission, TIME_TO_SEE, OPEN, stuck, member, browser, vega, several, three, word, ended, fullShelf, htmlPlan, atWork, four, said, written, plannedBlocks, planned, exchange, you, worker, thread, reviewing, ASK, long, part, setup, login, rows, sessions, running, crowd } from "./support.mjs";
 
 const TRICK = `<p style="height:3000px">double-click the ball</p><script>
 addEventListener("pointerdown", () => document.fullscreenElement && document.exitFullscreen());
@@ -6794,4 +6794,138 @@ test("a read of what was cleaned that VEGA refused is asked again", async (t) =>
   show({ busy: false });
   await settled();
   assert.equal(reads(), 2);
+});
+
+const names = (page) => page.locator("#files .file").evaluateAll((all) => all.map((one) => one.title));
+const attach = (page, ...files) => page.locator("#chooser").setInputFiles(files);
+const send = async (page, words = "") => {
+  await page.locator("#box").fill(words);
+  await page.keyboard.press("Enter");
+};
+const give = (page, kind, files, more = {}) => page.evaluate(([kind, files, { text = "", at = "#box" }]) => {
+  const data = new DataTransfer();
+  for (const name of files) data.items.add(new File(["a"], name));
+  if (text) data.setData("text/plain", text);
+  const how = { bubbles: true, cancelable: true };
+  const event = kind === "paste" ? new ClipboardEvent(kind, { ...how, clipboardData: data }) : new DragEvent(kind, { ...how, dataTransfer: data });
+  return !document.querySelector(at).dispatchEvent(event);
+}, [kind, files, more]);
+
+test("nothing of files is seen before one is added, and the button opens the chooser", async (t) => {
+  const { page } = await vega(t, {});
+  assert.equal(await page.locator("#files").isVisible(), false);
+  const chooses = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add files" }).click();
+  assert.equal((await chooses).isMultiple(), true);
+});
+
+test("files are added by the button, a paste and a drop, seen, taken out and sent with the words", async (t) => {
+  const { page, told, until } = await vega(t, {});
+  await attach(page, aFile("login.png"), aFile("report.pdf", 1_300_000));
+  assert.equal(await give(page, "paste", ["shot.png"]), true);
+  assert.equal(await give(page, "drop", ["clip.mp4"], { at: "body" }), true);
+  await until("all of them", async () => (await page.locator(".file.here").count()) === 4);
+  assert.deepEqual(await names(page), ["login.png", "report.pdf", "shot.png", "clip.mp4"]);
+  assert.equal(await page.locator(".file img").first().evaluate((one) => one.decode().then(() => one.naturalWidth)), 1);
+  assert.match(await page.locator("#files").innerText(), /1\.2 MB/);
+  assert.match(await page.locator(".file").last().innerText(), /VEGA passes it on unread/);
+  assert.doesNotMatch(await page.locator(".file").nth(1).innerText(), /unread/);
+  await page.getByRole("button", { name: "Take out report.pdf" }).click();
+  assert.equal((await told("detach")).file, "report.pdf");
+  await send(page, "look at this");
+  assert.deepEqual(await told("say"), { op: "say", text: "look at this", files: ["login.png", "shot.png", "clip.mp4"] });
+  await until("an empty field", async () => (await page.locator("#box").inputValue()) === "");
+  assert.equal(await page.locator("#files").isVisible(), false);
+});
+
+test("words that are pasted with a picture of them stay words", async (t) => {
+  const { page } = await vega(t, {});
+  assert.equal(await give(page, "paste", ["cells.png"], { text: "a b" }), false);
+  assert.deepEqual(await names(page), []);
+});
+
+test("Enter waits for the files, and files alone are a message", async (t) => {
+  let arrive;
+  const { page, acts, told, settled } = await vega(t, {}, { takes: () => new Promise((done) => (arrive = () => done(200))) });
+  await attach(page, aFile("a.txt"));
+  await send(page);
+  await send(page).catch(() => {});
+  await settled();
+  assert.deepEqual(acts, []);
+  arrive();
+  assert.deepEqual(await told("say"), { op: "say", text: "", files: ["a.txt"] });
+  await settled();
+  assert.equal(acts.length, 1);
+});
+
+test("a file that did not arrive stays with the words, and a press or Enter tries again", async (t) => {
+  let works = false;
+  const { page, acts, uploads, told, until } = await vega(t, {}, { takes: (name) => (works || name === "a.txt" ? 200 : 500) });
+  await attach(page, aFile("a.txt"), aFile("b.txt"));
+  await page.locator(".file.failed").waitFor();
+  assert.equal(await page.locator("#notice span").innerText(), "b.txt did not arrive.");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await until("the second try", () => uploads.length === 3);
+  await page.locator(".file.failed").waitFor();
+  await send(page, "both");
+  await until("the third try", () => uploads.length === 4);
+  await page.locator(".file.failed").waitFor();
+  assert.equal(await page.locator("#box").inputValue(), "both");
+  assert.deepEqual(acts, []);
+  works = true;
+  await page.locator("#box").press("Enter");
+  assert.deepEqual((await told("say")).files, ["a.txt", "b.txt"]);
+});
+
+test("a file that did not arrive is brought into sight", async (t) => {
+  const { page, until } = await vega(t, {}, { takes: (name) => (name === "late.txt" ? 500 : 200) });
+  await attach(page, ...["one.pdf", "two.pdf", "three.pdf", "four.pdf", "late.txt"].map((name) => aFile(name)));
+  await page.locator(".file.failed").waitFor();
+  const inRow = () => page.locator(".file.failed").evaluate((one) => one.getBoundingClientRect().right <= one.parentElement.getBoundingClientRect().right + 1);
+  await until("the failed file in sight", inRow);
+});
+
+test("a message that VEGA refuses keeps its words and its files", async (t) => {
+  let refused = "Not now.";
+  const { page, told, until } = await vega(t, {}, { refuses: () => refused });
+  await attach(page, aFile("a.txt"));
+  await send(page, "read it");
+  await until("the reason", async () => (await page.locator("#notice").innerText()).includes("Not now."));
+  assert.equal(await page.locator("#box").inputValue(), "read it");
+  assert.deepEqual(await names(page), ["a.txt"]);
+  refused = "";
+  await page.locator("#box").press("Enter");
+  assert.deepEqual((await told("say", 2)).files, ["a.txt"]);
+});
+
+test("a file over the limit and an eleventh file are not added, and the window says so", async (t) => {
+  const { page } = await vega(t, {});
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    const big = new File(["a"], "clip.mp4");
+    Object.defineProperty(File.prototype, "size", { get() { return this.name === "clip.mp4" ? 80 * 1024 * 1024 : 1; }, configurable: true });
+    data.items.add(big);
+    document.body.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+  });
+  assert.equal(await page.locator("#notice span").innerText(), "clip.mp4 is 80 MB. VEGA takes files up to 50 MB.");
+  await attach(page, ...Array.from({ length: 11 }, (_, n) => aFile(`${n}.txt`)));
+  assert.equal((await names(page)).length, 10);
+  assert.equal(await page.locator("#notice span").innerText(), "A message holds up to 10 files.");
+});
+
+test("what was said shows its files, and a name is never more than words", async (t) => {
+  const evil = "<img src=x onerror=document.title='ran'>.svg";
+  const files = [attached("login.png"), attached(evil), { ...attached("gone.txt"), kind: "picture" }];
+  const { page, until } = await vega(t, { log: [{ who: "you", text: "", files }, { who: "you", text: "words", files: [attached("a.pdf")] }] });
+  await page.locator("#to-earlier").click();
+  await page.locator("#earlier-said summary").first().click();
+  const shown = page.locator("#earlier-words .file");
+  assert.equal(await shown.count(), 4);
+  await until("the picture that is gone to be a name", async () => (await page.locator("#earlier-words .file img").count()) === 1);
+  assert.equal(await shown.nth(2).locator(".name").innerText(), evil);
+  assert.notEqual(await page.title(), "ran");
+  await page.locator("#earlier-close").click();
+  await give(page, "drop", [evil], { at: "body" });
+  assert.deepEqual(await names(page), [evil]);
+  assert.equal(await page.locator("#files img").count(), 0);
 });
