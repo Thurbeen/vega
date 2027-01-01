@@ -978,15 +978,18 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   repository. A folder that you gave as `file://` is never deleted.
 - A worker that ended `stuck` or `failed` stays until a later one took over its request. So
   does one that still has workers of its own, and one that made a document VEGA has no copy of.
-  One that declared a Finding or a Page stays until you opened it in Earlier.
-- A program that works in the checkout holds the worker, also one that you started there.
+  One of VEGA's own workers that declared a Finding or a Page stays until you opened it
+  in Earlier.
+- A program of yours that works in the checkout, or names it, holds the worker too, also one
+  that you started there. When nothing else holds it, `vega clean` names one such program.
 - For each finished worker, `vega clean` also says what would be lost with it, on Linux:
   files that are not committed or lie beside the checkout, commits of the checked-out
   branch that are on no remote, ignored files that are not proven to be a build, an open
   change, and other Tasks that still need it. What VEGA cannot read counts as a loss.
   An interface you are not done with holds its worker. So does every program that
   still carries the mark `FLEET_TASK_UID` of that worker, also one that `--end` does
-  not offer. VEGA cannot see a program without that mark, such as one started through
+  not offer. A program without that mark is seen only when it uses the
+  checkout. VEGA cannot see one that works elsewhere, such as one started through
   `systemd-run` or an older `tmux` server, nor those of another user or a container,
   nor one that hides itself from others, as a browser can.
   The files an interface names under `live.saved` hold its worker also after `Done with

@@ -2,13 +2,14 @@
 
 mod support;
 
+use std::cell::RefCell;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-
-use std::time::{Duration, SystemTime};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{Scene, scene};
@@ -31,6 +32,16 @@ fn cleaner(client: Arc<Client>, pace: impl Into<Pacing>) -> Cleaner {
 struct Work {
     scene: Scene,
     checkout: PathBuf,
+    managers: RefCell<Vec<Child>>,
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        for manager in self.managers.get_mut() {
+            let _ = manager.kill();
+            let _ = manager.wait();
+        }
+    }
 }
 
 fn write(path: &Path, text: &str) {
@@ -127,7 +138,12 @@ impl Work {
         scene.client.apply(&task).expect("a worker");
         scene.client.reconcile().expect("reconciled");
         let checkout = make_checkout(&scene.dir.path().join("key/site"));
-        let work = Self { scene, checkout };
+        let managers = RefCell::default();
+        let work = Self {
+            scene,
+            checkout,
+            managers,
+        };
         work.signal("idle");
         work.scene
             .client
@@ -1008,10 +1024,9 @@ impl Work {
     }
 
     fn fleet_where(&self, cases: &str) -> Arc<Client> {
-        let holder = format!("fleet-up-{}@here", std::process::id());
+        let holder = self.a_manager_starts();
         let version = json!({"version": "9.1.0",
             "manager": {"held": true, "version": "9.1.0", "holder": holder}});
-        self.settings_are_from(SystemTime::UNIX_EPOCH + Duration::from_secs(1));
         let real = support::fleet_bin();
         let real = real.to_str().expect("a path");
         let config = self.scene.client.config().display().to_string();
@@ -1032,15 +1047,12 @@ impl Work {
         Arc::new(client.expect("a client"))
     }
 
-    fn settings_are_from(&self, time: SystemTime) {
-        let settings = fs::File::options();
-        let settings = settings
-            .clone()
-            .append(true)
-            .open(self.scene.client.config());
-        settings
-            .and_then(|file| file.set_modified(time))
-            .expect("a time");
+    fn a_manager_starts(&self) -> String {
+        thread::sleep(Duration::from_millis(100));
+        let manager = Command::new("sleep").arg("600").spawn().expect("a manager");
+        let holder = format!("fleet-up-{}@here", manager.id());
+        self.managers.borrow_mut().push(manager);
+        holder
     }
 
     fn at_the_second_look(&self, happens: &str) -> String {
@@ -1428,7 +1440,7 @@ fn a_program_of_a_person_in_the_checkout_stops_the_removal() {
     assert_eq!(work.tries(), 0);
     assert!(
         said.expect("a report")
-            .contains("a program works in its checkout")
+            .contains("a program uses its checkout: sleep (")
     );
     cleaner.pass(due + 60 * MINUTE).expect("a pass");
     assert!(!work.is_there());
@@ -1436,16 +1448,69 @@ fn a_program_of_a_person_in_the_checkout_stops_the_removal() {
 
 #[test]
 fn settings_that_fleet_has_not_read_yet_stop_the_removal() {
+    type Change = fn(&Path);
+    let cases: [(&str, Change); 3] = [
+        ("written again", |config| {
+            let text = fs::read(config).expect("the config");
+            fs::write(config, text).expect("written");
+        }),
+        ("an older file put back", |config| {
+            let older = config.with_extension("older");
+            fs::rename(older, config).expect("moved");
+        }),
+        ("a link to an older file", |config| {
+            fs::remove_file(config).expect("removed");
+            let older = config.with_extension("older");
+            std::os::unix::fs::symlink(older, config).expect("a link");
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::all_saved();
+        let config = work.scene.client.config();
+        fs::copy(config, config.with_extension("older")).expect("an older file");
+        let (cleaner, due) = work.week_later("");
+        let said = cleaner.report().expect("a report");
+        assert!(!said.contains("VEGA removes no worker"), "{what}: {said}");
+        change(config);
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(work.tries(), 0, "{what}");
+        let said = cleaner.report().expect("a report");
+        assert!(
+            said.contains("Fleet's settings changed after it started"),
+            "{what}: {said}"
+        );
+    }
+}
+
+#[test]
+fn a_problem_that_a_helper_found_does_not_keep_it_for_ever() {
     let work = Work::all_saved();
+    let uid = work.docs().metadata.uid;
+    let lead = work.a_task_as_a_file("lead", json!({"/spec/workspace": []}));
+    work.scene.fleet(&["apply", "-f", &lead]);
+    let fact = json!({"kind": "Finding", "id": "f-1", "title": "The link is dead"});
+    let vega = work.docs().metadata.labels["gateway.fleet.dev/parent-uid"].clone();
+    let result = json!({"generation": 1, "outcome": "shipped", "summary": "Done."});
+    work.change_of("lead", |task| {
+        task["metadata"]["labels"] =
+            json!({"gateway.fleet.dev/parent": "vega", "gateway.fleet.dev/parent-uid": vega});
+        task["status"]["result"] = result;
+    });
+    let tasks = work.scene.client.tasks().expect("Tasks");
+    let lead = tasks
+        .iter()
+        .find(|task| task.name() == "lead")
+        .expect("lead");
+    let lead = lead.metadata.uid.clone();
+    work.change(|task| {
+        task["status"]["declared"] = json!([fact]);
+        task["metadata"]["labels"] =
+            json!({"gateway.fleet.dev/parent": "lead", "gateway.fleet.dev/parent-uid": lead});
+    });
     let (cleaner, due) = work.week_later("");
-    work.settings_are_from(SystemTime::now() + Duration::from_secs(1));
     cleaner.pass(due).expect("a pass");
-    assert_eq!(work.tries(), 0);
-    let said = cleaner.report().expect("a report");
-    assert!(
-        said.contains("Fleet's settings changed after it started"),
-        "{said}"
-    );
+    assert!(!work.is_there());
+    assert_eq!(work.noted(), [uid]);
 }
 
 #[test]
@@ -1460,6 +1525,8 @@ fn the_archive_of_the_manager_counts_too() {
     vega::home::start_removals(&work.home(), work.after(0)).expect("a clock");
     cleaner.pass(work.after(90 * DAY)).expect("a pass");
     assert_eq!(work.tries(), 0);
+    let said = cleaner.report().expect("a report");
+    assert!(said.contains("Fleet's archive is off"), "{said}");
 }
 
 #[test]

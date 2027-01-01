@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::fleet::{Board, Change, Client, Result, Task};
+use crate::fleet::{Board, Change, Client, OPENED_LABEL, Result, Task};
 use crate::home;
 use crate::pages::Store;
 use crate::text::clean;
@@ -95,13 +95,13 @@ mod programs {
         false
     }
 
-    pub fn started_at(_pid: u32) -> Option<std::time::SystemTime> {
+    pub fn started_after_the_last_change(_pid: u32, _file: &std::path::Path) -> Option<bool> {
         None
     }
 }
 
 use programs::Program;
-pub(crate) use programs::started_at;
+pub(crate) use programs::started_after_the_last_change;
 
 const CLEANING_LABEL: &str = "vega.fleet.dev/cleaning";
 const ENDING: &str = "ending-session-";
@@ -259,6 +259,15 @@ fn why_it_stays(task: &Task) -> Option<&'static str> {
 fn is_finished_and_asleep(task: &Task) -> bool {
     let is_asleep = task.status.is_paused() || !task.status.has_session();
     is_asleep && !has_new_work(task) && why_it_stays(task).is_none()
+}
+
+fn has_news_nobody_opened(task: &Task) -> bool {
+    let mut declared = task.status.declared.iter();
+    let has_news = declared.any(|fact| ["Finding", "Page"].contains(&fact.kind.as_str()));
+    let opened = task.metadata.labels.get(OPENED_LABEL);
+    let opened = opened.and_then(|label| label.split('.').next()?.parse().ok());
+    let ended = task.status.result.as_ref().map(|result| result.generation);
+    has_news && opened != ended
 }
 
 fn last_heard(task: &Task) -> u64 {
@@ -593,6 +602,9 @@ impl Cleaner {
             None => Some("whether a program of it still runs is unknown".to_owned()),
         });
         held.extend(loss::held_by(&self.client, task, all, changes));
+        if task.lead() == self.parent && has_news_nobody_opened(task) {
+            held.push("it found a problem that nobody opened yet".to_owned());
+        }
         held
     }
 

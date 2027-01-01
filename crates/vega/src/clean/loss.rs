@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 
 use super::output::{
     MARK_OF_A_FLEET_WORKSPACE, Output, checkouts, children, has_tag, is_from_git, is_plain_folder,
-    is_shared, is_used_by_a_program, name_of, run_git,
+    is_shared, name_of, program_that_uses, run_git,
 };
+use super::programs::Program;
 use super::{the_first_of, why_it_stays};
-use crate::fleet::{Change, Client, OPENED_LABEL, Task};
+use crate::fleet::{Change, Client, Task};
 
 const AFTER_LABEL: &str = "vega.fleet.dev/after";
 const SOURCES_OF_A_FLEET_WORKSPACE: &str = ".fleet-sources";
@@ -191,6 +192,11 @@ fn lost_with_checkout(checkout: &Path, changes: &[Change]) -> Option<Vec<String>
     Some(lost)
 }
 
+fn named(pid: u32) -> String {
+    let name = Program::read(pid).map_or_else(|| "unknown".to_owned(), |program| program.name);
+    format!("{name} ({pid})")
+}
+
 fn holds_more_than(checkouts: &[PathBuf]) -> bool {
     let is_known = |path: &PathBuf| {
         let marks = [MARK_OF_A_FLEET_WORKSPACE, SOURCES_OF_A_FLEET_WORKSPACE];
@@ -242,24 +248,18 @@ fn lost_with_folders(
     if task.spec.workspace.is_empty() && has_a_place && !is_known() {
         lost.push("VEGA does not know where it worked".to_owned());
     }
-    let is_in_use = |checkout: &PathBuf| is_used_by_a_program(checkout, checkout).unwrap_or(true);
-    if lost.is_empty() && checkouts.iter().any(is_in_use) {
-        lost.push("a program works in its checkout".to_owned());
+    let user_of = |checkout: &PathBuf| match program_that_uses(checkout, checkout) {
+        Ok(found) => found.map(|pid| format!("a program uses its checkout: {}", named(pid))),
+        Err(_) => Some("whether a program uses its checkout is unknown".to_owned()),
+    };
+    if lost.is_empty() {
+        lost.extend(checkouts.iter().find_map(user_of));
     }
     lost
 }
 
 fn is_part_of_a_name(one: char) -> bool {
     one.is_alphanumeric() || "-_.".contains(one)
-}
-
-fn has_news_nobody_opened(task: &Task) -> bool {
-    let mut declared = task.status.declared.iter();
-    let has_news = declared.any(|fact| ["Finding", "Page"].contains(&fact.kind.as_str()));
-    let opened = task.metadata.labels.get(OPENED_LABEL);
-    let opened = opened.and_then(|label| label.split('.').next()?.parse().ok());
-    let ended = task.status.result.as_ref().map(|result| result.generation);
-    has_news && opened != ended
 }
 
 pub fn may_go_with(task: &Task, all: &[Task]) -> bool {
@@ -291,9 +291,6 @@ fn waits_on(task: &Task, all: &[Task]) -> Vec<String> {
         .any(|thread| thread.state == "open")
     {
         waits.push("a comment waits for its answer".to_owned());
-    }
-    if has_news_nobody_opened(task) {
-        waits.push("it found a problem that nobody opened yet".to_owned());
     }
     let ended = task
         .outcome()
