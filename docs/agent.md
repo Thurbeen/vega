@@ -650,6 +650,12 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   of its words. The viewer gives the window numbers, a time and a place, and one picture
   when you ask. The
   window writes the text, so a page of a worker can put no words of its own into a comment.
+- Until a page, a film or a picture has loaded, its frame has the ground of the window,
+  dark or light, and shows no white. Once it has loaded, a page stands on white as before,
+  unless it paints a ground of its own. When the frame has loaded, and when you change the
+  theme, the window tells what is inside `{ vega: "look", theme: "light" | "dark", ground:
+  "rgb(…)" }`. The viewer wears both. A page of a worker may listen for the message or
+  leave it aside, and the window reads nothing back.
 - The quick reader sees a picture, or the one frame of a film at the moment that you chose.
   It sees no motion and hears no sound, and the pane says so. The viewer draws the frame
   and makes it small, at most 1,568 pixels wide or high, so small print can be lost. It
