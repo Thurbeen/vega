@@ -228,6 +228,8 @@ fn a_window_outside_wsl_installs_vega_there_once_and_shows_it() {
     drop(window);
 
     fs::remove_dir_all(&releases).expect("no second download");
+    let address_of_the_ended_vega = at(".config/vega/tasks/vega-next/window-url");
+    fs::remove_file(address_of_the_ended_vega).expect("it was written");
     let again = serve("200 OK");
     fs::write(at("address"), &again.url).expect("VEGA started again");
     let _window = through_wsl(&home);
