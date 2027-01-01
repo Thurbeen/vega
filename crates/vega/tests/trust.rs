@@ -403,7 +403,9 @@ fn a_bare_repository_is_trusted_by_the_copy_that_fleet_makes_of_it() {
     let url = format!("git+{}", file_url(&bare));
     claude_trusts(&home(&scene), std::slice::from_ref(&bare));
     assert!(!dispatch(&scene, &task("claude", std::slice::from_ref(&url))).went_well);
-    claude_trusts(&home(&scene), &[source(&scene, &bare.to_string_lossy())]);
+    let path = bare.to_string_lossy();
+    let path = path.trim_start_matches(r"\\?\");
+    claude_trusts(&home(&scene), &[source(&scene, path)]);
     let said = dispatch(&scene, &task("claude", &[url]));
     assert!(said.went_well, "{}", said.text);
 }
