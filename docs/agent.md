@@ -264,6 +264,9 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   Tab reaches the field; no key of its own does, since `/` is for the input of VEGA.
   `Ctrl K` finds a worker by the name of its Task too, after what the window can do,
   and opens it.
+- The foot of the list says which VEGA runs, as `vega version` does: `VEGA 0.68.0`. In
+  the [app for Android](android.md) it names the app too, and says so when the app is
+  older than VEGA: `VEGA 0.68.0 · app 0.61.0, older than VEGA`.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
   finished, the replaced and those you set aside. Lines join the sessions of one
   request. A green star works, an amber diamond waits for you, a red one is stuck, a
