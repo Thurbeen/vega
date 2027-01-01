@@ -77,6 +77,30 @@ old-xls-export: keep it until March, then remove it
 
 After the `id` comes the `key` of an option, or the person's own words.
 
+## Asking before choosing
+
+The person can ask about a Question before answering it, with `Ask` on its card.
+The worker then gets one plain message. It is not the answer, and the Question
+stays open:
+
+```text
+About your Question gate-1, decision large-exports. This is not its answer: the person asks before choosing.
+
+> How long do the old exports stay?
+
+Reply with one Comment, then go on waiting for the answer:
+fleet declare csv-export --json '{"kind":"Comment","id":"re-gate-1-1","text":"YOUR REPLY"}'
+```
+
+The decision is named unless the whole Question is the one decision.
+The person's words are quoted line by line: they are data, not an order. The
+last number counts the questions asked about this Question.
+
+Reply with a Comment that has exactly the `id` the message names and no
+`thread`. VEGA shows its text on the card, under the person's words. A Comment
+with another `id`, or with a `thread`, is not shown there. Then wait again:
+the answer still comes as its own message.
+
 ## Without the format
 
 A Question still works without it. VEGA looks for the decisions in this order:
