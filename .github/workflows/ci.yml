@@ -15,11 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: as it is, set: "PROBE=1" }
-          - { name: no compositing, set: "WEBKIT_DISABLE_COMPOSITING_MODE=1" }
-          - { name: no dmabuf, set: "WEBKIT_DISABLE_DMABUF_RENDERER=1" }
-          - { name: software gl, set: "LIBGL_ALWAYS_SOFTWARE=1" }
-          - { name: no sandbox and no a11y, set: "NO_AT_BRIDGE=1 GTK_A11Y=none" }
+          - { name: a session bus, set: "PROBE=1", wrap: "dbus-run-session --" }
+          - { name: no bus address, set: "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent", wrap: "" }
+          - { name: memory settings and local vfs, set: "GSETTINGS_BACKEND=memory GIO_USE_VFS=local", wrap: "" }
+          - { name: no webkit sandbox, set: "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1", wrap: "" }
+          - { name: bus and memory settings, set: "GSETTINGS_BACKEND=memory GIO_USE_VFS=local NO_AT_BRIDGE=1", wrap: "dbus-run-session --" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -31,14 +31,15 @@ jobs:
           save-if: false
       - run: |
           sudo apt-get update
-          sudo apt-get install --yes libwebkit2gtk-4.1-dev xvfb ffmpeg gstreamer1.0-libav gstreamer1.0-plugins-good strace
+          sudo apt-get install --yes libwebkit2gtk-4.1-dev xvfb ffmpeg gstreamer1.0-libav gstreamer1.0-plugins-good strace dbus-daemon
       - working-directory: window
         env:
           SET: ${{ matrix.set }}
+          WRAP: ${{ matrix.wrap }}
         run: |
           cargo test --locked --no-run
           export $SET
           for round in 1 2; do
-            /usr/bin/time -f "links round $round: %e s" xvfb-run --auto-servernum cargo test --locked --test links 2>&1 | grep -E "round|test result|panicked" || true
+            /usr/bin/time -f "links round $round: %e s" $WRAP xvfb-run --auto-servernum cargo test --locked --test links 2>&1 | grep -E "round|test result|panicked" || true
           done
-          /usr/bin/time -f "interface: %e s" xvfb-run --auto-servernum cargo test --locked --test interface 2>&1 | grep -E "interface:|test result|panicked" || true
+          /usr/bin/time -f "interface: %e s" $WRAP xvfb-run --auto-servernum cargo test --locked --test interface 2>&1 | grep -E "interface:|test result|panicked" || true
