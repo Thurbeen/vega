@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use crate::files::Files;
 
 const PACE: &str = "cleaning";
 const REMOVES_SINCE: &str = "removes-since";
+const KEPT_WORKERS: &str = "kept-workers.json";
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -298,6 +300,15 @@ pub fn forget_the_start_of_removals(home: &Path) -> io::Result<()> {
         Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
         _ => Ok(()),
     }
+}
+
+pub fn kept_workers(home: &Path) -> BTreeMap<String, String> {
+    let kept = fs::read(home.join(KEPT_WORKERS)).unwrap_or_default();
+    serde_json::from_slice(&kept).unwrap_or_default()
+}
+
+pub fn keep_workers(home: &Path, kept: &BTreeMap<String, String>) -> io::Result<()> {
+    write_private(&home.join(KEPT_WORKERS), &serde_json::to_vec(kept)?)
 }
 
 pub(crate) fn make_private(dir: &Path) -> io::Result<()> {

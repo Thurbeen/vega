@@ -255,7 +255,7 @@ fn unescaped(field: &[u8]) -> PathBuf {
     PathBuf::from(OsStr::from_bytes(&plain))
 }
 
-fn holds_a_mount(folder: &Path) -> io::Result<bool> {
+pub(super) fn holds_a_mount(folder: &Path) -> io::Result<bool> {
     let mounts = fs::read("/proc/self/mountinfo")?;
     let mut places = mounts
         .split(|byte| *byte == b'\n')

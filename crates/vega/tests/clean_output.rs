@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{Scene, scene};
-use vega::clean::{Cleaner, Pace, Pacing, cleaned};
+use vega::clean::{Cleaner, Loss, Order, Pace, Pacing, cleaned};
 use vega::fleet::{Client, Task};
 use vega::pages::Store;
 
@@ -687,9 +687,19 @@ fn a_finished_worker_whose_work_is_all_saved_holds_nothing() {
     assert!(work.has("target/debug"), "the check removes nothing");
 }
 
+fn each_is_named(cases: &[(&str, Change)]) {
+    for (loss, change) in cases {
+        let work = Work::all_saved();
+        change(&work);
+        let told = work.told();
+        assert!(told.contains(loss), "{loss}: {told}");
+        assert!(!told.contains(NOTHING_FOUND), "{loss}: {told}");
+    }
+}
+
 #[test]
 fn what_would_be_lost_with_a_finished_worker_is_named() {
-    let cases: [(&str, Change); 27] = [
+    each_is_named(&[
         ("not committed: notes 1.txt", |work| {
             write(&work.checkout.join("notes 1.txt"), "mine");
         }),
@@ -750,6 +760,12 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
         ("a checkout cannot be read", |work| {
             dirs(work, &[work.checkout.clone(), "/nowhere/site".into()]);
         }),
+    ]);
+}
+
+#[test]
+fn what_else_holds_a_finished_worker_is_named() {
+    each_is_named(&[
         ("files that are in no repository", |work| {
             work.change(|task| {
                 task["spec"]["workspace"] = json!([]);
@@ -817,14 +833,7 @@ fn what_would_be_lost_with_a_finished_worker_is_named() {
                     "dispatch": false}});
             work.scene.client.apply(&helper).expect("a helper");
         }),
-    ];
-    for (loss, change) in cases {
-        let work = Work::all_saved();
-        change(&work);
-        let told = work.told();
-        assert!(told.contains(loss), "{loss}: {told}");
-        assert!(!told.contains(NOTHING_FOUND), "{loss}: {told}");
-    }
+    ]);
 }
 
 const ENTERED: &str = "review/saved.json";
@@ -1670,4 +1679,413 @@ fn a_document_whose_declaration_cannot_be_read_stops_the_removal() {
     let (cleaner, due) = work.week_later(odd);
     cleaner.pass(due).expect("a pass");
     assert_eq!(work.tries(), 0);
+}
+
+impl Work {
+    fn with_notes() -> Self {
+        let work = Self::all_saved();
+        write(&work.checkout.join("notes.txt"), "mine");
+        work
+    }
+
+    fn asked(&self) -> (Cleaner, u64) {
+        let (cleaner, due) = self.week_later("");
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(lines(&cleaner), ["notes.txt is not committed"]);
+        (cleaner, due)
+    }
+}
+
+fn lines(cleaner: &Cleaner) -> Vec<String> {
+    let asks = cleaner.asks().into_iter();
+    asks.flat_map(|ask| ask.lines)
+        .map(|(_, line)| line)
+        .collect()
+}
+
+#[test]
+fn a_worker_with_unsaved_work_is_asked_about_after_seven_days_and_stays() {
+    let work = Work::with_notes();
+    write(&work.checkout.join("vendor/film.mp4"), "mine");
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due - 1).expect("a pass");
+    assert_eq!(cleaner.asks(), [], "not yet");
+    cleaner.pass(due).expect("a pass");
+    let asks = cleaner.asks();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].task, "docs");
+    let mut all = lines(&cleaner);
+    all.sort();
+    assert_eq!(
+        all,
+        ["notes.txt is not committed", "vendor is ignored by git"]
+    );
+    assert_eq!(work.tries(), 0);
+    assert!(work.noted().is_empty());
+}
+
+#[test]
+fn commits_that_are_saved_nowhere_are_asked_about() {
+    let work = Work::all_saved();
+    for _ in 0..2 {
+        let more = ["commit", "-q", "--allow-empty", "-m", "More"];
+        git(&work.checkout, &more);
+    }
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    assert_eq!(lines(&cleaner), ["2 commits are on no remote"]);
+}
+
+#[test]
+fn nobody_is_asked_about_a_worker_that_something_waits_on() {
+    let cases: [(&str, Change); 7] = [
+        ("a repository inside", |work| {
+            let inside = work.checkout.join("library");
+            write(&inside.join("code.rs"), "mine");
+            git(&inside, &["init", "-q"]);
+        }),
+        ("commits on no branch", |work| {
+            work.leave_commits(1);
+        }),
+        ("a file beside its checkout", |work| {
+            write(&work.checkout.with_file_name("notes.md"), "mine");
+        }),
+        ("an open question", |work| {
+            let fact = json!({"kind": "Question", "id": "gate-1", "text": "Which one?"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("another Task in its checkout", |work| {
+            work.scene
+                .fleet(&["apply", "-f", &work.a_neighbour_as_a_file()]);
+        }),
+        ("a problem nobody opened", |work| {
+            let fact = json!({"kind": "Finding", "id": "f-1", "title": "The link is dead"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("a checkout that cannot be read", |work| {
+            fs::remove_file(work.source().join("HEAD")).expect("removed");
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::with_notes();
+        let (cleaner, due) = work.week_later("");
+        change(&work);
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(cleaner.asks(), [], "{what}");
+        assert!(work.is_there(), "{what}");
+    }
+}
+
+#[test]
+fn nobody_is_asked_about_work_that_fleet_would_not_keep() {
+    let cases: [(&str, Change); 5] = [
+        ("an ignored file added with -f", |work| {
+            write(&work.source().join("info/exclude"), "*.env\n");
+            write(&work.checkout.join("my.env"), "mine");
+            git(&work.checkout, &["add", "-f", "my.env"]);
+        }),
+        ("an ignored file that git add -N names", |work| {
+            write(&work.source().join("info/exclude"), "*.env\n");
+            write(&work.checkout.join("my.env"), "mine");
+            git(&work.checkout, &["add", "-f", "-N", "my.env"]);
+        }),
+        ("a staged file deleted from the disk", |work| {
+            git(&work.checkout, &["add", "notes.txt"]);
+            fs::remove_file(work.checkout.join("notes.txt")).expect("removed");
+        }),
+        ("a staged version under a later one", |work| {
+            git(&work.checkout, &["add", "notes.txt"]);
+            write(&work.checkout.join("notes.txt"), "mine, and more");
+        }),
+        ("a repository in an ignored folder", |work| {
+            write(&work.source().join("info/exclude"), "vendor/\n");
+            let inside = work.checkout.join("vendor/deep/library");
+            write(&inside.join("code.rs"), "mine");
+            git(&inside, &["init", "-q"]);
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::with_notes();
+        let (cleaner, due) = work.week_later("");
+        change(&work);
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(cleaner.asks(), [], "{what}");
+        assert!(work.is_there(), "{what}");
+    }
+}
+
+fn commit_all(at: &Path, what: &str) {
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "-q", "-m", what]);
+}
+
+#[test]
+fn work_under_a_name_of_its_checkout_alone_holds_the_worker() {
+    let cases: [(&str, Change); 3] = [
+        ("commits under a name that goes with its checkout", |work| {
+            let start = work.head();
+            work_and_commit(work);
+            git(
+                &work.checkout,
+                &["update-ref", "refs/worktree/keep", "HEAD"],
+            );
+            git(&work.checkout, &["reset", "-q", "--hard", &start]);
+        }),
+        ("commits on no remote: 1", |work| {
+            git(&work.checkout, &["symbolic-ref", "HEAD", "refs/other/mine"]);
+            work_and_commit(work);
+        }),
+        ("a merge, rebase or the like that is not finished", |work| {
+            fs::create_dir(work.source().join("NOTES_MERGE_WORKTREE")).expect("made");
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::all_saved();
+        let (cleaner, due) = work.week_later("");
+        change(&work);
+        let told = work.told();
+        assert!(told.contains(what), "{what}: {told}");
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(cleaner.asks(), [], "{what}");
+        assert!(work.is_there(), "{what}");
+    }
+}
+
+fn work_and_commit(work: &Work) {
+    write(&work.checkout.join("more.txt"), "mine");
+    commit_all(&work.checkout, "More");
+}
+
+#[test]
+fn work_that_git_status_does_not_name_holds_the_worker() {
+    let cases: [(&str, Change); 4] = [
+        ("a repository inside its checkout", |work| {
+            let inside = work.checkout.join("library");
+            write(&inside.join("code.rs"), "ours");
+            commit_all(&work.checkout, "Library");
+            git(&work.checkout, &["push", "-q", "origin", "HEAD:work"]);
+            git(&inside, &["init", "-q"]);
+            commit_all(&inside, "Mine");
+        }),
+        ("a repository inside its checkout", |work| {
+            git(&work.checkout, &["init", "-q", "--bare", "vendor/mine"]);
+        }),
+        ("what git keeps of a submodule", |work| {
+            let other = work.scene.dir.path().join("other");
+            write(&other.join("code.rs"), "ours");
+            git(&other, &["init", "-q"]);
+            commit_all(&other, "Start");
+            let other = other.to_str().expect("a path");
+            let allowed = ["-c", "protocol.file.allow=always"];
+            let add = ["submodule", "add", "-q", other, "part"];
+            git(&work.checkout, &[&allowed[..], &add].concat());
+            git(&work.checkout, &["commit", "-q", "-m", "Part"]);
+            git(&work.checkout, &["push", "-q", "origin", "HEAD:work"]);
+            write(&work.checkout.join("part/more.rs"), "mine");
+            commit_all(&work.checkout.join("part"), "Mine");
+            git(&work.checkout, &["rm", "-q", "-f", "part"]);
+        }),
+        ("a merge, rebase or the like that is not finished", |work| {
+            let start = work.head();
+            write(&work.checkout.join("theirs.txt"), "theirs");
+            commit_all(&work.checkout, "Theirs");
+            let theirs = work.head();
+            git(&work.checkout, &["reset", "-q", "--hard", &start]);
+            write(&work.checkout.join("Cargo.toml"), "[workspace]\n# mine\n");
+            let merge = ["merge", "-q", "--autostash", "--no-commit", "--no-ff"];
+            git(&work.checkout, &[&merge[..], &[&theirs]].concat());
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::with_notes();
+        let (cleaner, due) = work.week_later("");
+        change(&work);
+        let told = work.told();
+        assert!(told.contains(what), "{what}: {told}");
+        cleaner.pass(due).expect("a pass");
+        assert_eq!(cleaner.asks(), [], "{what}");
+        assert!(work.is_there(), "{what}");
+    }
+}
+
+#[test]
+fn a_file_that_is_only_staged_is_asked_about() {
+    let work = Work::with_notes();
+    git(&work.checkout, &["add", "notes.txt"]);
+    let (cleaner, _) = work.asked();
+    assert_eq!(cleaner.asks()[0].lines[0].0, Loss::NotCommitted);
+}
+
+#[test]
+fn a_program_in_the_checkout_stops_what_you_remove() {
+    let work = Work::with_notes();
+    let (cleaner, due) = work.asked();
+    let shown = cleaner.asks();
+    let mut program = Command::new("sleep")
+        .arg("600")
+        .current_dir(&work.checkout)
+        .env_remove("FLEET_TASK_UID")
+        .spawn()
+        .expect("a program of a person");
+    let answered = cleaner.answer(&Order::Remove(shown), due + 1);
+    let tries = work.tries();
+    program.kill().expect("ended");
+    program.wait().expect("ended");
+    answered.expect("an answer");
+    assert_eq!(tries, 0);
+    assert_eq!(cleaner.asks(), [], "not while it runs");
+}
+
+#[test]
+fn a_detached_checkout_with_unsaved_commits_is_not_asked_about() {
+    let work = Work::all_saved();
+    git(&work.checkout, &["checkout", "-q", "--detach"]);
+    let more = ["commit", "-q", "--allow-empty", "-m", "More"];
+    git(&work.checkout, &more);
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    assert_eq!(cleaner.asks(), [], "no branch keeps the commit");
+    assert!(work.is_there());
+}
+
+#[test]
+fn what_you_keep_is_asked_about_again_only_when_it_changes() {
+    let work = Work::with_notes();
+    let (cleaner, due) = work.asked();
+    cleaner
+        .answer(&Order::Keep(cleaner.asks()), due)
+        .expect("kept");
+    assert_eq!(cleaner.asks(), []);
+    let hour = 60 * MINUTE;
+    cleaner.pass(due + 2 * hour).expect("a pass");
+    assert_eq!(cleaner.asks(), [], "nothing changed");
+    let after_a_restart = work.remover("");
+    after_a_restart.pass(due + 4 * hour).expect("a pass");
+    assert_eq!(after_a_restart.asks(), [], "VEGA started again");
+    write(&work.checkout.join("notes.txt"), "mine, and more");
+    after_a_restart.pass(due + 6 * hour).expect("a pass");
+    assert_eq!(lines(&after_a_restart), ["notes.txt is not committed"]);
+    assert_eq!(work.tries(), 0);
+    assert!(work.is_there());
+}
+
+#[test]
+fn what_you_remove_goes_with_what_you_were_shown() {
+    let work = Work::with_notes();
+    let uid = work.docs().metadata.uid;
+    let (cleaner, due) = work.asked();
+    cleaner
+        .answer(&Order::Remove(cleaner.asks()), due + 1)
+        .expect("removed");
+    assert_eq!(work.tries(), 1);
+    assert!(!work.is_there());
+    assert_eq!(work.noted(), [uid]);
+    assert_eq!(cleaner.asks(), []);
+}
+
+#[test]
+fn what_changed_after_you_were_asked_stops_the_removal() {
+    let cases: [(&str, Change); 8] = [
+        ("its agent was heard again", |work| {
+            let now = work.after(7 * DAY);
+            work.change(|task| task["status"]["activity"]["at"] = json!(now));
+        }),
+        ("another file", |work| {
+            write(&work.checkout.join("more.txt"), "new");
+        }),
+        ("the same file, changed", |work| {
+            write(&work.checkout.join("notes.txt"), "mine, and more");
+        }),
+        ("the same file, as long as before", |work| {
+            write(&work.checkout.join("notes.txt"), "ours");
+        }),
+        ("a commit", |work| {
+            let more = ["commit", "-q", "--allow-empty", "-m", "More"];
+            git(&work.checkout, &more);
+        }),
+        ("an open question", |work| {
+            let fact = json!({"kind": "Question", "id": "gate-1", "text": "Which one?"});
+            work.change(|task| task["status"]["declared"] = json!([fact]));
+        }),
+        ("a message", |work| {
+            work.scene.client.send("docs", &[], "More.").expect("sent");
+        }),
+        ("clean up turned off", |work| {
+            let home = vega::home::Home::open(&work.home()).expect("a home");
+            home.keep_pace(Pace::Off).expect("kept");
+        }),
+    ];
+    for (what, change) in cases {
+        let work = Work::with_notes();
+        let (cleaner, due) = work.asked();
+        let shown = cleaner.asks();
+        change(&work);
+        cleaner
+            .answer(&Order::Remove(shown), due + 1)
+            .expect("an answer");
+        assert_eq!(work.tries(), 0, "{what}");
+        assert!(work.is_there(), "{what}");
+        assert!(work.noted().is_empty(), "{what}");
+    }
+}
+
+#[test]
+fn a_change_deep_in_an_ignored_folder_stops_the_removal_too() {
+    let work = Work::all_saved();
+    write(&work.checkout.join("vendor/films/one.mp4"), "one");
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    let shown = cleaner.asks();
+    assert_eq!(shown.len(), 1);
+    write(&work.checkout.join("vendor/films/one.mp4"), "two");
+    cleaner
+        .answer(&Order::Remove(shown.clone()), due + 1)
+        .expect("an answer");
+    assert_eq!(work.tries(), 0);
+    cleaner.pass(due + 1).expect("a pass");
+    let again = cleaner.asks();
+    assert_eq!(again.len(), 1, "it asks again at once");
+    assert_ne!(again[0].print, shown[0].print);
+}
+
+#[test]
+fn a_worker_that_wakes_up_is_no_longer_asked_about() {
+    let work = Work::with_notes();
+    let (cleaner, due) = work.asked();
+    work.change(|task| task["status"]["sessionState"] = json!("Running"));
+    cleaner.pass(due + 1).expect("a pass");
+    assert_eq!(cleaner.asks(), []);
+}
+
+#[test]
+fn a_worker_that_was_heard_again_is_not_asked_about_until_its_days_are_over() {
+    let work = Work::with_notes();
+    let (cleaner, due) = work.asked();
+    work.change(|task| task["status"]["activity"]["at"] = json!(due));
+    cleaner.pass(due + 1).expect("a pass");
+    assert_eq!(cleaner.asks(), []);
+}
+
+#[test]
+fn clean_up_that_is_off_asks_nothing() {
+    let work = Work::with_notes();
+    let (cleaner, due) = work.asked();
+    let home = vega::home::Home::open(&work.home()).expect("a home");
+    home.keep_pace(Pace::Off).expect("kept");
+    cleaner.pass(due + 1).expect("a pass");
+    assert_eq!(cleaner.asks(), []);
+}
+
+#[test]
+fn a_long_list_names_a_hundred_and_counts_the_rest() {
+    let work = Work::all_saved();
+    for nth in 0..103 {
+        write(&work.checkout.join(format!("n{nth:03}.txt")), "mine");
+    }
+    let (cleaner, due) = work.week_later("");
+    cleaner.pass(due).expect("a pass");
+    let lines = lines(&cleaner);
+    assert_eq!(lines.len(), 101);
+    assert_eq!(lines[99], "n099.txt is not committed");
+    assert_eq!(lines[100], "3 more files are not committed");
 }

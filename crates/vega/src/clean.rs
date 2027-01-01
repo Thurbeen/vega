@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -14,6 +15,20 @@ use crate::text::clean;
 
 mod entered;
 #[cfg(target_os = "linux")]
+mod held;
+#[cfg(not(target_os = "linux"))]
+mod held {
+    pub struct Held {
+        pub why: String,
+    }
+
+    impl From<String> for Held {
+        fn from(why: String) -> Self {
+            Self { why }
+        }
+    }
+}
+#[cfg(target_os = "linux")]
 mod loss;
 #[cfg(target_os = "linux")]
 mod output;
@@ -23,7 +38,7 @@ mod programs;
 mod removal;
 #[cfg(not(target_os = "linux"))]
 mod removal {
-    use super::Cleaner;
+    use super::{Ask, Cleaner, Order};
     use crate::fleet::{Result, Task};
 
     impl Cleaner {
@@ -34,14 +49,23 @@ mod removal {
         pub(super) fn goes_in(&self, _task: &Task, _now: u64) -> Option<u64> {
             None
         }
+
+        pub fn asks(&self) -> Vec<Ask> {
+            Vec::new()
+        }
+
+        pub fn answer(&self, _order: &Order, _now: u64) -> Result<()> {
+            Ok(())
+        }
     }
 }
 #[cfg(not(target_os = "linux"))]
 mod loss {
+    use super::held::Held;
     use crate::fleet::{Change, Client, Task};
 
-    pub fn held_by(_: &Client, _: &Task, _: &[Task], _: &[Change]) -> Vec<String> {
-        vec!["VEGA looks into a checkout only on Linux".to_owned()]
+    pub fn held_by(_: &Client, _: &Task, _: &[Task], _: &[Change]) -> Vec<Held> {
+        vec!["VEGA looks into a checkout only on Linux".to_owned().into()]
     }
 }
 #[cfg(not(target_os = "linux"))]
@@ -100,6 +124,7 @@ mod programs {
     }
 }
 
+use held::Held;
 use programs::Program;
 pub(crate) use programs::started_after_the_last_change;
 
@@ -286,6 +311,27 @@ fn named(programs: &[Program]) -> String {
         .iter()
         .map(|one| format!("{} ({})", one.name, one.pid));
     each.collect::<Vec<_>>().join(", ")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Loss {
+    Ignored,
+    OnNoRemote,
+    NotCommitted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub uid: String,
+    pub task: String,
+    pub lines: Vec<(Loss, String)>,
+    pub print: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Order {
+    Keep(Vec<Ask>),
+    Remove(Vec<Ask>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -590,7 +636,7 @@ impl Cleaner {
         ))
     }
 
-    fn held_by(&self, task: &Task, all: &[Task], changes: &[Change]) -> Vec<String> {
+    fn held_by(&self, task: &Task, all: &[Task], changes: &[Change]) -> Vec<Held> {
         let mut held = entered::held_by(&self.client, &self.pages, task);
         held.extend(match programs::still_run_by(task) {
             Some(running) => {
@@ -601,9 +647,14 @@ impl Cleaner {
             }
             None => Some("whether a program of it still runs is unknown".to_owned()),
         });
+        let mut held: Vec<Held> = held.into_iter().map(Held::from).collect();
         held.extend(loss::held_by(&self.client, task, all, changes));
         if task.lead() == self.parent && has_news_nobody_opened(task) {
-            held.push("it found a problem that nobody opened yet".to_owned());
+            held.push(
+                "it found a problem that nobody opened yet"
+                    .to_owned()
+                    .into(),
+            );
         }
         held
     }
@@ -668,11 +719,12 @@ fn the_first_of<T: AsRef<Path>>(what: &str, all: &BTreeSet<T>) -> Option<String>
     (!first.is_empty()).then(|| format!("{what}: {}{more}", first.join(", ")))
 }
 
-fn in_a_sentence(held: &[String]) -> String {
+fn in_a_sentence(held: &[Held]) -> String {
     if held.is_empty() {
         "Nothing found that would be lost with it".to_owned()
     } else {
-        format!("Not safe to remove: {}", held.join("; "))
+        let why: Vec<&str> = held.iter().map(|one| one.why.as_str()).collect();
+        format!("Not safe to remove: {}", why.join("; "))
     }
 }
 
@@ -689,12 +741,25 @@ fn span(milliseconds: u64) -> String {
     }
 }
 
-pub fn keep_cleaning(client: Arc<Client>, parent: String, home: PathBuf, pages: Store) {
+pub fn keep_cleaning(
+    client: Arc<Client>,
+    parent: String,
+    home: PathBuf,
+    pages: Store,
+    tell: impl Fn(Vec<Ask>) + Send + 'static,
+) -> Sender<Order> {
+    let (orders, given) = mpsc::channel();
     thread::spawn(move || {
         let cleaner = Cleaner::new(client, &parent, Pacing::KeptIn(home), pages);
         loop {
             let _ = cleaner.pass(now());
-            thread::sleep(BETWEEN_PASSES);
+            tell(cleaner.asks());
+            match given.recv_timeout(BETWEEN_PASSES) {
+                Ok(order) => drop(cleaner.answer(&order, now())),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
         }
     });
+    orders
 }
