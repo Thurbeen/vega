@@ -21,7 +21,7 @@ SHOTS = os.environ.get("VEGA_SHOTS")
 PAGE = b"""<!doctype html><meta name="viewport" content="width=device-width">
 <body style="margin:0"><a id="out" href="http://localhost:9/elsewhere" style="display:block;height:100vh">out</a>
 <input id="files" type="file" multiple hidden onchange="for (const f of this.files) fetch('/took?' + f.name, {method: 'POST', body: f})">
-<button onclick="files.click()" style="position:fixed;top:0;left:0;width:200px;height:80px">add</button>
+<button onclick="files.click()" style="position:fixed;bottom:0;left:0;width:200px;height:80px">add</button>
 <script>fetch("/shown?" + innerWidth + "x" + innerHeight)
 document.onkeydown = () => fetch("/key")</script>"""
 
@@ -91,6 +91,11 @@ def tap_words(*words):
         return next((n for n in nodes() if (n.get("text") or n.get("content-desc") or "").lower() in wanted), None)
 
     tap(until(found, " or ".join(words)))
+
+
+def app_on_top():
+    shown = re.search(r"topResumedActivity.*", adb("shell", "dumpsys", "activity", "activities"))
+    return shown.group(0) if shown else ""
 
 
 def says(words):
@@ -307,7 +312,7 @@ class App(unittest.TestCase):
         self.addCleanup(adb, "shell", "rm", "-f", "/sdcard/Download/vega-note.txt")
         self.open_vega()
         tap_words("add")
-        says("Add files")
+        says("Camera")
         picture("the_chooser")
         adb("shell", "input", "keyevent", "4")
         until(the_page_alone, "the page after nothing was chosen")
@@ -326,7 +331,7 @@ class App(unittest.TestCase):
         self.open_vega()
         tap_words("add")
         tap_words("Camera")
-        until(lambda: camera in adb("shell", "dumpsys activity activities | grep -i topResumedActivity"), "the camera")
+        until(lambda: camera in app_on_top(), "the camera")
 
         def done():
             button = next((n for n in nodes() if n.get("resource-id", "").endswith("id/done_button")), None)
@@ -371,7 +376,7 @@ class App(unittest.TestCase):
         self.assertIn(str(self.vega.port), field.get("text"))
         for _ in range(2):
             adb("shell", "input", "keyevent", "4")
-        until(lambda: APP not in adb("shell", "dumpsys activity activities | grep -i topResumedActivity"), "the app left")
+        until(lambda: (top := app_on_top()) and APP not in top, "the app left")
 
     def test_the_page_stays_clear_of_the_bars(self):
         self.open_vega()

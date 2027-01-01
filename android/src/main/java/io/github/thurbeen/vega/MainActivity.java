@@ -52,13 +52,15 @@ public final class MainActivity extends Activity {
     private Trouble trouble;
     private boolean hasAPageToGoBackTo;
     private BackToTheAddress back;
-    private Chooser chooser;
+    private final Chooser chooser = new Chooser(this);
     private Uri photo;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Photos.forget(this);
+        if (state == null) {
+            Photos.forget(this);
+        }
         screen = findViewById(android.R.id.content);
         page = webView();
         screen.addView(page);
@@ -98,7 +100,6 @@ public final class MainActivity extends Activity {
         view.getSettings().setAllowFileAccess(false);
         view.getSettings().setAllowContentAccess(false);
         view.setWebViewClient(new Page(this));
-        chooser = new Chooser(this);
         view.setWebChromeClient(chooser);
         return view;
     }
@@ -169,7 +170,7 @@ public final class MainActivity extends Activity {
 
     void askForFiles(boolean several) {
         photo = Photos.next(this);
-        Intent files = new Intent(Intent.ACTION_GET_CONTENT)
+        Intent files = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several);
@@ -200,7 +201,10 @@ public final class MainActivity extends Activity {
         super.onActivityResult(asked, result, data);
         if (asked == FILES) {
             List<Uri> chosen = result == RESULT_OK ? chosenIn(data) : new ArrayList<>();
-            chooser.give(chosen.isEmpty() ? null : chosen.toArray(new Uri[0]));
+            boolean isGiven = chooser.give(chosen.isEmpty() ? null : chosen.toArray(new Uri[0]));
+            if (result == RESULT_OK && !isGiven) {
+                Toast.makeText(this, R.string.add_again, Toast.LENGTH_LONG).show();
+            }
         }
     }
 

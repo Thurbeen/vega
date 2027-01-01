@@ -21,10 +21,12 @@ final class Chooser extends WebChromeClient {
         return true;
     }
 
-    void give(Uri[] files) {
-        if (waiting != null) {
-            waiting.onReceiveValue(files);
-        }
+    boolean give(Uri[] files) {
+        ValueCallback<Uri[]> asked = waiting;
         waiting = null;
+        if (asked != null) {
+            asked.onReceiveValue(files);
+        }
+        return asked != null;
     }
 }
