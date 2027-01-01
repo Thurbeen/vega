@@ -62,9 +62,15 @@ export interface Plan {
   items: Decision[];
   picks: Record<string, string>;
   own: Record<string, string>;
+  asked: Said[];
   sending: boolean;
   changing: boolean;
   approves: boolean;
+}
+
+export interface Said {
+  by: "you" | "worker";
+  text: string;
 }
 
 export interface Ended {

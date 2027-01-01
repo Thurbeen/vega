@@ -788,13 +788,13 @@ ${reader}: `;
   }
   function items() {
     const asComments = new Map(threads.map((one) => [one.id, one]));
-    const questions = asked.map((exchange) => {
+    const questions2 = asked.map((exchange) => {
       const thread = asComments.get(exchange.thread);
       if (thread) asComments.delete(thread.id);
       return { id: exchange.id, at: exchange.asked / 1e3, exchange, ...thread && { thread } };
     });
     const alone = [...asComments.values()].map((thread) => ({ id: thread.id, at: thread.opened, thread }));
-    return [...questions, ...alone].sort((a, b) => a.at - b.at);
+    return [...questions2, ...alone].sort((a, b) => a.at - b.at);
   }
   function drawItem(reading2, item, place2) {
     const { id, exchange, thread } = item;
@@ -1115,8 +1115,8 @@ ${reader}: `;
   followSpots((anchor) => {
     if (!now?.onPage || !places || !answerers(now).length) return;
     selected = anchor;
-    const isWriting2 = question.value.trim() !== "" || replyTo !== "";
-    if (isWriting2 || matchMedia(PANE_IS_A_TAB).matches) {
+    const isWriting = question.value.trim() !== "" || replyTo !== "";
+    if (isWriting || matchMedia(PANE_IS_A_TAB).matches) {
       const { left: left2, top: top2 } = part("page").getBoundingClientRect();
       return offer(new DOMRect(left2, top2 + ROOM_FOR_THE_OFFER), answerers(now));
     }
@@ -1234,12 +1234,12 @@ ${reader}: `;
   function ownWordsBox(plan, item) {
     return document.querySelector(`#review input[name="${CSS.escape(`${plan.key}/${item.id}`)}"]`);
   }
-  function option(key, on, recommended, label, then, pick, writes = false) {
+  function option(key, on, recommended, label, then, pick, writes2 = false) {
     const press2 = button(
       `opt${key.length > 2 ? " wide" : ""}${on ? " on" : ""}`,
       (event) => {
         if (event.detail > 1) return;
-        if (writes || isRead() && isStill()) pick();
+        if (writes2 || isRead() && isStill()) pick();
         else if (event.detail) letGoOf(event);
       },
       h("b", {}, key),
@@ -1484,7 +1484,7 @@ ${reader}: `;
     const pages = all.filter(({ task }) => one.tasks.includes(task));
     const release = releaseOf(one);
     if (release) return release;
-    const made = pages.find(({ questions }) => !questions.length);
+    const made = pages.find(({ questions: questions2 }) => !questions2.length);
     if (made) return { kind: "page", artifact: made };
     const change = one.changes.at(-1);
     if (change) return { kind: "change", name: numberOf2(change), href: change };
@@ -1867,7 +1867,7 @@ ${reader}: `;
   var LETTERS = "ABCDEFGHILMNPQRTUVWXYZ";
   var steps = /* @__PURE__ */ new Map();
   var given2 = /* @__PURE__ */ new Map();
-  var plain = { version: "", task: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
+  var plain = { version: "", task: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, ask: null, asked: [], links: [] };
   function lettersOf2(keys) {
     const isLetter2 = (key) => key.length === 1 && LETTERS.includes(key);
     const free = [...LETTERS].filter((letter) => !keys.includes(letter));
@@ -1997,6 +1997,8 @@ ${reader}: `;
       isClosed: plan.changing,
       go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted2(said2), [send2]) } : null,
       own: { draft, hint: "Your answer, then Enter", take: (text2) => settle3({ op: "own", ...about2, text: text2 }, quoted2(text2)) },
+      ask: plan.changing ? null : { send: (text2) => act({ op: "query", ...about2, text: text2 }) },
+      asked: plan.asked,
       links: [...stepping(plan.key, at2, total, !!said2, table), ...behind(state2, plan.task, plan.change, "", table)]
     };
   }
@@ -2947,7 +2949,12 @@ ${reader}: `;
   var cameUpOnSkyAt = -Infinity;
   var changedAt2 = 0;
   var shown = [];
+  var ASK_HINT = "Your question to the worker, then Enter";
   var writing = null;
+  var writes = "own";
+  var talk2 = ["", 0];
+  var asking = /* @__PURE__ */ new Set();
+  var questions = /* @__PURE__ */ new Map();
   var known = null;
   var isDeaf = false;
   var question2 = "";
@@ -3008,10 +3015,10 @@ ${reader}: `;
   function isSeen() {
     return performance.now() - changedAt2 >= TIME_TO_SEE;
   }
-  function deliberately(answer2, writes = false) {
+  function deliberately(answer2, writes2 = false) {
     return (event) => {
       if (event.detail > 1) return;
-      if (writes || isSeen() && isStill()) return answer2();
+      if (writes2 || isSeen() && isStill()) return answer2();
       if (!event.detail) return;
       letGoOf(event);
       hearNoKeys();
@@ -3064,8 +3071,8 @@ ${reader}: `;
     leaveWords();
     shell3.redraw();
   }
-  function askedBy({ version, asks, question: question4, context }) {
-    return JSON.stringify([version, asks, question4, context]);
+  function askedBy({ version, asks, question: question4, context, asked: asked5 }) {
+    return JSON.stringify([version, asks, question4, context, asked5.length]);
   }
   function later(shell3) {
     const call = shown[at];
@@ -3092,8 +3099,9 @@ ${reader}: `;
     writing = null;
     part("calls").querySelector("input.own")?.blur();
   }
-  function write(card, shell3) {
+  function write(card, shell3, how = "own") {
     writing = card;
+    writes = how;
     shell3.redraw();
     const field2 = part("calls").querySelector("input.own");
     if (field2 && !field2.disabled && shown[at]?.key === card) field2.focus();
@@ -3117,34 +3125,73 @@ ${reader}: `;
   function drawLink({ label, href, act: press2 }) {
     return href ? outside("link", href, label) : button("link", deliberately(() => press2?.()), label);
   }
-  function ownWords2(call, own) {
+  function wordsField(words3, draft, name4, hint, label, enter) {
     const input = h("input", {
       class: "own",
       type: "text",
-      name: own.draft,
+      name: name4,
       autocomplete: "off",
-      placeholder: own.hint,
-      "aria-label": "Your own answer",
-      input: () => void drafts.set(own.draft, input.value),
+      placeholder: hint,
+      "aria-label": label,
+      input: () => void words3.set(draft, input.value),
       keydown: (event) => {
         const { key, isComposing } = event;
         const text2 = input.value.trim();
         if (key !== "Enter" || isComposing || !text2) return;
         event.preventDefault();
-        if (!isSeen()) return;
-        drafts.delete(own.draft);
-        writing = null;
-        input.blur();
-        own.take(text2);
-        given3.set(call.key, { draft: own.draft, text: text2 });
+        if (isSeen()) enter(text2);
       }
     });
-    input.value = drafts.get(own.draft) ?? "";
+    input.value = words3.get(draft) ?? "";
+    return input;
+  }
+  function underItsName(field2) {
+    return h("label", { class: "says" }, h("span", {}, field2.getAttribute("aria-label") ?? ""), field2);
+  }
+  function ownWords2(call, own) {
+    const input = wordsField(drafts, own.draft, own.draft, own.hint, "Your own answer", (text2) => {
+      drafts.delete(own.draft);
+      writing = null;
+      input.blur();
+      own.take(text2);
+      given3.set(call.key, { draft: own.draft, text: text2 });
+    });
     input.disabled = call.isClosed && !input.value;
     return input;
   }
-  function isWriting(call) {
-    return !!call.own && (writing === call.key || !!drafts.get(call.own.draft)?.trim() || !call.choices.length);
+  function typeInQuestion(card, text2) {
+    if (text2) questions.set(card, text2);
+    else questions.delete(card);
+    const field2 = part("calls").querySelector(`input[name="${CSS.escape(nameOfQuestion(card))}"]`);
+    if (field2) field2.value = text2;
+  }
+  function nameOfQuestion(card) {
+    return `ask:${card}`;
+  }
+  function questionToWorker(call, ask3, shell3) {
+    return wordsField(questions, call.key, nameOfQuestion(call.key), ASK_HINT, "Your question to the worker", (text2) => {
+      if (asking.has(call.key)) return;
+      asking.add(call.key);
+      writing = call.key;
+      writes = "ask";
+      typeInQuestion(call.key, "");
+      void ask3.send(text2).then((why) => {
+        asking.delete(call.key);
+        if (why) typeInQuestion(call.key, [text2, questions.get(call.key)?.trim()].filter(Boolean).join(" "));
+        shell3.tell(why || `Asked ${call.task}.`);
+        shell3.redraw();
+      });
+    });
+  }
+  function fieldOf(call) {
+    if (writing === call.key && call[writes]) return writes;
+    if (call.own && drafts.get(call.own.draft)?.trim()) return "own";
+    if (call.ask && questions.get(call.key)?.trim()) return "ask";
+    return call.own && !call.choices.length ? "own" : null;
+  }
+  function drawTalk({ asked: asked5, task }) {
+    const said2 = asked5.map(({ by, text: text2 }) => h("div", { class: by === "you" ? "mine" : "answer worker" }, h("small", {}, by === "you" ? "You" : task), h("div", { class: "words" }, ...linked(text2))));
+    return h("div", { class: "asked" }, ...said2, asked5.at(-1)?.by === "you" && h("p", { class: "waits" }, "Asked. No answer yet."));
   }
   function inPartsOfAPath(drawn3) {
     if (typeof drawn3 === "string") return (drawn3.match(/\/*[^\s/]+\/*|\s+|\/+/g) ?? []).map((part2) => part2.trim() ? h("span", {}, part2) : part2);
@@ -3156,6 +3203,7 @@ ${reader}: `;
     const who = call.isVega ? [h("b", {}, call.from)] : ["The worker on ", h("b", {}, call.from)];
     const about2 = h("span", {}, ...who, ` ${call.asks}`);
     about2.title = call.worker;
+    const field2 = fieldOf(call);
     return h(
       "article",
       { class: "call", "data-kind": call.kind },
@@ -3167,12 +3215,15 @@ ${reader}: `;
       call.reason && h("p", { class: "reason" }, ...linked(call.reason)),
       call.note && h("p", { class: "note" }, ...linked(call.note)),
       call.go && drawGo(call.go, call.isClosed),
-      call.own && isWriting(call) && ownWords2(call, call.own),
+      call.asked.length > 0 && drawTalk(call),
+      field2 === "own" && call.own && (call.ask ? underItsName(ownWords2(call, call.own)) : ownWords2(call, call.own)),
+      field2 === "ask" && call.ask && underItsName(questionToWorker(call, call.ask, shell3)),
       h(
         "div",
         { class: "foot" },
         button("link verb", () => later(shell3), withKey("Not now", "S")),
-        call.own && !call.isClosed && !isWriting(call) && !call.choices.some((choice2) => choice2.writes) && button("link verb", () => write(call.key, shell3), withKey("In your own words", "O")),
+        call.ask && field2 !== "ask" && button("link verb", () => write(call.key, shell3, "ask"), "Ask"),
+        call.own && !call.isClosed && field2 !== "own" && !call.choices.some((choice2) => choice2.writes) && button("link verb", () => write(call.key, shell3), withKey("In your own words", "O")),
         ...call.links.map(drawLink)
       )
     );
@@ -3234,7 +3285,7 @@ ${reader}: `;
     top = call?.key ?? null;
     const isAlone = shown.length < 2;
     const place2 = part("calls");
-    redraw(place2, [call, call ? isWriting(call) : [hasSessions(), waits > 0]], () => call ? [drawCall(call, shell3)] : nothing());
+    redraw(place2, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => call ? [drawCall(call, shell3)] : nothing());
     if (call) endOpening();
     else place2.querySelector(".nothing > .rest")?.toggleAttribute("hidden", !isKnown(state2));
     place2.dataset.behind = String(call ? Math.min(2, shown.length - 1) : 0);
@@ -3248,6 +3299,9 @@ ${reader}: `;
     else if (card && top !== before && !isFirst) play(card, before ? "rise" : "arrive");
     if (card && !before && !next3 && !back) cameUpOnSkyAt = performance.now();
     markTall();
+    const said2 = call?.asked.length ?? 0;
+    if (card && call && talk2[0] === call.key && said2 > talk2[1]) card.scrollTop = card.scrollHeight;
+    talk2 = [call?.key ?? "", said2];
     redraw(part("place"), [at, shown.length, waits], () => {
       const line3 = waits > 0 && waitingLine(waits, !call, shell3);
       if (!call) return [line3];
@@ -3378,7 +3432,8 @@ ${reader}: `;
     const putAside = { name: "Not now: put this card aside", key: "S", run: () => later(shell3) };
     const back = { name: "Waiting for you: bring back what is aside", key: "S", run: () => bringBack(shell3) };
     const own = { name: "Answer in your own words", key: "O", run: () => call && write(call.key, shell3) };
-    return [...call && shown.length > 1 ? several : [], ...call ? [putAside] : waiting() ? [back] : [], ...call?.own && !call.isClosed ? [own] : []];
+    const ask3 = { name: "Ask the worker about this card", run: () => call && write(call.key, shell3, "ask") };
+    return [...call && shown.length > 1 ? several : [], ...call ? [putAside] : waiting() ? [back] : [], ...call?.ask ? [ask3] : [], ...call?.own && !call.isClosed ? [own] : []];
   }
 
   // src/cleaned.ts
@@ -4148,7 +4203,7 @@ ${reader}: `;
       return;
     }
     if (place2.querySelector("iframe")?.dataset.copy !== copy2.url) {
-      const asking = h("div", { class: "about asks" });
+      const asking2 = h("div", { class: "about asks" });
       const about2 = h("div", { class: "about" });
       const frame2 = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
       const open5 = (reach) => {
@@ -4157,18 +4212,18 @@ ${reader}: `;
         closePage = openPage(keyOf(task, artifact?.id ?? "", copy2.revision), reach, (opened) => {
           if (mine !== latest) return;
           frame2.src = current2 ? `${opened.url}#${current2}` : opened.url;
-          asking.replaceChildren(...askedBy2(opened, open5));
+          asking2.replaceChildren(...askedBy2(opened, open5));
           about2.replaceChildren(...aboutPage(opened, copy2, open5));
         }, () => {
           if (mine !== latest) return;
           const wasShown2 = frame2.hasAttribute("src");
           frame2.hidden = !wasShown2;
           about2.replaceChildren();
-          asking.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
+          asking2.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
         });
       };
       open5("page");
-      place2.replaceChildren(asking, frame2, h("div", { class: "over" }), about2);
+      place2.replaceChildren(asking2, frame2, h("div", { class: "over" }), about2);
       sizesAroundCard.observe(frame2);
     }
     const over = place2.querySelector(".over");
@@ -4872,9 +4927,9 @@ ${at2}`;
   function isMeantForLostPage(event) {
     if (event.key === "Escape") lastKeyForPage = -PAUSE_IN_TYPING;
     const isShortcut = (event.ctrlKey || event.metaKey || event.altKey) && !event.getModifierState("AltGraph");
-    const writes = event.key.length === 1 || ["Enter", "Tab"].includes(event.key) || event.key.startsWith("Arrow");
-    const isWriting2 = writes && !isShortcut && !isField(event.target);
-    const isMeant = isWriting2 && performance.now() - lastKeyForPage < PAUSE_IN_TYPING;
+    const writes2 = event.key.length === 1 || ["Enter", "Tab"].includes(event.key) || event.key.startsWith("Arrow");
+    const isWriting = writes2 && !isShortcut && !isField(event.target);
+    const isMeant = isWriting && performance.now() - lastKeyForPage < PAUSE_IN_TYPING;
     if (isMeant) lastKeyForPage = performance.now();
     return isMeant;
   }
@@ -4972,12 +5027,12 @@ ${at2}`;
     void act({ op: "dismiss", answer: answer2 }).then(shell2.tell);
   }
   function drawStrip(now2) {
-    const { asking, queued, busy, stopping } = now2;
+    const { asking: asking2, queued, busy, stopping } = now2;
     const line3 = (words3, how) => h("div", {}, h("q", {}, ...linked(words3)), h("span", {}, how));
-    redraw(part("strip"), [asking, queued, busy, stopping], () => [
-      asking && line3(asking, stopping ? "VEGA is stopping" : "VEGA is working on it"),
+    redraw(part("strip"), [asking2, queued, busy, stopping], () => [
+      asking2 && line3(asking2, stopping ? "VEGA is stopping" : "VEGA is working on it"),
       ...queued.map(({ text: text2 }) => line3(text2, "comes next")),
-      asking && busy && button("link", stop, "Stop · Esc")
+      asking2 && busy && button("link", stop, "Stop · Esc")
     ]);
     part("strip").hidden = !isAsking2(now2);
   }

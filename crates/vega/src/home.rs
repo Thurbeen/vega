@@ -183,6 +183,10 @@ impl Home {
         self.dir.join("drafts").join(format!("{key}.json"))
     }
 
+    pub fn asks(&self, key: &str) -> PathBuf {
+        self.dir.join("asks").join(format!("{key}.json"))
+    }
+
     fn pane(&self) -> PathBuf {
         self.dir.join("pane-width")
     }

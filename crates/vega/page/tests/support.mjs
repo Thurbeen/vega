@@ -23,7 +23,7 @@ export const quiet = {
 export const option = (key, label = `label ${key}`) => ({ key, label });
 export const plan = (key, items, more = {}) => ({
   key, version: "v1", task: key, request: `Request ${key}`, change: "", question: "gate", repository: "", holds: 1, title: `Question from ${key}`, intro: "", artifact: "", revision: 0,
-  items, picks: {}, own: {}, sending: false, changing: false, approves: false, ...more,
+  items, picks: {}, own: {}, asked: [], sending: false, changing: false, approves: false, ...more,
 });
 
 export const decision = (id, options = [option("A"), option("B")]) => ({ id, question: `What about ${id}?`, options });
@@ -69,6 +69,7 @@ export async function vega(t, more, { takes = () => 200, refuses = () => "", doc
   const perform = (act) => {
     if (act.op === "pick") change(act.plan, (one) => ({ picks: { ...one.picks, [act.item]: act.key } }));
     if (act.op === "own") change(act.plan, (one) => ({ own: { ...one.own, [act.item]: act.text } }));
+    if (act.op === "query") change(act.plan, (one) => ({ asked: [...one.asked, { by: "you", text: act.text }] }));
     if (act.op === "send") show({ plans: state.plans.filter((one) => one.key !== act.plan) });
     if (act.op === "hold") {
       state.held?.actions.forEach(perform);

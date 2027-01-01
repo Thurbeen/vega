@@ -384,6 +384,14 @@ class MissionControl(unittest.TestCase):
         row = next(line for line in text(PLANS).splitlines() if line.startswith('| `thurstack` |'))
         self.assertIn('else as `none`', row)
 
+    def test_a_worker_without_thurstack_takes_a_question_about_its_question_as_no_answer(self):
+        example = text(WITHOUT_THURSTACK).split('```text\n', 1)[1].split('\n```', 1)[0]
+        rules = [line for line in example.splitlines() if line.startswith('- ')]
+        after_threads = rules[next(n for n, rule in enumerate(rules) if 'names a thread' in rule) + 1]
+        self.assertTrue(after_threads.startswith('- A message that opens "About your Question" is not the answer'), after_threads)
+        for part in ['with the Comment it names', 'keep waiting for the answer']:
+            self.assertIn(part, after_threads)
+
     def test_no_guidance_says_that_every_worker_runs_thurstack(self):
         for asset in GUIDANCE + ['../README.md', '../docs/install.md', '../docs/how-it-works.md']:
             self.assertNotIn('every worker runs', ' '.join(text(asset).split()).lower(), asset)

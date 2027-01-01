@@ -46,6 +46,7 @@ impl Desk {
         let mut before = std::mem::take(&mut self.reviews);
         let order: Vec<String> = loaded.plans.iter().map(|o| o.key.clone()).collect();
         for opened in loaded.plans {
+            self.queries.recall(&self.cfg.home, &opened.key);
             let draft = self.cfg.home.draft(&opened.key);
             let fresh = Review::new(opened.state, Some(&draft));
             let review = match before.remove(&opened.key) {
@@ -58,8 +59,9 @@ impl Desk {
             };
             self.reviews.insert(opened.key, review);
         }
-        for closed in before.into_values() {
+        for (key, closed) in before {
             closed.sent();
+            self.queries.forget(&self.cfg.home, &key);
             let state = closed.state();
             self.forget_what_was_asked(&state.task, &state.artifact);
         }
@@ -164,6 +166,7 @@ impl Desk {
             None => {
                 if let Some(review) = self.reviews.remove(plan) {
                     review.sent();
+                    self.queries.forget(&self.cfg.home, plan);
                     self.say(Who::Answer, &record(&review));
                     let state = review.state();
                     self.forget_what_was_asked(&state.task, &state.artifact);
@@ -179,7 +182,7 @@ impl Desk {
             let review = self.reviews.get(key)?;
             let state = review.state();
             Some(
-                json!({"key": key, "version": state.version, "intro": state.introduction(), "holds": self.held_up_by(&state.task),
+                json!({"key": key, "version": state.version, "asked": self.asked_about(key, state), "intro": state.introduction(), "holds": self.held_up_by(&state.task),
                 "repository": self.repository_of(&state.task), "task": state.task, "question": state.question,
                 "request": self.request_of(&state.task), "change": self.change_of(&state.task),
                 "title": state.title, "artifact": state.artifact, "revision": state.revision,
@@ -196,7 +199,7 @@ impl Desk {
         self.board.holds.get(task).copied().unwrap_or(1)
     }
 
-    fn worker(&self, task: &str) -> Option<&Task> {
+    pub(super) fn worker(&self, task: &str) -> Option<&Task> {
         self.board.workers.iter().find(|one| one.name() == task)
     }
 

@@ -105,7 +105,8 @@ the corner        top right beside a card: the same sky in small. It opens the w
 
 With several cards, pull the top one with the mouse or a finger: sideways for the next
 or the previous one, up to put it aside. A pull never answers. Every card ends in the
-same foot row, in the same order: `Not now` puts the card aside, then `In your own
+same foot row, in the same order: `Not now` puts the card aside, then `Ask` on a
+worker's question that has no page of its own, then `In your own
 words` where the card takes them, then the card's own links. While a card is aside, the
 row under the deck says `Waiting for you · 2`, beside the arrows; a press on it brings
 them back, the one put aside first on top. With every card aside the sky is there with
@@ -115,6 +116,22 @@ loads again in the same tab. Every other card comes back on every load, and when
 comes again: a card of VEGA's own, a permission, a stuck worker, a folder to trust and
 a worker that waits to be started. `?` lists the keys, and `Ctrl K` (`⌘ K` on a Mac)
 finds what else the window can do by its name.
+
+`Ask` puts a question to the worker without answering its card. It opens the field of
+your own words in a second mode, `Your question to the worker, then Enter`. Enter
+sends at once, with no `Undo`, and the field stays open and empty for the next
+question; Esc closes it. On such a card the field has its name above it, `Your
+question to the worker` or `Your own answer`, also while words are in it. The card
+stays up and is not put aside. Under the choices stand your words, then the worker's reply with the name of
+its Task, and `Asked. No answer yet.` while the last word is yours. A card that is
+aside comes back when the reply arrives. When Fleet does not take the words, they stay
+in the field and the window says why. `Ask` has no key on the deck, because `?` lists
+the keys there; `Ctrl K` finds it as `Ask the worker about this card`. It is not on a
+card that opens a plan or its decisions, where the questions are asked inside, nor on a
+card of VEGA's own, a stuck worker, a folder to trust or a sign-in. What you asked is
+kept in `asks` in VEGA's home until the question is answered or withdrawn, so it is
+on the card again after a restart.
+[decisions.md](decisions.md#asking-before-choosing) shows the message and the reply.
 
 On a phone the deck rests on the message field, so the choices and the foot row are
 under the thumb. The foot row, the arrows, `Waiting for you`, `Undo` and `Dismiss` are
@@ -215,6 +232,7 @@ What VEGA's agent reads and does stays out of the window:
 | --- | --- | --- | --- |
 | Answer | the letter of the choice | the choice | the choice |
 | Your own words | `O`, then Enter | In your own words, then Enter | In your own words |
+| Ask the worker first | no key; `Ctrl K` finds it | Ask, then Enter | Ask |
 | Open the plan | Enter | the button | the button |
 | Next, previous | `→` `←`, or `J` `K` | the arrows below the card | swipe left, right |
 | Put it aside | `S` | Not now | Not now, or swipe up |
@@ -633,7 +651,7 @@ under its own host alone.
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
 | `GET live-as-allowed/TASK/ARTIFACT/HOST` | the address of an interface at an outside address, as a server-sent event, or none while you have not said yes; `live-once`, `live-for-task` and `live-never` answer that. `HOST` is the host you saw: a yes for another one is refused |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`; on the first screen `install`, `signin`, `terminal` |
 
 Closing a window stops nothing in VEGA. The first screen ends with the window
 that started it; another open window takes it over.

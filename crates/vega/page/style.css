@@ -128,6 +128,10 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 .choice.on, .choice.on:enabled:hover, .choice.on:enabled:active { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
 .choice:disabled { cursor: default; background: none; border-style: dashed; color: var(--muted); }
 .choice:disabled kbd { border-bottom-width: 1px; }
+.asked { display: flex; flex-direction: column; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.asked small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
+.says { display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 12px; color: var(--muted); }
+.asked .waits { font-size: 12.5px; }
 .foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; font-size: 12.5px; }
 .foot .link { color: var(--muted); text-decoration-color: var(--line); }
 #place { flex: none; display: flex; gap: 14px; align-items: center; min-height: 27px; margin-top: 36px; font-family: var(--display); font-size: 11.5px; letter-spacing: .08em; font-variant-numeric: tabular-nums; color: var(--muted); }

@@ -16,6 +16,7 @@ You are the Fleet Task that your environment variable FLEET_TASK names. The work
   ```
   The answer has one line for each decision, such as `short-id: A`, or the user's own words after the id.
 - A message that names a thread on an Artifact is feedback on it: answer with the declaration the message ends with.
+- A message that opens "About your Question" is not the answer to that Question: the user asks before choosing. Reply with the Comment it names, then keep waiting for the answer.
 - At the end, record the result on your Task, as `fleet help result` says, for the generation `fleet get task` shows in status.brief: shipped, stuck, failed or not-applicable, with what you checked. A later message that adds to the brief raises the generation, and needs a new result.
 
 Limits: leave the change a draft; the user marks it ready and merges.

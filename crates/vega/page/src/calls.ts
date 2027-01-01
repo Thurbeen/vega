@@ -1,6 +1,6 @@
 import { answer, answerInWords, answers, count, drafts, isReview, ownWordsOf, pickOf, WHAT_TO_CHANGE, whole } from "./cards.ts";
 import { type Action, act } from "./server.ts";
-import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Signing, State } from "./types.ts";
+import type { AgentQuestion, Ask, Decision, Ended, Open, Permission, Plan, Said, Signing, State } from "./types.ts";
 
 const LONG_LINE = 140;
 const SHORT_WORDS = 60;
@@ -50,6 +50,8 @@ export interface Call {
   isClosed: boolean;
   go: Go | null;
   own: { draft: string; hint: string; take: (text: string) => void } | null;
+  ask: { send: (text: string) => Promise<string> } | null;
+  asked: Said[];
   links: Link[];
 }
 
@@ -69,7 +71,7 @@ interface Given {
 const steps = new Map<string, number>();
 const given = new Map<string, Given[]>();
 
-const plain = { version: "", task: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, links: [] };
+const plain = { version: "", task: "", context: "", code: "", choices: [], reason: "", note: "", isClosed: false, go: null, own: null, ask: null, asked: [], links: [] };
 
 function lettersOf(keys: string[]): string[] {
   const isLetter = (key: string) => key.length === 1 && LETTERS.includes(key);
@@ -215,6 +217,8 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
       ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted(said), [send]) }
       : null,
     own: { draft, hint: "Your answer, then Enter", take: (text) => settle({ op: "own", ...about, text }, quoted(text)) },
+    ask: plan.changing ? null : { send: (text) => act({ op: "query", ...about, text }) },
+    asked: plan.asked,
     links: [...stepping(plan.key, at, total, !!said, table), ...behind(state, plan.task, plan.change, "", table)],
   };
 }
