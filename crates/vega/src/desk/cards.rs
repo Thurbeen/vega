@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use super::Desk;
 use super::asks::{Asked, What};
@@ -46,6 +47,21 @@ impl Card {
                 .unwrap_or_default(),
         };
         Self::new(&asked.id, "VEGA", &asks)
+    }
+
+    fn of_removals(version: &str, workers: &[&str]) -> Self {
+        let asks = match workers {
+            [one] => format!("Remove {one}? It has work that is saved nowhere else."),
+            all => format!(
+                "Remove {} finished workers? They have work that is saved nowhere else.",
+                all.len()
+            ),
+        };
+        let print: String = Sha256::digest(version.as_bytes())[..12]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Self::new(&format!("removal.{print}"), "VEGA", &asks)
     }
 
     fn of_plan(key: &str, state: &State) -> Option<Self> {
@@ -121,6 +137,11 @@ impl Desk {
             .ended()
             .map(|(key, task, how)| Card::of_ended(&key, task, &how));
         let all = down.into_iter().chain(requests).chain(plans).chain(ended);
-        all.filter(|card| !self.deck.is_held(&card.id)).collect()
+        let removals = self
+            .removals_shown()
+            .filter(|_| !self.deck.is_held("removal"));
+        all.filter(|card| !self.deck.is_held(&card.id))
+            .chain(removals.map(|(version, workers)| Card::of_removals(&version, &workers)))
+            .collect()
     }
 }

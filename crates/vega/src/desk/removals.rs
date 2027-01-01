@@ -14,11 +14,16 @@ pub(super) fn is_a_removal(action: &Action) -> bool {
 }
 
 impl Desk {
+    pub(super) fn removals_shown(&self) -> Option<(String, Vec<&str>)> {
+        let is_shown = !self.removals.is_empty() && self.pace != Pace::Off;
+        let workers = self.removals.iter().map(|ask| ask.task.as_str());
+        is_shown.then(|| (version_of(&self.removals), workers.collect()))
+    }
+
     pub(super) fn removals_view(&self) -> Value {
-        if self.removals.is_empty() || self.pace == Pace::Off {
+        let Some((version, workers)) = self.removals_shown() else {
             return Value::Null;
-        }
-        let workers: Vec<&str> = self.removals.iter().map(|ask| ask.task.as_str()).collect();
+        };
         let mut lines: Vec<(Loss, String)> = self
             .removals
             .iter()
@@ -29,7 +34,7 @@ impl Desk {
             .collect();
         lines.sort_by_key(|(loss, _)| *loss);
         let lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
-        json!({"version": version_of(&self.removals), "workers": workers, "lines": lines})
+        json!({"version": version, "workers": workers, "lines": lines})
     }
 
     pub(super) fn is_what_was_shown(&self, version: &str) -> Result<(), Refusal> {

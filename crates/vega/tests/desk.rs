@@ -3681,6 +3681,28 @@ fn a_phone_is_told_of_every_card_on_the_deck() {
 }
 
 #[test]
+fn a_phone_is_told_of_what_waits_to_be_removed_and_anew_when_it_changed() {
+    let scene = bare_scene();
+    let mut desk = task_desk(&scene);
+    let now = Instant::now();
+    desk.update_at(finds("notes.txt"), now);
+    let first = desk.view().waiting;
+    let words = "Remove docs? It has work that is saved nowhere else.";
+    assert_eq!(on_the_phone(&desk), [("VEGA".to_owned(), words.to_owned())]);
+
+    let answer = removal(&desk, false);
+    hold(&mut desk, "removal", answer, now).expect("held");
+    assert_eq!(on_the_phone(&desk), []);
+    undo(&mut desk, "removal").expect("taken back");
+    assert_eq!(desk.view().waiting, first);
+
+    desk.update_at(finds("more.txt"), now);
+    assert_ne!(desk.view().waiting[0].id, first[0].id);
+    desk.update_at(Msg::Removals(Vec::new()), now);
+    assert_eq!(on_the_phone(&desk), []);
+}
+
+#[test]
 fn a_card_leaves_the_phone_with_its_answer_and_comes_back_with_undo() {
     let scene = bare_scene();
     let (mut desk, _, _) = attached(task_desk(&scene));
