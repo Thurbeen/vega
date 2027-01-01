@@ -46,7 +46,7 @@ export const SCREENS = {
   card: (t, on) => then(vega(t, { plans: [bigCard, three[1], three[2]] }, on)),
   "card-full": (t, on) => then(vega(t, { ...longAnswer, plans: [bigCard, three[1]], workers: [atWork("a")], news: true, finished: fullShelf, unsent }, on)),
   "own-words": (t, on) => then(vega(t, { plans: [bigCard, three[1]] }, on), pressOn("In your own words", (page) => page.getByRole("button", { name: "In your own words" }))),
-  aside: (t, on) => then(vega(t, { plans: [bigCard] }, on), pressOn("Later", (page) => page.getByRole("button", { name: "Later" }))),
+  aside: (t, on) => then(vega(t, { plans: [bigCard] }, on), pressOn("Not now", (page) => page.getByRole("button", { name: "Not now" }))),
   permission: (t, on) => then(vega(t, { requests: [permission, several] }, on)),
   stuck: (t, on) => then(vega(t, { ended: [stuck("csv")], plans: [three[0]] }, on)),
   typing: (t, on) => then(vega(t, { ...longAnswer, plans: [bigCard] }, on), pressOn("the message box", box), type(LONG_WORDS.repeat(3))),
