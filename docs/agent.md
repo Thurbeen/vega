@@ -276,7 +276,7 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   names itself and a circle of leads draw no line to a lead. A lead that is done stays as
   a quiet star while one that follows it is there.
 - No two names lie over each other, and a long name is cut. When they do not all fit,
-  those that wait for you, are stuck or lead others keep theirs, then as many as fit.
+  those that wait for you, are stuck or lead others come first, then as many as fit.
 - In the sky a session that starts comes out of the star of VEGA and its line is drawn.
   One that ends drifts away, or falls onto the shelf when its request has something
   there. The sessions of a finished request leave together. None of it plays beside a

@@ -12,7 +12,7 @@ export interface Member {
   name: string;
   request: string;
   leader: string;
-  isPressing: boolean;
+  isFirst: boolean;
 }
 
 export interface Star extends Point, Area {
@@ -194,7 +194,7 @@ function inOrder(members: Member[]): Member[] {
 }
 
 function stays(member: Member, star: Star | undefined, placed: Placed, area: Area): boolean {
-  if (!star || !isInside(star, area) || (member.isPressing && !star.isNamed)) return false;
+  if (!star || !isInside(star, area) || (member.isFirst && !star.isNamed)) return false;
   return !member.leader || (star.leader === member.leader && placed.has(member.leader));
 }
 
@@ -218,14 +218,13 @@ function attempt(members: Member[], area: Area, step: Step, before: Placed, name
 }
 
 function crowded(members: Member[], area: Area): Placed {
-  const leads = new Set(members.map(({ leader }) => leader));
-  const isFirst = ({ name, isPressing }: Member) => isPressing || leads.has(name);
-  const order = [...members.filter(isFirst), ...members.filter((member) => !isFirst(member))].map(({ name }) => name);
+  const first = members.filter(({ isFirst }) => isFirst);
+  const order = [...first, ...members.filter(({ isFirst }) => !isFirst)].map(({ name }) => name);
   const withNames = (many: number, bare: number) => attempt(members, area, CROWDED, new Map(), new Set(order.slice(0, many)), bare);
   let best: Placed | null = null;
   let most = -1;
   for (const bare of BARE) {
-    let [low, high] = [0, members.length];
+    let [low, high] = [0, members.length + 1];
     while (low < high) {
       const many = Math.floor((low + high) / 2);
       const placed = withNames(many, bare);
@@ -235,23 +234,28 @@ function crowded(members: Member[], area: Area): Placed {
         low = many + 1;
       }
     }
-    if (best && most >= members.filter(isFirst).length) break;
+    if (best && most >= first.length) break;
   }
   return best ?? new Map(members.map((member) => [member.name, boxOf(member, BARE.at(-1)!, false)]));
+}
+
+function namesIn(placed: Placed): number {
+  return [...placed.values()].filter(({ isNamed }) => isNamed).length;
 }
 
 function place(members: Member[], area: Area): Placed {
   const everyone = new Set(members.map(({ name }) => name));
   const fresh = (step: number) => attempt(members, area, STEPS[step]!, new Map(), everyone, TARGET);
-  const hasMoreRoom = area.width * area.height > keptArea.width * keptArea.height * 1.2 || [...kept.keys()].some((name) => !everyone.has(name));
+  const hasMoreRoom = area.width * area.height > keptArea.width * keptArea.height || [...kept.keys()].some((name) => !everyone.has(name));
   const isCrowded = keptStep > TIGHTEST;
   for (let step = 0; hasMoreRoom && step < keptStep - (isCrowded ? 0 : 1); step += 1) {
     const looser = fresh(step);
     if (looser) return settle(looser, step, area);
   }
-  const named = isCrowded ? new Set(members.filter(({ isPressing }) => isPressing).map(({ name }) => name)) : everyone;
+  const named = isCrowded ? new Set(members.filter(({ isFirst }) => isFirst).map(({ name }) => name)) : everyone;
   const same = kept.size > 0 && attempt(members, area, STEPS[keptStep] ?? CROWDED, kept, named, SMALL);
-  if (same) return settle(same, keptStep, area);
+  const anew = same && isCrowded && hasMoreRoom ? crowded(members, area) : null;
+  if (same) return settle(anew && namesIn(anew) > namesIn(same) ? anew : same, keptStep, area);
   for (let step = kept.size ? keptStep : 0; step <= TIGHTEST; step += 1) {
     const tighter = fresh(step);
     if (tighter) return settle(tighter, step, area);
