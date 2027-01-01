@@ -46,6 +46,7 @@ let writing: string | null = null;
 let writes: Words = "own";
 let talk: [card: string, said: number] = ["", 0];
 const asking = new Set<string>();
+const questions = new Map<string, string>();
 let known: State | null = null;
 let isDeaf = false;
 let question = "";
@@ -245,15 +246,15 @@ function drawLink({ label, href, act: press }: Link): HTMLElement {
   return href ? outside("link", href, label) : button("link", deliberately(() => press?.()), label);
 }
 
-function wordsField(draft: string, hint: string, label: string, enter: (text: string) => void): HTMLInputElement {
+function wordsField(words: Map<string, string>, draft: string, name: string, hint: string, label: string, enter: (text: string) => void): HTMLInputElement {
   const input: HTMLInputElement = h("input", {
     class: "own",
     type: "text",
-    name: draft,
+    name,
     autocomplete: "off",
     placeholder: hint,
     "aria-label": label,
-    input: () => void drafts.set(draft, input.value),
+    input: () => void words.set(draft, input.value),
     keydown: (event) => {
       const { key, isComposing } = event as KeyboardEvent;
       const text = input.value.trim();
@@ -262,12 +263,16 @@ function wordsField(draft: string, hint: string, label: string, enter: (text: st
       if (isSeen()) enter(text);
     },
   });
-  input.value = drafts.get(draft) ?? "";
+  input.value = words.get(draft) ?? "";
   return input;
 }
 
+function underItsName(field: HTMLInputElement): HTMLElement {
+  return h("label", { class: "says" }, h("span", {}, field.getAttribute("aria-label") ?? ""), field);
+}
+
 function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
-  const input = wordsField(own.draft, own.hint, "Your own answer", (text) => {
+  const input = wordsField(drafts, own.draft, own.draft, own.hint, "Your own answer", (text) => {
     drafts.delete(own.draft);
     writing = null;
     input.blur();
@@ -278,34 +283,42 @@ function ownWords(call: Call, own: NonNullable<Call["own"]>): HTMLInputElement {
   return input;
 }
 
+function typeInQuestion(card: string, text: string): void {
+  if (text) questions.set(card, text);
+  else questions.delete(card);
+  const field = part("calls").querySelector<HTMLInputElement>(`input[name="${CSS.escape(nameOfQuestion(card))}"]`);
+  if (field) field.value = text;
+}
+
+function nameOfQuestion(card: string): string {
+  return `ask:${card}`;
+}
+
 function questionToWorker(call: Call, ask: NonNullable<Call["ask"]>, shell: Shell): HTMLInputElement {
-  return wordsField(ask.draft, ASK_HINT, "Your question to the worker", (text) => {
+  return wordsField(questions, call.key, nameOfQuestion(call.key), ASK_HINT, "Your question to the worker", (text) => {
     if (asking.has(call.key)) return;
     asking.add(call.key);
+    writing = call.key;
+    writes = "ask";
+    typeInQuestion(call.key, "");
     void ask.send(text).then((why) => {
       asking.delete(call.key);
-      shell.tell(why);
-      if (!why && drafts.get(ask.draft)?.trim() === text) {
-        drafts.delete(ask.draft);
-        if (writing === call.key) leaveWords();
-      }
+      if (why) typeInQuestion(call.key, [text, questions.get(call.key)?.trim()].filter(Boolean).join(" "));
+      shell.tell(why || `Asked ${call.task}.`);
       shell.redraw();
     });
   });
 }
 
 function fieldOf(call: Call): Words | null {
-  const isTyped = (draft?: string) => !!draft && !!drafts.get(draft)?.trim();
   if (writing === call.key && call[writes]) return writes;
-  if (isTyped(call.own?.draft)) return "own";
-  if (isTyped(call.ask?.draft)) return "ask";
+  if (call.own && drafts.get(call.own.draft)?.trim()) return "own";
+  if (call.ask && questions.get(call.key)?.trim()) return "ask";
   return call.own && !call.choices.length ? "own" : null;
 }
 
 function drawTalk({ asked, task }: Call): HTMLElement {
-  const said = asked.map(({ by, text }) =>
-    by === "you" ? h("div", { class: "mine" }, ...linked(text)) : h("div", { class: "answer worker" }, h("small", {}, task), h("div", { class: "words" }, ...linked(text))),
-  );
+  const said = asked.map(({ by, text }) => h("div", { class: by === "you" ? "mine" : "answer worker" }, h("small", {}, by === "you" ? "You" : task), h("div", { class: "words" }, ...linked(text))));
   return h("div", { class: "asked" }, ...said, asked.at(-1)?.by === "you" && h("p", { class: "waits" }, "Asked. No answer yet."));
 }
 
@@ -333,8 +346,8 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
     call.note && h("p", { class: "note" }, ...linked(call.note)),
     call.go && drawGo(call.go, call.isClosed),
     call.asked.length > 0 && drawTalk(call),
-    field === "own" && call.own && ownWords(call, call.own),
-    field === "ask" && call.ask && questionToWorker(call, call.ask, shell),
+    field === "own" && call.own && (call.ask ? underItsName(ownWords(call, call.own)) : ownWords(call, call.own)),
+    field === "ask" && call.ask && underItsName(questionToWorker(call, call.ask, shell)),
     h(
       "div",
       { class: "foot" },

@@ -50,7 +50,7 @@ export interface Call {
   isClosed: boolean;
   go: Go | null;
   own: { draft: string; hint: string; take: (text: string) => void } | null;
-  ask: { draft: string; send: (text: string) => Promise<string> } | null;
+  ask: { send: (text: string) => Promise<string> } | null;
   asked: Said[];
   links: Link[];
 }
@@ -217,7 +217,7 @@ function smallQuestion(state: State, plan: Plan, table: Table): Call | null {
       ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => table.take(plan.key, plan.request, quoted(said), [send]) }
       : null,
     own: { draft, hint: "Your answer, then Enter", take: (text) => settle({ op: "own", ...about, text }, quoted(text)) },
-    ask: plan.changing ? null : { draft: `${plan.key}/ask`, send: (text) => act({ op: "query", ...about, text }) },
+    ask: plan.changing ? null : { send: (text) => act({ op: "query", ...about, text }) },
     asked: plan.asked,
     links: [...stepping(plan.key, at, total, !!said, table), ...behind(state, plan.task, plan.change, "", table)],
   };

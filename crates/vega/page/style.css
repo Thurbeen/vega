@@ -129,7 +129,8 @@ body[data-look="sky"] #box { background: color-mix(in srgb, var(--card) 80%, tra
 .choice:disabled { cursor: default; background: none; border-style: dashed; color: var(--muted); }
 .choice:disabled kbd { border-bottom-width: 1px; }
 .asked { display: flex; flex-direction: column; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
-.asked small { font-size: 12px; color: var(--muted); }
+.asked small { display: block; font-family: var(--display); font-size: 12px; color: var(--muted); }
+.says { display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 12px; color: var(--muted); }
 .asked .waits { font-size: 12.5px; }
 .foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; font-size: 12.5px; }
 .foot .link { color: var(--muted); text-decoration-color: var(--line); }

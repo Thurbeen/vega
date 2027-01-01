@@ -9,10 +9,11 @@ use super::{Desk, Done, Effect, Errand, conflict};
 use crate::fleet::{Decl, Task};
 use crate::home::{Home, write_private};
 use crate::plan::{Refused, State, WHOLE_QUESTION};
-use crate::text::{clean, clean_lines, clean_typed, tidy};
+use crate::text::{clean, clean_lines, clean_typed, cut, tidy};
 use crate::web::Refusal;
 
 const LONGEST_QUESTION: usize = 3000;
+const LONGEST_REPLY: usize = 4000;
 const ON_ITS_WAY: &str = "your question is on its way to the worker";
 const ON_ITS_PAGE: &str = "this question has a page: ask about it there";
 
@@ -21,15 +22,12 @@ const ON_ITS_PAGE: &str = "this question has a page: ask about it there";
 struct Said {
     n: usize,
     text: String,
-    version: String,
     declared: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 struct Thread {
-    task: String,
-    question: String,
     said: Vec<Said>,
 }
 
@@ -108,10 +106,8 @@ impl Queries {
         let _ = fs::remove_file(home.asks(key));
     }
 
-    fn keep(&mut self, home: &Home, task: &str, query: &Query) {
+    fn keep(&mut self, home: &Home, query: &Query) {
         let thread = self.kept.entry(query.plan.clone()).or_default();
-        task.clone_into(&mut thread.task);
-        query.question.clone_into(&mut thread.question);
         thread.said.push(query.said.clone());
         if let Ok(raw) = serde_json::to_vec(thread) {
             let _ = keep_private(&home.asks(&query.plan), &raw);
@@ -128,11 +124,22 @@ fn keep_private(file: &Path, raw: &[u8]) -> std::io::Result<()> {
     write_private(file, raw)
 }
 
-fn reply<'a>(worker: Option<&'a Task>, id: &str) -> Option<&'a str> {
-    let mut declared = worker?.status.declared.iter().rev();
+fn reply<'a>(worker: Option<&'a Task>, id: &str, declared_before: usize) -> Option<&'a str> {
+    let mut since = worker?.status.declared.iter().skip(declared_before).rev();
     let is_the_reply =
         |fact: &&Decl| fact.kind == "Comment" && fact.id == id && fact.thread.is_empty();
-    declared.find(is_the_reply).map(|fact| fact.text.as_str())
+    since.find(is_the_reply).map(|fact| fact.text.as_str())
+}
+
+fn highest_reply_named(worker: Option<&Task>, question: &str) -> usize {
+    let prefix = format!("re-{question}-");
+    let number = |fact: &Decl| {
+        let digits = fact.id.strip_prefix(&prefix)?;
+        let is_a_number = fact.kind == "Comment" && digits.bytes().all(|b| b.is_ascii_digit());
+        digits.parse::<usize>().ok().filter(|_| is_a_number)
+    };
+    let declared = worker.into_iter().flat_map(|task| &task.status.declared);
+    declared.filter_map(number).max().unwrap_or_default()
 }
 
 impl Desk {
@@ -178,12 +185,13 @@ impl Desk {
         if self.queries.on_their_way.contains(plan) {
             return Err(conflict(ON_ITS_WAY));
         }
-        let declared = self.worker(&state.task);
+        let worker = self.worker(&state.task);
+        let asked = self.queries.said(plan).iter().map(|said| said.n).max();
+        let named = highest_reply_named(worker, &state.question);
         let said = Said {
-            n: self.queries.said(plan).len() + 1,
+            n: asked.unwrap_or_default().max(named) + 1,
             text,
-            version: state.version.clone(),
-            declared: declared.map_or(0, |task| task.status.declared.len()),
+            declared: worker.map_or(0, |task| task.status.declared.len()),
         };
         let decision = Some(item).filter(|item| *item != WHOLE_QUESTION);
         let query = Query {
@@ -195,10 +203,10 @@ impl Desk {
         Ok((state.task.clone(), query))
     }
 
-    pub(super) fn on_asked_worker(&mut self, task: &str, query: &Query, is_sent: bool) {
+    pub(super) fn on_asked_worker(&mut self, query: &Query, is_sent: bool) {
         self.queries.on_their_way.remove(&query.plan);
         if is_sent && self.reviews.contains_key(&query.plan) {
-            self.queries.keep(&self.cfg.home, task, query);
+            self.queries.keep(&self.cfg.home, query);
         }
     }
 
@@ -207,8 +215,10 @@ impl Desk {
         let mut talk = Vec::new();
         for said in self.queries.said(key) {
             talk.push(json!({"by": "you", "text": said.text}));
-            if let Some(text) = reply(worker, &reply_id(&state.question, said.n)) {
-                talk.push(json!({"by": "worker", "text": clean_lines(text)}));
+            let named = reply_id(&state.question, said.n);
+            if let Some(text) = reply(worker, &named, said.declared) {
+                let text = cut(&clean_lines(text), LONGEST_REPLY);
+                talk.push(json!({"by": "worker", "text": text}));
             }
         }
         talk

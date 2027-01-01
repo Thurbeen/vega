@@ -421,7 +421,7 @@ impl Desk {
         done: Done,
     ) {
         if let Errand::Ask(query) = errand {
-            self.on_asked_worker(task, query, ended.is_ok());
+            self.on_asked_worker(query, ended.is_ok());
         }
         if ended.is_ok()
             && let Some(record) = errand.record(task)
