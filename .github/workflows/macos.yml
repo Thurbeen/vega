@@ -19,18 +19,10 @@ jobs:
   test:
     name: Tests
     uses: ./.github/workflows/macos-tests.yml
-    with:
-      systems: '["macos-15", "macos-26"]'
 
   window:
-    name: Desktop shell (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-15, tests: --test window }
-          - { os: macos-26, tests: "" }
-    runs-on: ${{ matrix.os }}
+    name: Desktop shell
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -46,7 +38,7 @@ jobs:
         working-directory: window
         run: |
           cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked --no-fail-fast ${{ matrix.tests }}
+          cargo test --locked --no-fail-fast
 
   task:
     name: VEGA as the Fleet Task, with tmux
