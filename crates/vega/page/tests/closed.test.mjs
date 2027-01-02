@@ -16,6 +16,9 @@ async function typed(t, how, button, words, plans = [berth], more = {}) {
   return window;
 }
 
+const both = plan("ferry", [decision("berth"), decision("tide")]);
+const refused = (words) => ({ held: null, plans: [], unsent: [{ card: "ferry", said: `${words} · Request ferry`, why: "This question is no longer open." }] });
+
 describe("a card that its worker takes away", { concurrency: 2 }, () => {
   for (const how of [PHONE, DESKTOP]) {
     for (const [what, button] of [["a question to the worker", /^Ask/], ["an answer in your own words", /In your own words/]]) {
@@ -23,7 +26,7 @@ describe("a card that its worker takes away", { concurrency: 2 }, () => {
         const { page, show, settled, acts } = await typed(t, how, button, "the outer buoy");
         show({ plans: [] });
         await said(page).waitFor();
-        assert.match(await said(page).innerText(), /^Not sent: “the outer buoy”\. ferry no longer asks this\./);
+        assert.match(await said(page).innerText(), /^Not sent: “the outer buoy”\s+ferry no longer asks this\./);
         assert.equal(await page.locator("#calls .call").count(), 0);
         const { x, width } = await said(page).boundingBox();
         assert.ok(x >= 0 && x + width <= how.viewport.width);
@@ -77,7 +80,6 @@ describe("a card that its worker takes away", { concurrency: 2 }, () => {
   });
 
   test("words that wait for the other decisions of the card stay too", async (t) => {
-    const both = plan("ferry", [decision("berth"), decision("tide")]);
     const { page, show, settled } = await vega(t, { plans: [both] }, { how: DESKTOP });
     await settled();
     show({ plans: [{ ...both, own: { berth: "the outer buoy" } }] });
@@ -85,6 +87,63 @@ describe("a card that its worker takes away", { concurrency: 2 }, () => {
     show({ plans: [] });
     await said(page).getByText("the outer buoy").waitFor();
     await said(page).getByRole("button", { name: "Dismiss" }).click();
+    await settled();
+    assert.equal(await said(page).count(), 0);
+  });
+
+  test("an answer refused after the close keeps the words its line cuts", async (t) => {
+    const long = `Put it at the outer buoy, but only after ${"the harbour master ".repeat(4)}agrees.`;
+    const { page, told, show, settled } = await typed(t, DESKTOP, /In your own words/, long);
+    await page.keyboard.press("Enter");
+    await told("hold");
+    await settled();
+    show({ plans: [] });
+    await settled();
+    show(refused(`“${long.slice(0, 59)}…”`));
+    await said(page).getByText(long).waitFor();
+  });
+
+  test("a refused answer leaves the words of the other decision, also after its own Dismiss", async (t) => {
+    const { page, told, show, settled } = await vega(t, { plans: [{ ...both, own: { berth: "the outer buoy" } }] }, { how: DESKTOP });
+    await settled();
+    await page.locator(".choice").first().click();
+    await told("hold");
+    await settled();
+    show({ plans: [] });
+    await settled();
+    show(refused("“label A”"));
+    await said(page).getByText("the outer buoy").waitFor();
+    assert.equal(await said(page).count(), 2);
+    await said(page).filter({ hasText: "label A" }).getByRole("button", { name: "Dismiss" }).click();
+    await told("undo");
+    await settled();
+    assert.equal(await said(page).count(), 1);
+    assert.match(await said(page).innerText(), /the outer buoy/);
+  });
+
+  test("all the words of one card are one line with one Dismiss", async (t) => {
+    const { page, show, settled } = await typed(t, DESKTOP, /^Ask/, "How high is the tide?", [both]);
+    show({ plans: [{ ...both, own: { berth: "the outer buoy" } }] });
+    await settled();
+    show({ plans: [] });
+    await said(page).waitFor();
+    assert.equal(await said(page).count(), 1);
+    assert.match(await said(page).innerText(), /“the outer buoy”[^]*“How high is the tide\?”/);
+  });
+
+  test("a screen that was away says nothing about words it did not hold itself", async (t) => {
+    const { page, show, settled } = await vega(t, { plans: [] }, { how: DESKTOP, before: (page) => page.addInitScript(() => {
+      window.EventSource = class extends EventSource {
+        constructor(...from) {
+          super(...from);
+          window.feed = this;
+        }
+      };
+    }) });
+    show({ plans: [{ ...both, own: { berth: "the outer buoy" } }] });
+    await settled();
+    await page.evaluate(() => window.feed.dispatchEvent(new Event("error")));
+    show({ plans: [] });
     await settled();
     assert.equal(await said(page).count(), 0);
   });

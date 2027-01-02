@@ -47,7 +47,7 @@ interface Asked {
 interface Gone {
   card: string;
   task: string;
-  text: string;
+  texts: string[];
 }
 const ASK_HINT = `Your question to the worker${THEN_ENTER}`;
 let writing: string | null = null;
@@ -107,7 +107,11 @@ export function calls(state: State, shell: Shell): Call[] {
 function heardFrom(state: State): void {
   if (state === known) return;
   known = state;
-  for (const { card } of state.unsent) if (!leaving.has(card)) giveBack(card);
+  for (const { card } of state.unsent) {
+    if (leaving.has(card)) continue;
+    move(card, answered, asks);
+    giveBack(card);
+  }
   for (const [card, how] of leaving) if (how === "taken" || state.held?.card === card) leaving.delete(card);
 }
 
@@ -124,15 +128,25 @@ function takenAway(state: State): Gone[] {
     else if (asks.has(plan.key)) asks.set(plan.key, { task: plan.task, entered: [] });
   }
   return [...asks].filter(([card]) => !state.plans.some(({ key }) => key === card)).flatMap(([card, { task, entered }]) => {
-    const isNamed = (text: string) => state.unsent.some((one) => one.card === card && one.said.includes(text));
+    const names = state.unsent.filter((one) => one.card === card).map(({ said }) => said);
     const words = new Set([...entered, ...typedFor(card).map(([, , text]) => text)]);
-    return [...words].filter((text) => !isNamed(text)).map((text) => ({ card, task, text }));
+    const texts = [...words].filter((text) => !names.some((said) => isNamedIn(said, text)));
+    return texts.length ? [{ card, task, texts }] : [];
   });
 }
 
-function forgetTyped(card: string): void {
-  for (const [words, draft] of typedFor(card)) words.delete(draft);
-  asks.delete(card);
+function isNamedIn(said: string, text: string): boolean {
+  return said.includes(`“${text}”`);
+}
+
+function forget(card: string, isMeant: (text: string) => boolean): void {
+  for (const [words, draft, text] of typedFor(card)) if (isMeant(text)) words.delete(draft);
+  const asked = asks.get(card);
+  if (asked) asks.set(card, { ...asked, entered: asked.entered.filter((text) => !isMeant(text)) });
+}
+
+export function forgetWhatOthersEntered(): void {
+  for (const known of [asks, answered]) for (const [card, asked] of known) known.set(card, { ...asked, entered: [] });
 }
 
 function move(card: string, from: Map<string, Asked>, to: Map<string, Asked>): void {
@@ -196,6 +210,7 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
   press.disabled = true;
   returning = card;
   const isUndo = known?.held?.card === card;
+  const said = known?.unsent.find((one) => one.card === card)?.said ?? "";
   void act({ op: "undo", card }).then((why) => {
     shell.tell(why);
     if (why) {
@@ -204,7 +219,7 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
       return;
     }
     if (isUndo) move(card, answered, asks);
-    else if (!known?.plans.some(({ key }) => key === card)) forgetTyped(card);
+    else if (!known?.plans.some(({ key }) => key === card)) forget(card, (text) => isNamedIn(said, text));
     giveBack(card);
     shell.redraw();
   });
@@ -453,12 +468,12 @@ function drawSent(state: State, gone: Gone[], shell: Shell): Node[] {
   return [
     ...(held ? [h("span", {}, ...linked(`Answered ${held.said}. Sent in a moment. `), back(held.card, "Undo"))] : []),
     ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said}. ${why} `), back(card, "Dismiss"))),
-    ...gone.map(({ card, task, text }) => {
+    ...gone.map(({ card, task, texts }) => {
       const dismiss = () => {
-        forgetTyped(card);
+        forget(card, () => true);
         shell.redraw();
       };
-      return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `“${text}”. `), `${task} no longer asks this. `, button("link", dismiss, "Dismiss"));
+      return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `${texts.map((text) => `“${text}”`).join(" ")} `), `${task} no longer asks this. `, button("link", dismiss, "Dismiss"));
     }),
   ];
 }

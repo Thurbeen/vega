@@ -923,16 +923,16 @@ ${reader}: `;
     const isOfAnother = wayTo(quoted) !== null && quotedIn !== reading2.revision;
     redraw(part("passage"), [quoted, isOfAnother, subject?.name, replyTo], () => {
       if (!quoted && !replyTo) return [];
-      const forget2 = button("link", () => {
+      const forget3 = button("link", () => {
         if (places) forgetPlace();
         quoted = "";
         replyTo = "";
         drawFrame();
         question.focus({ preventScroll: true });
       }, "×");
-      forget2.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
+      forget3.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
       const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”${isOfAnother ? ` in revision ${quotedIn}` : ""}`;
-      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget2];
+      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget3];
     });
     const chooses = (wanted2) => () => {
       turnTo(wanted2);
@@ -1776,10 +1776,10 @@ ${reader}: `;
     const tell4 = () => {
       const text2 = input.value.trim();
       if (!text2) return;
-      const forget2 = () => {
+      const forget3 = () => {
         if (drafts.get(key)?.trim() === text2) drafts.delete(key);
       };
-      void ask2(shell3, name4, { op: "tell", task: name4, text: text2 }, "Sending…", `Sent to this worker: ${text2}`, forget2);
+      void ask2(shell3, name4, { op: "tell", task: name4, text: text2 }, "Sending…", `Sent to this worker: ${text2}`, forget3);
     };
     const input = h("input", {
       name: key,
@@ -3037,7 +3037,11 @@ ${reader}: `;
   function heardFrom(state2) {
     if (state2 === known) return;
     known = state2;
-    for (const { card } of state2.unsent) if (!leaving.has(card)) giveBack(card);
+    for (const { card } of state2.unsent) {
+      if (leaving.has(card)) continue;
+      move(card, answered, asks);
+      giveBack(card);
+    }
     for (const [card, how] of leaving) if (how === "taken" || state2.held?.card === card) leaving.delete(card);
   }
   function typedFor(card) {
@@ -3052,14 +3056,22 @@ ${reader}: `;
       else if (asks.has(plan.key)) asks.set(plan.key, { task: plan.task, entered: [] });
     }
     return [...asks].filter(([card]) => !state2.plans.some(({ key }) => key === card)).flatMap(([card, { task, entered }]) => {
-      const isNamed = (text2) => state2.unsent.some((one) => one.card === card && one.said.includes(text2));
+      const names = state2.unsent.filter((one) => one.card === card).map(({ said: said2 }) => said2);
       const words3 = /* @__PURE__ */ new Set([...entered, ...typedFor(card).map(([, , text2]) => text2)]);
-      return [...words3].filter((text2) => !isNamed(text2)).map((text2) => ({ card, task, text: text2 }));
+      const texts = [...words3].filter((text2) => !names.some((said2) => isNamedIn(said2, text2)));
+      return texts.length ? [{ card, task, texts }] : [];
     });
   }
-  function forgetTyped(card) {
-    for (const [words3, draft] of typedFor(card)) words3.delete(draft);
-    asks.delete(card);
+  function isNamedIn(said2, text2) {
+    return said2.includes(`“${text2}”`);
+  }
+  function forget(card, isMeant) {
+    for (const [words3, draft, text2] of typedFor(card)) if (isMeant(text2)) words3.delete(draft);
+    const asked5 = asks.get(card);
+    if (asked5) asks.set(card, { ...asked5, entered: asked5.entered.filter((text2) => !isMeant(text2)) });
+  }
+  function forgetWhatOthersEntered() {
+    for (const known3 of [asks, answered]) for (const [card, asked5] of known3) known3.set(card, { ...asked5, entered: [] });
   }
   function move(card, from, to) {
     const asked5 = from.get(card);
@@ -3115,6 +3127,7 @@ ${reader}: `;
     press2.disabled = true;
     returning = card;
     const isUndo = known?.held?.card === card;
+    const said2 = known?.unsent.find((one) => one.card === card)?.said ?? "";
     void act({ op: "undo", card }).then((why) => {
       shell3.tell(why);
       if (why) {
@@ -3123,7 +3136,7 @@ ${reader}: `;
         return;
       }
       if (isUndo) move(card, answered, asks);
-      else if (!known?.plans.some(({ key }) => key === card)) forgetTyped(card);
+      else if (!known?.plans.some(({ key }) => key === card)) forget(card, (text2) => isNamedIn(said2, text2));
       giveBack(card);
       shell3.redraw();
     });
@@ -3334,12 +3347,12 @@ ${reader}: `;
     return [
       ...held2 ? [h("span", {}, ...linked(`Answered ${held2.said}. Sent in a moment. `), back(held2.card, "Undo"))] : [],
       ...unsent.map(({ card, said: said2, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said2}. ${why} `), back(card, "Dismiss"))),
-      ...gone3.map(({ card, task, text: text2 }) => {
+      ...gone3.map(({ card, task, texts }) => {
         const dismiss2 = () => {
-          forgetTyped(card);
+          forget(card, () => true);
           shell3.redraw();
         };
-        return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `“${text2}”. `), `${task} no longer asks this. `, button("link", dismiss2, "Dismiss"));
+        return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `${texts.map((text2) => `“${text2}”`).join(" ")} `), `${task} no longer asks this. `, button("link", dismiss2, "Dismiss"));
       })
     ];
   }
@@ -4069,7 +4082,7 @@ ${reader}: `;
   var sendableAt = 0;
   var answeredFrom = null;
   var answered2 = null;
-  function forget() {
+  function forget2() {
     current2 = null;
     onCard = null;
     isFolded = isOnPhone.matches;
@@ -5028,7 +5041,7 @@ ${at2}`;
   var shell2 = {
     show(next3) {
       open4 = next3;
-      forget();
+      forget2();
       closePop();
       render();
       if (next3.what === "earlier" || next3.what === "settings" || next3.what === "thing" || next3.what === "crew") {
@@ -5525,6 +5538,7 @@ ${at2}`;
     },
     () => {
       if (document.body.dataset.mode === "setup") return lost();
+      forgetWhatOthersEntered();
       part("notice").dataset.lost = "yes";
       shell2.tell("VEGA does not answer. This window waits for it.");
     }
