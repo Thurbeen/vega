@@ -151,6 +151,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -173,6 +174,13 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: VEGA ${{ needs.check-release.outputs.version }}
           generate_release_notes: true
+          body_path: scripts/ci/macos-files-missing.md
           prerelease: ${{ startsWith(needs.check-release.outputs.version, 'v0.') }}
           fail_on_unmatched_files: true
           files: dist/*
+      - name: Start the build for macOS, which the release does not wait for
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check-release.outputs.version }}
+        run: gh workflow run release-macos.yml --ref main -f version="$VERSION"

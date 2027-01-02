@@ -18,6 +18,7 @@ case "$target" in
 esac
 mkdir "$stage/$name"
 cp "$built/$binary" "$stage/$name/"
+[ ! -d "$built/VEGA.app" ] || cp -R "$built/VEGA.app" "$stage/$name/"
 cp "$root/LICENSE" "$stage/$name/"
 cp "$root/crates/vega/harness/vega.toml" "$stage/$name/"
 git -C "$root" ls-files -z install.sh install.ps1 crates/vega/harness tasks workspace |
