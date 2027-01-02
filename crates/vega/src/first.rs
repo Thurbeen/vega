@@ -416,7 +416,7 @@ impl First {
 }
 
 fn tell_events(task: &str, only: Option<&str>, msgs: &Sender<Msg>) -> Result<String, String> {
-    let program = std::env::current_exe().map_err(|why| why.to_string())?;
+    let program = crate::paths::own_program().map_err(|why| why.to_string())?;
     let mut child = Command::new(program)
         .args(["setup", "--json", "--task", task])
         .args(only.into_iter().flat_map(|only| ["--yes", "--only", only]))

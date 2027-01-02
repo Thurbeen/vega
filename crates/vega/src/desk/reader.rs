@@ -117,7 +117,7 @@ struct UnderWay {
 impl Readers {
     pub(super) fn new() -> Self {
         Self {
-            program: std::env::current_exe().ok(),
+            program: crate::paths::own_program().ok(),
             ..Self::default()
         }
     }

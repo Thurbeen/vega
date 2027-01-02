@@ -243,7 +243,7 @@ fn before_fleet_hears(settings: &mut Value, command: &str) -> Option<()> {
 }
 
 fn this_vega() -> Result<String, String> {
-    let program = std::env::current_exe().map_err(|why| why.to_string())?;
+    let program = crate::paths::own_program().map_err(|why| why.to_string())?;
     Ok(in_a_hook(&program))
 }
 

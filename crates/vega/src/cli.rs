@@ -359,7 +359,7 @@ fn with_home_programs(args: &[String]) -> Result<(), String> {
     }
     let path =
         std::env::join_paths(std::iter::once(bin).chain(dirs)).map_err(|why| why.to_string())?;
-    let program = std::env::current_exe().map_err(|why| why.to_string())?;
+    let program = crate::paths::own_program().map_err(|why| why.to_string())?;
     let why = std::process::Command::new(program)
         .args(args)
         .env("PATH", path)

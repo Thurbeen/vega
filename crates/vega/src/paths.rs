@@ -94,6 +94,15 @@ pub fn unit_folder(unit: &str) -> Option<PathBuf> {
     (!unit.contains('/')).then(|| units.join(format!("{unit}.service.d")))
 }
 
+pub fn own_program() -> std::io::Result<PathBuf> {
+    let program = std::env::current_exe()?;
+    if cfg!(target_os = "macos") {
+        program.canonicalize()
+    } else {
+        Ok(program)
+    }
+}
+
 pub fn launchd_agent_file(agent: &str) -> Option<PathBuf> {
     let agents = std::env::home_dir()?.join("Library/LaunchAgents");
     (!agent.contains('/')).then(|| agents.join(format!("{agent}.plist")))
