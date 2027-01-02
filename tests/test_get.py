@@ -30,8 +30,12 @@ restart)
 	;;
 esac
 """
-FEED = '<feed><entry><link href="https://github.com/Thurbeen/vega/releases/tag/{}"/></entry>' \
-       '<entry><link href="https://github.com/Thurbeen/vega/releases/tag/v0.0.1"/></entry></feed>'
+FEED = '<feed>{}</feed>'
+ENTRY = '<entry><link href="https://github.com/Thurbeen/vega/releases/tag/{}"/></entry>'
+OPEN = """#!/bin/sh
+[ ! -f "$HOME/no-screen" ] || exit 1
+echo "$*" >>"$HOME/opened"
+"""
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -47,6 +51,7 @@ class OneLine(unittest.TestCase):
         self.home = self.tmp / 'home'
         self.home.mkdir()
         self.site = self.tmp / 'site'
+        self.released = []
         self.release('v0.2.0')
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=self.site))
         self.addCleanup(server.server_close)
@@ -54,16 +59,19 @@ class OneLine(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.url = f'http://127.0.0.1:{server.server_port}'
 
-    def release(self, version):
+    def release(self, version, targets=('x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl',
+                                        'aarch64-apple-darwin')):
         files = self.site / 'releases/download' / version
         files.mkdir(parents=True)
-        (self.site.joinpath('releases.atom')).write_text(FEED.format(version))
+        self.released.insert(0, version)
+        (self.site.joinpath('releases.atom')).write_text(FEED.format(''.join(map(ENTRY.format, self.released))))
         sums = ''
-        for arch in ('x86_64', 'aarch64'):
-            name = f'vega-{version}-{arch}-unknown-linux-musl'
+        for target in targets:
+            name = f'vega-{version}-{target}'
+            app = (('VEGA.app/Contents/MacOS/vega-window', f'window of {version}'),) if 'apple' in target else ()
             with tarfile.open(files / f'{name}.tar.gz', 'w:gz') as archive:
                 for path, text in (('vega', PROGRAM.format(version[1:])), ('vega.toml', 'program = "vega"'),
-                                   ('workspace/AGENTS.md', f'rules of {version}')):
+                                   ('workspace/AGENTS.md', f'rules of {version}'), *app):
                     entry = tarfile.TarInfo(f'{name}/{path}')
                     entry.size, entry.mode = len(text), 0o755
                     archive.addfile(entry, BytesIO(text.encode()))
@@ -363,15 +371,70 @@ class OneLine(unittest.TestCase):
         self.assertIn('could not be downloaded', pasted.stderr)
         self.assertEqual(self.left(), [])
 
-    def test_another_system_is_told_so(self):
-        tools = self.tmp / 'tools'
-        tools.mkdir()
-        (tools / 'uname').write_text('#!/bin/sh\necho Darwin\n')
-        (tools / 'uname').chmod(0o755)
-        pasted = self.paste(path=f'{tools}:{os.environ["PATH"]}')
-        self.assertNotEqual(pasted.returncode, 0)
-        self.assertIn('Linux', pasted.stderr)
-        self.assertEqual(self.left(), [])
+    def machine(self, system, processor, **more):
+        tools = self.tmp / f'{system}-{processor}'
+        tools.mkdir(exist_ok=True)
+        uname = f'#!/bin/sh\n[ "$1" = -s ] && echo {system} || echo {processor}\n'
+        for name, script in {'uname': uname, 'open': OPEN, 'sysctl': '#!/bin/sh\nexit 1\n', **more}.items():
+            (tools / name).write_text(script)
+            (tools / name).chmod(0o755)
+        return f'{tools}:{os.environ["PATH"]}'
+
+    def opened(self):
+        log = self.home / 'opened'
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_a_system_or_a_processor_without_a_release_is_told_so(self):
+        for system, processor, word in (('FreeBSD', 'amd64', 'macOS'), ('Darwin', 'x86_64', 'Intel'),
+                                        ('Linux', 'riscv64', 'riscv64')):
+            pasted = self.paste(path=self.machine(system, processor))
+            self.assertNotEqual(pasted.returncode, 0)
+            self.assertIn(word, pasted.stderr)
+            self.assertEqual(self.left(), [])
+
+    def test_on_a_mac_the_window_opens(self):
+        mac = self.machine('Darwin', 'arm64')
+        pasted = self.paste(path=mac)
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        app = self.home / '.local/share/vega/VEGA.app'
+        self.assertEqual(self.opened(), [str(app)])
+        self.assertEqual(self.ran(), [], 'the window starts VEGA')
+        self.paste('--task', 'vega-next', path=mac)
+        self.assertEqual(self.opened()[-1], f'-n {app} --args --task vega-next')
+
+    def test_a_terminal_that_is_translated_for_intel_still_gets_the_release(self):
+        mac = self.machine('Darwin', 'x86_64', sysctl='#!/bin/sh\necho 1\n')
+        self.assertEqual(self.paste(path=mac).returncode, 0)
+        self.assertEqual(len(self.opened()), 1)
+
+    def test_on_a_mac_without_a_screen_vega_says_its_address(self):
+        (self.home / 'no-screen').write_text('')
+        pasted = self.paste(path=self.machine('Darwin', 'arm64'))
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        self.assertEqual(self.ran(), ['start'])
+
+    def test_an_update_on_a_mac_puts_a_new_window_in_the_place_of_the_old_one(self):
+        mac = self.machine('Darwin', 'arm64')
+        self.paste(path=mac)
+        window = self.home / '.local/share/vega/VEGA.app/Contents/MacOS/vega-window'
+        before = window.stat().st_ino
+        with window.open() as running:
+            self.release('v0.3.0')
+            pasted = self.paste(path=mac)
+            self.assertEqual(pasted.returncode, 0, pasted.stderr)
+            self.assertEqual(running.read(), 'window of v0.2.0', 'a window that is open keeps its file')
+        self.assertEqual(window.read_text(), 'window of v0.3.0')
+        self.assertNotEqual(window.stat().st_ino, before)
+
+    def test_a_release_whose_files_for_this_system_are_still_missing_is_passed_over(self):
+        self.paste()
+        self.release('v0.3.0', targets=())
+        pasted = self.paste()
+        self.assertEqual(pasted.returncode, 0, pasted.stderr)
+        self.assertNotIn('Downloading', pasted.stderr)
+        shutil.rmtree(self.home / '.local')
+        self.assertEqual(self.paste().returncode, 0)
+        self.assertEqual((self.home / '.local/share/vega/workspace/AGENTS.md').read_text(), 'rules of v0.2.0')
 
 
 if __name__ == '__main__':
