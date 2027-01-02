@@ -6977,6 +6977,7 @@ test("the settings say what each pace cleans, or why a finished worker stays", a
     [{ removesWorkers: false, whyNoWorkerGoes }, /cannot do it safely\.$/],
     [{ endsSessions: false }, /ends no session by itself/],
     [{ endsSessions: null, removesOutput: false }, /^Its checkout stays\.$/],
+    [{ read: false, endsSessions: null, removesWorkers: null }, /^VEGA reads what goes when\.$/],
     [{ pace: "off" }, /^VEGA cleans nothing by itself\.$/],
   ]) {
     show({ cleaning: { ...cleaning, ...change } });

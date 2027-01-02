@@ -1401,9 +1401,7 @@ impl Client {
             let program = profile
                 .as_ref()
                 .and_then(|one| one.get("program")?.as_str());
-            program.map_or(name, |program| {
-                program.rsplit('/').next().unwrap_or(program)
-            }) == "vega"
+            Path::new(program.unwrap_or(name)).file_stem() == Some("vega".as_ref())
         };
         Ok(all
             .into_iter()
