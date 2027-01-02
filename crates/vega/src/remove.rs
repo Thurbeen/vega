@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::fleet::{Board, Client, PARENT_LABEL, Task};
 use crate::plan_mode;
+use crate::text::decoded;
 
 const RELEASE_LIST: &str = "release.sums";
 const PROGRAM: &str = "vega";
@@ -82,26 +83,6 @@ fn real(path: &Path) -> PathBuf {
 
 fn at(path: &Path) -> impl Fn(io::Error) -> String {
     move |why| format!("{}: {why}", path.display())
-}
-
-fn decoded(path: &str) -> String {
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-    while let [first, after @ ..] = rest {
-        let hex = after.get(..2).and_then(|two| std::str::from_utf8(two).ok());
-        let byte = hex.and_then(|two| u8::from_str_radix(two, 16).ok());
-        match byte.filter(|_| *first == b'%') {
-            Some(byte) => {
-                bytes.push(byte);
-                rest = &after[2..];
-            }
-            None => {
-                bytes.push(*first);
-                rest = after;
-            }
-        }
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn folder_named(place: &Value) -> Option<PathBuf> {

@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use toml::Table;
 
 use crate::fleet::{AskedTrust, BY_LABEL, Board, Client, Task, is_this_computer};
-use crate::text::clean;
+use crate::text::{clean, decoded};
 
 const WHAT_TRUST_ALLOWS: &str =
     "Trust lets the agent read the settings of that folder and run its code without asking.";
@@ -189,25 +189,6 @@ fn read_toml(file: &Path) -> Result<Table, String> {
     let text = read(file)?.unwrap_or_default();
     text.parse()
         .map_err(|why| format!("{}: {why}", file.display()))
-}
-
-fn decoded(text: &str) -> String {
-    let mut bytes = Vec::new();
-    let mut rest = text.as_bytes();
-    while let Some((first, after)) = rest.split_first() {
-        let hex = after.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
-        match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-            Some(byte) if *first == b'%' => {
-                bytes.push(byte);
-                rest = &after[2..];
-            }
-            _ => {
-                bytes.push(*first);
-                rest = after;
-            }
-        }
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn windows_path(path: &str) -> String {

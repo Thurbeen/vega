@@ -823,6 +823,97 @@ fn a_source_vega_cannot_keep_says_why() {
 }
 
 #[test]
+fn an_html_file_brings_the_files_it_names_and_the_files_those_name() {
+    let pages = pages_of(
+        &[
+            (
+                "site/page.html",
+                r#"<link rel="stylesheet" href="look/page.css?v=2"><script type="module" src="./run.js"></script>
+<img src="one.jpg"><img src="my%20shot.png"><img srcset="img/small.webp 1x, img/large.webp 2x">"#,
+            ),
+            ("site/one.jpg", "one"),
+            ("site/my shot.png", "a name with a blank"),
+            ("site/img/small.webp", "small"),
+            ("site/img/large.webp", "large"),
+            (
+                "site/look/page.css",
+                "@font-face { src: url(type.woff2) } body { background: url(../img/sky.svg#a) }",
+            ),
+            ("site/look/type.woff2", "a font"),
+            ("site/img/sky.svg", "<svg/>"),
+            ("site/run.js", "import './more.js';"),
+            ("site/more.js", "more"),
+        ],
+        "site/page.html",
+    );
+    let url = pages.keep().expect("kept");
+    let page = pages.open();
+    for (file, text) in [
+        ("one.jpg", "one"),
+        ("my%20shot.png", "a name with a blank"),
+        ("img/small.webp", "small"),
+        ("img/large.webp", "large"),
+        ("look/type.woff2", "a font"),
+        ("img/sky.svg", "<svg/>"),
+        ("more.js", "more"),
+    ] {
+        let (status, _, body) = get(&url.replace("page.html", file));
+        assert_eq!((status, body.as_str()), (200, text), "{file}");
+        let (status, _, _) = ask(&page.page().replace("page.html", file), "Accept: */*\r\n");
+        assert_eq!(status, 200, "{file} beside the open page");
+    }
+}
+
+#[test]
+fn a_markdown_file_brings_a_picture_from_a_folder_beside_it() {
+    let pages = pages_of(
+        &[
+            ("plan.md", "# Plan\n\n![a](img/a.png)\n"),
+            ("img/a.png", "png"),
+        ],
+        "plan.md",
+    );
+    let url = pages.keep().expect("kept");
+    assert_eq!(get(&url.replace("plan.md", "img/a.png")).0, 200);
+}
+
+#[test]
+fn an_html_file_brings_nothing_it_does_not_load_or_that_lies_outside_its_folder() {
+    let pages = pages_of(
+        &[
+            (
+                "site/page.html",
+                r#"<img src="../above.png"><img src="%2e%2e/above.png"><img src="/etc/logo.png"><img src=".hidden.png">
+<img src=".git/a.png"><img src="notes.txt"><img src="keys.json"><img src="deploy.yml"><img src="linked.png"><img src="far/above.png">
+<img src="..\above.png"><a href="other.html">other</a><a href="full.png">full</a><p>unnamed.png "unnamed.png"</p>"#,
+            ),
+            ("above.png", "above"),
+            ("site/.hidden.png", "hidden"),
+            ("site/.git/a.png", "hidden"),
+            ("site/notes.txt", "notes"),
+            ("site/keys.json", "{}"),
+            ("site/deploy.yml", "deploy"),
+            ("site/other.html", "other"),
+            ("site/full.png", "full"),
+            ("site/unnamed.png", "unnamed"),
+        ],
+        "site/page.html",
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let folder = pages.worker_folder();
+        symlink(folder.join("above.png"), folder.join("site/linked.png")).expect("a link");
+        symlink(&folder, folder.join("site/far")).expect("a linked folder");
+    }
+    let copy = pages.copy();
+    let folder = copy.main.parent().expect("its folder");
+    let kept = fs::read_dir(folder).expect("the copy").flatten();
+    let kept: Vec<_> = kept.map(|entry| entry.file_name()).collect();
+    assert_eq!(kept, ["page.html"]);
+}
+
+#[test]
 fn prune_removes_only_the_pages_of_tasks_fleet_no_longer_knows() {
     let pages = pages_of(&[("plan.md", "# Plan")], "plan.md");
     let url = pages.keep().expect("kept");
