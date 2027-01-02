@@ -16,38 +16,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build, pack and run what was packed
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.version }}
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-macos
-          workspaces: |
-            .
-            window
-      - name: Build
-        env:
-          VERSION: ${{ inputs.version }}
-        run: scripts/ci/build-for-macos.sh "$VERSION" dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vega-aarch64-apple-darwin
-          path: dist/*
-          if-no-files-found: error
+  archive:
+    name: The archive
+    uses: ./.github/workflows/macos-archive.yml
+    with:
+      version: ${{ inputs.version }}
+      ref: ${{ inputs.version }}
+      systems: '["macos-26"]'
 
   add:
     name: Add the files to the release
-    needs: build
+    needs: archive
     runs-on: ubuntu-latest
     permissions:
       contents: write

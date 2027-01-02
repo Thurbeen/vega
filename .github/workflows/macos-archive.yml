@@ -1,0 +1,78 @@
+name: The archive for macOS
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "The version the archive is named after, with its v."
+        required: true
+        type: string
+      ref:
+        description: "What is built: a tag or a commit."
+        required: true
+        type: string
+      systems:
+        description: "The runners that install and use it, as a JSON list."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and pack
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.100.1
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-aarch64-apple-darwin
+          workspaces: |
+            .
+            window
+      - name: Build, pack and run what was packed
+        env:
+          VERSION: ${{ inputs.version }}
+        run: scripts/ci/build-for-macos.sh "$VERSION" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vega-aarch64-apple-darwin
+          path: dist/*
+          if-no-files-found: error
+
+  use:
+    name: Install, use, update and remove it (${{ matrix.os }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.systems) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vega-aarch64-apple-darwin
+          path: dist
+      - name: As a person does, up to the sign-in, then with a stand-in for the agent
+        env:
+          VERSION: ${{ inputs.version }}
+        run: scripts/ci/vega-on-macos.sh "$VERSION" dist screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: screenshots

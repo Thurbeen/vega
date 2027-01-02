@@ -67,21 +67,8 @@ jobs:
 
   package:
     name: Release archive
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-aarch64-apple-darwin
-      - name: Build as the release does, pack and run it
-        env:
-          TARGET: aarch64-apple-darwin
-        run: |
-          VEGA_RELEASE_VERSION=0.0.0-ci cargo build --release --locked --target "$TARGET" -p vega --bin vega
-          scripts/ci/pack.sh v0.0.0-ci "$TARGET" "target/$TARGET/release" dist
-          scripts/ci/check-archive.sh v0.0.0-ci "$TARGET" dist
+    uses: ./.github/workflows/macos-archive.yml
+    with:
+      version: v0.0.0-ci
+      ref: ${{ github.sha }}
+      systems: '["macos-15", "macos-26"]'
