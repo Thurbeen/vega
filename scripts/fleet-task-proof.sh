@@ -10,7 +10,7 @@ for tool in $tools; do
 	command -v "$tool" >/dev/null || { echo "missing: $tool" >&2; exit 2; }
 done
 [ -z "$vega_bin" ] || [ -x "$vega_bin" ] || { echo "missing: $vega_bin" >&2; exit 2; }
-root=$(mktemp -d "${TMPDIR:-/tmp}/vega-proof.XXXXXX")
+root=$(mktemp -d /tmp/vega-proof.XXXXXX)
 socket="vega-proof-$$"
 mkdir -p "$root/bin" "$root/harnesses" "$root/home" "$root/mux" "$root/tmux"
 
