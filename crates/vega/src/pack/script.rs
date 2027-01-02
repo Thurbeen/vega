@@ -4,6 +4,7 @@ use super::named::{Named, Role, quoted};
 
 const LONGEST_COMMENT: usize = 4096;
 const STARTS: [&str; 3] = ["import", "export", "URL("];
+const START_A_STATEMENT: [&str; 2] = ["import", "export"];
 
 fn is_of_a_name(c: char) -> bool {
     c.is_alphanumeric() || "_$".contains(c)
@@ -81,6 +82,9 @@ fn after_from(text: &str, mut at: usize) -> Option<usize> {
             c if is_of_a_name(c) => {
                 let end = past_name(text, at);
                 let word = &text[at..end];
+                if START_A_STATEMENT.contains(&word) {
+                    return None;
+                }
                 let next = past_blanks(text, end)?;
                 if word == "from" && brings && matches!(first(text, next), Some('"' | '\'')) {
                     return (is_binding(&words) || words == ["*"]).then_some(next);
@@ -183,10 +187,13 @@ pub(super) fn in_script(text: &str, within: Range<usize>, found: &mut Vec<Named>
         if before.is_some_and(is_of_a_name) || is_member {
             continue;
         }
+        let place = comments.place(part, start);
+        if place == Place::Comment {
+            continue;
+        }
         let Some(at) = opening_quote(part, word, start).and_then(|open| quoted(part, open)) else {
             continue;
         };
-        let place = comments.place(part, start);
         let role = if word == "URL(" {
             let after = part[at.end + 1..].chars().filter(|c| !c.is_whitespace());
             if !after.take(16).eq(",import.meta.url".chars()) {
@@ -198,9 +205,7 @@ pub(super) fn in_script(text: &str, within: Range<usize>, found: &mut Vec<Named>
                 perhaps_a_comment: place == Place::PerhapsComment,
             }
         };
-        if place != Place::Comment {
-            let at = within.start + at.start..within.start + at.end;
-            found.push(Named { at, role });
-        }
+        let at = within.start + at.start..within.start + at.end;
+        found.push(Named { at, role });
     }
 }

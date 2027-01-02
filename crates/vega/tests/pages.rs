@@ -865,6 +865,41 @@ fn an_html_file_brings_the_files_it_names_and_the_files_those_name() {
 }
 
 #[test]
+fn a_page_as_large_as_a_report_with_its_library_inside_brings_its_pictures() {
+    let drawings = r##"<svg><image href="shot.png"/><image xlink:href="old.png"/><use href="icons.svg#a"/><use href="#b"/></svg>"##;
+    let library = "x".repeat(9 << 20);
+    let html = format!("<script>/*{library}*/</script>{drawings}");
+    let files = [
+        ("page.html", html.as_str()),
+        ("shot.png", "1"),
+        ("old.png", "2"),
+        ("icons.svg", "<svg/>"),
+    ];
+    let pages = pages_of(&files, "page.html");
+    let url = pages.keep().expect("kept");
+    for file in ["shot.png", "old.png", "icons.svg"] {
+        assert_eq!(get(&url.replace("page.html", file)).0, 200, "{file}");
+    }
+}
+
+#[test]
+fn a_page_made_to_be_slow_to_read_does_not_hold_up_the_window() {
+    for (text, times) in [
+        ("import,", 300_000),
+        ("//import\n", 230_000),
+        ("x//import\n", 210_000),
+        ("import/*import*/", 130_000),
+        ("import{import,", 150_000),
+    ] {
+        let html = format!("<script>{}</script>", text.repeat(times));
+        let pages = pages_of(&[("page.html", &html)], "page.html");
+        let started = Instant::now();
+        pages.keep().expect("kept");
+        assert!(started.elapsed() < PATIENCE, "{text:?}");
+    }
+}
+
+#[test]
 fn a_markdown_file_brings_a_picture_from_a_folder_beside_it() {
     let pages = pages_of(
         &[

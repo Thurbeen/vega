@@ -7,9 +7,11 @@ use super::kinds::is_loaded_by_a_page;
 use crate::text::decoded;
 use crate::{markdown, pack, web};
 
+const TEXT_LIMIT: u64 = 64 << 20;
+
 pub(super) fn loaded_by(copy: &Path, file: &Path) -> BTreeSet<PathBuf> {
     let main = copy.join(file);
-    let text = web::plain_file(&main, web::DOCUMENT_LIMIT).unwrap_or_default();
+    let text = web::plain_file(&main, TEXT_LIMIT).unwrap_or_default();
     let text = String::from_utf8_lossy(&text);
     let is_markdown = Copy {
         folder: String::new(),

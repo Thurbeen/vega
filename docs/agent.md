@@ -695,7 +695,9 @@ the worker has it, and for no page on a hosted service unless you ask for one.
 - A Markdown file brings the pictures it names. An HTML file brings what it loads by a
   relative address, and what its styles and scripts load in turn: pictures, films, sound,
   fonts, 3D models, styles and scripts. They must lie in the folder of that file or below it.
-  Other files stay out, such as pages it links to and data its scripts fetch: declare a folder for those.
+  Other files stay out: pages it links to or shows in a frame, what its scripts fetch or
+  build an address for, addresses that start with `/`, and the parts of a `.gltf`. Declare a
+  folder for those. A page or script of more than 64 MB is not looked through.
 - A folder brings all its files. In every case hidden files and links stay out, and the
   limits are 5,000 files, 256 MB each and 1 GB in all. A file that did not change between
   two revisions is stored once.

@@ -312,17 +312,20 @@ impl Copying {
     fn file(&self, name: &OsStr) -> Result<(), Error> {
         let folder = self.from.parent().ok_or(Error::NoSource)?;
         let mut files = vec![PathBuf::from(name)];
+        let mut seen = BTreeSet::from([PathBuf::from(name)]);
         self.one(&self.from, Path::new(name))?;
         let (mut at, mut size) = (0, 0);
         while let Some(file) = files.get(at).cloned() {
             at += 1;
             for named in beside::loaded_by(&self.to, &file) {
-                let Some(length) = beside::size_of(folder, &named) else {
-                    continue;
-                };
-                if files.contains(&named) || size + length > FOLDER_LIMIT || files.len() >= FILES {
+                if !seen.insert(named.clone()) {
                     continue;
                 }
+                let length = beside::size_of(folder, &named);
+                let fits = |length: &u64| size + length <= FOLDER_LIMIT && files.len() < FILES;
+                let Some(length) = length.filter(fits) else {
+                    continue;
+                };
                 let place = self.to.join(&named);
                 fs::create_dir_all(place.parent().unwrap_or(&self.to))?;
                 match self.one(&folder.join(&named), &named) {
@@ -331,7 +334,7 @@ impl Copying {
                         files.push(named);
                     }
                     Err(Error::Unsettled) => return Err(Error::Unsettled),
-                    Err(_) => {}
+                    Err(_) => drop(fs::remove_file(place)),
                 }
             }
         }
