@@ -13,7 +13,7 @@ use crate::plans_with;
 
 const WORKERS: &str = "vega.fleet.dev/workers-with";
 const WORKERS_AT_INSTALL: &str = "VEGA_WORKER_HARNESS";
-const LONGEST_WAIT_OF_A_CHANGE: Duration = Duration::from_secs(15);
+const LONGEST_WAIT_OF_A_CHANGE: Duration = Duration::from_secs(10);
 const USUAL_PLANS: &str = "thurstack";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,8 +123,8 @@ impl Keeper {
             let mut waiting = Waiting::default();
             while waiting.take_from(&ordered) {
                 let answer = waiting.changes.pop_front().map(|change| self.make(change));
+                waiting.is_read_asked = answer.is_some();
                 if answer.is_none() {
-                    waiting.is_read_asked = false;
                     self.read();
                 }
                 let settings = self.settings.clone();

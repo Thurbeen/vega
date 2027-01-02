@@ -1141,6 +1141,25 @@ fn a_change_goes_before_waiting_reads_and_one_that_waited_too_long_is_not_made()
 
 #[cfg(unix)]
 #[test]
+fn a_change_fleet_made_but_called_failed_is_shown_as_it_is() {
+    let scene = scene();
+    let real = fleet_bin();
+    let real = std::path::Path::new(&real).display();
+    let wrapper = fleet_that(&scene, &format!("*'label '*) '{real}' \"$@\"; exit 1;;"));
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", &wrapper);
+    });
+    vega.does(json!({"op": "settings"}));
+    vega.until("the settings", |state| state["settings"].is_object());
+    let (status, _) = vega.act(json!({"op": "plans", "with": "none"}));
+    assert_eq!(status, 409);
+    vega.until("what Fleet has", |state| {
+        state["settings"]["plans"] == "none"
+    });
+}
+
+#[cfg(unix)]
+#[test]
 fn when_fleet_fails_the_settings_keep_their_values_and_say_why() {
     let scene = scene();
     let broken = scene.home("broken");
