@@ -199,6 +199,26 @@ fn asks_about_its_plan_in(scene: &Scene, workspace: &Value) {
 }
 
 #[test]
+fn a_question_its_worker_closes_leaves_every_card_and_count() {
+    let scene = scene();
+    asks_about_its_plan(&scene);
+    let vega = start(&scene, |_| {});
+    vega.until("the card", |state| state["plans"][0]["task"] == "exporter");
+    let mark = |state: &Value| state["workers"][0]["mark"].clone();
+    let mut phone = vega.hold("waiting").expect("the phone's stream");
+    cards_told(&mut phone, 1);
+    vega.until("a worker that asks", |state| mark(state) == "you");
+    let close = json!({"kind": "QuestionClosed", "id": "close-gate-1", "question": "gate-1", "reason": "It settled by itself."});
+    scene.client.declare("exporter", &close).expect("the close");
+    vega.until("no card", |state| state["plans"] == json!([]));
+    vega.until("a worker that does not ask", |state| mark(state) != "you");
+    cards_told(&mut phone, 0);
+    vega.until("what the worker did last", |state| {
+        state["workers"][0]["last"] == "Closed its question: It settled by itself."
+    });
+}
+
+#[test]
 fn a_conversation_runs_over_the_window_address_and_waits_its_turn() {
     let scene = scene();
     let vega = start(&scene, |_| {});

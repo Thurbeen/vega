@@ -196,7 +196,7 @@ impl Desk {
 
     fn is_answered(&self, shown: &Shown) -> bool {
         let worker = self.board.shown_as(&shown.task);
-        let given = |id: &String| worker.is_some_and(|task| task.status.answered.contains_key(id));
+        let given = |id: &String| worker.is_some_and(|task| task.is_settled(id));
         !shown.questions.is_empty() && shown.questions.iter().all(given)
     }
 

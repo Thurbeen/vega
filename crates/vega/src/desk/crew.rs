@@ -194,6 +194,7 @@ fn last_fact(task: &Task) -> String {
         "Artifact" => format!("Showed “{title}”, revision {}", fact.revision),
         "ChangeRequest" => "Opened a change".to_owned(),
         "Question" => format!("Asked: {}", first_line(&fact.text)),
+        "QuestionClosed" => format!("Closed its question: {}", first_line(&fact.reason)),
         "Finding" | "Page" if !title.is_empty() => format!("Found: {title}"),
         "Draft" if !title.is_empty() => format!("Wrote “{title}”"),
         _ => tidy(&fact.text),

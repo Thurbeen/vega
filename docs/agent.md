@@ -260,6 +260,9 @@ answer ──▶ VEGA holds it for 5 seconds ──▶ Fleet, or VEGA's own agen
 - A key or a click answers only a question that has been on the card for a moment. When
   a card goes away while you type in it, letters answer nothing until you press Esc, an
   arrow, a button or the mouse.
+- A card goes away by itself when its worker closes the question or asks another in its
+  place. Words that you typed there and did not send stay in a `Not sent` line until you
+  press `Dismiss`.
 - The deck starts with what holds up the most workers: the worker that asked, plus its
   own workers that have not ended. After that, the one that reached VEGA first;
   Fleet's declarations carry no time. What arrives later goes to the back, so the card

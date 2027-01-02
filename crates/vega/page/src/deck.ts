@@ -51,6 +51,7 @@ let isDeaf = false;
 let question = "";
 const given = new Map<string, { draft: string; text: string }>();
 const leaving = new Map<string, "asked" | "taken">();
+const asks = new Map<string, string>();
 
 function asideInThisTab(): Map<string, string> {
   try {
@@ -100,6 +101,23 @@ function heardFrom(state: State): void {
   for (const [card, how] of leaving) if (how === "taken" || state.held?.card === card) leaving.delete(card);
 }
 
+function typedFor(card: string): [words: Map<string, string>, draft: string, text: string][] {
+  const isItsOwn = (draft: string) => draft.startsWith(`${card}/`);
+  return [drafts, questions].flatMap((words) => [...words].filter(([draft, text]) => isItsOwn(draft) && text.trim()).map(([draft, text]): [Map<string, string>, string, string] => [words, draft, text.trim()]));
+}
+
+function takenAway(state: State): { card: string; task: string; text: string }[] {
+  if (!isKnown(state)) return [];
+  for (const { key, task } of state.plans) if (key !== state.held?.card && !leaving.has(key)) asks.set(key, task);
+  const gone = [...asks].filter(([card]) => !state.plans.some(({ key }) => key === card));
+  for (const [card] of gone) if (!typedFor(card).length) asks.delete(card);
+  return gone.flatMap(([card, task]) => typedFor(card).map(([, , text]) => ({ card, task, text })));
+}
+
+function forgetTyped(card: string): void {
+  for (const [words, draft] of typedFor(card)) words.delete(draft);
+}
+
 function giveBack(card: string): void {
   const words = given.get(card);
   if (words && !drafts.has(words.draft)) drafts.set(words.draft, words.text);
@@ -133,6 +151,7 @@ function deliberately(answer: () => void, writes = false): (event: UIEvent) => v
 export async function take(shell: Shell, card: string, said: string, actions: Action[]): Promise<void> {
   if (leaving.has(card)) return;
   leaving.set(card, "asked");
+  asks.delete(card);
   given.delete(card);
   sendOff(card);
   shell.redraw();
@@ -398,7 +417,7 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
   );
 }
 
-function drawSent(state: State, shell: Shell): Node[] {
+function drawSent(state: State, gone: ReturnType<typeof takenAway>, shell: Shell): Node[] {
   const { held, unsent } = state;
   const back = (card: string, name: string) => {
     const press = button("link", () => takeBack(shell, card, press), name);
@@ -407,6 +426,13 @@ function drawSent(state: State, shell: Shell): Node[] {
   return [
     ...(held ? [h("span", {}, ...linked(`Answered ${held.said}. Sent in a moment. `), back(held.card, "Undo"))] : []),
     ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said}. ${why} `), back(card, "Dismiss"))),
+    ...gone.map(({ card, task, text }) => {
+      const dismiss = () => {
+        forgetTyped(card);
+        shell.redraw();
+      };
+      return h("span", { class: "unsent" }, `Not sent: “${text}”. ${task} no longer asks this. `, button("link", dismiss, "Dismiss"));
+    }),
   ];
 }
 
@@ -488,7 +514,8 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next"), line];
   });
   if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
-  redraw(part("sent"), [state.held, state.unsent], () => drawSent(state, shell));
+  const gone = takenAway(state);
+  redraw(part("sent"), [state.held, state.unsent, gone], () => drawSent(state, gone, shell));
   keepRoomOfUndo(!!state.held, top !== before);
   return shown;
 }

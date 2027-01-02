@@ -598,9 +598,9 @@
     press2.setAttribute("aria-pressed", String(isPaneOpen()));
     return press2;
   }
-  function askAboutDecision(asks) {
+  function askAboutDecision(asks2) {
     if (now?.reads) turnTo("reader");
-    openPane(inOneLine(asks));
+    openPane(inOneLine(asks2));
   }
   function decisionAsked(quote) {
     return now?.decisions.find((one) => quote && inOneLine(one.question) === quote);
@@ -824,9 +824,9 @@ ${reader}: `;
       drawItem(reading2, item, place2);
       return place2;
     });
-    const asks = reading2.reads ? "Ask anything about" : "Comment on";
+    const asks2 = reading2.reads ? "Ask anything about" : "Comment on";
     const until = reading2.isWorkerGone ? "What you ask stays with you." : reading2.reads ? "What you ask stays with you until you make it a comment." : `${reading2.task} answers here.`;
-    const shown3 = drawn3.length ? drawn3 : [h("p", { class: "dim" }, `${asks} this ${reading2.kind}. ${until}`)];
+    const shown3 = drawn3.length ? drawn3 : [h("p", { class: "dim" }, `${asks2} this ${reading2.kind}. ${until}`)];
     for (const place2 of [...stream.children]) if (!shown3.includes(place2)) place2.remove();
     shown3.forEach((place2, at2) => {
       if (stream.children[at2] !== place2) stream.insertBefore(place2, stream.children[at2] ?? null);
@@ -914,8 +914,8 @@ ${reader}: `;
     const isComment = replyTo !== "" || whom === "worker";
     question.placeholder = replyTo ? `Reply to ${task}` : isComment ? `Comment to ${task}, kept in Fleet` : `Ask about this ${kind}`;
     question.setAttribute("aria-label", replyTo ? "Your reply" : isComment ? "Your comment" : "Your question");
-    const asks = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
-    const isWaitedFor = isComment ? `Enter sends it to ${task} as a comment.` : asks;
+    const asks2 = whom === "repository" ? `Enter asks. It reads ${checkout?.name}, and changes nothing.` : "Enter asks. It decides and changes nothing.";
+    const isWaitedFor = isComment ? `Enter sends it to ${task} as a comment.` : asks2;
     const isLeft = reads ? "Its worker is gone; the quick reader can still read it." : "Its worker is gone, so nobody can answer here.";
     part("hint").textContent = isWorkerGone ? isLeft : isWaitedFor;
     question.hidden = !answerers(reading2).length;
@@ -1974,7 +1974,7 @@ ${reader}: `;
         table.redraw();
       });
     };
-    const [kind, asks] = kindOf(plan, item);
+    const [kind, asks2] = kindOf(plan, item);
     const [question4, rest] = headline(item.question);
     const total = plan.items.length;
     const letters = lettersOf2(item.options.map((option2) => option2.key));
@@ -1987,7 +1987,7 @@ ${reader}: `;
       ...ofWorker(plan),
       version: plan.version,
       kind,
-      asks: total > 1 ? `${asks}, ${at2 + 1} of ${total}` : asks,
+      asks: total > 1 ? `${asks2}, ${at2 + 1} of ${total}` : asks2,
       question: question4,
       context: [rest, plan.intro].filter(Boolean).join("\n\n"),
       choices: item.options.map((option2, n) => ({
@@ -2999,6 +2999,7 @@ ${reader}: `;
   var question2 = "";
   var given3 = /* @__PURE__ */ new Map();
   var leaving = /* @__PURE__ */ new Map();
+  var asks = /* @__PURE__ */ new Map();
   function asideInThisTab() {
     try {
       return new Map(JSON.parse(sessionStorage.getItem(ASIDE_IN_THIS_TAB) ?? "[]"));
@@ -3038,6 +3039,20 @@ ${reader}: `;
     for (const { card } of state2.unsent) if (!leaving.has(card)) giveBack(card);
     for (const [card, how] of leaving) if (how === "taken" || state2.held?.card === card) leaving.delete(card);
   }
+  function typedFor(card) {
+    const isItsOwn = (draft) => draft.startsWith(`${card}/`);
+    return [drafts, questions].flatMap((words3) => [...words3].filter(([draft, text2]) => isItsOwn(draft) && text2.trim()).map(([draft, text2]) => [words3, draft, text2.trim()]));
+  }
+  function takenAway(state2) {
+    if (!isKnown(state2)) return [];
+    for (const { key, task } of state2.plans) if (key !== state2.held?.card && !leaving.has(key)) asks.set(key, task);
+    const gone3 = [...asks].filter(([card]) => !state2.plans.some(({ key }) => key === card));
+    for (const [card] of gone3) if (!typedFor(card).length) asks.delete(card);
+    return gone3.flatMap(([card, task]) => typedFor(card).map(([, , text2]) => ({ card, task, text: text2 })));
+  }
+  function forgetTyped(card) {
+    for (const [words3, draft] of typedFor(card)) words3.delete(draft);
+  }
   function giveBack(card) {
     const words3 = given3.get(card);
     if (words3 && !drafts.has(words3.draft)) drafts.set(words3.draft, words3.text);
@@ -3066,6 +3081,7 @@ ${reader}: `;
   async function take(shell3, card, said2, actions) {
     if (leaving.has(card)) return;
     leaving.set(card, "asked");
+    asks.delete(card);
     given3.delete(card);
     sendOff(card);
     shell3.redraw();
@@ -3110,8 +3126,8 @@ ${reader}: `;
     leaveWords();
     shell3.redraw();
   }
-  function askedBy({ version, asks, question: question4, context, asked: asked5 }) {
-    return JSON.stringify([version, asks, question4, context, asked5.length]);
+  function askedBy({ version, asks: asks2, question: question4, context, asked: asked5 }) {
+    return JSON.stringify([version, asks2, question4, context, asked5.length]);
   }
   function later(shell3) {
     const call = shown[at];
@@ -3292,7 +3308,7 @@ ${reader}: `;
       )
     );
   }
-  function drawSent(state2, shell3) {
+  function drawSent(state2, gone3, shell3) {
     const { held: held2, unsent } = state2;
     const back = (card, name4) => {
       const press2 = button("link", () => takeBack(shell3, card, press2), name4);
@@ -3300,7 +3316,14 @@ ${reader}: `;
     };
     return [
       ...held2 ? [h("span", {}, ...linked(`Answered ${held2.said}. Sent in a moment. `), back(held2.card, "Undo"))] : [],
-      ...unsent.map(({ card, said: said2, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said2}. ${why} `), back(card, "Dismiss")))
+      ...unsent.map(({ card, said: said2, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said2}. ${why} `), back(card, "Dismiss"))),
+      ...gone3.map(({ card, task, text: text2 }) => {
+        const dismiss2 = () => {
+          forgetTyped(card);
+          shell3.redraw();
+        };
+        return h("span", { class: "unsent" }, `Not sent: “${text2}”. ${task} no longer asks this. `, button("link", dismiss2, "Dismiss"));
+      })
     ];
   }
   function waitingLine(waits, isAllAside, shell3) {
@@ -3380,7 +3403,8 @@ ${reader}: `;
       return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next"), line3];
     });
     if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
-    redraw(part("sent"), [state2.held, state2.unsent], () => drawSent(state2, shell3));
+    const gone3 = takenAway(state2);
+    redraw(part("sent"), [state2.held, state2.unsent, gone3], () => drawSent(state2, gone3, shell3));
     keepRoomOfUndo(!!state2.held, top !== before);
     return shown;
   }
@@ -4216,11 +4240,11 @@ ${reader}: `;
     if (links.length) nodes.push(h("p", {}, "It opens in your browser:"), ...links);
     return nodes;
   }
-  function askedBy2({ asks, mistake }, reopen) {
+  function askedBy2({ asks: asks2, mistake }, reopen) {
     if (mistake) return [h("p", {}, h("span", {}, "This page asks for the network, and VEGA cannot read its vega.json."))];
-    if (!asks.length) return [];
+    if (!asks2.length) return [];
     const no = button("link", () => no.parentElement?.remove(), "No");
-    const what = h("span", {}, "This page asks to reach ", h("b", {}, asks.join(", ")));
+    const what = h("span", {}, "This page asks to reach ", h("b", {}, asks2.join(", ")));
     return [h("p", {}, what, button("link", () => reopen("page-once"), "Once"), button("link", () => reopen("page-for-task"), "For this Task"), no)];
   }
   function aboutPage({ url, reaches }, copy2, reopen) {
@@ -4365,9 +4389,9 @@ ${reader}: `;
   }
   function markWhatIsNew(plan, item) {
     if (document.hidden) return;
-    const asks = JSON.stringify([plan.key, plan.version, item?.id]);
-    if (asks !== question3) {
-      question3 = asks;
+    const asks2 = JSON.stringify([plan.key, plan.version, item?.id]);
+    if (asks2 !== question3) {
+      question3 = asks2;
       markChanged();
     }
     const sends = next2(plan) ? "" : `${plan.key}/${plan.version}`;

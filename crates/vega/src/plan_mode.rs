@@ -48,10 +48,6 @@ fn approval(question: &str) -> String {
     format!("{question}-approved")
 }
 
-fn is_answered(task: &Task, question: &str) -> bool {
-    task.status.answered.contains_key(question)
-}
-
 fn says_approve(text: &str) -> bool {
     text.trim()
         .trim_end_matches(['.', '!'])
@@ -141,7 +137,7 @@ fn hand_over(client: &Client, task: &Task, plan: &str) -> Result<(), String> {
     let before = latest(task);
     let waiting = before
         .as_ref()
-        .filter(|held| is_of(held, plan) && !is_answered(task, &held.question()));
+        .filter(|held| is_of(held, plan) && !task.is_settled(&held.question()));
     let question = if let Some(waiting) = waiting {
         waiting.question()
     } else {

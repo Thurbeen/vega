@@ -85,6 +85,9 @@ pub struct Decl {
     pub live: Live,
     pub thread: String,
     pub addresses: Vec<String>,
+    #[serde(rename = "question")]
+    pub closes: String,
+    pub reason: String,
     #[serde(skip)]
     pub altered: bool,
     #[serde(skip)]
@@ -589,9 +592,15 @@ impl Task {
         self.status
             .declared
             .iter()
-            .filter(|d| d.kind == "Question" && !self.status.answered.contains_key(&d.id))
+            .filter(|d| d.kind == "Question" && !self.is_settled(&d.id))
             .filter(|d| !self.gave_way(&d.id))
             .collect()
+    }
+
+    pub fn is_settled(&self, question: &str) -> bool {
+        let mut declared = self.status.declared.iter();
+        self.status.answered.contains_key(question)
+            || declared.any(|fact| fact.kind == "QuestionClosed" && fact.closes == question)
     }
 
     fn gave_way(&self, question: &str) -> bool {
@@ -788,6 +797,8 @@ impl Task {
             for field in [
                 &mut d.kind,
                 &mut d.id,
+                &mut d.closes,
+                &mut d.reason,
                 &mut d.title,
                 &mut d.summary,
                 &mut d.label,
