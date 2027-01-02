@@ -11,7 +11,7 @@ import { drawEarlier, drawThing, isFinishedWorkInView } from "./earlier.ts";
 import { filesHere, forgetFiles, hasFiles, idsOfFiles, showWhatIsOpened, takeFiles } from "./files.ts";
 import { linked } from "./links.ts";
 import { flyName, play } from "./motion.ts";
-import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followPlaceOfCard, forget, goTo, leadOn, leavePage, type Shell, stayAt } from "./review.ts";
+import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followPlaceOfCard, forget, goTo, leadOn, leavePage, openDecision, type Shell, stayAt } from "./review.ts";
 import { act, follow } from "./server.ts";
 import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession, showMoments } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
@@ -64,7 +64,7 @@ const shell: Shell & Desk = {
     const [item] = plan.items;
     const unsent = withUnsentWords(plan);
     if (unsent) {
-      goTo(plan, unsent.id);
+      openDecision(plan, unsent.id);
       render();
       ownWordsBox(plan, unsent)?.focus();
       return shell.tell("Your words are not in the answer yet: press Enter, or empty the box.");
@@ -97,7 +97,7 @@ function planOpen(): Plan | undefined {
 
 function moveOn(plan: Plan, item: Decision): void {
   const left = nextOpen(plan, item);
-  if (left) goTo(plan, left.id);
+  if (left) openDecision(plan, left.id);
   render();
   if (left) focusDecision(left.id);
 }

@@ -23,7 +23,7 @@ let latest = Symbol("none");
 let shownIn = "";
 let question = "";
 let onCard: string | null = null;
-const isOnPhone = matchMedia("(pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px)");
+const isOnPhone = matchMedia("(pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)");
 let isFolded = isOnPhone.matches;
 let sendable = "";
 let sendableAt = 0;
@@ -97,10 +97,14 @@ export function followKeysInPlan(): void {
   }, true);
 }
 
+export function openDecision(plan: Plan, id: string): void {
+  isFolded = false;
+  goTo(plan, id);
+}
+
 export function goTo(plan: Plan, id: string): void {
   current = id;
   answered = null;
-  isFolded = false;
   const place = part("document");
   const slot = place.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`);
   if (slot) {
@@ -316,7 +320,7 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
   redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => {
     if (!plan || !item) return [];
     const which = placeOf(plan, item);
-    return [foldOf(which, !next(plan)), decisionCard(plan, item, which, shell, asksAbout(item, canAsk))];
+    return [foldOf(which, !next(plan) && !plan.sending && !plan.changing), decisionCard(plan, item, which, shell, asksAbout(item, canAsk))];
   });
   showFold(over);
   if (hadFocus) over.querySelector<HTMLElement>(".fold")?.focus({ preventScroll: true });
@@ -376,7 +380,7 @@ function reading(state: State, plan: Plan | undefined, artifact: Artifact | unde
       if (!plan || !wanted) return;
       propose(plan, wanted, text);
       showText();
-      goTo(plan, id);
+      openDecision(plan, id);
       shell.redraw();
       ownWordsBox(plan, wanted)?.focus();
     },
@@ -447,7 +451,7 @@ export function drawReview(state: State, open: Open, others: Call[], shell: Shel
   const from = plan ? undefined : state.plans.find((one) => one.task === task && (isInterface(artifact) || one.artifact !== artifact?.id) && isReview(one));
   const jump = (id: string) => {
     if (!plan) return;
-    goTo(plan, id);
+    openDecision(plan, id);
     shell.redraw();
   };
 

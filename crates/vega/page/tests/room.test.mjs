@@ -183,15 +183,48 @@ describe("a page on a phone has the room: the steps, the caption and the message
     const artifacts = [{ ...htmlPlan, path: "plan.md", copies: [{ ...htmlPlan.copies[0], markdown: true }] }];
     const lines = Array.from({ length: 60 }, (_, nth) => said(`Berth ${nth + 1} is free until the tide turns.`));
     const documents = new Proxy({}, { get: () => [...lines, { kind: "decision", id: IDS[0] }] });
-    const { page, settled } = await vega(t, { plans: [asked], artifacts }, { how: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, documents });
+    const { page, settled } = await vega(t, { plans: [asked], artifacts }, { how: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, documents, refuses: (act) => (act.op === "pick" ? "Fleet is away." : "") });
     await page.getByRole("button", { name: OPEN }).tap();
     await page.locator("#document p").first().waitFor();
     await settled();
     const atFirst = await page.locator("#done").boundingBox();
-    assert.ok(atFirst.y + atFirst.height >= PHONE[1] - 1, `something lies under the bar: ${JSON.stringify(atFirst)}`);
+    assert.equal(await field(page).isVisible(), false);
     await page.locator("#document").evaluate((place) => place.scrollBy({ top: 400, behavior: "instant" }));
     await settled();
     assert.deepEqual(await page.locator("#done").boundingBox(), atFirst);
+    await page.locator("#document .opt").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.locator("#document .opt").first().tap();
+    await page.getByText("Fleet is away.").waitFor();
+    assert.deepEqual(await page.locator("#done").boundingBox(), atFirst, "the refusal moves Send");
+  });
+
+  test("a plan that is answered in part opens folded too, at the decision that waits", async (t) => {
+    const begun = { ...asked, picks: { [IDS[0]]: "A" } };
+    const { page } = await onPage(t, PHONE, true, { staysFolded: true }, { plans: [begun] });
+    assert.equal(await fold(page).getAttribute("aria-expanded"), "false");
+    assert.match(await fold(page).innerText(), /^Decision 2 of 3/);
+  });
+
+  test("with the card folded, Send is in sight beside an open question, and the row never offers it while it cannot be pressed", async (t) => {
+    const { page, change, until } = await onPage(t, PHONE, true);
+    change("one", () => ({ picks: Object.fromEntries(IDS.map((id) => [id, "A"])) }));
+    await page.locator("#done").getByText("All 3 answered.").waitFor();
+    await fold(page).tap();
+    assert.match(await fold(page).innerText(), /Ready to send/);
+    await page.getByRole("button", { name: ASK }).tap();
+    await page.locator("#pane").waitFor();
+    assert.ok(await send(page).isVisible());
+    change("one", () => ({ changing: true }));
+    await until("the row to take its offer back", async () => !/Ready to send/.test(await fold(page).textContent()));
+  });
+
+  test("a tablet keeps the card beside the page while its keyboard is open", async (t) => {
+    const { page, settled } = await onPage(t, [1280, 800], true);
+    await page.setViewportSize({ width: 1280, height: 440 });
+    await settled();
+    const { shown } = await bands(page);
+    assert.ok(shown.frame.height >= 150 && shown.frame.right <= shown.bar.left + 1, JSON.stringify(shown));
   });
 
   test("the page keeps 70% of a phone with its choices folded and 40% with them open", async (t) => {

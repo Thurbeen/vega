@@ -4062,7 +4062,7 @@ ${reader}: `;
   var shownIn = "";
   var question3 = "";
   var onCard = null;
-  var isOnPhone = matchMedia("(pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px)");
+  var isOnPhone = matchMedia("(pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)");
   var isFolded = isOnPhone.matches;
   var sendable2 = "";
   var sendableAt = 0;
@@ -4118,10 +4118,13 @@ ${reader}: `;
       if (leadsOn && !event.repeat) pressed2.click();
     }, true);
   }
+  function openDecision(plan, id) {
+    isFolded = false;
+    goTo2(plan, id);
+  }
   function goTo2(plan, id) {
     current2 = id;
     answered = null;
-    isFolded = false;
     const place2 = part("document");
     const slot = place2.querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) {
@@ -4318,7 +4321,7 @@ ${reader}: `;
     redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => {
       if (!plan || !item) return [];
       const which = placeOf2(plan, item);
-      return [foldOf(which, !next2(plan)), decisionCard(plan, item, which, shell3, asksAbout(item, canAsk))];
+      return [foldOf(which, !next2(plan) && !plan.sending && !plan.changing), decisionCard(plan, item, which, shell3, asksAbout(item, canAsk))];
     });
     showFold(over);
     if (hadFocus) over.querySelector(".fold")?.focus({ preventScroll: true });
@@ -4373,7 +4376,7 @@ ${reader}: `;
         if (!plan || !wanted2) return;
         propose(plan, wanted2, text2);
         showText();
-        goTo2(plan, id);
+        openDecision(plan, id);
         shell3.redraw();
         ownWordsBox(plan, wanted2)?.focus();
       }
@@ -4438,7 +4441,7 @@ ${reader}: `;
     const from = plan ? void 0 : state2.plans.find((one) => one.task === task && (isInterface(artifact) || one.artifact !== artifact?.id) && isReview(one));
     const jump = (id) => {
       if (!plan) return;
-      goTo2(plan, id);
+      openDecision(plan, id);
       shell3.redraw();
     };
     const asked5 = reading(state2, plan, artifact, copy2, !!live, shell3);
@@ -4899,7 +4902,7 @@ ${at2}`;
       const [item] = plan.items;
       const unsent = withUnsentWords(plan);
       if (unsent) {
-        goTo2(plan, unsent.id);
+        openDecision(plan, unsent.id);
         render();
         ownWordsBox(plan, unsent)?.focus();
         return shell2.tell("Your words are not in the answer yet: press Enter, or empty the box.");
@@ -4930,7 +4933,7 @@ ${at2}`;
   }
   function moveOn(plan, item) {
     const left2 = nextOpen(plan, item);
-    if (left2) goTo2(plan, left2.id);
+    if (left2) openDecision(plan, left2.id);
     render();
     if (left2) focusDecision(left2.id);
   }

@@ -703,7 +703,8 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   address: the next opening starts empty.
 - A Question of a page, a film or a picture shows its decision next to the
   frame and never over it: the frame ends where the decision begins. Where the
-  page has 900 px of width or more, the decision is a column on the right, but never on a phone. Where
+  page has 900 px of width or more, the decision is a column on the right, but never on a phone
+  held sideways. Where
   it has less, as beside the open pane, it is a bar under the frame that scrolls inside itself: at most half as high
   as the view, or 132 px where half is less. The line at its top, "Decision 1
   of 3 · …", folds the bar to that one line and opens it again; a step to
@@ -717,14 +718,15 @@ the worker has it, and for no page on a hosted service unless you ask for one.
   tap on the line shows all of it, and a second tap folds it. The line of a page
   that may reach the network stays whole, with its `Stop`. In a window of 640 px
   or less that is under 900 px high, and on any phone, the message field is away while a plan or
-  a page is open, and it is back when you close it. While a card is open, the two lines of a
-  notice keep their room, so a refusal moves no button. A reply of VEGA or what it
+  a page is open, and it is back when you close it. The two lines of a
+  notice keep their room wherever `Send` shows, so a refusal moves no button. A reply of VEGA or what it
   works on still shows there. `Ask` has its own field, and `Earlier` is there
   again after `Close`.
 - On a phone, in a window of 640 px or less, or held sideways, one fixed row lies under a
   page: `Decision 1 of 3 · …`. Nothing moves while you read. A tap on the row opens the card
   with its choices, the line about the page and `Send`; a second tap folds it again. It opens
   too when you press a step in the head, and it stays open from one decision to the next.
+  Held sideways, the open card takes the room of the page until you fold it.
   When all are answered, the folded row says `Ready to send`. The line of a page that may
   reach the network stays in sight, with its `Stop`. A page without a decision keeps its one
   line, and a written plan its bar with `Send`.
