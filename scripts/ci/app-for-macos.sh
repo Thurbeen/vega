@@ -23,7 +23,7 @@ cat >"$contents/Info.plist" <<PLIST
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>${version#v}</string>
 	<key>CFBundleVersion</key><string>${version#v}</string>
-	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>LSMinimumSystemVersion</key><string>26.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>

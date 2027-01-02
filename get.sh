@@ -32,6 +32,9 @@
 		Darwin)
 			[ "$machine" = arm64 ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] ||
 				stop "VEGA has no release for a Mac with an Intel processor, because Fleet has none."
+			macos=$(sw_vers -productVersion)
+			[ "${macos%%.*}" -ge 26 ] ||
+				stop "VEGA needs macOS 26 or newer, and this Mac has macOS $macos. Every Mac with Apple silicon can run macOS 26."
 			echo aarch64-apple-darwin
 			;;
 		*) stop "VEGA runs on Linux, on macOS, and on Windows inside WSL: paste the line in a WSL terminal there." ;;

@@ -375,7 +375,8 @@ class OneLine(unittest.TestCase):
         tools = self.tmp / f'{system}-{processor}'
         tools.mkdir(exist_ok=True)
         uname = f'#!/bin/sh\n[ "$1" = -s ] && echo {system} || echo {processor}\n'
-        for name, script in {'uname': uname, 'open': OPEN, 'sysctl': '#!/bin/sh\nexit 1\n', **more}.items():
+        for name, script in {'uname': uname, 'open': OPEN, 'sysctl': '#!/bin/sh\nexit 1\n',
+                             'sw_vers': '#!/bin/sh\necho 26.0.1\n', **more}.items():
             (tools / name).write_text(script)
             (tools / name).chmod(0o755)
         return f'{tools}:{os.environ["PATH"]}'
@@ -391,6 +392,12 @@ class OneLine(unittest.TestCase):
             self.assertNotEqual(pasted.returncode, 0)
             self.assertIn(word, pasted.stderr)
             self.assertEqual(self.left(), [])
+
+    def test_a_mac_before_macos_26_is_told_so(self):
+        pasted = self.paste(path=self.machine('Darwin', 'arm64', sw_vers='#!/bin/sh\necho 15.7.3\n'))
+        self.assertNotEqual(pasted.returncode, 0)
+        self.assertIn('needs macOS 26 or newer, and this Mac has macOS 15.7.3', pasted.stderr)
+        self.assertEqual(self.left(), [])
 
     def test_on_a_mac_the_window_opens(self):
         mac = self.machine('Darwin', 'arm64')
