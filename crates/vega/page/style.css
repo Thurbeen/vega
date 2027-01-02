@@ -621,14 +621,13 @@ body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }
 @media (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   #page:has(> .over:not(.folded) > .fold) { grid-template-rows: auto minmax(0, 1fr) minmax(0, auto) auto; }
   #page > .over { max-height: none; }
-  #steps { flex-wrap: nowrap; white-space: nowrap; }
-  #steps > * { flex: none; }
+}
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 641px) and (max-width: 1000px) {
   #steps > .space { display: none; }
-  #steps > .group:first-child { flex: 0 1 auto; display: block; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
+  #steps > .group:first-child { display: block; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #steps > .group:first-child > b { margin-right: 6px; }
-  #steps > .group:has(> .step) { flex: 1 1 0; min-width: 120px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #steps > .group:has(> .step) { flex: 1 1 200px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #steps > .group:has(> .step) > * { flex: none; }
-  #steps > .after { flex: 0 1 auto; }
   #steps > .ends { margin-left: auto; }
 }
 .chips { display: flex; gap: 4px; }

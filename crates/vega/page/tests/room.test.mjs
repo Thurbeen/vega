@@ -178,6 +178,31 @@ describe("a page on a phone has the room: the steps, the caption and the message
     });
   }
 
+  const other = plan("two", [decision("name")], { task: "another-worker", request: "Another" });
+  const revised = Array.from({ length: 14 }, (_, at) => ({ ...shown.copies[0], revision: at + 1 }));
+  const many = Array.from({ length: 14 }, (_, at) => decision(`decision-number-${at + 1}`, choices));
+  for (const [what, state] of Object.entries({
+    "another plan that waits": { plans: [asked, other] },
+    "14 revisions": { plans: [{ ...asked, revision: 14 }, other], artifacts: [{ ...shown, revision: 14, copies: revised }] },
+    "14 decisions": { plans: [{ ...asked, items: many }] },
+  })) {
+    test(`with ${what}, nothing in the head of a plan leaves a small window or lies under something else`, async (t) => {
+      const { page, settled } = await onPage(t, [740, 360], true, { staysFolded: true }, state);
+      for (const [width, height] of [[740, 360], [844, 390], [640, 360], [568, 320], [390, 450]]) {
+        await page.setViewportSize({ width, height });
+        await settled();
+        const hidden = await page.locator("#steps").evaluate((head) => [".group > .step.now", ".ask-open", ".close"].filter((which) => {
+          const one = head.querySelector(which);
+          if (which.startsWith(".group")) one.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+          const { left, right, top, bottom } = one.getBoundingClientRect();
+          const isIn = left >= -1 && right <= innerWidth + 1 && top >= 0 && bottom <= innerHeight;
+          return !isIn || !one.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        }));
+        assert.deepEqual(hidden, [], `at ${width}x${height}`);
+      }
+    });
+  }
+
   test("a step pressed in the head opens the card of that decision", async (t) => {
     const { page } = await onPage(t, PHONE, true, { staysFolded: true });
     await page.waitForTimeout(TIME_TO_SEE);
