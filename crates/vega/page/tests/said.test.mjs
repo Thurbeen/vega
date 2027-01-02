@@ -152,7 +152,7 @@ test("finished work is one folded line above the conversation, and nothing is sa
   assert.equal(await fold.locator("summary").innerText(), "3 finished");
   assert.equal(await fold.evaluate((one) => one.open), true);
   const [work, cleaned, words] = await Promise.all(["#earlier-work", "#earlier-cleaned", "#earlier-words"].map((id) => box(page.locator(id))));
-  assert.ok(work.bottom <= cleaned.top && cleaned.bottom <= words.top, "finished work, then Clean up, then the conversation");
+  assert.ok(work.bottom <= cleaned.top && cleaned.bottom <= words.top, "finished work, then what was cleaned, then the conversation");
 });
 
 test("Earlier says that nothing is finished only when it has nothing else, and shows finished work unfolded then", async (t) => {
@@ -216,13 +216,13 @@ test("finished work that stands folded above the conversation is not looked at u
   assert.deepEqual(looked.seen.map((one) => one.request), ["Hello world"]);
 });
 
-test("Clean up, opened from Ctrl K, comes into view above a long conversation", async (t) => {
+test("What was cleaned, opened from Ctrl K, comes into view above a long conversation", async (t) => {
   const { page, settled } = await vega(t, { log: CONVERSATION }, { how: DESKTOP });
   await page.keyboard.press("Control+k");
-  await page.keyboard.insertText("Clean up");
+  await page.keyboard.insertText("What was cleaned");
   await page.keyboard.press("Enter");
   await settled();
   const [fold, place] = [await box(page.locator("#earlier-cleaned > summary")), await box(sheet(page))];
   assert.equal(await page.locator("#earlier-cleaned").evaluate((one) => one.open), true);
-  assert.ok(fold.top >= place.top && fold.bottom <= place.bottom, `Clean up is at ${fold.top}–${fold.bottom} in ${place.top}–${place.bottom}`);
+  assert.ok(fold.top >= place.top && fold.bottom <= place.bottom, `What was cleaned is at ${fold.top}–${fold.bottom} in ${place.top}–${place.bottom}`);
 });

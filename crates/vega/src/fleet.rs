@@ -1374,6 +1374,43 @@ impl Client {
         Self::parse::<Version>("version", &raw).map(|version| version.harnesses)
     }
 
+    pub fn agents_for_workers(&self) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Doctor {
+            checks: Vec<Check>,
+        }
+        #[derive(Deserialize)]
+        struct Check {
+            area: String,
+            name: String,
+            level: String,
+        }
+        let all = self.harnesses()?;
+        let doctor = self
+            .run(&["doctor", "--json"])
+            .and_then(|raw| Self::parse::<Doctor>("doctor", &raw));
+        let is_missing = |name: &str| {
+            doctor.as_ref().is_ok_and(|doctor| {
+                let of_it = |check: &&Check| check.area == "harness" && check.name == name;
+                let found = doctor.checks.iter().find(of_it);
+                found.is_none_or(|check| check.level != "ok")
+            })
+        };
+        let runs_vega = |name: &str| {
+            let profile = self.harness_profile(name);
+            let program = profile
+                .as_ref()
+                .and_then(|one| one.get("program")?.as_str());
+            program.map_or(name, |program| {
+                program.rsplit('/').next().unwrap_or(program)
+            }) == "vega"
+        };
+        Ok(all
+            .into_iter()
+            .filter(|name| !is_missing(name) && !runs_vega(name))
+            .collect())
+    }
+
     pub fn restart(&self, task: &str) -> Result<()> {
         self.run(&["restart", task]).map(drop)
     }

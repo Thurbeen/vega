@@ -28,8 +28,8 @@ Android 11 or newer is needed.
   It may use nothing else of the phone. The camera is Android's own camera
   app, so VEGA needs no permission for it. The scripts of the page get no way into the app.
 - **The versions**: the screen with the address, and the ones that wait or name a trouble,
-  say `App 0.67.0` at their foot. In VEGA, the foot of the workers (the button in the
-  corner) says which VEGA runs and which app shows it. The app puts its version after a
+  say `App 0.67.0` at their foot. In VEGA, the foot of the settings (the button with the
+  two sliders) says which VEGA runs and which app shows it. The app puts its version after a
   `#` in the address of the page, which stays on the phone: neither your computer nor a
   page of a worker gets it.
 

@@ -1,28 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { crowd, member, three, vega } from "./support.mjs";
+import { member, three, vega } from "./support.mjs";
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const NARROW = { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true };
 const DESKTOP = { viewport: { width: 1440, height: 900 } };
 const FEW = [member("harbour", "work"), member("lanterns", "you")];
-const crew = (page) => page.locator("#crew");
-const versions = (page) => page.locator("#crew .versions");
+const panel = (page) => page.locator("#settings");
+const versions = (page) => page.locator("#settings .versions");
 const open = async (t, { hash = "", how = PHONE, version = "0.68.0", workers = FEW } = {}) => {
   const opened = await vega(t, { version, workers }, { how, hash });
-  await opened.page.keyboard.press("w");
-  await crew(opened.page).waitFor();
+  await opened.page.getByRole("button", { name: "Settings" }).click();
+  await panel(opened.page).waitFor();
   return opened;
 };
-const said = async (t, how) => (await open(t, how)).page.locator("#crew .versions").innerText();
+const said = async (t, how) => (await open(t, how)).page.locator("#settings .versions").innerText();
 
-test("the foot of the workers says the version of VEGA alone in a browser or a desktop window", async (t) => {
+test("the foot of the settings says the version of VEGA alone in a browser or a desktop window", async (t) => {
   assert.equal(await said(t, { how: DESKTOP }), "VEGA 0.68.0");
   assert.equal(await said(t, { how: PHONE }), "VEGA 0.68.0");
   assert.equal(await said(t, { version: "dev" }), "VEGA dev");
 });
 
-test("the app names its version in the address, and the foot of the workers says both", async (t) => {
+test("the app names its version in the address, and the foot of the settings says both", async (t) => {
   assert.equal(await said(t, { hash: "#app=0.68.0" }), "VEGA 0.68.0 · app 0.68.0");
   assert.equal(await said(t, { hash: "#app=0.69.0" }), "VEGA 0.68.0 · app 0.69.0", "a newer app is only named");
   assert.equal(await said(t, { hash: "#app=0.67.0", version: "dev" }), "VEGA dev · app 0.67.0", "a VEGA without a number is not compared");
@@ -47,7 +47,7 @@ test("the line is whole at 360 px, wraps when it is long, is large enough to rea
   const { page } = await open(t, { hash: "#app=0.61.0", how: NARROW, workers: [member("harbour", "work")] });
   const measured = () => versions(page).evaluate((line) => {
     const box = line.getBoundingClientRect();
-    const sheet = line.closest("#crew");
+    const sheet = line.closest("#settings");
     const style = getComputedStyle(line);
     const dim = sheet.appendChild(Object.assign(document.createElement("span"), { className: "dim" }));
     return {
@@ -70,30 +70,22 @@ test("the line is whole at 360 px, wraps when it is long, is large enough to rea
   assert.match(await versions(long.page).innerText(), /abcdef · app 0\.61\.0$/);
 });
 
-test("the line is the last of the list, and typing in the field neither redraws nor hides it", async (t) => {
-  const { page, show, until } = await open(t, { hash: "#app=0.67.0", how: DESKTOP, workers: crowd(5, 5) });
-  const line = await versions(page).elementHandle();
-  assert.equal(await line.evaluate((one) => one === one.closest("#crew").lastElementChild && !one.closest(".rows")), true);
-  await crew(page).getByRole("textbox", { name: "Find a Task", exact: true }).fill("s1-");
-  assert.equal(await page.locator("#crew .worker:visible").count(), 5);
-  await crew(page).getByRole("textbox", { name: "Find a Task", exact: true }).fill("zzz");
-  await crew(page).getByText("No Task is named so.").waitFor();
-  assert.deepEqual(await line.evaluate((one) => [one.isConnected, one.innerText]), [true, "VEGA 0.68.0 · app 0.67.0, older than VEGA"]);
+test("the line is the last of the panel, and follows a VEGA that started anew", async (t) => {
+  const { page, show, until } = await open(t, { hash: "#app=0.67.0", how: DESKTOP });
+  assert.equal(await versions(page).evaluate((one) => one === one.closest("#settings").lastElementChild), true);
   show({ version: "0.67.0" });
-  await until("the version of a VEGA that started anew", async () => (await line.evaluate((one) => one.isConnected && one.innerText)) === "VEGA 0.67.0 · app 0.67.0");
+  await until("the version of a VEGA that started anew", async () => (await versions(page).innerText()) === "VEGA 0.67.0 · app 0.67.0");
 });
 
-test("the versions are in the list of the workers only, and an address with the app in it starts as any other", async (t) => {
+test("the versions are in the settings only, and an address with the app in it starts as any other", async (t) => {
   const { page } = await vega(t, { workers: FEW, plans: [three[0]] }, { how: PHONE, hash: "#app=0.61.0" });
   assert.equal(await page.locator("#calls h2").innerText(), "What about size?");
   assert.equal(await page.locator(".versions").count(), 0, "not on the main screen");
   assert.ok(!(await page.locator("body").innerText()).includes("0.61.0"));
   await page.locator("#workers").tap();
-  assert.equal(await versions(page).innerText(), "VEGA 0.68.0 · app 0.61.0, older than VEGA");
-  await page.locator("#crew .worker").first().tap();
-  await crew(page).locator(".about").waitFor();
-  assert.equal(await page.locator(".versions").count(), 0, "not on the sheet of one worker");
-  await crew(page).getByText("‹ Workers").tap();
+  assert.equal(await page.locator(".versions").count(), 0, "not in the list of the workers");
+  await page.locator("#crew").getByRole("button", { name: /^Close/ }).tap();
+  await page.getByRole("button", { name: "Settings" }).tap();
   assert.equal(await versions(page).innerText(), "VEGA 0.68.0 · app 0.61.0, older than VEGA");
   assert.equal(await page.evaluate(() => location.hash), "#app=0.61.0");
 });

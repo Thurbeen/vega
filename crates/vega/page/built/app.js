@@ -568,10 +568,10 @@
     prepared = whatIsRead(now);
     void act({ op: "read", task, artifact, revision: revision2, scope: scope() });
   }
-  function openPane(about2) {
+  function openPane(about) {
     if (!now) return;
-    if (about2 && answerers(now).length) {
-      quoted = about2;
+    if (about && answerers(now).length) {
+      quoted = about;
       quotedIn = now.revision;
       replyTo = "";
     }
@@ -886,13 +886,13 @@ ${reader}: `;
     redraw(part("pane-top"), [kind, threads.length, filter], () => {
       const close = button("link", closePane, "Close");
       close.setAttribute("aria-label", "Close the pane");
-      const chips2 = h(
+      const chips = h(
         "div",
         { class: "chips", role: "group", "aria-label": "What the stream shows" },
         choice("chip", filter === "all", showOnly("all"), "All"),
         choice("chip", filter === "comments", showOnly("comments"), `Comments ${threads.length}`)
       );
-      return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), threads.length > 0 && chips2, close];
+      return [h("b", {}, `About this ${kind}`), h("span", { class: "space" }), threads.length > 0 && chips, close];
     });
     drawDealt(now);
     drawQuestion(now);
@@ -931,8 +931,8 @@ ${reader}: `;
         question.focus({ preventScroll: true });
       }, "×");
       forget2.setAttribute("aria-label", replyTo ? "Do not reply" : "Ask without this passage");
-      const about2 = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”${isOfAnother ? ` in revision ${quotedIn}` : ""}`;
-      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about2), forget2];
+      const about = subject ? `about the decision “${subject.name}”` : `on “${short(quoted)}”${isOfAnother ? ` in revision ${quotedIn}` : ""}`;
+      return [h("span", {}, replyTo ? `reply in ${replyTo}` : about), forget2];
     });
     const chooses = (wanted2) => () => {
       turnTo(wanted2);
@@ -1008,8 +1008,8 @@ ${reader}: `;
     const { task, artifact, revision: revision2 } = reading2;
     if (replyTo) return act({ op: "reply", task, thread: replyTo, text: text2 });
     if (places && whom !== "worker") return askAboutAPlace(text2, reading2);
-    const about2 = { task, artifact, revision: revision2, quote: quoted, text: text2 };
-    return whom === "worker" ? act({ op: "comment", exchange: null, ...about2, revision: wayTo(quoted) ? quotedIn : revision2 }) : act({ op: "ask", scope: scope(), ...about2 });
+    const about = { task, artifact, revision: revision2, quote: quoted, text: text2 };
+    return whom === "worker" ? act({ op: "comment", exchange: null, ...about, revision: wayTo(quoted) ? quotedIn : revision2 }) : act({ op: "ask", scope: scope(), ...about });
   }
   async function ask() {
     const text2 = question.value;
@@ -1256,9 +1256,9 @@ ${reader}: `;
     return besideItsLinks(press2);
   }
   async function settle(plan, item, how, desk) {
-    const about2 = { plan: plan.key, version: plan.version, item: item.id };
+    const about = { plan: plan.key, version: plan.version, item: item.id };
     desk.stay(item);
-    const why = await act("key" in how ? { op: "pick", ...about2, ...how } : { op: "own", ...about2, ...how });
+    const why = await act("key" in how ? { op: "pick", ...about, ...how } : { op: "own", ...about, ...how });
     desk.tell(why);
     const isBoxUntouched = "key" in how || drafts.get(`${plan.key}/${item.id}`) === how.text;
     if (!why && isBoxUntouched) desk.leadOn(item, "key" in how ? how.key : how.text.trim());
@@ -1395,14 +1395,14 @@ ${reader}: `;
     code: ({ text: text2 }) => code(text2),
     table: ({ rows }, around2) => {
       const [head = [], ...body] = rows;
-      const row3 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
+      const row4 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
       const titled = head.some((cell) => words(cell).trim());
       const pictures = body.length > 0 && body.flat().every(([only, more]) => only?.kind === "image" && !more);
       if (pictures) {
         const cells = body.flatMap((r) => r.map((cell, at2) => h("div", {}, words(head[at2] ?? []), ...inline(cell, around2))));
         return h("div", { class: "pictures" }, ...cells);
       }
-      return h("div", { class: "scroll" }, h("table", {}, titled && row3(head, "th"), ...body.map((r) => row3(r, "td"))));
+      return h("div", { class: "scroll" }, h("table", {}, titled && row4(head, "th"), ...body.map((r) => row4(r, "td"))));
     },
     flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at2) => [at2 > 0 && h("i", {}, "→"), h("span", {}, ...linked(node))])),
     rule: () => h("hr"),
@@ -1636,8 +1636,6 @@ ${reader}: `;
     session: { label: "Open its session", doing: "Opening a terminal…", done: "Its session opens in a terminal of yours. Ctrl+] leaves it, and the worker goes on." }
   };
   var FIND = "Find a Task";
-  var RELEASE2 = /^\d+\.\d+\.\d+$/;
-  var APP = /^#app=(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(location.hash)?.[1] ?? "";
   var FEW = 8;
   var HANDED_TO_VEGA = { label: "Start it again", doing: "Telling VEGA…", done: "VEGA looks at why, and starts a new worker if this one cannot go on." };
   var note = null;
@@ -1645,16 +1643,6 @@ ${reader}: `;
   var finder2 = null;
   function sought() {
     return finder2?.field.value.trim().toLowerCase() ?? "";
-  }
-  function isOlder(one, other) {
-    const figures2 = (version) => version.split(".").map(Number);
-    const theirs = figures2(other);
-    const [mine = 0, its = 0] = figures2(one).map((figure, at2) => [figure, theirs[at2] ?? 0]).find(([ours, yours]) => ours !== yours) ?? [];
-    return mine < its;
-  }
-  function versionsOf({ version }) {
-    if (!APP) return `VEGA ${version}`;
-    return `VEGA ${version} · app ${APP}${RELEASE2.test(version) && isOlder(APP, version) ? ", older than VEGA" : ""}`;
   }
   function isSought({ name: name4, title: title2, line: line3 }) {
     return [name4, title2, line3].some((words3) => words3.toLowerCase().includes(sought()));
@@ -1732,7 +1720,7 @@ ${reader}: `;
       }
     });
     const none = h("span", { class: "dim", role: "status" });
-    finder2 = { field: field2, none, find: h("div", { class: "find" }, field2, none), rows: h("div", { class: "rows" }), versions: h("p", { class: "versions" }) };
+    finder2 = { field: field2, none, find: h("div", { class: "find" }, field2, none), rows: h("div", { class: "rows" }) };
     return finder2;
   }
   function list({ workers }, crew, shell3, none) {
@@ -1748,11 +1736,10 @@ ${reader}: `;
   }
   function drawList(state2, crew, shell3) {
     const place2 = part("crew");
-    const { find, field: field2, none, rows, versions } = finderOf(shell3);
-    versions.textContent = versionsOf(state2);
+    const { find, field: field2, none, rows } = finderOf(shell3);
     find.hidden = state2.workers.length <= FEW;
     if (find.hidden) field2.value = "";
-    const isOpened = redraw(place2, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell3.close, CLOSE)), find, rows, versions]);
+    const isOpened = redraw(place2, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell3.close, CLOSE)), find, rows]);
     return redraw(rows, [state2.workers, sought()], () => list(state2, crew, shell3, none)) || isOpened;
   }
   function look(worker, crew, shell3) {
@@ -1938,7 +1925,7 @@ ${reader}: `;
     };
   }
   function approval(state2, plan, item, table) {
-    const about2 = { plan: plan.key, version: plan.version, item: item.id };
+    const about = { plan: plan.key, version: plan.version, item: item.id };
     const settle3 = (action, said2) => table.take(plan.key, plan.request, said2, [action]);
     const own = ownWordsOf(plan, item);
     const choice2 = { then: "", recommended: false };
@@ -1949,11 +1936,11 @@ ${reader}: `;
     return {
       ...card,
       choices: [
-        ...approve ? [{ ...choice2, key: "A", label: approve.label, on: pickOf(plan, item) === approve.key, take: () => settle3({ op: "pick", ...about2, key: approve.key }, quoted2(approve.label)) }] : [],
+        ...approve ? [{ ...choice2, key: "A", label: approve.label, on: pickOf(plan, item) === approve.key, take: () => settle3({ op: "pick", ...about, key: approve.key }, quoted2(approve.label)) }] : [],
         { ...choice2, key: "B", label: "Revise", on: own !== void 0, writes: true, take: () => table.write(plan.key) }
       ],
       note: whole(plan) ? `Your answer: ${answerInWords(plan, item)}. It is not sent yet.` : "",
-      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text2) => settle3({ op: "own", ...about2, text: text2 }, quoted2(text2)) }
+      own: { draft: `${plan.key}/${item.id}`, hint: WHAT_TO_CHANGE, take: (text2) => settle3({ op: "own", ...about, text: text2 }, quoted2(text2)) }
     };
   }
   function kindOf(plan, item) {
@@ -1968,7 +1955,7 @@ ${reader}: `;
     const item = plan.items[at2];
     if (!item) return null;
     const isLast = plan.items.every((one) => one === item || answer(plan, one) !== null);
-    const about2 = { plan: plan.key, version: plan.version, item: item.id };
+    const about = { plan: plan.key, version: plan.version, item: item.id };
     const draft = `${plan.key}/${item.id}`;
     const unasked = () => plan.items.findIndex((one) => table.hasQuestion(`${plan.key}/${one.id}`));
     const goToTheQuestion = () => {
@@ -2009,14 +1996,14 @@ ${reader}: `;
         then: option2.then ?? "",
         recommended: advised(option2.key),
         on: pickOf(plan, item) === option2.key && ownWordsOf(plan, item) === void 0,
-        take: () => settle3({ op: "pick", ...about2, key: option2.key }, quoted2(option2.label))
+        take: () => settle3({ op: "pick", ...about, key: option2.key }, quoted2(option2.label))
       })).toSorted((a, b) => Number(b.recommended) - Number(a.recommended)),
       reason: item.recommend && item.reason ? `Why ${letters[item.options.findIndex((option2) => advised(option2.key))] ?? item.recommend}: ${item.reason}` : "",
       note: plan.changing ? CHANGING : said2 && `Your answer: ${said2}. It is not sent yet.`,
       isClosed: plan.changing,
       go: whole(plan) ? { label: total > 1 ? "Send the answers" : "Send the answer", then: "", act: () => unasked() < 0 ? table.take(plan.key, plan.request, quoted2(said2), [send2]) : goToTheQuestion() } : null,
-      own: { draft, hint: `Your answer${THEN_ENTER}`, take: (text2) => settle3({ op: "own", ...about2, text: text2 }, quoted2(text2)) },
-      ask: plan.changing ? null : { draft, send: (text2) => act({ op: "query", ...about2, text: text2 }) },
+      own: { draft, hint: `Your answer${THEN_ENTER}`, take: (text2) => settle3({ op: "own", ...about, text: text2 }, quoted2(text2)) },
+      ask: plan.changing ? null : { draft, send: (text2) => act({ op: "query", ...about, text: text2 }) },
       asked: plan.asked,
       links: [...stepping(plan.key, at2, total, !!said2, table), ...behind(state2, plan.task, plan.change, "", table)]
     };
@@ -2114,9 +2101,9 @@ ${reader}: `;
     };
   }
   function stuck(state2, ended, table) {
-    const about2 = ended.trust ? ended.trust.isGiven ? `${ended.task} waits for its start: its agent trusts ${ended.trust.name} now.` : `${ended.task} waits: ${ended.trust.agent} asks whether to trust ${ended.trust.folders.join(" and ") || ended.trust.name}.` : ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
+    const about = ended.trust ? ended.trust.isGiven ? `${ended.task} waits for its start: its agent trusts ${ended.trust.name} now.` : `${ended.task} waits: ${ended.trust.agent} asks whether to trust ${ended.trust.folders.join(" and ") || ended.trust.name}.` : ended.outcome === "broken" ? `Fleet has a problem with the session of ${ended.task}.` : `${ended.task} ended as ${ended.outcome}.`;
     const aside2 = { op: "aside", ended: ended.key };
-    const tellVega = (said2, text2) => table.take(ended.key, ended.request, said2, [aside2, { op: "say", text: `${about2} ${text2}` }]);
+    const tellVega = (said2, text2) => table.take(ended.key, ended.request, said2, [aside2, { op: "say", text: `${about} ${text2}` }]);
     const [question4, context] = headline(ended.summary || "It gave no reason.", 0);
     return {
       ...plain,
@@ -2247,11 +2234,11 @@ ${reader}: `;
   function callsOf(state2, table) {
     const ofVega = state2.requests.map((ask3) => ask3.kind === "permission" ? permission(ask3, table) : agentQuestion(ask3, table));
     const ofPlans = state2.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state2, plan, table));
-    const ofWorkers = [...ofPlans, ...state2.ended.map((ended) => ended.trust ? trusting(state2, ended, ended.trust, table) : stuck(state2, ended, table))].filter((call) => call !== null);
+    const ofWorkers2 = [...ofPlans, ...state2.ended.map((ended) => ended.trust ? trusting(state2, ended, ended.trust, table) : stuck(state2, ended, table))].filter((call) => call !== null);
     return [
       ...state2.agent === "down" ? [state2.signing ? signedOut(state2, state2.signing, table) : down(state2, table)] : [],
       ...ofVega.filter((call) => call !== null),
-      ...ofWorkers.sort((a, b) => b.holds - a.holds),
+      ...ofWorkers2.sort((a, b) => b.holds - a.holds),
       ...state2.removals ? [removal(state2.removals, table)] : []
     ];
   }
@@ -2492,7 +2479,7 @@ ${reader}: `;
       const y = other.y - other.above + other.height / 2;
       const [left2, right] = [Math.max(-columns, Math.floor((other.x - across) / CELL) + 1), Math.min(columns, Math.ceil((other.x + across) / CELL) - 1)];
       const [top2, bottom] = [Math.max(-rows, Math.floor((y - down2) / CELL) + 1), Math.min(rows, Math.ceil((y + down2) / CELL) - 1)];
-      for (let row3 = top2; row3 <= bottom && left2 <= right; row3 += 1) taken.fill(1, (row3 + rows) * wide + left2 + columns, (row3 + rows) * wide + right + columns + 1);
+      for (let row4 = top2; row4 <= bottom && left2 <= right; row4 += 1) taken.fill(1, (row4 + rows) * wide + left2 + columns, (row4 + rows) * wide + right + columns + 1);
     }
     const free = [];
     taken.forEach((isTaken, at2) => isTaken || free.push({ x: (at2 % wide - columns) * CELL, y: (Math.floor(at2 / wide) - rows) * CELL + middle }));
@@ -3277,13 +3264,13 @@ ${reader}: `;
   }
   function drawCall(call, shell3) {
     const who = call.isVega ? [h("b", {}, call.from)] : call.words ? [h("b", {}, call.task)] : ["The worker on ", h("b", {}, call.from)];
-    const about2 = h("span", {}, ...who, ` ${call.asks}`);
-    about2.title = call.worker;
+    const about = h("span", {}, ...who, ` ${call.asks}`);
+    about.title = call.worker;
     const field2 = fieldOf(call);
     return h(
       "article",
       { class: "call", "data-kind": call.kind },
-      h("div", { class: "who" }, about2, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
+      h("div", { class: "who" }, about, Number.isFinite(call.holds) && call.holds > 1 && h("span", { class: "holds" }, `holds ${count(call.holds, "worker")}`)),
       call.words && drawRequest(call),
       h("h2", {}, ...linked(call.question)),
       call.context && h("p", {}, ...linked(call.context)),
@@ -3522,31 +3509,10 @@ ${reader}: `;
   }
 
   // src/cleaned.ts
-  var PACES = [["on", "On"], ["slower", "Slower"], ["off", "Off"]];
-  var WAITS = { on: ["10 minutes", "1 hour", "7 days"], slower: ["1 day", "7 days", "30 days"] };
-  function about({ pace, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }) {
-    if (pace === "off") return "VEGA cleans nothing by itself.";
-    const [session, output, worker] = WAITS[pace];
-    const goes = `A finished worker and its checkout go ${worker} after its work, when nothing is lost with them.`;
-    const lines = [
-      endsSessions && `The session of a finished worker ends after ${session}.`,
-      endsSessions === false && "VEGA ends no session by itself now: the Fleet that runs cannot do it without cutting off a message.",
-      removesOutput && `What Cargo built for a finished worker goes ${output} after its work, or sooner when the disk is nearly full, once its session has ended.`,
-      !removesOutput ? "Its checkout stays." : removesWorkers ? goes : whyNoWorkerGoes
-    ];
-    return lines.filter(Boolean).join(" ");
-  }
   function list2({ done, read: read3 }) {
     if (!done) return h("p", {}, read3 ? "What was cleaned cannot be read now." : "VEGA reads what was cleaned.");
     if (!done.length) return h("p", {}, "Nothing was cleaned yet.");
     return h("ul", {}, ...done.map(({ task, what, at: at2 }) => h("li", {}, `${task}: ${what} `, h("small", {}, time(at2)))));
-  }
-  function chips(chosen2, tell4) {
-    return PACES.map(([pace, name4]) => {
-      const chip = button("chip", () => void act({ op: "clean", pace }).then(tell4), name4);
-      chip.setAttribute("aria-pressed", String(pace === chosen2));
-      return chip;
-    });
   }
   var wasShown = false;
   function readWhenShown() {
@@ -3560,13 +3526,7 @@ ${reader}: `;
     if (refused) wasShown = false;
   }
   part("earlier-cleaned").addEventListener("toggle", readWhenShown);
-  function drawCleaned({ cleaning }, tell4) {
-    const paces = part("paces");
-    const at2 = [...paces.children].findIndex((chip) => chip === document.activeElement);
-    const isNew = redraw(paces, cleaning.pace, () => chips(cleaning.pace, tell4));
-    const again = paces.children[at2];
-    if (isNew && again instanceof HTMLElement) again.focus({ preventScroll: true });
-    redraw(part("pace-means"), about(cleaning), () => [about(cleaning)]);
+  function drawCleaned({ cleaning }) {
     readWhenShown();
     redraw(part("cleaned-list"), [cleaning.done, cleaning.read], () => [list2(cleaning)]);
   }
@@ -3907,13 +3867,13 @@ ${reader}: `;
     return await tell2(artifact, text2) || act({ op: "finish", task: artifact.task, artifact: artifact.id, revision: revision2 });
   }
   function doneWithIt(artifact, url) {
-    const refusal = h("span", { class: "refusal", role: "status" });
+    const refusal2 = h("span", { class: "refusal", role: "status" });
     const press2 = button("link", async () => {
       press2.disabled = true;
-      refusal.textContent = await finish(artifact, url);
+      refusal2.textContent = await finish(artifact, url);
       press2.disabled = false;
     }, "Done with it");
-    return [refusal, press2];
+    return [refusal2, press2];
   }
   function whose(artifact, url, more = "", ...ways) {
     const { task } = artifact;
@@ -3930,14 +3890,14 @@ ${reader}: `;
     }, TIME_TO_SEE);
     return press2;
   }
-  function drawOutside(about2, artifact, url, keep) {
+  function drawOutside(about, artifact, url, keep) {
     const { host } = new URL(url);
     if (isLinuxWebKit()) {
-      about2.replaceChildren(atAnotherAddress(artifact, url, `This window shows nothing from ${host}. Your browser does.`));
+      about.replaceChildren(atAnotherAddress(artifact, url, `This window shows nothing from ${host}. Your browser does.`));
       return;
     }
     if (location.hostname === "localhost") {
-      about2.replaceChildren(openedAtLocalhost("An interface at another address shows only in a window at 127.0.0.1."));
+      about.replaceChildren(openedAtLocalhost("An interface at another address shows only in a window at 127.0.0.1."));
       return;
     }
     let close = () => {
@@ -3946,22 +3906,22 @@ ${reader}: `;
     const open5 = (yes) => {
       close();
       const mine = last2 = Symbol(yes);
-      const place2 = about2.parentElement;
+      const place2 = about.parentElement;
       const clear = () => place2?.querySelector("iframe")?.remove();
       close = openOutside(keyOf(artifact.task, artifact.id), host, yes, (opened2) => {
-        if (mine !== last2 || !about2.isConnected) return;
+        if (mine !== last2 || !about.isConnected) return;
         clear();
         if (opened2.url) {
-          about2.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame. Stop ends all that this Task may reach.", button("link", () => open5("live-never"), "Stop")));
-          about2.after(framed(opened2.url, SANDBOX));
+          about.replaceChildren(whose(artifact, url, " If it stays empty, its server forbids the frame. Stop ends all that this Task may reach.", button("link", () => open5("live-never"), "Stop")));
+          about.after(framed(opened2.url, SANDBOX));
           return;
         }
         const why = `VEGA has not contacted ${host}. Shown here, it reaches what a browser tab reaches, but not this window.`;
-        about2.replaceChildren(atAnotherAddress(artifact, url, why, onceSeen(button("main", () => open5("live-once"), "Show it once")), onceSeen(button("main", () => open5("live-for-task"), "For this Task"))));
+        about.replaceChildren(atAnotherAddress(artifact, url, why, onceSeen(button("main", () => open5("live-once"), "Show it once")), onceSeen(button("main", () => open5("live-for-task"), "For this Task"))));
       }, () => {
-        if (mine !== last2 || !about2.isConnected) return;
+        if (mine !== last2 || !about.isConnected) return;
         clear();
-        about2.replaceChildren(atAnotherAddress(artifact, url, "VEGA cannot show it now. Close it and open it again."));
+        about.replaceChildren(atAnotherAddress(artifact, url, "VEGA cannot show it now. Close it and open it again."));
       });
       keep(close);
     };
@@ -4032,17 +3992,17 @@ ${reader}: `;
     const shown3 = `${key} ${artifact.live} ${!!artifact.done}`;
     if (place2.querySelector(".live")?.dataset.shown === shown3) return;
     leavePage2();
-    const about2 = h("div", { class: "about live", "data-shown": shown3 });
-    place2.replaceChildren(about2);
+    const about = h("div", { class: "about live", "data-shown": shown3 });
+    place2.replaceChildren(about);
     if (artifact.done) {
-      about2.replaceChildren(finished(artifact));
+      about.replaceChildren(finished(artifact));
       return;
     }
     const look2 = async () => {
       const answer2 = await openInterface(key);
-      if (!about2.isConnected) return;
-      drawAnswer2(about2, artifact, answer2, keep);
-      if (answer2.found !== "shows" && answer2.found !== "outside") setTimeout(() => about2.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
+      if (!about.isConnected) return;
+      drawAnswer2(about, artifact, answer2, keep);
+      if (answer2.found !== "shows" && answer2.found !== "outside") setTimeout(() => about.isConnected && void look2(), LOOKS_AGAIN[answer2.found]);
     };
     void look2();
   }
@@ -4161,7 +4121,7 @@ ${reader}: `;
       });
     }
     const done = plan.items.filter((item) => answer(plan, item) !== null).length;
-    const list5 = () => shell3.pop(
+    const list6 = () => shell3.pop(
       h("b", {}, "In this plan"),
       ...plan.items.map((item, at2) => {
         const said2 = answerInWords(plan, item);
@@ -4184,13 +4144,13 @@ ${reader}: `;
       h("span", { class: "marks" }, ...strip),
       withRoomFor(`${done} of ${plan.items.length} answered`, plan.items.map((_, at2) => `${at2 + 1} of ${plan.items.length} answered`)),
       nowStep(plan, now2, jump),
-      button("link", list5, `all ${plan.items.length}`)
+      button("link", list6, `all ${plan.items.length}`)
     ];
   }
   function after(others2, shell3) {
     const [first] = others2;
     if (!first) return null;
-    const list5 = () => shell3.pop(
+    const list6 = () => shell3.pop(
       h("b", {}, "After this plan, in order"),
       ...others2.map(
         (one, at2) => h(
@@ -4205,7 +4165,7 @@ ${reader}: `;
     );
     return button(
       "after",
-      list5,
+      list6,
       h("small", {}, "after this plan"),
       h(
         "span",
@@ -4293,7 +4253,7 @@ ${reader}: `;
     }
     if (place2.querySelector("iframe")?.dataset.copy !== copy2.url) {
       const asking2 = h("div", { class: "about asks" });
-      const about2 = h("div", { class: "about" });
+      const about = h("div", { class: "about" });
       const frame2 = h("iframe", { allow: "fullscreen", referrerpolicy: "no-referrer", title: "A page of a worker", "data-copy": copy2.url });
       const open5 = (reach) => {
         closePage();
@@ -4302,17 +4262,17 @@ ${reader}: `;
           if (mine !== latest) return;
           frame2.src = current2 ? `${opened2.url}#${current2}` : opened2.url;
           asking2.replaceChildren(...askedBy2(opened2, open5));
-          about2.replaceChildren(...aboutPage(opened2, copy2, open5));
+          about.replaceChildren(...aboutPage(opened2, copy2, open5));
         }, () => {
           if (mine !== latest) return;
-          const wasShown2 = frame2.hasAttribute("src");
-          frame2.hidden = !wasShown2;
-          about2.replaceChildren();
-          asking2.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
+          const wasShown3 = frame2.hasAttribute("src");
+          frame2.hidden = !wasShown3;
+          about.replaceChildren();
+          asking2.replaceChildren(wasShown3 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
         });
       };
       open5("page");
-      place2.replaceChildren(asking2, frame2, h("div", { class: "over" }), about2);
+      place2.replaceChildren(asking2, frame2, h("div", { class: "over" }), about);
       sizesAroundCard.observe(frame2);
     }
     const over = place2.querySelector(".over");
@@ -4647,15 +4607,6 @@ ${reader}: `;
     worn = look2;
     if (isChanged) tellFrames();
   }
-  function lookDeeds(current3, tell4) {
-    const look2 = current3();
-    const choose = (name4, change) => ({ name: name4, run: () => void act({ op: "look", ...current3(), ...change }).then(tell4) });
-    return [
-      isDark(look2) ? choose("Light colours", { theme: "light" }) : choose("Dark colours", { theme: "dark" }),
-      ...look2.theme === "system" ? [] : [choose("Dark or light as the system says", { theme: "system" })],
-      look2.calm ? choose("Sky and motion again", { calm: false }) : choose("Calm: no sky, no motion", { calm: true })
-    ];
-  }
   function scatterStars() {
     let seed = 7;
     const next3 = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -4663,6 +4614,120 @@ ${reader}: `;
     const first = h("i");
     first.style.boxShadow = Array.from({ length: STARS }, star2).join(",");
     part("stars").replaceChildren(first);
+  }
+
+  // src/settings.ts
+  var RELEASE2 = /^\d+\.\d+\.\d+$/;
+  var APP = /^#app=(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(location.hash)?.[1] ?? "";
+  var THEMES = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+  var PACES = [["on", "On"], ["slower", "Slower"], ["off", "Off"]];
+  var PLANS = [["thurstack", "thurstack"], ["plan-mode", "Claude Code's plan mode"], ["none", "The agent's own way"]];
+  var WAITS = { on: ["10 minutes", "1 hour", "7 days"], slower: ["1 day", "7 days", "30 days"] };
+  var wasShown2 = false;
+  var refusal = "";
+  var drawAgain = () => {
+  };
+  function say(why) {
+    refusal = why;
+    drawAgain();
+  }
+  function isOlder(one, other) {
+    const figures2 = (version) => version.split(".").map(Number);
+    const theirs = figures2(other);
+    const [mine = 0, its = 0] = figures2(one).map((figure, at2) => [figure, theirs[at2] ?? 0]).find(([ours, yours]) => ours !== yours) ?? [];
+    return mine < its;
+  }
+  function versionsOf({ version }) {
+    if (!APP) return `VEGA ${version}`;
+    return `VEGA ${version} · app ${APP}${RELEASE2.test(version) && isOlder(APP, version) ? ", older than VEGA" : ""}`;
+  }
+  function whatIsCleaned({ pace, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }) {
+    if (pace === "off") return "VEGA cleans nothing by itself.";
+    const [session, output, worker] = WAITS[pace];
+    const goes = `A finished worker and its checkout go ${worker} after its work, when nothing is lost with them.`;
+    const lines = [
+      endsSessions && `The session of a finished worker ends after ${session}.`,
+      endsSessions === false && "VEGA ends no session by itself now: the Fleet that runs cannot do it without cutting off a message.",
+      removesOutput && `What Cargo built for a finished worker goes ${output} after its work, or sooner when the disk is nearly full, once its session has ended.`,
+      !removesOutput ? "Its checkout stays." : removesWorkers ? goes : whyNoWorkerGoes
+    ];
+    return lines.filter(Boolean).join(" ");
+  }
+  function row3(name4, control) {
+    return h("div", { class: "setting" }, h("span", { "aria-hidden": "true" }, name4), control);
+  }
+  function switches(name4, all, chosen2, change) {
+    const presses = all.map(([value, words3]) => {
+      const press2 = button("switch", () => void act(change(value)).then(say), words3);
+      press2.dataset.key = `${name4}/${words3}`;
+      press2.setAttribute("aria-pressed", String(value === chosen2));
+      return press2;
+    });
+    return row3(name4, h("div", { class: "switches", role: "group", "aria-label": name4 }, ...presses));
+  }
+  function list5(name4, all, chosen2, change) {
+    const offered2 = all.some(([value]) => value === chosen2) ? all : [[chosen2, chosen2], ...all];
+    const field2 = h("select", { "aria-label": name4, "data-key": name4 }, ...offered2.map(([value = "", words3 = ""]) => h("option", { value }, words3)));
+    field2.value = chosen2;
+    field2.addEventListener("change", async () => {
+      const wanted2 = field2.value;
+      field2.disabled = true;
+      const refused = await act(change(wanted2));
+      field2.disabled = false;
+      if (refused) field2.value = chosen2;
+      say(refused);
+    });
+    return row3(name4, field2);
+  }
+  function ofWorkers(settings) {
+    if (!settings) return [h("p", {}, "VEGA reads this.")];
+    const { agent, agents, plans } = settings;
+    if (agent === null || plans === null) return [h("p", {}, "Fleet does not show VEGA's own Task, so these cannot be set here.")];
+    return [
+      list5("Agent", agents.map((one) => [one, one]), agent, (agent2) => ({ op: "workers", agent: agent2 })),
+      list5("Plans made with", PLANS, plans, (plans2) => ({ op: "plans", with: plans2 })),
+      h("p", {}, "Counts for the next worker. Those at work go on as they are.", ...plans === "plan-mode" ? [" Plan mode also needs ", h("code", {}, "vega plan-mode on"), " in a terminal."] : [])
+    ];
+  }
+  function ofPhone(settings) {
+    if (!settings) return [h("p", {}, "VEGA reads this.")];
+    const command = h("code", {}, "vega set address");
+    if (!settings.address) return [h("p", {}, "VEGA opens on this computer only. In a terminal, ", command, " opens it on your phone too.")];
+    const how = APP ? ["The app keeps the address it opens on its first screen: go back to it. Notices are in Android's settings of the app."] : ["Change it in a terminal with ", command, ". It counts once VEGA starts again."];
+    return [h("p", { class: "address" }, settings.address), h("p", {}, ...how)];
+  }
+  function group(title2, ...inside) {
+    return h("section", {}, h("h3", {}, title2), ...inside);
+  }
+  function drawSettings(state2, isShown, showCleaned2, shell3) {
+    const place2 = part("settings");
+    place2.hidden = !isShown;
+    drawAgain = () => drawSettings(state2, isShown, showCleaned2, shell3);
+    const isOpened = isShown && !wasShown2;
+    wasShown2 = isShown;
+    if (isOpened) {
+      refusal = "";
+      void act({ op: "settings" }).then((why) => why && shell3.tell(why));
+    }
+    if (!isShown) return void redraw(place2, null, () => []);
+    const { look: look2, cleaning, settings } = state2;
+    const means = whatIsCleaned(cleaning);
+    const { activeElement } = document;
+    const held2 = activeElement instanceof HTMLElement && place2.contains(activeElement) ? activeElement.dataset.key : void 0;
+    const isNew = redraw(place2, [look2, cleaning.pace, means, settings, state2.version, refusal], () => [
+      h("div", { class: "head" }, h("b", {}, "Settings"), button("link", shell3.close, CLOSE)),
+      refusal && h("p", { class: "refusal", role: "alert" }, `Not saved. ${refusal}`),
+      group(
+        "Look",
+        switches("Colours", THEMES, look2.theme, (theme) => ({ op: "look", ...look2, theme })),
+        switches("Sky and motion", [[false, "On"], [true, "Calm"]], look2.calm, (calm) => ({ op: "look", ...look2, calm }))
+      ),
+      group("New workers", ...ofWorkers(settings)),
+      group("Clean up", switches("Finished workers", PACES, cleaning.pace, (pace) => ({ op: "clean", pace })), h("p", { role: "status" }, means), button("link", showCleaned2, "What was cleaned")),
+      group("On your phone", ...ofPhone(settings)),
+      h("p", { class: "versions" }, versionsOf(state2))
+    ]);
+    if (isNew && held2) place2.querySelector(`[data-key="${CSS.escape(held2)}"]`)?.focus({ preventScroll: true });
   }
 
   // src/shelf.ts
@@ -4799,7 +4864,7 @@ ${at2}`;
   function showPalette(deeds2, named2) {
     let marked2 = 0;
     let found = deeds2;
-    const list5 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do, and Tasks" });
+    const list6 = h("div", { id: "deeds", role: "listbox", "aria-label": "What the window can do, and Tasks" });
     const none = h("p", { role: "status" });
     const field2 = h("input", {
       type: "text",
@@ -4807,7 +4872,7 @@ ${at2}`;
       autocomplete: "off",
       placeholder: "Everything else: type what you look for",
       "aria-label": "Search what the window can do, and Tasks",
-      "aria-controls": list5.id,
+      "aria-controls": list6.id,
       input: () => mark(0)
     });
     const run2 = (deed) => {
@@ -4825,14 +4890,14 @@ ${at2}`;
           deed.key && h("kbd", {}, deed.key)
         )
       );
-      list5.replaceChildren(...options);
+      list6.replaceChildren(...options);
       none.textContent = options.length ? "" : "Nothing by that name.";
       field2.setAttribute("aria-expanded", String(options.length > 0));
       field2.setAttribute("aria-activedescendant", options.length ? `deed-${marked2}` : "");
       options[marked2]?.scrollIntoView({ block: "nearest" });
     };
     mark(0);
-    open3("Everything else", h("div", { class: "palette" }, field2, list5, none), (event) => {
+    open3("Everything else", h("div", { class: "palette" }, field2, list6, none), (event) => {
       const moves = {
         ArrowDown: () => mark(marked2 + 1),
         ArrowUp: () => mark(marked2 - 1),
@@ -4880,7 +4945,7 @@ ${at2}`;
       forget();
       closePop();
       render();
-      if (next3.what === "earlier" || next3.what === "thing" || next3.what === "crew") {
+      if (next3.what === "earlier" || next3.what === "settings" || next3.what === "thing" || next3.what === "crew") {
         return part(next3.what).focus({ preventScroll: true });
       }
       const plan = planOpen();
@@ -4889,6 +4954,7 @@ ${at2}`;
       part("document").focus({ preventScroll: true });
     },
     close() {
+      const isLeavingSettings = open4.what === "settings";
       const isLeavingWorker = open4.what === "crew" && part("crew").contains(document.activeElement);
       if (open4.what === "plan" || open4.what === "artifact") markStill();
       open4 = { what: "nothing" };
@@ -4897,6 +4963,7 @@ ${at2}`;
       render();
       hearKeys();
       returnToSession(isLeavingWorker);
+      if (isLeavingSettings) part("to-settings").focus({ preventScroll: true });
     },
     send(plan) {
       const [item] = plan.items;
@@ -4962,6 +5029,10 @@ ${at2}`;
     shell2.show({ what: "earlier" });
     openCleaned();
   }
+  function showSettings() {
+    if (open4.what === "settings") shell2.close();
+    else shell2.show({ what: "settings" });
+  }
   function showWorkers() {
     if (open4.what === "crew") shell2.close();
     else shell2.show({ what: "crew", worker: null });
@@ -4974,9 +5045,9 @@ ${at2}`;
       ...isDeckShown() ? deckDeeds(shell2) : [],
       ...isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }],
       { name: "Earlier: what was made and said", key: "N", run: () => shell2.show({ what: "earlier" }) },
-      { name: "Clean up: how, and what was cleaned", run: showCleaned },
+      { name: "Settings: look, new workers, clean up, phone", run: () => shell2.show({ what: "settings" }) },
+      { name: "What was cleaned", run: showCleaned },
       { name: "Keys", key: "?", run: showKeys },
-      ...state ? lookDeeds(() => state.look, shell2.tell) : [],
       { name: "Open this conversation in Claude's own screen", run: () => askWhy("") }
     ];
   }
@@ -5070,7 +5141,8 @@ ${at2}`;
     drawCrew(state, open4.what === "crew" ? open4 : null, shell2);
     drawDeck(state, shell2);
     drawEarlier(state, open4.what === "earlier", shell2);
-    drawCleaned(state, shell2.tell);
+    drawCleaned(state);
+    drawSettings(state, open4.what === "settings", showCleaned, shell2);
     drawThing(state, open4.what === "thing" ? open4.request : null, shell2);
     drawShelf(state, shell2, showEarlier);
     part("to-earlier").classList.toggle("news", state.news);
@@ -5183,11 +5255,11 @@ ${at2}`;
     return matching(commands(state, OWN), box.value);
   }
   function drawSlash() {
-    const list5 = offered();
-    marked = Math.min(marked, Math.max(0, list5.length - 1));
-    part("slash").hidden = !list5.length;
+    const list6 = offered();
+    marked = Math.min(marked, Math.max(0, list6.length - 1));
+    part("slash").hidden = !list6.length;
     part("slash").replaceChildren(
-      ...list5.map(
+      ...list6.map(
         (command, at2) => button(at2 === marked ? "on" : "", () => run(command), h("b", {}, `/${command.name}`), h("span", {}, command.about))
       )
     );
@@ -5197,7 +5269,7 @@ ${at2}`;
       empty();
       command.run("");
     } else {
-      void say(`/${command.name}`);
+      void say2(`/${command.name}`);
     }
   }
   function empty() {
@@ -5221,7 +5293,7 @@ ${at2}`;
     holdWords(false);
     return why;
   }
-  async function say(typed) {
+  async function say2(typed) {
     if (box.readOnly) return;
     const text2 = [typed.trim(), ...pasted].filter(Boolean).join("\n\n");
     if (!text2 && !hasFiles()) return;
@@ -5265,11 +5337,11 @@ ${at2}`;
     drawChips();
   });
   box.addEventListener("keydown", (event) => {
-    const list5 = offered();
+    const list6 = offered();
     if (event.isComposing) return;
-    if (list5.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    if (list6.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      marked = (marked + (event.key === "ArrowDown" ? 1 : list5.length - 1)) % list5.length;
+      marked = (marked + (event.key === "ArrowDown" ? 1 : list6.length - 1)) % list6.length;
       drawSlash();
     } else if (event.key === "ArrowUp" && !box.value) {
       event.preventDefault();
@@ -5277,13 +5349,13 @@ ${at2}`;
       fit();
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      const command = list5[marked];
+      const command = list6[marked];
       const [ours, said2] = ownCommand(OWN, box.value);
       if (command) run(command);
       else if (ours) {
         empty();
         ours(said2);
-      } else void say(box.value);
+      } else void say2(box.value);
     }
   });
   followPresses(() => {
@@ -5344,6 +5416,7 @@ ${at2}`;
   part("answer").addEventListener("scroll", markTextAbove);
   part("earlier-work").addEventListener("toggle", render, true);
   part("to-earlier").addEventListener("click", showEarlier);
+  part("to-settings").addEventListener("click", showSettings);
   part("earlier-close").addEventListener("click", shell2.close);
   document.addEventListener("pointerdown", actInWindow, true);
   followPulls(shell2);
