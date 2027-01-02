@@ -2,7 +2,7 @@ import re
 import time
 import unittest
 
-from test_app import APK, APP, NOTIFY, FakeVega, Phone, adb, answer_the_dialog, picture, the_page_alone, until
+from test_app import APK, APP, NOTIFY, FakeVega, Phone, adb, answer_the_dialog, nodes, picture, tap, the_page_alone, until
 
 HOME, BACK, SLEEP, WAKE = "3", "4", "223", "224"
 FERRY = ("ferry.1", "ferry", "Which berth for the ferry?")
@@ -295,26 +295,16 @@ class Notices(Watched):
         adb("uninstall", APP)
         adb("install", str(APK))
 
-    def test_on_a_new_install_only_the_cards_are_told(self):
-        self.install_anew()
-        self.addCleanup(self.install_anew)
-        self.watch_from_behind()
-        time.sleep(WHILE_ANDROID_MAY_HOLD_A_LINE_BACK)
-        picture("the_shade_on_a_new_install")
-        self.assertIsNone(line_about_the_connection())
-        self.assertTrue(watches())
-        self.vega.tell(FERRY)
-        shows(("ferry asks", "Which berth for the ferry?", ""))
-
     def test_the_line_about_the_connection_stays_off_and_cards_are_still_told(self):
         self.addCleanup(self.install_anew)
         self.watch_from_behind()
         until(line_about_the_connection, "the line about the connection")
         switch_off_the_line_about_the_connection()
         until(lambda: line_about_the_connection() is None, "the end of the line")
-        key(HOME)
-        adb("shell", "am", "kill", APP)
+        calls = self.vega.calls()
+        adb("shell", f"su 0 kill -9 $(pidof {APP})")
         self.start()
+        until(lambda: self.vega.calls() > calls, "the connection of a new start")
         until(self.vega.shown, "the page")
         key(HOME)
         until(is_behind, "the app behind the home screen")

@@ -25,7 +25,7 @@ export type Action =
   | { op: "read"; task: string; artifact: string; revision: number; scope: Scope }
   | { op: "pane"; width: number }
   | { op: "opened"; day: string }
-  | ({ op: "look" } & Look)
+  | ({ op: "look" } & Partial<Look>)
   | { op: "clean"; pace: Pace }
   | { op: "cleaned" }
   | { op: "settings" }

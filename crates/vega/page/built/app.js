@@ -1395,14 +1395,14 @@ ${reader}: `;
     code: ({ text: text2 }) => code(text2),
     table: ({ rows }, around2) => {
       const [head = [], ...body] = rows;
-      const row4 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
+      const row3 = (cells, tag) => h("tr", {}, ...cells.map((cell) => h(tag, {}, ...inline(cell, around2))));
       const titled = head.some((cell) => words(cell).trim());
       const pictures = body.length > 0 && body.flat().every(([only, more]) => only?.kind === "image" && !more);
       if (pictures) {
         const cells = body.flatMap((r) => r.map((cell, at2) => h("div", {}, words(head[at2] ?? []), ...inline(cell, around2))));
         return h("div", { class: "pictures" }, ...cells);
       }
-      return h("div", { class: "scroll" }, h("table", {}, titled && row4(head, "th"), ...body.map((r) => row4(r, "td"))));
+      return h("div", { class: "scroll" }, h("table", {}, titled && row3(head, "th"), ...body.map((r) => row3(r, "td"))));
     },
     flow: ({ nodes }) => h("div", { class: "flow" }, ...nodes.flatMap((node, at2) => [at2 > 0 && h("i", {}, "→"), h("span", {}, ...linked(node))])),
     rule: () => h("hr"),
@@ -2234,11 +2234,11 @@ ${reader}: `;
   function callsOf(state2, table) {
     const ofVega = state2.requests.map((ask3) => ask3.kind === "permission" ? permission(ask3, table) : agentQuestion(ask3, table));
     const ofPlans = state2.plans.filter((plan) => !plan.sending).map((plan) => ofPlan(state2, plan, table));
-    const ofWorkers2 = [...ofPlans, ...state2.ended.map((ended) => ended.trust ? trusting(state2, ended, ended.trust, table) : stuck(state2, ended, table))].filter((call) => call !== null);
+    const ofWorkers = [...ofPlans, ...state2.ended.map((ended) => ended.trust ? trusting(state2, ended, ended.trust, table) : stuck(state2, ended, table))].filter((call) => call !== null);
     return [
       ...state2.agent === "down" ? [state2.signing ? signedOut(state2, state2.signing, table) : down(state2, table)] : [],
       ...ofVega.filter((call) => call !== null),
-      ...ofWorkers2.sort((a, b) => b.holds - a.holds),
+      ...ofWorkers.sort((a, b) => b.holds - a.holds),
       ...state2.removals ? [removal(state2.removals, table)] : []
     ];
   }
@@ -2479,7 +2479,7 @@ ${reader}: `;
       const y = other.y - other.above + other.height / 2;
       const [left2, right] = [Math.max(-columns, Math.floor((other.x - across) / CELL) + 1), Math.min(columns, Math.ceil((other.x + across) / CELL) - 1)];
       const [top2, bottom] = [Math.max(-rows, Math.floor((y - down2) / CELL) + 1), Math.min(rows, Math.ceil((y + down2) / CELL) - 1)];
-      for (let row4 = top2; row4 <= bottom && left2 <= right; row4 += 1) taken.fill(1, (row4 + rows) * wide + left2 + columns, (row4 + rows) * wide + right + columns + 1);
+      for (let row3 = top2; row3 <= bottom && left2 <= right; row3 += 1) taken.fill(1, (row3 + rows) * wide + left2 + columns, (row3 + rows) * wide + right + columns + 1);
     }
     const free = [];
     taken.forEach((isTaken, at2) => isTaken || free.push({ x: (at2 % wide - columns) * CELL, y: (Math.floor(at2 / wide) - rows) * CELL + middle }));
@@ -3771,11 +3771,11 @@ ${reader}: `;
   function isAtEnd(place2) {
     return place2.scrollTop + place2.clientHeight >= place2.scrollHeight - 2;
   }
-  function drawEarlier(state2, isOpen3, shell3) {
+  function drawEarlier(state2, isOpen4, shell3) {
     const place2 = part("earlier");
-    const staysAtEnd = isOpen3 && (place2.hidden || isAtEnd(place2));
-    place2.hidden = !isOpen3;
-    if (!isOpen3) return;
+    const staysAtEnd = isOpen4 && (place2.hidden || isAtEnd(place2));
+    place2.hidden = !isOpen4;
+    if (!isOpen4) return;
     const things = state2.finished.map((one) => thingOf(one, state2));
     const isSaid = state2.log.length > 0;
     redrawLines(part("earlier-work"), [things, isSaid], () => things.length || isSaid ? work(things, isSaid, shell3) : [h("p", { class: "dim" }, "Nothing is finished yet.")]);
@@ -3867,13 +3867,13 @@ ${reader}: `;
     return await tell2(artifact, text2) || act({ op: "finish", task: artifact.task, artifact: artifact.id, revision: revision2 });
   }
   function doneWithIt(artifact, url) {
-    const refusal2 = h("span", { class: "refusal", role: "status" });
+    const refusal = h("span", { class: "refusal", role: "status" });
     const press2 = button("link", async () => {
       press2.disabled = true;
-      refusal2.textContent = await finish(artifact, url);
+      refusal.textContent = await finish(artifact, url);
       press2.disabled = false;
     }, "Done with it");
-    return [refusal2, press2];
+    return [refusal, press2];
   }
   function whose(artifact, url, more = "", ...ways) {
     const { task } = artifact;
@@ -4265,10 +4265,10 @@ ${reader}: `;
           about.replaceChildren(...aboutPage(opened2, copy2, open5));
         }, () => {
           if (mine !== latest) return;
-          const wasShown3 = frame2.hasAttribute("src");
-          frame2.hidden = !wasShown3;
+          const wasShown2 = frame2.hasAttribute("src");
+          frame2.hidden = !wasShown2;
           about.replaceChildren();
-          asking2.replaceChildren(wasShown3 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
+          asking2.replaceChildren(wasShown2 ? h("p", {}, "VEGA let go of this page. Close it and open it again to go on.") : notShown(artifact, copy2, away));
         });
       };
       open5("page");
@@ -4623,14 +4623,8 @@ ${reader}: `;
   var PACES = [["on", "On"], ["slower", "Slower"], ["off", "Off"]];
   var PLANS = [["thurstack", "thurstack"], ["plan-mode", "Claude Code's plan mode"], ["none", "The agent's own way"]];
   var WAITS = { on: ["10 minutes", "1 hour", "7 days"], slower: ["1 day", "7 days", "30 days"] };
-  var wasShown2 = false;
-  var refusal = "";
-  var drawAgain = () => {
-  };
-  function say(why) {
-    refusal = why;
-    drawAgain();
-  }
+  var panel = null;
+  var isOpen3 = false;
   function isOlder(one, other) {
     const figures2 = (version) => version.split(".").map(Number);
     const theirs = figures2(other);
@@ -4654,45 +4648,62 @@ ${reader}: `;
     ];
     return lines.filter(Boolean).join(" ");
   }
-  function row3(name4, control) {
-    return h("div", { class: "setting" }, h("span", { "aria-hidden": "true" }, name4), control);
+  function setting(name4, control, show2, actionFor, tell4) {
+    const refusal = h("p", { class: "refusal", role: "alert" });
+    let kept3;
+    let chosen2 = null;
+    let lastSave = Promise.resolve();
+    const showNow = () => show2(chosen2 ? chosen2.value : kept3);
+    return {
+      row: h("div", {}, h("div", { class: "setting" }, h("span", { "aria-hidden": "true" }, name4), control), refusal),
+      draw(saved) {
+        kept3 = saved;
+        if (chosen2?.isSaved) chosen2 = null;
+        showNow();
+      },
+      forgetRefusal: () => refusal.replaceChildren(),
+      async choose(value) {
+        const mine = { value, isSaved: false };
+        chosen2 = mine;
+        showNow();
+        const save = lastSave.then(() => act(actionFor(value)));
+        lastSave = save;
+        const why = await save;
+        if (chosen2 !== mine) return;
+        if (why) chosen2 = null;
+        mine.isSaved = true;
+        refusal.textContent = why && `Not saved. ${why}`;
+        showNow();
+        if (why && !isOpen3) tell4(`${name4}: not saved. ${why}`);
+      }
+    };
   }
-  function switches(name4, all, chosen2, change) {
-    const presses = all.map(([value, words3]) => {
-      const press2 = button("switch", () => void act(change(value)).then(say), words3);
-      press2.dataset.key = `${name4}/${words3}`;
-      press2.setAttribute("aria-pressed", String(value === chosen2));
-      return press2;
-    });
-    return row3(name4, h("div", { class: "switches", role: "group", "aria-label": name4 }, ...presses));
+  function switches(name4, all, actionFor, tell4) {
+    const presses = all.map(([value, words3]) => button("switch", () => void made.choose(value), words3));
+    const show2 = (now2) => presses.forEach((press2, at2) => press2.setAttribute("aria-pressed", String(all[at2]?.[0] === now2)));
+    const made = setting(name4, h("div", { class: "switches", role: "group", "aria-label": name4 }, ...presses), show2, actionFor, tell4);
+    return made;
   }
-  function list5(name4, all, chosen2, change) {
-    const offered2 = all.some(([value]) => value === chosen2) ? all : [[chosen2, chosen2], ...all];
-    const field2 = h("select", { "aria-label": name4, "data-key": name4 }, ...offered2.map(([value = "", words3 = ""]) => h("option", { value }, words3)));
-    field2.value = chosen2;
-    field2.addEventListener("change", async () => {
-      const wanted2 = field2.value;
-      field2.disabled = true;
-      const refused = await act(change(wanted2));
-      field2.disabled = false;
-      if (refused) field2.value = chosen2;
-      say(refused);
-    });
-    return row3(name4, field2);
+  function list5(name4, actionFor, tell4) {
+    const field2 = h("select", { "aria-label": name4, change: () => void made.choose(field2.value) });
+    let offered2 = [];
+    const show2 = (now2) => {
+      const all = offered2.some(([value]) => value === now2) ? offered2 : [[now2, now2], ...offered2];
+      redraw(field2, all, () => all.map(([value, words3]) => h("option", { value }, words3)));
+      field2.value = now2;
+    };
+    const made = setting(name4, field2, show2, actionFor, tell4);
+    return { ...made, offer: (all) => void (offered2 = all) };
   }
-  function ofWorkers(settings) {
-    if (!settings) return [h("p", {}, "VEGA reads this.")];
-    const { agent, agents, plans } = settings;
-    if (agent === null || plans === null) return [h("p", {}, "Fleet does not show VEGA's own Task, so these cannot be set here.")];
-    return [
-      list5("Agent", agents.map((one) => [one, one]), agent, (agent2) => ({ op: "workers", agent: agent2 })),
-      list5("Plans made with", PLANS, plans, (plans2) => ({ op: "plans", with: plans2 })),
-      h("p", {}, "Counts for the next worker. Those at work go on as they are.", ...plans === "plan-mode" ? [" Plan mode also needs ", h("code", {}, "vega plan-mode on"), " in a terminal."] : [])
-    ];
+  function whyNotRead(settings) {
+    if (!settings) return "VEGA reads this.";
+    if (settings.trouble) return `Fleet did not answer: ${settings.trouble}`;
+    return settings.agent === null ? "Fleet does not show VEGA's own Task, so these cannot be set here." : "";
   }
   function ofPhone(settings) {
     if (!settings) return [h("p", {}, "VEGA reads this.")];
     const command = h("code", {}, "vega set address");
+    if (settings.isAddressBroken) return [h("p", {}, "VEGA cannot read the address it keeps. In a terminal, ", command, " sets it again.")];
     if (!settings.address) return [h("p", {}, "VEGA opens on this computer only. In a terminal, ", command, " opens it on your phone too.")];
     const how = APP ? ["The app keeps the address it opens on its first screen: go back to it. Notices are in Android's settings of the app."] : ["Change it in a terminal with ", command, ". It counts once VEGA starts again."];
     return [h("p", { class: "address" }, settings.address), h("p", {}, ...how)];
@@ -4700,35 +4711,65 @@ ${reader}: `;
   function group(title2, ...inside) {
     return h("section", {}, h("h3", {}, title2), ...inside);
   }
+  function build(place2, showCleaned2, { close, tell: tell4 }) {
+    const theme = switches("Colours", THEMES, (theme2) => ({ op: "look", theme: theme2 }), tell4);
+    const calm = switches("Sky and motion", [[false, "On"], [true, "Calm"]], (calm2) => ({ op: "look", calm: calm2 }), tell4);
+    const agent = list5("Agent", (agent2) => ({ op: "workers", agent: agent2 }), tell4);
+    const plans = list5("Plans made with", (plans2) => ({ op: "plans", with: plans2 }), tell4);
+    const pace = switches("Finished workers", PACES, (pace2) => ({ op: "clean", pace: pace2 }), tell4);
+    const [notRead, hint, phone, versions] = [h("p"), h("p"), h("div"), h("p", { class: "versions" })];
+    const workers = h("div", {}, agent.row, plans.row, hint);
+    const means = h("p", { role: "status" });
+    plans.offer(PLANS);
+    place2.replaceChildren(
+      h("div", { class: "head" }, h("b", {}, "Settings"), button("link", close, CLOSE)),
+      group("Look", theme.row, calm.row),
+      group("New workers", notRead, workers),
+      group("Clean up", pace.row, means, button("link", showCleaned2, "What was cleaned")),
+      group("On your phone", phone),
+      versions
+    );
+    return {
+      open() {
+        place2.scrollTop = 0;
+        for (const one of [theme, calm, agent, plans, pace]) one.forgetRefusal();
+      },
+      draw(state2) {
+        const { look: look2, cleaning, settings } = state2;
+        theme.draw(look2.theme);
+        calm.draw(look2.calm);
+        pace.draw(cleaning.pace);
+        say(means, whatIsCleaned(cleaning));
+        say(notRead, whyNotRead(settings));
+        notRead.hidden = !notRead.textContent;
+        const isKnown2 = !!settings && settings.agent !== null && settings.plans !== null;
+        workers.hidden = !isKnown2;
+        if (isKnown2) {
+          agent.offer(settings.agents.map((one) => [one, one]));
+          agent.draw(settings.agent ?? "");
+          plans.draw(settings.plans ?? "");
+        }
+        const isPlanMode = settings?.plans === "plan-mode";
+        redraw(hint, isPlanMode, () => ["Counts for the next worker. Those at work go on as they are.", ...isPlanMode ? [" Plan mode also needs ", h("code", {}, "vega plan-mode on"), " in a terminal."] : []]);
+        redraw(phone, settings && [settings.address, settings.isAddressBroken], () => ofPhone(settings));
+        say(versions, versionsOf(state2));
+      }
+    };
+  }
+  function say(line3, words3) {
+    if (line3.textContent !== words3) line3.textContent = words3;
+  }
   function drawSettings(state2, isShown, showCleaned2, shell3) {
     const place2 = part("settings");
     place2.hidden = !isShown;
-    drawAgain = () => drawSettings(state2, isShown, showCleaned2, shell3);
-    const isOpened = isShown && !wasShown2;
-    wasShown2 = isShown;
-    if (isOpened) {
-      refusal = "";
-      void act({ op: "settings" }).then((why) => why && shell3.tell(why));
-    }
-    if (!isShown) return void redraw(place2, null, () => []);
-    const { look: look2, cleaning, settings } = state2;
-    const means = whatIsCleaned(cleaning);
-    const { activeElement } = document;
-    const held2 = activeElement instanceof HTMLElement && place2.contains(activeElement) ? activeElement.dataset.key : void 0;
-    const isNew = redraw(place2, [look2, cleaning.pace, means, settings, state2.version, refusal], () => [
-      h("div", { class: "head" }, h("b", {}, "Settings"), button("link", shell3.close, CLOSE)),
-      refusal && h("p", { class: "refusal", role: "alert" }, `Not saved. ${refusal}`),
-      group(
-        "Look",
-        switches("Colours", THEMES, look2.theme, (theme) => ({ op: "look", ...look2, theme })),
-        switches("Sky and motion", [[false, "On"], [true, "Calm"]], look2.calm, (calm) => ({ op: "look", ...look2, calm }))
-      ),
-      group("New workers", ...ofWorkers(settings)),
-      group("Clean up", switches("Finished workers", PACES, cleaning.pace, (pace) => ({ op: "clean", pace })), h("p", { role: "status" }, means), button("link", showCleaned2, "What was cleaned")),
-      group("On your phone", ...ofPhone(settings)),
-      h("p", { class: "versions" }, versionsOf(state2))
-    ]);
-    if (isNew && held2) place2.querySelector(`[data-key="${CSS.escape(held2)}"]`)?.focus({ preventScroll: true });
+    const isOpened = isShown && !isOpen3;
+    isOpen3 = isShown;
+    if (!isShown) return;
+    panel ??= build(place2, showCleaned2, shell3);
+    panel.draw(state2);
+    if (!isOpened) return;
+    panel.open();
+    void act({ op: "settings" }).then((why) => why && shell3.tell(why));
   }
 
   // src/shelf.ts
@@ -5112,6 +5153,9 @@ ${at2}`;
     if (isMeant) lastKeyForPage = performance.now();
     return isMeant;
   }
+  function isForList(event) {
+    return event.target instanceof HTMLSelectElement && event.key !== "Escape" && !event.ctrlKey && !event.metaKey;
+  }
   function render() {
     if (isSheetOpen() || isPressing()) return;
     const wasInPage = document.activeElement instanceof HTMLIFrameElement;
@@ -5374,7 +5418,7 @@ ${at2}`;
   document.addEventListener("visibilitychange", render);
   keepFocusFromPictures();
   document.addEventListener("keydown", (event) => {
-    if (isSheetOpen()) return;
+    if (isSheetOpen() || isForList(event)) return;
     if (isMeantForLostPage(event)) return event.preventDefault();
     const isReady2 = !!state && document.body.dataset.mode !== "setup";
     if (isPaletteKey(event) && isReady2) {

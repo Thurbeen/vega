@@ -1190,7 +1190,7 @@ test("Calm turns the sky, the glass and every motion off, and is kept by VEGA", 
   const { page, show, told, until, settled } = await vega(t, { workers: [atWork("one")], asking: "Go", busy: true }, moving);
   assert.equal(await isSky(page), true);
   await choose(page, "Sky and motion", "Calm");
-  assert.deepEqual(await told("look"), { op: "look", calm: true, theme: "system" });
+  assert.deepEqual(await told("look"), { op: "look", calm: true });
   await until("no sky", async () => !(await isSky(page)));
   await motions(page);
   show({ workers: [atWork("one"), atWork("two")], finished: [pictured("Changelog")], plans: three });
@@ -1213,7 +1213,7 @@ test("dark or light is chosen by hand, kept by VEGA, and given back to the syste
   const ground = () => page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme].join(" "));
   const light = await ground();
   await choose(page, "Colours", "Dark");
-  assert.deepEqual(await told("look"), { op: "look", calm: false, theme: "dark" });
+  assert.deepEqual(await told("look"), { op: "look", theme: "dark" });
   await until("the dark", async () => (await ground()) === "rgb(18, 8, 10) dark");
   await choose(page, "Colours", "Light");
   await until("the light", async () => (await ground()).endsWith(" light") && (await ground()).split(" l")[0] === light.split(" l")[0]);
@@ -1224,7 +1224,7 @@ test("dark or light is chosen by hand, kept by VEGA, and given back to the syste
 });
 
 test("a choice of colours keeps the calm that another window chose while the settings were open", async (t) => {
-  const { page, show, told } = await vega(t);
+  const { page, show, told, until } = await vega(t);
   await page.addInitScript(() => {
     window.EventSource = class extends EventSource {
       constructor(...from) {
@@ -1242,7 +1242,8 @@ test("a choice of colours keeps the calm that another window chose while the set
   show({ look: { calm: true, theme: "system" } });
   await page.evaluate(() => window.isCalmKnown);
   await choose(page, "Colours", "Dark");
-  assert.equal((await told("look")).calm, true);
+  assert.deepEqual(await told("look"), { op: "look", theme: "dark" });
+  await until("dark, and still no sky", async () => (await page.evaluate(() => document.documentElement.style.colorScheme)) === "dark" && !(await isSky(page)));
 });
 
 test("a card flies in the size it had in the deck", async (t) => {

@@ -33,7 +33,7 @@ use crate::markdown::{self, Block};
 use crate::pages::{Copy, Interface};
 use crate::plan::{Outgoing, Review};
 use crate::reader::{Exchange, Scope};
-use crate::settings::{Setting, Settings};
+use crate::settings::{self, Setting, Settings};
 use crate::sign_in::Signing;
 use crate::text::clean_lines;
 use crate::web::Refusal;
@@ -219,8 +219,10 @@ pub enum Action {
         day: String,
     },
     Look {
-        calm: bool,
-        theme: Theme,
+        #[serde(default)]
+        calm: Option<bool>,
+        #[serde(default)]
+        theme: Option<Theme>,
     },
     Clean {
         pace: Pace,
@@ -295,7 +297,7 @@ pub enum Msg {
     Act(Action, Done),
     Board(Result<Loaded, String>),
     Cleaning(Cleaning),
-    Settings(Settings),
+    Settings(settings::Told),
     Removals(Vec<clean::Ask>),
     AgentStarted(Box<dyn Agent>),
     AgentFailed(String),
@@ -387,11 +389,7 @@ pub enum Effect {
     },
     EndSignIn,
     ReadCleaned,
-    Settings {
-        vega: String,
-        home: PathBuf,
-        change: Option<(Setting, String, Done)>,
-    },
+    Settings(settings::Order),
     Order(clean::Order),
     StartReader {
         id: u64,
@@ -583,9 +581,13 @@ impl Desk {
                 self.cleaning = Some(cleaning);
                 self.reads_cleaned = false;
             }
-            Msg::Settings(settings) => {
+            Msg::Settings(settings::Told { settings, answer }) => {
                 self.pace = home::pace(&self.cfg.home.dir);
                 self.settings = Some(settings);
+                if let Some((done, answer)) = answer {
+                    let answer = answer.map_err(conflict);
+                    self.out.push(Effect::Reply(done, answer));
+                }
             }
             Msg::Removals(asks) => self.removals = asks,
             Msg::AgentStarted(agent) => {
@@ -695,7 +697,10 @@ impl Desk {
             }
             Action::Opened { day } => self.open_on(day),
             Action::Look { calm, theme } => {
-                let look = Look { calm, theme };
+                let look = Look {
+                    calm: calm.unwrap_or(self.look.calm),
+                    theme: theme.unwrap_or(self.look.theme),
+                };
                 let kept = self.cfg.home.keep_look(look).map_err(conflict);
                 if kept.is_ok() {
                     self.look = look;
@@ -708,14 +713,14 @@ impl Desk {
             }
             Action::Settings {} => {
                 self.read_cleaned();
-                self.settings_with(None);
+                self.out.push(Effect::Settings(settings::Order::Read));
                 Ok(())
             }
             Action::Workers { agent } => {
-                return self.settings_with(Some((Setting::Agent, agent, done)));
+                return self.change(Setting::Agent, agent, done);
             }
             Action::Plans { with } => {
-                return self.settings_with(Some((Setting::Plans, with, done)));
+                return self.change(Setting::Plans, with, done);
             }
             Action::Used {} => {
                 self.is_used(now);
@@ -776,12 +781,14 @@ impl Desk {
         }
     }
 
-    fn settings_with(&mut self, change: Option<(Setting, String, Done)>) {
-        self.out.push(Effect::Settings {
-            vega: self.cfg.parent.clone(),
-            home: self.cfg.home.dir.clone(),
-            change,
-        });
+    fn change(&mut self, setting: Setting, value: String, done: Done) {
+        let change = settings::Change {
+            setting,
+            value,
+            done,
+        };
+        let order = settings::Order::Change(change);
+        self.out.push(Effect::Settings(order));
     }
 
     fn open_on(&mut self, day: String) -> Result<(), Refusal> {

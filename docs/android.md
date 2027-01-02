@@ -63,8 +63,10 @@ the card is answered, anywhere ──▶ the notice goes, or counts one less
   waits for it. You find it in VEGA.
 - **One connection stays open** to your VEGA, and to nothing else: no service of another company is
   in between. Android shows a silent line for it, `Tells you when a card waits`; you may
-  swipe it away. It starts again after an update of the app, and after a restart of the phone
-  once you have unlocked it.
+  swipe it away. To keep it away, turn `Connection to VEGA` off in Android's notification
+  settings of the app and leave `Cards that wait for you` on: cards are still told. The
+  connection starts again after an update of the app, and after a restart of the phone once
+  you have unlocked it.
 - **When the connection breaks**, the app tries again after longer and longer pauses, 5 minutes
   at most, and at once when the network returns. A connection that has died without a word is
   noticed after 9 minutes of silence. A sleeping phone may look later than that.

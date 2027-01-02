@@ -996,7 +996,9 @@ counts at once, without a restart.
   terminal. The panel shows it and keeps it. So are the plans of one repository.
 - The address for [another device](#on-another-device) is there to read. `vega set address`
   changes it, at the next start of VEGA.
-- A value that cannot be saved says why in the panel, and the old one stays.
+- A value that cannot be saved says why under its own row, and the old one stays. When you have
+  closed the panel by then, the window tells it. When Fleet does not answer, the panel says why
+  and keeps the values it read before.
 - VEGA reads what a terminal changed when you open the panel.
 - The foot says which VEGA runs, as `vega version` does: `VEGA 0.68.0`. In the
   [app for Android](android.md) it names the app too, and says so when the app is older

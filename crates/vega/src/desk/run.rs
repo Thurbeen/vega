@@ -52,6 +52,7 @@ pub struct Runner {
     link: Option<Arc<Link>>,
     sign_in: SignInWatch,
     cleaning: Option<Sender<clean::Order>>,
+    settings: Option<Sender<settings::Order>>,
 }
 
 impl Runner {
@@ -62,6 +63,7 @@ impl Runner {
             link: None,
             sign_in: SignInWatch::default(),
             cleaning: None,
+            settings: None,
         }
     }
 
@@ -237,17 +239,10 @@ impl Runner {
                 let (fleet, msgs) = (self.fleet.beside_the_others(), self.msgs.clone());
                 thread::spawn(move || drop(msgs.send(Msg::Cleaning(clean::cleaning(&fleet)))));
             }
-            Effect::Settings { vega, home, change } => {
-                let (fleet, msgs) = (self.fleet.beside_the_others(), self.msgs.clone());
-                thread::spawn(move || {
-                    let changed = change.map(|(setting, value, done)| {
-                        (done, settings::set(&fleet, &vega, setting, &value))
-                    });
-                    let _ = msgs.send(Msg::Settings(settings::read(&fleet, &vega, &home)));
-                    if let Some((done, changed)) = changed {
-                        drop(done.send(changed.map_err(super::conflict)));
-                    }
-                });
+            Effect::Settings(order) => {
+                if let Some(settings) = &self.settings {
+                    let _ = settings.send(order);
+                }
             }
             Effect::Order(order) => {
                 if let Some(cleaning) = &self.cleaning {
@@ -422,6 +417,13 @@ pub fn serve(config: Config) -> Result<String, String> {
     })
     .map_err(|why| plain(&why))?;
     let asks = msgs.clone();
+    let told = msgs.clone();
+    let keeper = settings::Keeper::new(
+        config.fleet.beside_the_others(),
+        config.parent.clone(),
+        config.home.dir.clone(),
+    );
+    runner.settings = Some(keeper.follow(move |news| drop(told.send(Msg::Settings(news)))));
     runner.cleaning = Some(clean::keep_cleaning(
         Arc::new(config.fleet.beside_the_others()),
         config.parent.clone(),

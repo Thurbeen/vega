@@ -317,6 +317,8 @@ export interface Settings {
   agents: string[];
   plans: string | null;
   address: string | null;
+  isAddressBroken: boolean;
+  trouble: string;
 }
 
 export interface Look {

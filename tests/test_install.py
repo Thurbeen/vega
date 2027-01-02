@@ -146,8 +146,8 @@ class Install(unittest.TestCase):
         self.assertEqual(spec['env']['VEGA_WORKER_HARNESS'], 'codex', 'a worker cannot run vega')
         self.assertIn('Its workers run codex.', out)
         intake = (ROOT / 'workspace/.agents/skills/task-intake/SKILL.md').read_text()
-        self.assertIn('your Task\'s label `vega.fleet.dev/workers-with`', intake)
-        self.assertIn('your Task\'s `spec.env.VEGA_WORKER_HARNESS`, else its `spec.harness`', intake)
+        self.assertIn('your Task\'s `metadata.labels["vega.fleet.dev/workers-with"]`, else its\n'
+                      '  `spec.env.VEGA_WORKER_HARNESS`, else its `spec.harness`', intake)
         self.assertEqual(profile.read_text(), ours)
         self.assertIn(f'Added the harness profile {profile}.', out)
         self.assertIs(spec.get('keepAlive'), True, 'an idle VEGA would be paused')

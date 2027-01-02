@@ -367,7 +367,8 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew input { width: 100%; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 #crew input::placeholder { color: var(--muted); }
 #crew .rows { display: contents; }
-#settings .refusal { position: sticky; top: -12px; z-index: 1; margin: 0; padding: 8px 0; background: var(--card); color: var(--accent); }
+#settings .refusal { margin: 0 0 6px; color: var(--accent); }
+#settings .refusal:empty { display: none; }
 #settings section { padding-bottom: 6px; }
 #settings h3 { margin: 0 0 2px; font: 600 10.5px/1.6 var(--display); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 #settings .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }

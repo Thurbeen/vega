@@ -231,6 +231,10 @@ function isMeantForLostPage(event: KeyboardEvent): boolean {
   return isMeant;
 }
 
+function isForList(event: KeyboardEvent): boolean {
+  return event.target instanceof HTMLSelectElement && event.key !== "Escape" && !event.ctrlKey && !event.metaKey;
+}
+
 function render(): void {
   if (isSheetOpen() || isPressing()) return;
   const wasInPage = document.activeElement instanceof HTMLIFrameElement;
@@ -528,7 +532,7 @@ ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
-  if (isSheetOpen()) return;
+  if (isSheetOpen() || isForList(event)) return;
   if (isMeantForLostPage(event)) return event.preventDefault();
   const isReady = !!state && document.body.dataset.mode !== "setup";
   if (isPaletteKey(event) && isReady) {

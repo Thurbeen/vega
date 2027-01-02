@@ -41,7 +41,7 @@ final class Notice {
         manager.createNotificationChannel(new NotificationChannel(
                 WATCHING_CHANNEL,
                 context.getString(R.string.watching_channel),
-                NotificationManager.IMPORTANCE_NONE));
+                NotificationManager.IMPORTANCE_MIN));
         manager.createNotificationChannel(new NotificationChannel(
                 CARDS_CHANNEL,
                 context.getString(R.string.cards_channel),

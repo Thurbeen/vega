@@ -81,7 +81,9 @@ export async function vega(t, more, { takes = () => 200, refuses = () => "", doc
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
     if (act.op === "pane") show({ paneWidth: act.width });
     if (act.op === "clean") show({ cleaning: { ...state.cleaning, pace: act.pace } });
-    if (act.op === "look") show({ look: { calm: act.calm, theme: act.theme } });
+    if (act.op === "look") show({ look: { calm: act.calm ?? state.look.calm, theme: act.theme ?? state.look.theme } });
+    if (act.op === "workers") show({ settings: { ...state.settings, agent: act.agent } });
+    if (act.op === "plans") show({ settings: { ...state.settings, plans: act.with } });
   };
   const server = createServer(async (request, response) => {
     const asset = ASSETS[request.url];
