@@ -371,6 +371,11 @@ fn a_pattern_with_brackets_and_escapes_keeps_its_meaning() {
     let (failed, found) = served.calls("search", asked);
     assert!(!failed && found.contains("LIMIT: usize"), "{found}");
     assert!(found.contains("2:the queue"), "{found}");
+    for pattern in [r"\<queue\>", r"the\squeue", r"\wueue"] {
+        let asked = json!({"pattern": pattern});
+        let (failed, found) = served.calls("search", asked);
+        assert!(!failed && found.contains("the queue"), "{pattern}: {found}");
+    }
 }
 
 #[test]

@@ -17,31 +17,10 @@ concurrency:
 
 jobs:
   test:
-    name: Rust clippy and tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
-        with:
-          tool: cargo-nextest
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Install Fleet and tmux
-        run: |
-          brew install --quiet tmux
-          scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
-          echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
-      - name: Tests, against the real Fleet
-        run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci --no-fail-fast
+    name: Tests
+    uses: ./.github/workflows/macos-tests.yml
+    with:
+      systems: '["macos-15", "macos-26"]'
 
   window:
     name: Desktop shell (${{ matrix.os }})

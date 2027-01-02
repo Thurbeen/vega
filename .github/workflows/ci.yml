@@ -31,6 +31,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       gate: ${{ steps.filter.outputs.gate }}
       docs: ${{ steps.filter.outputs.docs }}
+      system: ${{ steps.filter.outputs.system }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -116,6 +117,22 @@ jobs:
               - 'scripts/ci/install-fleet.sh'
               - '.pre-commit-config.yaml'
               - '.github/workflows/ci.yml'
+            system:
+              - 'install.sh'
+              - 'rust-toolchain.toml'
+              - 'crates/vega/Cargo.toml'
+              - 'crates/vega/src/checks.rs'
+              - 'crates/vega/src/first.rs'
+              - 'crates/vega/src/fleet.rs'
+              - 'crates/vega/src/inbox.rs'
+              - 'crates/vega/src/paths.rs'
+              - 'crates/vega/src/remove.rs'
+              - 'crates/vega/src/sign_in.rs'
+              - 'crates/vega/src/supplies.rs'
+              - 'crates/vega/src/terminal_window.rs'
+              - 'crates/vega/src/core/programs.rs'
+              - 'scripts/ci/install-fleet.sh'
+              - '.github/workflows/macos.yml'
             docs:
               - '**/*.md'
               - '.github/workflows/ci.yml'
@@ -166,6 +183,11 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: The same, as macOS compiles it
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
       - name: Install Fleet
         shell: bash
         run: |
@@ -178,6 +200,14 @@ jobs:
       - name: Tests, against the real Fleet
         shell: bash
         run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci
+
+  macos:
+    name: macOS, which CI does not wait for
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.system == 'true'
+    uses: ./.github/workflows/macos-tests.yml
+    with:
+      systems: '["macos-26"]'
 
   page:
     name: Window page, part ${{ matrix.part }}
