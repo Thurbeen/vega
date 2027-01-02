@@ -20,24 +20,52 @@
 			stop "$releases$1 could not be downloaded. Check your connection, then $try_again. Nothing was changed."
 	}
 
-	newest_version() {
+	target_of_this_machine() {
+		machine=$(uname -m)
+		case $(uname -s) in
+		Linux)
+			case $machine in
+			x86_64 | aarch64) echo "$machine-unknown-linux-musl" ;;
+			*) stop "VEGA has no release for a $machine processor" ;;
+			esac
+			;;
+		Darwin)
+			[ "$machine" = arm64 ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] ||
+				stop "VEGA has no release for a Mac with an Intel processor, because Fleet has none."
+			echo aarch64-apple-darwin
+			;;
+		*) stop "VEGA runs on Linux, on macOS, and on Windows inside WSL: paste the line in a WSL terminal there." ;;
+		esac
+	}
+
+	newest_version_for_this_machine() {
 		download .atom "$new/feed"
-		grep -o 'releases/tag/v[0-9][0-9A-Za-z.-]*' "$new/feed" | head -n 1 | cut -d/ -f3
+		for listed in $(grep -o 'releases/tag/v[0-9][0-9A-Za-z.-]*' "$new/feed" | cut -d/ -f3); do
+			download_sums "$listed"
+			if grep -q "  vega-$listed-$target.tar.gz\$" "$new/sums"; then
+				echo "$listed"
+				return
+			fi
+		done
+	}
+
+	download_sums() {
+		download "/download/$1/vega-$1-sha256sums.txt" "$new/sums"
 	}
 
 	unpack_release() {
-		archive=vega-$1-$(uname -m)-unknown-linux-musl.tar.gz
+		archive=vega-$1-$target.tar.gz
 		echo "Downloading VEGA ${1#v}" >&2
 		download "/download/$1/$archive" "$new/$archive"
-		download "/download/$1/vega-$1-sha256sums.txt" "$new/sums"
-		(cd "$new" && grep "  $archive\$" sums | sha256sum -c - >/dev/null 2>&1) ||
+		download_sums "$1"
+		(cd "$new" && grep "  $archive\$" sums | $sha256 -c - >/dev/null 2>&1) ||
 			stop "$archive is not the file that was released. Nothing was changed."
 		mkdir "$new/$2"
 		tar -xzof "$new/$archive" -C "$new/$2" --strip-components=1
 	}
 
 	same() {
-		[ -f "$2" ] && [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ]
+		[ -f "$2" ] && [ "$($sha256 <"$1")" = "$($sha256 <"$2")" ]
 	}
 
 	refuse_linked_folders() {
@@ -71,6 +99,7 @@
 
 	update_files() {
 		mv "$new/vega/vega" "$new/program"
+		[ ! -d "$new/vega/VEGA.app" ] || rm -rf "$folder/VEGA.app"
 		cp -Rf "$new/vega/." "$folder/"
 		: >"$restart_due"
 		mv -f "$new/program" "$folder/vega"
@@ -126,12 +155,9 @@
 	}
 
 	main() {
-		[ "$(uname -s)" = Linux ] ||
-			stop "VEGA runs on Linux, and on Windows inside WSL: paste the line in a WSL terminal there."
-		case $(uname -m) in
-		x86_64 | aarch64) ;;
-		*) stop "VEGA has no release for a $(uname -m) processor" ;;
-		esac
+		target=$(target_of_this_machine)
+		sha256=sha256sum
+		command -v sha256sum >/dev/null 2>&1 || sha256="shasum -a 256"
 		case "$#:${1:-}" in
 		0:) task= ;;
 		2:--task) task=$2 ;;
@@ -142,7 +168,7 @@
 			printf '%s' "$task" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' ||
 				stop "'$task' cannot be the name of a Task: use lowercase letters, digits, - and ."
 		fi
-		for tool in curl tar gzip sha256sum; do
+		for tool in curl tar gzip "${sha256%% *}"; do
 			command -v "$tool" >/dev/null 2>&1 ||
 				stop "$tool is missing. Install it with your package manager, then $try_again."
 		done
@@ -171,8 +197,8 @@
 		new=$(mktemp -d "$folder.new.XXXXXX")
 		trap 'rm -rf "$new"' EXIT
 		trap 'exit 1' HUP INT TERM PIPE
-		version=$(newest_version)
-		[ -n "$version" ] || stop "no release was found at $releases"
+		version=$(newest_version_for_this_machine)
+		[ -n "$version" ] || stop "no release for $target was found at $releases"
 		if [ -z "$installed" ]; then
 			unpack_release "$version" vega
 			mv "$new/vega" "$folder"
@@ -188,6 +214,10 @@
 		rm -rf "$new"
 		trap - EXIT HUP INT TERM PIPE
 
+		if [ -d "$folder/VEGA.app" ] && [ -z "${VEGA_FOR_WINDOW:-}" ] &&
+			open ${task:+-n} "$folder/VEGA.app" ${task:+--args --task "$task"}; then
+			return
+		fi
 		if [ -z "$task" ]; then
 			here=$(tasks_here) || here=
 			[ "$(printf '%s\n' "$here" | grep -c .)" -ne 1 ] || task=$here
