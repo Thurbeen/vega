@@ -8,8 +8,8 @@ const berth = plan("ferry", [decision("berth")]);
 const other = plan("tug", [decision("tide")]);
 const said = (page) => page.locator("#sent .unsent");
 
-async function typed(t, how, button, words, plans = [berth]) {
-  const window = await vega(t, { plans }, { how });
+async function typed(t, how, button, words, plans = [berth], more = {}) {
+  const window = await vega(t, { plans }, { how, ...more });
   await window.page.getByRole("button", { name: button }).click();
   await window.page.locator("#calls input.own").fill(words);
   await window.page.waitForTimeout(TIME_TO_SEE);
@@ -49,9 +49,91 @@ describe("a card that its worker takes away", { concurrency: 2 }, () => {
     await page.waitForTimeout(TIME_TO_SEE);
     await page.locator(".choice").first().click();
     await told("hold");
-    show({ plans: [], held: null });
+    await settled();
+    show({ held: null, plans: [{ ...berth, sending: true }] });
+    await settled();
+    show({ plans: [] });
     await settled();
     assert.equal(await said(page).count(), 0);
+  });
+
+  test("an answer that Fleet refuses because the question is closed is named once", async (t) => {
+    const { page, told, show, settled } = await typed(t, DESKTOP, /In your own words/, "the outer buoy");
+    await page.keyboard.press("Enter");
+    await told("hold");
+    await settled();
+    show({ held: null, plans: [{ ...berth, sending: true }] });
+    await settled();
+    const unsent = [{ card: "ferry", said: "“the outer buoy” · Request ferry", why: "Fleet did not take the answers." }];
+    show({ plans: [berth], unsent });
+    await settled();
+    show({ plans: [] });
+    await settled();
+    assert.equal(await said(page).count(), 1);
+    await said(page).getByRole("button", { name: "Dismiss" }).click();
+    await told("undo");
+    await settled();
+    assert.equal(await said(page).count(), 0);
+  });
+
+  test("words that wait for the other decisions of the card stay too", async (t) => {
+    const both = plan("ferry", [decision("berth"), decision("tide")]);
+    const { page, show, settled } = await vega(t, { plans: [both] }, { how: DESKTOP });
+    await settled();
+    show({ plans: [{ ...both, own: { berth: "the outer buoy" } }] });
+    await settled();
+    show({ plans: [] });
+    await said(page).getByText("the outer buoy").waitFor();
+    await said(page).getByRole("button", { name: "Dismiss" }).click();
+    await settled();
+    assert.equal(await said(page).count(), 0);
+  });
+
+  test("own words that another screen sent are not called back here", async (t) => {
+    const { page, show, settled } = await vega(t, { plans: [berth] }, { how: DESKTOP });
+    const answered = { ...berth, own: { berth: "the outer buoy" } };
+    for (const next of [{ plans: [answered] }, { held: { card: "ferry", said: "“the outer buoy”", actions: [] } }, { held: null, plans: [{ ...answered, sending: true }] }, { plans: [] }]) {
+      show(next);
+      await settled();
+    }
+    assert.equal(await said(page).count(), 0);
+  });
+
+  test("own words that you take back after the question was closed stay", async (t) => {
+    const { page, told, show, settled } = await typed(t, DESKTOP, /In your own words/, "the outer buoy");
+    await page.keyboard.press("Enter");
+    await told("hold");
+    await settled();
+    show({ plans: [] });
+    await settled();
+    assert.equal(await said(page).count(), 0);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await said(page).getByText("the outer buoy").waitFor();
+  });
+
+  for (const [op, button] of [["hold", /In your own words/], ["query", /^Ask/]]) {
+    test(`words of a refused ${op} stay when the close came first`, async (t) => {
+      const refuses = async (act, _, show) => {
+        if (act.op !== op) return "";
+        show({ plans: [] });
+        await new Promise((done) => setTimeout(done, 400));
+        return "This question is no longer open.";
+      };
+      const { page } = await typed(t, DESKTOP, button, "the outer buoy", [berth], { refuses });
+      await page.keyboard.press("Enter");
+      await said(page).getByText("the outer buoy").waitFor();
+    });
+  }
+
+  test("however long the words are, Dismiss is in sight", async (t) => {
+    const { page, show } = await typed(t, { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true }, /^Ask/, "How heavy is the load of grain? ".repeat(40));
+    show({ plans: [] });
+    await said(page).waitFor();
+    const isSeen = await said(page).getByRole("button", { name: "Dismiss" }).evaluate((one) => {
+      const { left, top, width, height } = one.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2) === one;
+    });
+    assert.ok(isSeen);
   });
 
   test("a card that comes back has its words in its field again", async (t) => {

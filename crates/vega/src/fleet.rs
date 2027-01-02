@@ -116,6 +116,10 @@ impl Decl {
         let Value::Object(mut fields) = fact else {
             return Self::default();
         };
+        if fields.get("kind").and_then(Value::as_str) != Some("QuestionClosed") {
+            fields.remove("question");
+            fields.remove("reason");
+        }
         let given = fields.len();
         let word = |field: &str| match fields.get(field) {
             Some(Value::String(word)) => word.clone(),

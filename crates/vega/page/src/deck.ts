@@ -8,7 +8,7 @@ import type { Deed } from "./sheet.ts";
 import { bodyOf, hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
 import { outside } from "./things.ts";
-import type { State } from "./types.ts";
+import type { Plan, State } from "./types.ts";
 
 const LEAST_TEXT = 63;
 const SWIPE = 50;
@@ -40,6 +40,15 @@ let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
 type Words = "own" | "ask";
+interface Asked {
+  task: string;
+  entered: string[];
+}
+interface Gone {
+  card: string;
+  task: string;
+  text: string;
+}
 const ASK_HINT = `Your question to the worker${THEN_ENTER}`;
 let writing: string | null = null;
 let writes: Words = "own";
@@ -51,7 +60,8 @@ let isDeaf = false;
 let question = "";
 const given = new Map<string, { draft: string; text: string }>();
 const leaving = new Map<string, "asked" | "taken">();
-const asks = new Map<string, string>();
+const asks = new Map<string, Asked>();
+const answered = new Map<string, Asked>();
 
 function asideInThisTab(): Map<string, string> {
   try {
@@ -106,16 +116,29 @@ function typedFor(card: string): [words: Map<string, string>, draft: string, tex
   return [drafts, questions].flatMap((words) => [...words].filter(([draft, text]) => isItsOwn(draft) && text.trim()).map(([draft, text]): [Map<string, string>, string, string] => [words, draft, text.trim()]));
 }
 
-function takenAway(state: State): { card: string; task: string; text: string }[] {
+function takenAway(state: State): Gone[] {
   if (!isKnown(state)) return [];
-  for (const { key, task } of state.plans) if (key !== state.held?.card && !leaving.has(key)) asks.set(key, task);
-  const gone = [...asks].filter(([card]) => !state.plans.some(({ key }) => key === card));
-  for (const [card] of gone) if (!typedFor(card).length) asks.delete(card);
-  return gone.flatMap(([card, task]) => typedFor(card).map(([, , text]) => ({ card, task, text })));
+  const isOpen = ({ key, sending }: Plan) => key !== state.held?.card && !leaving.has(key) && !sending;
+  for (const plan of state.plans) {
+    if (isOpen(plan)) asks.set(plan.key, { task: plan.task, entered: Object.values(plan.own) });
+    else if (asks.has(plan.key)) asks.set(plan.key, { task: plan.task, entered: [] });
+  }
+  return [...asks].filter(([card]) => !state.plans.some(({ key }) => key === card)).flatMap(([card, { task, entered }]) => {
+    const isNamed = (text: string) => state.unsent.some((one) => one.card === card && one.said.includes(text));
+    const words = new Set([...entered, ...typedFor(card).map(([, , text]) => text)]);
+    return [...words].filter((text) => !isNamed(text)).map((text) => ({ card, task, text }));
+  });
 }
 
 function forgetTyped(card: string): void {
   for (const [words, draft] of typedFor(card)) words.delete(draft);
+  asks.delete(card);
+}
+
+function move(card: string, from: Map<string, Asked>, to: Map<string, Asked>): void {
+  const asked = from.get(card);
+  if (asked) to.set(card, asked);
+  from.delete(card);
 }
 
 function giveBack(card: string): void {
@@ -151,7 +174,7 @@ function deliberately(answer: () => void, writes = false): (event: UIEvent) => v
 export async function take(shell: Shell, card: string, said: string, actions: Action[]): Promise<void> {
   if (leaving.has(card)) return;
   leaving.set(card, "asked");
-  asks.delete(card);
+  move(card, asks, answered);
   given.delete(card);
   sendOff(card);
   shell.redraw();
@@ -160,6 +183,7 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
   if (why) {
     leaving.delete(card);
     callOff(card);
+    move(card, answered, asks);
     if (known?.held?.card !== returning) returning = card;
     giveBack(card);
   } else if (leaving.has(card)) {
@@ -171,6 +195,7 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
 function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
   press.disabled = true;
   returning = card;
+  const isUndo = known?.held?.card === card;
   void act({ op: "undo", card }).then((why) => {
     shell.tell(why);
     if (why) {
@@ -178,6 +203,8 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
       if (returning === card) returning = null;
       return;
     }
+    if (isUndo) move(card, answered, asks);
+    else if (!known?.plans.some(({ key }) => key === card)) forgetTyped(card);
     giveBack(card);
     shell.redraw();
   });
@@ -417,7 +444,7 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
   );
 }
 
-function drawSent(state: State, gone: ReturnType<typeof takenAway>, shell: Shell): Node[] {
+function drawSent(state: State, gone: Gone[], shell: Shell): Node[] {
   const { held, unsent } = state;
   const back = (card: string, name: string) => {
     const press = button("link", () => takeBack(shell, card, press), name);
@@ -431,7 +458,7 @@ function drawSent(state: State, gone: ReturnType<typeof takenAway>, shell: Shell
         forgetTyped(card);
         shell.redraw();
       };
-      return h("span", { class: "unsent" }, `Not sent: “${text}”. ${task} no longer asks this. `, button("link", dismiss, "Dismiss"));
+      return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `“${text}”. `), `${task} no longer asks this. `, button("link", dismiss, "Dismiss"));
     }),
   ];
 }

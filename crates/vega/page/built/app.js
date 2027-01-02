@@ -3000,6 +3000,7 @@ ${reader}: `;
   var given3 = /* @__PURE__ */ new Map();
   var leaving = /* @__PURE__ */ new Map();
   var asks = /* @__PURE__ */ new Map();
+  var answered = /* @__PURE__ */ new Map();
   function asideInThisTab() {
     try {
       return new Map(JSON.parse(sessionStorage.getItem(ASIDE_IN_THIS_TAB) ?? "[]"));
@@ -3045,13 +3046,25 @@ ${reader}: `;
   }
   function takenAway(state2) {
     if (!isKnown(state2)) return [];
-    for (const { key, task } of state2.plans) if (key !== state2.held?.card && !leaving.has(key)) asks.set(key, task);
-    const gone3 = [...asks].filter(([card]) => !state2.plans.some(({ key }) => key === card));
-    for (const [card] of gone3) if (!typedFor(card).length) asks.delete(card);
-    return gone3.flatMap(([card, task]) => typedFor(card).map(([, , text2]) => ({ card, task, text: text2 })));
+    const isOpen4 = ({ key, sending }) => key !== state2.held?.card && !leaving.has(key) && !sending;
+    for (const plan of state2.plans) {
+      if (isOpen4(plan)) asks.set(plan.key, { task: plan.task, entered: Object.values(plan.own) });
+      else if (asks.has(plan.key)) asks.set(plan.key, { task: plan.task, entered: [] });
+    }
+    return [...asks].filter(([card]) => !state2.plans.some(({ key }) => key === card)).flatMap(([card, { task, entered }]) => {
+      const isNamed = (text2) => state2.unsent.some((one) => one.card === card && one.said.includes(text2));
+      const words3 = /* @__PURE__ */ new Set([...entered, ...typedFor(card).map(([, , text2]) => text2)]);
+      return [...words3].filter((text2) => !isNamed(text2)).map((text2) => ({ card, task, text: text2 }));
+    });
   }
   function forgetTyped(card) {
     for (const [words3, draft] of typedFor(card)) words3.delete(draft);
+    asks.delete(card);
+  }
+  function move(card, from, to) {
+    const asked5 = from.get(card);
+    if (asked5) to.set(card, asked5);
+    from.delete(card);
   }
   function giveBack(card) {
     const words3 = given3.get(card);
@@ -3081,7 +3094,7 @@ ${reader}: `;
   async function take(shell3, card, said2, actions) {
     if (leaving.has(card)) return;
     leaving.set(card, "asked");
-    asks.delete(card);
+    move(card, asks, answered);
     given3.delete(card);
     sendOff(card);
     shell3.redraw();
@@ -3090,6 +3103,7 @@ ${reader}: `;
     if (why) {
       leaving.delete(card);
       callOff(card);
+      move(card, answered, asks);
       if (known?.held?.card !== returning) returning = card;
       giveBack(card);
     } else if (leaving.has(card)) {
@@ -3100,6 +3114,7 @@ ${reader}: `;
   function takeBack(shell3, card, press2) {
     press2.disabled = true;
     returning = card;
+    const isUndo = known?.held?.card === card;
     void act({ op: "undo", card }).then((why) => {
       shell3.tell(why);
       if (why) {
@@ -3107,6 +3122,8 @@ ${reader}: `;
         if (returning === card) returning = null;
         return;
       }
+      if (isUndo) move(card, answered, asks);
+      else if (!known?.plans.some(({ key }) => key === card)) forgetTyped(card);
       giveBack(card);
       shell3.redraw();
     });
@@ -3322,7 +3339,7 @@ ${reader}: `;
           forgetTyped(card);
           shell3.redraw();
         };
-        return h("span", { class: "unsent" }, `Not sent: “${text2}”. ${task} no longer asks this. `, button("link", dismiss2, "Dismiss"));
+        return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `“${text2}”. `), `${task} no longer asks this. `, button("link", dismiss2, "Dismiss"));
       })
     ];
   }
@@ -3463,13 +3480,13 @@ ${reader}: `;
       k: () => step(-1, shell3),
       o: () => call.own && !call.isClosed && write(call.key, shell3)
     };
-    const move = moves[key];
+    const move2 = moves[key];
     const isPressed = target instanceof Element && !!target.closest("button, a, summary");
     const choice2 = call.choices.find((one) => one.key.toLowerCase() === key);
     const answer2 = key === "Enter" ? isPressed ? void 0 : call.go?.act : choice2?.take;
-    if (!move && !answer2) return false;
+    if (!move2 && !answer2) return false;
     event.preventDefault();
-    if (move) move();
+    if (move2) move2();
     else if (!event.repeat && !call.isClosed && (choice2?.writes || isSeen())) answer2?.();
     return true;
   }
@@ -4051,13 +4068,13 @@ ${reader}: `;
   var sendable2 = "";
   var sendableAt = 0;
   var answeredFrom = null;
-  var answered = null;
+  var answered2 = null;
   function forget() {
     current2 = null;
     onCard = null;
     isFolded = isOnPhone.matches;
     revision = null;
-    answered = null;
+    answered2 = null;
   }
   function artifactOf(state2, open5, plan) {
     const [task, id] = open5.what === "artifact" ? [open5.task, open5.id] : [plan?.task, plan?.artifact];
@@ -4068,16 +4085,16 @@ ${reader}: `;
   }
   function stayAt(id) {
     current2 = id;
-    answered = null;
+    answered2 = null;
     answeredFrom = document.activeElement;
   }
   function leadOn(item, given4) {
-    answered = { id: item.id, given: given4 };
+    answered2 = { id: item.id, given: given4 };
   }
   function focusWayOn(plan) {
-    const item = plan.items.find(({ id }) => id === answered?.id);
-    if (!item || answer(plan, item) !== answered?.given) return;
-    answered = null;
+    const item = plan.items.find(({ id }) => id === answered2?.id);
+    if (!item || answer(plan, item) !== answered2?.given) return;
+    answered2 = null;
     if (!isStillWhereAnswered()) return;
     const wayOn = nextOpen(plan, item) ? `${inDecision(item.id)} .next-open` : "#done .said";
     document.querySelector(wayOn)?.focus({ preventScroll: true });
@@ -4108,7 +4125,7 @@ ${reader}: `;
   }
   function goTo2(plan, id) {
     current2 = id;
-    answered = null;
+    answered2 = null;
     const place2 = part("document");
     const slot = place2.querySelector(`[data-slot="${CSS.escape(id)}"]`);
     if (slot) {
@@ -4401,7 +4418,7 @@ ${reader}: `;
   function sendBar(plan, after2, shell3) {
     const isDone = !next2(plan);
     const total = plan.items.length;
-    const answered2 = plan.items.filter((item) => answer(plan, item) !== null).length;
+    const answered3 = plan.items.filter((item) => answer(plan, item) !== null).length;
     const press2 = button("go-send", (event) => {
       if (event.detail <= 1 && isStill() && performance.now() - sendableAt >= TIME_TO_SEE) shell3.send(plan);
     }, plan.sending ? "Sending" : `Send ${count(total, "answer")}`);
@@ -4409,7 +4426,7 @@ ${reader}: `;
     const released = plan.holds > 1 ? ` and the ${count(plan.holds - 1, "worker")} it holds up` : "";
     const coming = after2 ? ` Next for you: ${after2.from}.` : " Nothing else waits.";
     const whenDone = h("span", { class: isDone ? "" : "later" }, h("b", {}, `All ${total} answered.`), h("span", { class: "why" }, ` Sending lets ${plan.task} go on${released}.${coming} You can still change an answer.`));
-    const now2 = !isDone && h("span", {}, h("b", {}, `${answered2} of ${total} answered.`));
+    const now2 = !isDone && h("span", {}, h("b", {}, `${answered3} of ${total} answered.`));
     return [h("div", { class: "said", tabindex: "-1" }, whenDone, now2), press2];
   }
   function drawReview(state2, open5, others2, shell3) {
@@ -4972,10 +4989,10 @@ ${at2}`;
         ArrowUp: () => mark(marked2 - 1),
         Enter: () => run2(found[marked2])
       };
-      const move = moves[event.key];
-      if (!move || event.isComposing) return;
+      const move2 = moves[event.key];
+      if (!move2 || event.isComposing) return;
       event.preventDefault();
-      move();
+      move2();
     });
   }
 
