@@ -63,4 +63,3 @@ jobs:
     with:
       version: v0.0.0-ci
       ref: ${{ github.sha }}
-      systems: '["macos-15", "macos-26"]'

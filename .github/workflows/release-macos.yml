@@ -22,7 +22,6 @@ jobs:
     with:
       version: ${{ inputs.version }}
       ref: ${{ inputs.version }}
-      systems: '["macos-26"]'
 
   add:
     name: Add the files to the release
