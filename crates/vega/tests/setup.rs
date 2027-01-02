@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
 
 #[path = "support/machine.rs"]
 mod machine;

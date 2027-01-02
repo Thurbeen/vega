@@ -17,8 +17,12 @@ concurrency:
 
 jobs:
   test:
-    name: Rust clippy and tests (macos-latest)
-    runs-on: macos-latest
+    name: Rust clippy and tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -31,86 +35,21 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Install Fleet
+      - name: Install Fleet and tmux
         run: |
+          brew install --quiet tmux
           scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
           echo "$RUNNER_TEMP/fleet" >> "$GITHUB_PATH"
       - name: Tests, against the real Fleet
         run: FLEET_BIN="$(command -v fleet)" cargo nextest run --workspace --locked --profile ci --no-fail-fast
 
-  package:
-    name: Release archive (aarch64-apple-darwin)
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: 1.100.1
-          targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: release-aarch64-apple-darwin
-      - name: Build as the release does, pack and run it
-        run: |
-          VEGA_RELEASE_VERSION=0.0.0-ci cargo build --release --locked --target aarch64-apple-darwin -p vega --bin vega
-          scripts/ci/pack.sh v0.0.0-ci aarch64-apple-darwin target/aarch64-apple-darwin/release dist
-          name=vega-v0.0.0-ci-aarch64-apple-darwin
-          tar -xzf "dist/$name.tar.gz"
-          test "$("./$name/vega" version)" = "vega 0.0.0-ci"
-          test "$(ls "$name" | sort | tr '\n' ' ')" = "LICENSE vega vega.toml "
-
-  probe:
-    name: What this macOS does
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Facts
-        run: |
-          set +e
-          sw_vers; uname -a; which git tmux curl jq node gh brew python3 zsh shasum sha256sum readlink timeout
-          git --version; tmux -V; node --version; bash --version | head -1
-          launchctl managername; launchctl print gui/$(id -u) | head -5
-          for h in a.localhost localhost x.y.localhost; do python3 -c "import socket,sys; print(sys.argv[1], socket.getaddrinfo(sys.argv[1], 80, type=socket.SOCK_STREAM))" $h 2>&1 | tail -1; done
-          python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 2
-          curl -sS -o /dev/null -w '%{http_code}\n' http://a.localhost:8123/
-          FLEET_TASK_UID=mark-a sleep 300 & a=$!
-          cp $(which node) ./own-node; FLEET_TASK_UID=mark-b ./own-node -e 'setTimeout(()=>{},300000)' & b=$!
-          FLEET_TASK_UID=mark-c python3 -c 'import time; time.sleep(300)' & c=$!
-          sleep 2
-          ps -E -o pid=,command= -p $a | tr ' ' '\n' | grep FLEET_TASK_UID || echo "a system program hides its environment"
-          ps -E -o pid=,command= -p $b | tr ' ' '\n' | grep FLEET_TASK_UID || echo "node hides its environment"
-          ps -E -o pid=,command= -p $c | tr ' ' '\n' | grep FLEET_TASK_UID || echo "python hides its environment"
-          lsof -a -d cwd -p $a -Fn; mount
-          ps -o lstart=,etime= -p $a
-      - name: Safari's engine and names under localhost
-        run: |
-          cat > w.swift <<'S'
-          import WebKit
-          class D: NSObject, WKNavigationDelegate {
-            func webView(_ w: WKWebView, didFinish n: WKNavigation!) { print("loaded", w.url!); exit(0) }
-            func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { print("failed", e); exit(0) }
-          }
-          let app = NSApplication.shared
-          let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 200, height: 200)); let d = D(); w.navigationDelegate = d
-          w.load(URLRequest(url: URL(string: CommandLine.arguments[1])!))
-          DispatchQueue.main.asyncAfter(deadline: .now() + 20) { print("nothing in 20 s"); exit(0) }
-          app.run()
-          S
-          swiftc w.swift -o w
-          python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1 &
-          sleep 2
-          ./w http://127.0.0.1:8123/; ./w http://abc.localhost:8123/; ./w http://localhost:8123/
-      - name: The installers and the release scripts
-        run: |
-          python3 -m venv v
-          scripts/ci/install-fleet.sh "$FLEET_VERSION" "$RUNNER_TEMP/fleet"
-          FLEET_BIN="$RUNNER_TEMP/fleet/fleet" python3 -m unittest discover -s tests -v || true
-
   window:
-    name: The window builds and opens
-    runs-on: macos-latest
+    name: Desktop shell (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -121,16 +60,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: window
-      - name: Build, and look at it
+      - run: brew install --quiet ffmpeg
+      - name: The real window
         working-directory: window
         run: |
-          cargo clippy --all-targets --locked -- -D warnings || true
-          cargo build --release --locked
-          mkdir h; (sleep 20; screencapture -x ../shot.png; ls -l ../shot.png) &
-          VEGA_BIN=$PWD/no VEGA_HOME=$PWD/h perl -e 'alarm 25; exec @ARGV' target/release/vega-window || true
-          wait
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: shot
-          path: shot.png
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked --no-fail-fast

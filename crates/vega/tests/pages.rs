@@ -354,7 +354,7 @@ fn a_pipe_in_the_place_of_a_file_is_refused_and_not_waited_for() {
     fs::remove_file(&file).expect("removed");
     let made = Command::new("mkfifo").arg(&file).status();
     assert!(made.expect("mkfifo runs").success());
-    let old = ["-d", "2020-01-01"];
+    let old = ["-t", "202001010000"];
     let aged = Command::new("touch").args(old).arg(&file).status();
     assert!(aged.expect("touch runs").success());
     pages.declare(2, "plan.html");

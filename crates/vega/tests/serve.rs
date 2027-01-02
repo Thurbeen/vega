@@ -122,7 +122,7 @@ impl Vega {
     }
 
     fn ends_all_agents_but_its_own(&self) {
-        if cfg!(target_os = "linux") {
+        if cfg!(unix) {
             soon("the end of the reader", || {
                 (self.agents() == 1).then_some(())
             });
@@ -130,15 +130,15 @@ impl Vega {
     }
 
     fn agents(&self) -> usize {
-        let parent = format!(" {} ", self.child.id());
-        let of_vega = |stat: &String| {
-            let after_name = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
-            let fields: Vec<&str> = after_name.split_whitespace().collect();
-            fields.get(1) == Some(&parent.trim()) && stat.contains(&ADAPTER[..15])
-        };
-        let all = fs::read_dir("/proc").into_iter().flatten().flatten();
-        all.filter_map(|one| fs::read_to_string(one.path().join("stat")).ok())
-            .filter(of_vega)
+        let parent = self.child.id().to_string();
+        let listed = Command::new("ps")
+            .args(["-Awwo", "ppid=,args="])
+            .output()
+            .expect("the processes");
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .filter_map(|line| line.trim_start().split_once(' '))
+            .filter(|(of, args)| *of == parent && args.contains(ADAPTER))
             .count()
     }
 

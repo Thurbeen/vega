@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};

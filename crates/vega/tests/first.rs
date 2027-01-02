@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(unix)]
 
 #[path = "support/machine.rs"]
 mod machine;
@@ -653,10 +653,12 @@ fn pressing_again_starts_one_new_sign_in_and_the_end_leaves_none_behind() {
             .join(".local/bin/claude")
             .display()
             .to_string();
-        fs::read_dir("/proc")
-            .expect("the processes")
-            .flatten()
-            .filter_map(|one| fs::read_to_string(one.path().join("cmdline")).ok())
+        let listed = Command::new("ps")
+            .args(["-Awwo", "args="])
+            .output()
+            .expect("the processes");
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
             .filter(|line| line.contains(&home) && line.contains("login"))
             .count()
     };
