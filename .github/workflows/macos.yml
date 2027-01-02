@@ -12,7 +12,7 @@ env:
   FLEET_VERSION: "3.54.1"
 
 concurrency:
-  group: macos-${{ github.run_id }}
+  group: macos-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        include:
+          - { os: macos-15, tests: --test window }
+          - { os: macos-26, tests: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -44,7 +46,7 @@ jobs:
         working-directory: window
         run: |
           cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked --no-fail-fast
+          cargo test --locked --no-fail-fast ${{ matrix.tests }}
 
   task:
     name: VEGA as the Fleet Task, with tmux
@@ -63,36 +65,23 @@ jobs:
           export PATH="$RUNNER_TEMP/fleet:$PATH"
           scripts/fleet-task-proof.sh
 
-  probe:
-    name: More facts
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+  package:
+    name: Release archive
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
-      - name: Facts
-        run: |
-          set +e
-          csrutil status; spctl --status
-          mkdir r; cd r; git init -q; printf 'a quiet line\nthe queue 7\n' >a.md; git add .
-          for g in /usr/bin/git git; do for p in '\bqueue\b' '([[:<:]]|[[:>:]])queue([[:<:]]|[[:>:]])' '[[:<:]]queue' 'queue\s7' '\w+ 7' '\d' '\<queue\>' 'queue\W'; do echo "$g -E $p: $($g grep -nE -e "$p" 2>&1 | head -1)"; done; echo "$g -P: $($g grep -nP -e '\bqueue\b' 2>&1 | head -1)"; done
-          cd ..
-          cat >L.plist <<'P'
-          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict><key>EnvironmentVariables</key><dict><key>PATH</key><string>/a b&amp;c:/usr/bin</string></dict></dict></plist>
-          P
-          plutil -extract EnvironmentVariables.PATH raw -o - L.plist
-          python3 -c "import socket; print(socket.getaddrinfo('a.localhost', 80, type=socket.SOCK_STREAM))"
-          printf '#!/bin/sh\necho "in a terminal: $PATH" >"$HOME/said"\n' >t.command; chmod 700 t.command; open -a Terminal t.command; sleep 8; cat ~/said
-          osascript -e 'id of app "Terminal"'
-          printf 'int main(){return 0;}' >m.c; cc m.c -o m; codesign -dv m 2>&1 | grep -i signature; ./m; echo "run: $?"
-          xattr -w com.apple.quarantine "0081;00000000;Safari;" m; spctl -a -vv -t execute m; (./m & sleep 5; kill %1) ; echo "quarantined: $?"; screencapture -x q.png
-          mkdir -p Q.app/Contents/MacOS; cp m Q.app/Contents/MacOS/Q; codesign --force -s - Q.app; xattr -dr com.apple.quarantine Q.app; spctl -a -vv Q.app; open Q.app; echo "open: $?"
-          xattr -w com.apple.quarantine "0081;00000000;Safari;" Q.app; open Q.app & sleep 6; screencapture -x q2.png
-          FLEET_TASK_UID=mark /bin/sleep 50 & sleep 1; /bin/ps -Eww -o command= -p $! 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
-          name: q-${{ matrix.os }}
-          path: q*.png
+          toolchain: 1.100.1
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-aarch64-apple-darwin
+      - name: Build as the release does, pack and run it
+        env:
+          TARGET: aarch64-apple-darwin
+        run: |
+          VEGA_RELEASE_VERSION=0.0.0-ci cargo build --release --locked --target "$TARGET" -p vega --bin vega
+          scripts/ci/pack.sh v0.0.0-ci "$TARGET" "target/$TARGET/release" dist
+          scripts/ci/check-archive.sh v0.0.0-ci "$TARGET" dist

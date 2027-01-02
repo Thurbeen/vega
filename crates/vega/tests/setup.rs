@@ -455,7 +455,12 @@ fn a_fleet_config_of_yours_is_left_alone_and_what_it_misses_stays_listed() {
         assert_eq!(plugin["state"], "missing", "{}", ran.said);
         assert_eq!(plugin["needed"], false);
         let partly = ran.events.iter().find(|event| !event["but"].is_null());
-        assert_eq!(partly, None, "{}", ran.said);
+        let doctor = machine
+            .command(&fleet.to_string_lossy())
+            .arg("doctor")
+            .output()
+            .expect("fleet runs");
+        assert_eq!(partly, None, "{doctor:?}");
         assert_eq!(ran.part("vega")["state"], "ok", "{}", ran.said);
         assert!(command(&ran).contains("npx skills add"), "{plugin}");
     }

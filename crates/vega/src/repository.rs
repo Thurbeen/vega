@@ -60,6 +60,11 @@ const LINES_AROUND: usize = 2;
 const SHORTEST_WORD: usize = 3;
 const FILES_NAMED: usize = 20;
 const LINES_READ: usize = 120;
+const SYNTAX_WITH_WORD_MARKS: &str = if cfg!(target_os = "macos") {
+    "-P"
+} else {
+    "-E"
+};
 const BETWEEN_WORDS: &str = "[ _-]*";
 const NOTHING: &str = "Nothing found.";
 const CUT: &str = "Too many matches: this is only a part of them. Search for something narrower.";
@@ -236,7 +241,6 @@ impl Repository {
     }
 
     fn grep(&self, pattern: &str, below: &str) -> Result<Said, String> {
-        let pattern = &as_this_system_writes_it(pattern);
         let mut find = vec![
             "grep",
             "--untracked",
@@ -245,7 +249,7 @@ impl Repository {
             "--no-column",
             "-I",
             "-i",
-            "-E",
+            SYNTAX_WITH_WORD_MARKS,
             "-n",
             "-o",
             "-z",
@@ -448,24 +452,6 @@ fn defined_in(line: &str) -> &str {
         .any(|word| DEFINES.contains(&word));
     let mut names = names.filter(|name| !DEFINES.contains(name));
     names.next().filter(|_| is_a_definition).unwrap_or_default()
-}
-
-fn as_this_system_writes_it(pattern: &str) -> String {
-    const ESCAPES_MACOS_LACKS: [(&str, &str); 5] = [
-        (r"\b", "([[:<:]]|[[:>:]])"),
-        (r"\<", "[[:<:]]"),
-        (r"\>", "[[:>:]]"),
-        (r"\w", "[[:alnum:]_]"),
-        (r"\s", "[[:space:]]"),
-    ];
-    if !cfg!(target_os = "macos") {
-        return pattern.to_owned();
-    }
-    ESCAPES_MACOS_LACKS
-        .iter()
-        .fold(pattern.to_owned(), |text, (escape, class)| {
-            text.replace(escape, class)
-        })
 }
 
 fn without_empty_choices(pattern: &str) -> String {

@@ -5904,6 +5904,13 @@ test("a new person sees what is missing and presses once", async (t) => {
   assert.match(await page.locator("#setup li").first().textContent(), /Claude Code.*installing/);
 });
 
+test("only a package manager that runs as the administrator is called that", async (t) => {
+  const { page, show } = await vega(t, setup("ask", { parts: [part("system", "System packages", "missing", "vega", { command: "apt-get install -y tmux" })] }));
+  await page.getByText("as the administrator you are").waitFor();
+  show(setup("ask", { parts: [part("system", "System packages", "missing", "vega", { command: "brew install tmux" })] }));
+  await page.getByText("It installs them in your home folder, and the system packages with Homebrew.").waitFor();
+});
+
 test("what only the person can do is one sentence and a command to copy", async (t) => {
   const sudo = "sudo apt-get install -y tmux";
   const { page } = await vega(t, setup("person", { part: part("system", "System packages", "missing", "you", { run: sudo }) }));

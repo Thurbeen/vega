@@ -84,10 +84,11 @@ function row(one: Part, { step, doing }: Setup, said: boolean): HTMLElement {
 function shown(setup: Setup): (Node | string | false)[] {
   const { step, part: named, why } = setup;
   if (step === "ask") {
-    const asRoot = setup.parts.some((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
+    const system = setup.parts.find((one) => one.part === "system" && one.state === "missing" && one.by === "vega");
+    const how = system?.command.startsWith("brew ") ? "with Homebrew" : "as the administrator you are";
     return [
       h("h1", {}, "VEGA needs a few things first"),
-      h("p", {}, `It installs them in your home folder${asRoot ? ", and the system packages as the administrator you are" : ""}. What you already have stays as it is.`),
+      h("p", {}, `It installs them in your home folder${system ? `, and the system packages ${how}` : ""}. What you already have stays as it is.`),
       list(setup),
       press("Set up"),
     ];
