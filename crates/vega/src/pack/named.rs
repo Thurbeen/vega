@@ -203,7 +203,9 @@ fn in_tag(tag: &str, text: &str, attributes: &[Attribute], found: &mut Vec<Named
             "src" | "poster" if !matches!(tag, "iframe" | "embed") => {
                 found.push(address(attribute.value.clone()));
             }
-            "href" if loads => found.push(address(attribute.value.clone())),
+            "href" | "xlink:href" if loads || matches!(tag, "image" | "use") => {
+                found.push(address(attribute.value.clone()))
+            }
             "srcset" => in_srcset(text, attribute.value.clone(), found),
             "style" => in_css(text, attribute.value.clone(), found),
             _ => {}

@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use crate::fleet::{self, Client, Decl, Task};
 use crate::home::make_private;
-use crate::markdown;
 use crate::web;
 
+mod beside;
 mod frame;
 mod kinds;
 mod live;
@@ -310,26 +310,32 @@ impl Copying {
     }
 
     fn file(&self, name: &OsStr) -> Result<(), Error> {
-        let name = Path::new(name);
-        self.one(&self.from, name)?;
-        let copied = Copy {
-            folder: String::new(),
-            main: self.to.join(name),
-        };
-        let text = copied
-            .markdown()
-            .then(|| web::plain_file(&copied.main, web::DOCUMENT_LIMIT))
-            .flatten()
-            .unwrap_or_default();
-        let beside = self.from.parent().ok_or(Error::NoSource)?;
-        let pictures = markdown::pictures(&String::from_utf8_lossy(&text));
-        for picture in pictures.iter().take(FILES) {
-            let named = picture.strip_prefix("./").unwrap_or(picture);
-            if picture_kind(named).is_none() || !plain(named) {
-                continue;
-            }
-            if let Err(Error::Unsettled) = self.one(&beside.join(named), Path::new(named)) {
-                return Err(Error::Unsettled);
+        let folder = self.from.parent().ok_or(Error::NoSource)?;
+        let mut files = vec![PathBuf::from(name)];
+        let mut seen = BTreeSet::from([PathBuf::from(name)]);
+        self.one(&self.from, Path::new(name))?;
+        let (mut at, mut size) = (0, 0);
+        while let Some(file) = files.get(at).cloned() {
+            at += 1;
+            for named in beside::loaded_by(&self.to, &file) {
+                if !seen.insert(named.clone()) {
+                    continue;
+                }
+                let length = beside::size_of(folder, &named);
+                let fits = |length: &u64| size + length <= FOLDER_LIMIT && files.len() < FILES;
+                let Some(length) = length.filter(fits) else {
+                    continue;
+                };
+                let place = self.to.join(&named);
+                fs::create_dir_all(place.parent().unwrap_or(&self.to))?;
+                match self.one(&folder.join(&named), &named) {
+                    Ok(()) => {
+                        size += length;
+                        files.push(named);
+                    }
+                    Err(Error::Unsettled) => return Err(Error::Unsettled),
+                    Err(_) => drop(fs::remove_file(place)),
+                }
             }
         }
         Ok(())

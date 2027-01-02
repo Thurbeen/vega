@@ -34,6 +34,14 @@ pub(super) fn shown_by(name: &str) -> Option<&'static str> {
         .find_map(|(family, tag)| kind.starts_with(family).then_some(tag))
 }
 
+pub(super) fn is_loaded_by_a_page(name: &str) -> bool {
+    const FAMILIES: [&str; 5] = ["image/", "video/", "audio/", "font/", "model/"];
+    const SINGLE: [&str; 5] = ["css", "js", "mjs", "vtt", "webmanifest"];
+    let kind = kind(name);
+    FAMILIES.iter().any(|family| kind.starts_with(family))
+        || SINGLE.contains(&extension(name).as_str())
+}
+
 pub(super) fn is_html(name: &str) -> bool {
     matches!(extension(name).as_str(), "html" | "htm")
 }

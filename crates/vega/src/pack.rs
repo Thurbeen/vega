@@ -138,6 +138,17 @@ impl Address {
     }
 }
 
+pub(crate) fn loaded_by(file: &str, text: &str) -> Vec<String> {
+    let Some(kind) = Text::of(file) else {
+        return Vec::new();
+    };
+    let found = named(text, kind).into_iter();
+    let found = found.filter(|one| !matches!(one.role, Role::Integrity { .. } | Role::Scope));
+    found
+        .map(|one| text[one.at].trim().replace("&amp;", "&"))
+        .collect()
+}
+
 fn plain_name(name: &str) -> String {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || "._-@+".contains(c);
     let name = name.replace(|c| !is_plain(c), "_");
