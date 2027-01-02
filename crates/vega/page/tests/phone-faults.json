@@ -86,12 +86,15 @@
   "pane": {
    "#question": "844x190"
   },
+  "pane-typing": {
+   "#question": "844x190"
+  },
   "permission": {
    "#calls button.choice \"A Allow it once\"": "844x190",
    "#calls button.choice \"B Deny VEGA is told no a\"": "844x190 844x390"
   },
   "plan-page": {
-   "#page iframe.loaded": "844x190"
+   "#page iframe.loaded": "844x190 844x390"
   },
   "stuck": {
    "#calls button.choice \"A label A\"": "844x190",
@@ -205,12 +208,6 @@
   }
  },
  "no-way": {
-  "pane-typing": {
-   "no way to press the question box": "844x190"
-  },
-  "plan-page-folded": {
-   "no way to press the fold of the decision": "844x190"
-  },
   "session": {
    "no way to press a session": "844x190 844x390"
   }

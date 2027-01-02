@@ -29,23 +29,6 @@ const show = () => {
 };
 addEventListener("hashchange", () => { if (!frame.hidden) show(); });
 button.addEventListener("click", show);
-let isRead = false;
-let isTheSamePage = false;
-const TIME_TO_SAY_IT_LOADED = 150;
-frame.addEventListener("load", () => setTimeout(() => {
-  if (isRead && !isTheSamePage) {
-    isRead = false;
-    parent.postMessage({ vega: "scrolled", by: 0, below: 0 }, "*");
-  }
-  isTheSamePage = false;
-}, TIME_TO_SAY_IT_LOADED));
-addEventListener("message", ({ source, data }) => {
-  if (window.top === window || source !== frame.contentWindow) return;
-  if (data?.vega === "loaded") isTheSamePage = true;
-  if (data?.vega !== "scrolled") return;
-  isRead = true;
-  parent.postMessage({ vega: "scrolled", by: Number(data.by), below: Number(data.below) }, "*");
-});
 if (stopsCalls()) show();
 else asking.hidden = false;
 if (window.top === window) {

@@ -236,3 +236,10 @@ export const rows = (page) => page.locator("#crew .worker:visible");
 export const sessions = (page) => page.locator("#heavens .star");
 export const running = [member("csv", "work", { request: "one", title: "Export" }), member("login", "stuck", { request: "two", title: "Login" }), member("docs", "waits", { request: "one", title: "Export" }), member("shop", "you", { request: "three", title: "Shop" })];
 export const crowd = (...figures) => figures.flatMap((size, at) => Array.from({ length: size }, (_, k) => member(`s${at}-${k}`, "work", { request: `r${at}`, title: `Request ${at}` })));
+
+export async function openCard(page) {
+  const fold = page.locator("#page > .over > .fold");
+  await fold.waitFor({ state: "attached" });
+  if (await fold.isVisible() && (await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+  await page.locator("#page > .over .opt").first().waitFor();
+}
