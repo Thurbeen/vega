@@ -613,13 +613,23 @@ body[data-look="calm"] :is(.tile .picture, .choice:enabled) { transform: none; }
   body[data-mode="review"] #compose:not(:has(> :not([hidden], :empty, #line, #shelf, #notice))) { padding-block: 0; }
 }
 @media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
-  #review:not([data-pane="pane"]):has(#page > .over.folded > .fold) :is(#done, #page > .about:has(details)) { display: none; }
+  #page > .over.folded:has(> .fold) ~ .about:has(details) { display: none; }
+  #review:not([data-pane="pane"]):has(#page > .over.folded > .fold) #done { display: none; }
   .over.folded .ready { display: inline; }
-  body[data-mode="review"]:is(:has(.over.folded > .fold), :has(#done:empty)) #notice:not(:has(*)) { display: none; }
+  body[data-mode="review"]:is(:has(#review:not([data-pane="pane"]) .over.folded > .fold), :has(#done:empty)) #notice:not(:has(*)) { display: none; }
 }
 @media (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) {
   #page:has(> .over:not(.folded) > .fold) { grid-template-rows: auto minmax(0, 1fr) minmax(0, auto) auto; }
   #page > .over { max-height: none; }
+  #steps { flex-wrap: nowrap; white-space: nowrap; }
+  #steps > * { flex: none; }
+  #steps > .space { display: none; }
+  #steps > .group:first-child { flex: 0 1 auto; display: block; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
+  #steps > .group:first-child > b { margin-right: 6px; }
+  #steps > .group:has(> .step) { flex: 1 1 0; min-width: 120px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #steps > .group:has(> .step) > * { flex: none; }
+  #steps > .after { flex: 0 1 auto; }
+  #steps > .ends { margin-left: auto; }
 }
 .chips { display: flex; gap: 4px; }
 .chip { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 1px 9px; font-size: 11.5px; color: var(--muted); cursor: pointer; }

@@ -160,6 +160,24 @@ describe("a page on a phone has the room: the steps, the caption and the message
     await send(page).waitFor();
   });
 
+  for (const size of PHONES.filter(([width, height]) => width > height)) {
+    test(`at ${size.join("x")} the steps stay in one row however long their names are, with the one that waits in sight`, async (t) => {
+      const { page, change, until } = await onPage(t, size, true, { staysFolded: true });
+      for (const nth of [0, 2]) {
+        const step = page.locator("#steps .group > .step").nth(nth);
+        change("one", () => ({ picks: Object.fromEntries(IDS.slice(0, nth).map((id) => [id, "A"])) }));
+        await until("the step in sight", () => step.evaluate((one) => {
+          const [mine, row] = [one, one.parentElement].map((place) => place.getBoundingClientRect());
+          return mine.left >= row.left - 1 && mine.right <= row.right + 1;
+        }));
+        const { shown } = await bands(page);
+        assert.ok(shown.header.height <= ONE_LINE_AT_MOST, `the head is ${shown.header.height} high`);
+      }
+      assert.ok(await page.locator("#steps .ask-open").isVisible());
+      assert.ok(await page.locator("#steps .ends").isVisible());
+    });
+  }
+
   test("a step pressed in the head opens the card of that decision", async (t) => {
     const { page } = await onPage(t, PHONE, true, { staysFolded: true });
     await page.waitForTimeout(TIME_TO_SEE);
@@ -218,6 +236,24 @@ describe("a page on a phone has the room: the steps, the caption and the message
     change("one", () => ({ changing: true }));
     await until("the row to take its offer back", async () => !/Ready to send/.test(await fold(page).textContent()));
   });
+
+  for (const size of [PHONE, [932, 430]]) {
+    test(`at ${size.join("x")} a refusal moves no Send beside the pane, and the line about the page stays behind the row`, async (t) => {
+      const { page, change, settled } = await onPage(t, size, true, { staysFolded: true, refuses: ({ op }) => (op === "ask" ? "The disk is full." : "") }, { reads: true });
+      change("one", () => ({ picks: Object.fromEntries(IDS.map((id) => [id, "A"])) }));
+      await settled();
+      await page.getByRole("button", { name: ASK }).tap();
+      await send(page).waitFor();
+      await settled();
+      assert.equal(await outside(page).isVisible(), false);
+      const top = async () => (await page.locator("#done").boundingBox()).y;
+      const before = await top();
+      await page.locator("#question").fill("Why the north crane?");
+      await page.keyboard.press("Enter");
+      await page.locator("#notice").getByText("The disk is full.").waitFor();
+      assert.equal(await top(), before);
+    });
+  }
 
   test("a tablet keeps the card beside the page while its keyboard is open", async (t) => {
     const { page, settled } = await onPage(t, [1280, 800], true);
