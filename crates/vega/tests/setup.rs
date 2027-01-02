@@ -94,6 +94,44 @@ fn a_missing_system_package_shows_its_exact_command_and_nothing_runs() {
 }
 
 #[test]
+fn homebrew_installs_what_is_missing_without_sudo() {
+    let machine = Machine::without(&["tmux"]);
+    let bin = machine.dir.path().join("bin");
+    fs::remove_file(bin.join("apt-get")).expect("no other package manager");
+    write(
+        &bin.join("brew"),
+        &format!(
+            "#!/bin/sh\necho \"$*\" >>\"$HOME/brew-ran\"\nln -s /bin/sh '{}'\n",
+            bin.join("tmux").display()
+        ),
+    );
+    let listed = machine.setup(&["--json"]);
+    assert_eq!(listed.part("system")["command"], "brew install tmux");
+    assert_eq!(listed.part("system")["by"], "vega", "{}", listed.said);
+    let ran = machine.setup(&["--yes", "--json"]);
+    assert_eq!(ran.part("system")["state"], "ok", "{}", ran.said);
+    let brew = fs::read_to_string(machine.home().join("brew-ran")).expect("it ran");
+    assert_eq!(brew, "install tmux\n");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_with_neither_git_nor_homebrew_is_told_where_to_get_them() {
+    let machine = Machine::without(&["git"]);
+    let bin = machine.dir.path().join("bin");
+    fs::remove_file(bin.join("apt-get")).expect("no package manager");
+    symlink("/usr/bin/git", bin.join("git")).expect("what macOS has in its place");
+    write(&bin.join("xcode-select"), "#!/bin/sh\nexit 2\n");
+    let ran = machine.setup(&["--yes", "--json"]);
+    let system = ran.part("system");
+    assert_eq!(system["by"], "you", "{}", ran.said);
+    assert!(system["detail"].to_string().contains("git"), "{system}");
+    let command = system["command"].to_string();
+    assert!(command.contains("https://brew.sh"), "{command}");
+    assert_eq!(ran.of("doing"), Vec::<&str>::new());
+}
+
+#[test]
 fn the_list_alone_changes_nothing() {
     let machine = Machine::new();
     let ran = machine.setup(&["--json"]);

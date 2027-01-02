@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use machine::{Machine, real, write};
 use serde_json::{Value, json};
-use support::{Reply, fleet_bin, page, soon};
+use support::{Reply, TERMINAL, fleet_bin, page, soon};
 
 struct First<'a> {
     machine: &'a Machine,
@@ -53,7 +53,22 @@ serves() {
 case " $* " in
 *" service start "*)
 	[ -f "$HOME/no-service" ] && exit 3
+	if [ -f "$HOME/ended" ]; then
+		rm "$HOME/ended"
+		serves "$PATH"
+		exit 0
+	fi
 	echo service >>"$HOME/woke"
+	exit 0
+	;;
+*" service install --name fleet-up "*)
+	plist=$HOME/Library/LaunchAgents/fleet-up.plist
+	/usr/bin/plutil -replace EnvironmentVariables.PATH -string "$PATH" "$plist"
+	exit 0
+	;;
+*" service stop "*)
+	kill "$(cat "$HOME/manager")"
+	touch "$HOME/ended"
 	exit 0
 	;;
 *" service restart "*)
@@ -67,7 +82,7 @@ case " $* " in
 	;;
 *" version --json "*)
 	if [ -f "$HOME/manager" ]; then
-		echo "{\"manager\":{\"held\":$([ -f "$HOME/ended" ] && echo false || echo true),\"holder\":\"fleet-up-$(cat "$HOME/manager")@boot\",\"supervisor\":{\"kind\":\"systemd\",\"unit\":\"fleet-up.service\"}}}"
+		echo "{\"manager\":{\"held\":$([ -f "$HOME/ended" ] && echo false || echo true),\"holder\":\"fleet-up-$(cat "$HOME/manager")@boot\",\"supervisor\":$(cat "$HOME/supervisor")}}"
 		exit 0
 	fi
 	[ -f "$HOME/woke" ] && echo '{"manager":{"held":true}}' && exit 0
@@ -256,6 +271,13 @@ fn a_service_that_searches(machine: &Machine, dirs: &[&Path]) -> Manager {
     let path = path.to_string_lossy();
     let theirs = format!("[Service]\nEnvironment=\"PATH={path}\"\n");
     fs::write(folder.join("theirs.conf"), theirs).expect("the drop-in");
+    let supervisor = if cfg!(target_os = "macos") {
+        launchd_agent_that_searches(machine, &path);
+        json!({"kind": "launchd", "unit": "fleet-up"})
+    } else {
+        json!({"kind": "systemd", "unit": "fleet-up.service"})
+    };
+    fs::write(machine.home().join("supervisor"), supervisor.to_string()).expect("who runs it");
     let sleeps = Command::new(real("sleep"))
         .arg("60")
         .env_clear()
@@ -269,6 +291,22 @@ fn a_service_that_searches(machine: &Machine, dirs: &[&Path]) -> Manager {
     Manager(sleeps)
 }
 
+fn launchd_agent(machine: &Machine) -> PathBuf {
+    machine.home().join("Library/LaunchAgents/fleet-up.plist")
+}
+
+fn launchd_agent_that_searches(machine: &Machine, path: &str) {
+    let agent = launchd_agent(machine);
+    fs::create_dir_all(agent.parent().expect("a folder")).expect("the folder");
+    let held = json!({"Label": "fleet-up", "EnvironmentVariables": {"PATH": path}});
+    fs::write(&agent, held.to_string()).expect("the agent");
+    let made = Command::new("/usr/bin/plutil")
+        .args(["-convert", "xml1"])
+        .arg(&agent)
+        .status();
+    assert!(made.expect("plutil runs").success());
+}
+
 fn without_vega(machine: &Machine) -> PathBuf {
     let dir = machine.dir.path().join("system");
     fs::create_dir_all(&dir).expect("the folder");
@@ -278,6 +316,39 @@ fn without_vega(machine: &Machine) -> PathBuf {
     dir
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_launchd_agent_that_misses_the_home_programs_searches_them_after_the_yes() {
+    let machine = Machine::new();
+    let next = a_running_vega();
+    vega_that_is_set_up(&machine, &next);
+    write(&machine.home().join("signed-in"), "");
+    let kept = machine.dir.path().join("50% <kept> & here");
+    let _manager = a_service_that_searches(&machine, &[&without_vega(&machine), &kept]);
+
+    let first = First::on(&machine);
+    let asks = first.until("ask");
+    assert_eq!(offered(&asks), ["service"], "{asks}");
+    assert!(asks.to_string().contains("vega and claude"), "{asks}");
+    first.act("install");
+    assert_eq!(first.until("open")["next"], next);
+    let said = Command::new("/usr/bin/plutil")
+        .args(["-extract", "EnvironmentVariables.PATH", "raw", "-o", "-"])
+        .arg(launchd_agent(&machine))
+        .output()
+        .expect("plutil runs");
+    let searched = String::from_utf8_lossy(&said.stdout).into_owned();
+    let home = machine.home().join(".local/bin").display().to_string();
+    let theirs_first = searched
+        .find(&kept.display().to_string())
+        .zip(searched.find(&home));
+    assert!(
+        theirs_first.is_some_and(|(kept, home)| kept < home),
+        "{searched}"
+    );
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_service_that_misses_the_home_programs_searches_them_after_the_yes() {
     let machine = Machine::new();
@@ -670,11 +741,14 @@ fn pressing_again_starts_one_new_sign_in_and_the_end_leaves_none_behind() {
     assert_eq!(at_work(), 0);
 }
 
+const RUNS_IT: &str = if cfg!(target_os = "macos") {
+    "#!/bin/sh\n[ \"$1 $2\" = '-a Terminal' ] || exit 1\necho | \"$3\" >\"$HOME/terminal-said\" 2>&1\n"
+} else {
+    "#!/bin/sh\nshift\necho | \"$@\" >\"$HOME/terminal-said\" 2>&1\n"
+};
+
 fn a_terminal(machine: &Machine) {
-    write(
-        &machine.dir.path().join("bin/x-terminal-emulator"),
-        "#!/bin/sh\nshift\necho | \"$@\" >\"$HOME/terminal-said\" 2>&1\n",
-    );
+    write(&machine.dir.path().join("bin").join(TERMINAL), RUNS_IT);
 }
 
 fn terminal(first: &First) -> Reply {
@@ -741,7 +815,7 @@ fn without_a_terminal_the_person_copies_the_command_and_the_browser_goes_on() {
     assert_eq!(reply.status, 409);
     assert!(reply.body.contains("copy"), "{}", reply.body);
     write(
-        &machine.dir.path().join("bin/x-terminal-emulator"),
+        &machine.dir.path().join("bin").join(TERMINAL),
         "#!/bin/sh\nexit 1\n",
     );
     let reply = terminal(&first);

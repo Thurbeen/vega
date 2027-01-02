@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::{
-    ADAPTER, PATIENCE, Reply, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
-    write_settled,
+    ADAPTER, PATIENCE, Reply, Scene, TERMINAL, fleet_bin, page, plan_folder, scene, soon,
+    stand_in_named, write_settled,
 };
 use vega::settings::{self, Setting};
 
@@ -2359,13 +2359,17 @@ fn a_sign_in_done_in_a_terminal_is_seen_without_another_press() {
     use std::os::unix::fs::PermissionsExt;
     let scene = scene();
     let (vega, sign_in) = signed_out(&scene);
+    let terminal = scene.dir.path().join("bin").join(TERMINAL);
+    let that_ends_with = |code: u8| {
+        fs::write(&terminal, format!("#!/bin/sh\nexit {code}\n")).expect("a terminal");
+        fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).expect("it can run");
+    };
+    that_ends_with(1);
     let (status, why) = vega.act(json!({"op": "terminal"}));
     assert_eq!(status, 409);
     assert!(why.contains("claude auth login"), "{why}");
     assert_eq!(vega.state()["signing"], "no", "no terminal opened");
-    let terminal = scene.dir.path().join("bin/x-terminal-emulator");
-    fs::write(&terminal, "#!/bin/sh\nexit 0\n").expect("a terminal");
-    fs::set_permissions(&terminal, fs::Permissions::from_mode(0o755)).expect("it can run");
+    that_ends_with(0);
     vega.does(json!({"op": "terminal"}));
     vega.until("the terminal", |state| state["signing"] == "terminal");
     fs::write(&sign_in, "renewed").expect("a new sign-in");

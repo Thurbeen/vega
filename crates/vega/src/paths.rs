@@ -94,6 +94,11 @@ pub fn unit_folder(unit: &str) -> Option<PathBuf> {
     (!unit.contains('/')).then(|| units.join(format!("{unit}.service.d")))
 }
 
+pub fn launchd_agent_file(agent: &str) -> Option<PathBuf> {
+    let agents = std::env::home_dir()?.join("Library/LaunchAgents");
+    (!agent.contains('/')).then(|| agents.join(format!("{agent}.plist")))
+}
+
 fn is_task_name(name: &str) -> bool {
     let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
     name.len() <= 253

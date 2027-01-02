@@ -410,6 +410,17 @@ fn path_drop_in(path: &OsStr) -> String {
     format!("[Service]\nEnvironment=\"PATH={path}\"\n")
 }
 
+fn path_of_launchd_agent(agent: &str) -> Option<Vec<PathBuf>> {
+    let said = Command::new("/usr/bin/plutil")
+        .args(["-extract", "EnvironmentVariables.PATH", "raw", "-o", "-"])
+        .arg(paths::launchd_agent_file(agent)?)
+        .output()
+        .ok()
+        .filter(|said| said.status.success())?;
+    let path = String::from_utf8(said.stdout).ok()?;
+    Some(std::env::split_paths(path.trim_end_matches('\n')).collect())
+}
+
 impl Manager {
     pub(crate) fn pid(&self) -> Option<u32> {
         let name = self.holder.as_ref()?.strip_prefix("fleet-up-")?;
@@ -420,6 +431,9 @@ impl Manager {
         if !self.held {
             return None;
         }
+        if let Some(agent) = self.launchd_agent() {
+            return path_of_launchd_agent(agent);
+        }
         let raw = fs::read(format!("/proc/{}/environ", self.pid()?)).ok()?;
         let path = raw
             .split(|byte| *byte == 0)
@@ -428,9 +442,22 @@ impl Manager {
         Some(std::env::split_paths(path.as_ref()).collect())
     }
 
-    pub fn unit(&self) -> Option<&str> {
+    fn supervised_by(&self, kind: &str) -> Option<&str> {
         let supervisor = self.supervisor.as_ref()?;
-        (supervisor.kind == "systemd").then(|| supervisor.unit.trim_end_matches(".service"))
+        (supervisor.kind == kind).then_some(supervisor.unit.as_str())
+    }
+
+    fn systemd_unit(&self) -> Option<&str> {
+        let unit = self.supervised_by("systemd")?;
+        Some(unit.trim_end_matches(".service"))
+    }
+
+    fn launchd_agent(&self) -> Option<&str> {
+        self.supervised_by("launchd")
+    }
+
+    pub fn has_a_service_vega_can_widen(&self) -> bool {
+        self.systemd_unit().or(self.launchd_agent()).is_some()
     }
 }
 
@@ -1524,9 +1551,9 @@ impl Client {
 
     pub fn widen_service(&self) -> Result<()> {
         let before = self.manager();
-        let Some(folder) = before.unit().and_then(paths::unit_folder) else {
+        if !before.has_a_service_vega_can_widen() {
             return Ok(());
-        };
+        }
         let own = std::env::var_os("PATH").unwrap_or_default();
         let mut dirs = before.searches().unwrap_or_default();
         for dir in std::env::split_paths(&own) {
@@ -1536,18 +1563,13 @@ impl Client {
         }
         dirs.retain(|dir| !dir.to_string_lossy().contains(char::is_control));
         let path = std::env::join_paths(dirs).map_err(io::Error::other)?;
-        fs::create_dir_all(&folder)?;
-        fs::write(folder.join(PATH_DROP_IN), path_drop_in(&path))?;
-        let reloaded = Command::new("systemctl")
-            .args(["--user", "daemon-reload"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()?;
-        if !reloaded.success() {
-            return Err(io::Error::other("systemd did not read Fleet's service again").into());
+        if let Some(agent) = before.launchd_agent() {
+            self.load_launchd_agent_again(agent, path)?;
+        } else if let Some(folder) = before.systemd_unit().and_then(paths::unit_folder) {
+            self.restart_systemd_unit_with(&folder, &path)?;
+        } else {
+            return Ok(());
         }
-        self.run_for(WAKE_WAIT, &["service", "restart"])?;
         let deadline = Instant::now() + RESTART_WAIT;
         loop {
             let now = self.manager();
@@ -1560,6 +1582,29 @@ impl Client {
             }
             thread::sleep(Duration::from_millis(200));
         }
+    }
+
+    fn load_launchd_agent_again(&self, agent: &str, path: OsString) -> Result<()> {
+        let with_path = [("PATH".to_owned(), path)];
+        let install = ["service", "install", "--name", agent];
+        self.run_in(USUAL_WAIT, &install, &with_path, None)?;
+        self.run_for(WAKE_WAIT, &["service", "stop"])?;
+        self.run_for(WAKE_WAIT, &["service", "start"]).map(drop)
+    }
+
+    fn restart_systemd_unit_with(&self, folder: &Path, path: &OsStr) -> Result<()> {
+        fs::create_dir_all(folder)?;
+        fs::write(folder.join(PATH_DROP_IN), path_drop_in(path))?;
+        let reloaded = Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        if !reloaded.success() {
+            return Err(io::Error::other("systemd did not read Fleet's service again").into());
+        }
+        self.run_for(WAKE_WAIT, &["service", "restart"]).map(drop)
     }
 
     pub fn signal(&self, state: &str, payload: &str, env: &[(String, OsString)]) -> Result<()> {

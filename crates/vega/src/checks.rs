@@ -23,8 +23,14 @@ const INSTALL_FLEET: &str = if cfg!(windows) {
 };
 const THURSTACK_SETUP: &str = "thurstack's setup script. It puts Fleet, jq, Node, gh, thurview and the skills into your home folder, adds thurstack to Fleet's config, and with a new Fleet starts it as your user service";
 const FLEET_FROM: Version = Version(3, 45, 0);
-const MANAGED: bool = cfg!(target_os = "linux");
+const MANAGED: bool = cfg!(unix);
 const SYSTEM: [&str; 3] = ["curl", "git", "tmux"];
+const NO_PACKAGE_MANAGER: &str = if cfg!(target_os = "macos") {
+    "Homebrew's own installer, from https://brew.sh (run it yourself, then open VEGA again)"
+} else {
+    "your system's package manager (run it yourself)"
+};
+const GIT_OF_MACOS: &str = "/usr/bin/git";
 const SKILLS: [&str; 2] = ["thurstack", "fleet-worker"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -128,14 +134,15 @@ fn system(programs: &Programs) -> Check {
     );
     if !system.ok {
         let commands = supplies::package_commands(&missing);
-        system.can_fix = !commands.is_empty() && is_root(programs);
+        let needs_no_root = commands.iter().any(|command| command[0] == "brew");
+        system.can_fix = needs_no_root || (!commands.is_empty() && is_root(programs));
         let sudo = if system.can_fix { "" } else { "sudo " };
         let lines: Vec<String> = commands
             .iter()
             .map(|command| format!("{sudo}{}", command.join(" ")))
             .collect();
         system.command = if lines.is_empty() {
-            "your system's package manager (run it yourself)".to_owned()
+            NO_PACKAGE_MANAGER.to_owned()
         } else {
             lines.join(" && ")
         };
@@ -150,9 +157,24 @@ fn missing_packages(programs: &Programs) -> Vec<&'static str> {
     let node_came_alone = has_node(programs) && programs.find("npm").is_none();
     SYSTEM
         .into_iter()
-        .filter(|name| programs.find(name).is_none())
+        .filter(|name| {
+            programs
+                .find(name)
+                .is_none_or(|found| only_offers_git(&found))
+        })
         .chain(node_came_alone.then_some("npm"))
         .collect()
+}
+
+fn only_offers_git(found: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && found
+            .canonicalize()
+            .is_ok_and(|real| real == Path::new(GIT_OF_MACOS))
+        && !Command::new("xcode-select")
+            .arg("-p")
+            .output()
+            .is_ok_and(|said| said.status.success())
 }
 
 fn has_node(programs: &Programs) -> bool {
@@ -575,14 +597,14 @@ fn service(client: &Client, programs: &Programs) -> Option<Check> {
         ),
         "",
     );
-    service.can_fix = client.manager().unit().is_some();
+    service.can_fix = client.manager().has_a_service_vega_can_widen();
     if service.can_fix {
         service.detail.push_str(
             " The repair restarts Fleet. Sessions stay open, or Fleet starts them again.",
         );
     }
     service.command = if service.can_fix {
-        "add your PATH to Fleet's service, then fleet service restart".to_owned()
+        "add your PATH to Fleet's service, then start it again".to_owned()
     } else {
         "Close thurbox, and stop `fleet up` where you started it. VEGA then starts Fleet itself."
             .to_owned()

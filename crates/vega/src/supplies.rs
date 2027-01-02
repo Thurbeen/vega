@@ -126,12 +126,13 @@ pub fn install_packages(packages: &[&str]) -> Result<(), String> {
 }
 
 pub fn package_commands<'a>(packages: &[&'a str]) -> Vec<Vec<&'a str>> {
-    const MANAGERS: [&[&str]; 5] = [
+    const MANAGERS: [&[&str]; 6] = [
         &["apt-get", "install", "-y"],
         &["dnf", "install", "-y"],
         &["pacman", "-S", "--needed", "--noconfirm"],
         &["zypper", "install", "-y"],
         &["apk", "add"],
+        &["brew", "install"],
     ];
     let path = std::env::var_os("PATH").unwrap_or_default();
     let here = |name: &str| std::env::split_paths(&path).any(|dir| dir.join(name).is_file());

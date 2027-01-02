@@ -2,7 +2,7 @@
 
 mod wsl;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -75,7 +75,13 @@ fn chosen_program() -> Option<OsString> {
             .with_file_name(format!("vega{}", std::env::consts::EXE_SUFFIX));
         vega.is_file().then(|| vega.into_os_string())
     };
-    std::env::var_os("VEGA_BIN").or_else(beside)
+    let in_home = || {
+        let vega = std::env::home_dir()?.join(".local/bin/vega");
+        (cfg!(target_os = "macos") && vega.is_file()).then(|| vega.into_os_string())
+    };
+    std::env::var_os("VEGA_BIN")
+        .or_else(beside)
+        .or_else(in_home)
 }
 
 fn wsl() -> Option<OsString> {
@@ -83,10 +89,27 @@ fn wsl() -> Option<OsString> {
     std::env::var_os("VEGA_WSL").or_else(usual)
 }
 
+#[cfg(not(target_os = "macos"))]
+fn vega_that_starts(program: &OsStr, task: &str) -> Command {
+    let mut vega = Command::new(program);
+    vega.args(["start", "--for-window", "--task", task]);
+    vega
+}
+
+#[cfg(target_os = "macos")]
+fn vega_that_starts(program: &OsStr, task: &str) -> Command {
+    let quoted = program.to_string_lossy().replace('\'', r"'\''");
+    let shell = env("SHELL").unwrap_or_else(|| "/bin/zsh".to_owned());
+    let mut login_shell = Command::new(shell);
+    login_shell.arg("-lc").arg(format!(
+        "exec '{quoted}' start --for-window --task '{task}'"
+    ));
+    login_shell
+}
+
 fn start(task: &str) -> Result<(), String> {
     let program = chosen_program().unwrap_or_else(|| "vega".into());
-    let mut vega = Command::new(&program)
-        .args(["start", "--for-window", "--task", task])
+    let mut vega = vega_that_starts(&program, task)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

@@ -346,7 +346,7 @@ fn has_home_programs() -> bool {
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn with_home_programs(args: &[String]) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let Some(bin) = std::env::home_dir().map(|home| home.join(".local/bin")) else {
@@ -368,12 +368,12 @@ fn with_home_programs(args: &[String]) -> Result<(), String> {
     Err(why.to_string())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 fn with_home_programs(_args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn remove(yes: bool, args: &[String]) -> Result<String, String> {
     if in_task().is_some() {
         return Err(
@@ -400,9 +400,9 @@ fn remove(yes: bool, args: &[String]) -> Result<String, String> {
     removal.run(yes, asks, &mut stdin.lock(), &mut stdout.lock())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 fn remove(_yes: bool, _args: &[String]) -> Result<String, String> {
-    Err("`vega remove` works on Linux. Here, `./install.ps1 -Uninstall` or `./install.sh --uninstall` takes the Task out; then delete VEGA's folder.".to_owned())
+    Err("`vega remove` works on Linux and macOS. Here, `./install.ps1 -Uninstall` takes the Task out; then delete VEGA's folder.".to_owned())
 }
 
 fn set_up(

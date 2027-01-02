@@ -28,6 +28,11 @@ pub fn test_agent() -> PathBuf {
     env!("CARGO_BIN_EXE_vega-test-agent").into()
 }
 
+pub const TERMINAL: &str = if cfg!(target_os = "macos") {
+    "open"
+} else {
+    "x-terminal-emulator"
+};
 pub const ADAPTER: &str = "claude-agent-acp";
 
 pub fn stand_in_named(dir: &std::path::Path, name: &str) -> PathBuf {

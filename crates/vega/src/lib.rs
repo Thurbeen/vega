@@ -20,7 +20,7 @@ pub mod plan;
 pub mod plan_mode;
 pub mod plans_with;
 pub mod reader;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 mod remove;
 mod removed;
 pub mod repository;

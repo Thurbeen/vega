@@ -12,7 +12,7 @@ env:
   FLEET_VERSION: "3.54.1"
 
 concurrency:
-  group: macos-${{ github.ref }}
+  group: macos-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -66,3 +66,37 @@ jobs:
         run: |
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked --no-fail-fast
+
+  probe:
+    name: More facts
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Facts
+        run: |
+          set +e
+          csrutil status; spctl --status
+          mkdir r; cd r; git init -q; printf 'a quiet line\nthe queue 7\n' >a.md; git add .
+          for g in /usr/bin/git git; do for p in '\bqueue\b' '([[:<:]]|[[:>:]])queue([[:<:]]|[[:>:]])' '[[:<:]]queue' 'queue\s7' '\w+ 7' '\d' '\<queue\>' 'queue\W'; do echo "$g -E $p: $($g grep -nE -e "$p" 2>&1 | head -1)"; done; echo "$g -P: $($g grep -nP -e '\bqueue\b' 2>&1 | head -1)"; done
+          cd ..
+          cat >L.plist <<'P'
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>EnvironmentVariables</key><dict><key>PATH</key><string>/a b&amp;c:/usr/bin</string></dict></dict></plist>
+          P
+          plutil -extract EnvironmentVariables.PATH raw -o - L.plist
+          python3 -c "import socket; print(socket.getaddrinfo('a.localhost', 80, type=socket.SOCK_STREAM))"
+          printf '#!/bin/sh\necho "in a terminal: $PATH" >"$HOME/said"\n' >t.command; chmod 700 t.command; open -a Terminal t.command; sleep 8; cat ~/said
+          osascript -e 'id of app "Terminal"'
+          printf 'int main(){return 0;}' >m.c; cc m.c -o m; codesign -dv m 2>&1 | grep -i signature; ./m; echo "run: $?"
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" m; spctl -a -vv -t execute m; (./m & sleep 5; kill %1) ; echo "quarantined: $?"; screencapture -x q.png
+          mkdir -p Q.app/Contents/MacOS; cp m Q.app/Contents/MacOS/Q; codesign --force -s - Q.app; xattr -dr com.apple.quarantine Q.app; spctl -a -vv Q.app; open Q.app; echo "open: $?"
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" Q.app; open Q.app & sleep 6; screencapture -x q2.png
+          FLEET_TASK_UID=mark /bin/sleep 50 & sleep 1; /bin/ps -Eww -o command= -p $! 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: q-${{ matrix.os }}
+          path: q*.png
