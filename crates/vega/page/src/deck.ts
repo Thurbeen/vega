@@ -3,7 +3,6 @@ import { count, drafts, isStill, THEN_ENTER, TIME_TO_SEE } from "./cards.ts";
 import { besideItsSend, button, h, IS_TOUCH, isField, isInSight, letGoOf, part, redraw } from "./dom.ts";
 import { besideItsLinks, linked } from "./links.ts";
 import { callOff, fallBack, flyTo, growFrom, play, pull, toss } from "./motion.ts";
-import { bringBars } from "./reading.ts";
 import { type Action, act } from "./server.ts";
 import type { Deed } from "./sheet.ts";
 import { bodyOf, hasSessions, heavens } from "./sessions.ts";
@@ -39,7 +38,6 @@ let at = 0;
 let cardBack: { card: HTMLElement; task: string } | null = null;
 let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
-let isNotSeenYet = false;
 let shown: Call[] = [];
 type Words = "own" | "ask";
 const ASK_HINT = `Your question to the worker${THEN_ENTER}`;
@@ -459,12 +457,7 @@ export function drawDeck(state: State, shell: Shell): Call[] {
   top = call?.key ?? null;
   const isAlone = shown.length < 2;
   const place = part("calls");
-  const isDrawnAgain = redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
-  isNotSeenYet ||= isDrawnAgain;
-  if (isNotSeenYet && isInSight(place)) {
-    isNotSeenYet = false;
-    bringBars();
-  }
+  redraw(place, [call, call ? fieldOf(call) : [hasSessions(), waits > 0]], () => (call ? [drawCall(call, shell)] : nothing()));
   const age = place.querySelector(".quoted small");
   if (call && age) age.textContent = nameOfRequest(call);
   if (call) endOpening();

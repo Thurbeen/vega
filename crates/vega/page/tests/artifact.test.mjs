@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, reviewing, root, said, vega } from "./support.mjs";
+import { OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, reviewing, root, said, vega, openCard } from "./support.mjs";
 
 const NARROW = [[360, 740], [390, 844], [768, 1024]];
 const TALL_ENOUGH_FOR_THE_WHOLE_BAR = { width: 390, height: 1600 };
@@ -22,7 +22,7 @@ async function onPage(t, [width, height], isTouch, more = {}) {
   const open = page.getByRole("button", { name: OPEN });
   await (isTouch ? open.tap() : open.click());
   await page.frameLocator("#page iframe").locator("#last").waitFor({ state: "attached" });
-  await card(page).locator(".opt").first().waitFor();
+  await openCard(page);
   await opened.settled();
   return opened;
 }
@@ -46,7 +46,7 @@ async function onViewer(t, what, [width, height], isTouch) {
   await (isTouch ? open.tap() : open.click());
   const inViewer = opened.page.frameLocator("#page iframe").frameLocator("iframe");
   await inViewer.locator("#over").waitFor({ state: "attached" });
-  await card(opened.page).locator(".opt").first().waitFor();
+  await openCard(opened.page);
   await opened.settled();
   return { ...opened, inViewer };
 }
@@ -144,7 +144,7 @@ describe("the choices of a page take room beside or under it and never lie over 
     const how = { viewport: TALL_ENOUGH_FOR_THE_WHOLE_BAR, hasTouch: true, isMobile: true };
     const { page, acts, told, until, settled } = await vega(t, { plans: [asked], artifacts: [htmlPlan] }, { body: LONG_PAGE, how, before });
     await page.getByRole("button", { name: OPEN }).tap();
-    await card(page).locator(".opt").first().waitFor();
+    await openCard(page);
     await page.waitForTimeout(TIME_TO_SEE);
     const early = await rects(page);
     letThrough();

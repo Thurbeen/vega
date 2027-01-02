@@ -59,6 +59,8 @@ the card is answered, anywhere ──▶ the notice goes, or counts one less
   sounds that follow soon after another quieter or silent. Its settings call that
   `Notification cooldown`.
 - **A card that you put aside** with Not now still waits, so it still counts.
+- **The card about finished workers** whose work is saved nowhere else gives no notice: nobody
+  waits for it. You find it in VEGA.
 - **One connection stays open** to your VEGA, and to nothing else: no service of another company is
   in between. Android shows a silent line for it, `Tells you when a card waits`; you may
   swipe it away. It starts again after an update of the app, and after a restart of the phone

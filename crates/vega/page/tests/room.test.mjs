@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ASK, OPEN, TIME_TO_SEE, decision, htmlPlan, option, plan, vega } from "./support.mjs";
+import { ASK, OPEN, TIME_TO_SEE, decision, htmlPlan, openCard, option, plan, said, vega } from "./support.mjs";
 
 const PHONE = [390, 844];
 const NARROW = [[360, 740], PHONE, [768, 1024]];
 const DESKTOP = [1280, 800];
+const PHONES = [[360, 740], PHONE, [430, 932], [740, 360], [844, 390], [932, 430]];
 const TOUCH_TARGET = 44;
 const ONE_LINE_AT_MOST = 46;
 const SCENE = '<body style="margin:0;height:100vh;background:linear-gradient(#27496d,#e8a87c);font:16px/1.5 sans-serif;color:#fff"><p id="last" style="position:absolute;bottom:0;margin:0;padding:12px">The harbour at dusk, seen from the east pier.</p></body>';
+const LONG_PAGE = `<body style="margin:0">${"<p>The harbour at dusk.</p>".repeat(90)}<p id="last">The east pier.</p></body>`;
+const scrollPage = async (page, by) => (await (await page.locator("#page iframe").elementHandle()).contentFrame()).evaluate((by) => scrollBy(0, by), by);
 const END_OF_CAPTION = "the numbers behind each of them.";
 const SUMMARY = `how the readers of the yearly report are counted, with the three decisions that are still open and ${END_OF_CAPTION}`;
 const choices = [option("A", "Everyone who opened the report this year"), option("B", "Only the people who exported it"), option("C", "Nobody until the team has said")];
@@ -20,17 +23,20 @@ const bar = (page) => page.locator("#page > .over");
 const fold = (page) => bar(page).locator(".fold");
 const caption = (page) => page.locator(BANDS.caption);
 const outside = (page) => page.getByRole("link", { name: "Open in your browser" });
+const line = (page) => page.evaluate((where) => document.querySelector(where).getBoundingClientRect().height, "#page > .over");
+const send = (page) => page.getByRole("button", { name: /^Send \d/ });
 const field = (page) => page.getByRole("textbox", { name: "Tell VEGA" });
 
-async function onPage(t, [width, height], isTouch, more = {}, state = {}) {
+async function onPage(t, [width, height], isTouch, { staysFolded, ...more } = {}, state = {}) {
   const how = { viewport: { width, height }, ...(isTouch ? { hasTouch: true, isMobile: true } : {}) };
   const opened = await vega(t, { plans: [asked], artifacts: [shown], ...state }, { body: SCENE, how, ...more });
   const { page } = opened;
   const open = page.getByRole("button", { name: OPEN });
   await (isTouch ? open.tap() : open.click());
   await page.frameLocator("#page iframe").locator("#last").waitFor({ state: "attached" });
-  await bar(page).locator(".opt").first().waitFor();
-  await outside(page).waitFor();
+  if (staysFolded) await fold(page).waitFor();
+  else await openCard(page);
+  await page.locator(`${BANDS.caption} a`).waitFor({ state: staysFolded ? "attached" : "visible" });
   await opened.settled();
   return opened;
 }
@@ -40,7 +46,7 @@ const bands = (page) => page.evaluate((bands) => {
     const { left, top, right, bottom, height } = document.querySelector(where).getBoundingClientRect();
     return { left, top, right, bottom, height };
   };
-  const shown = Object.entries(bands).map(([name, where]) => [name, rect(where)]).filter(([, { height }]) => height > 0);
+  const shown = Object.entries(bands).map(([name, where]) => [name, rect(where)]).filter(([, { height }]) => height > 1);
   return { shown: Object.fromEntries(shown), width: innerWidth, height: innerHeight, sideways: document.documentElement.scrollWidth - innerWidth };
 }, BANDS);
 
@@ -87,6 +93,107 @@ const steps = (page) => page.evaluate(() => {
 });
 
 describe("a page on a phone has the room: the steps, the caption and the message field make way", { concurrency: 2 }, () => {
+  for (const size of PHONES) {
+    test(`at ${size.join("x")} one fixed row names the decision under a page, and nothing moves while you read`, async (t) => {
+      const { page, settled } = await onPage(t, size, true, { staysFolded: true, body: LONG_PAGE });
+      const atFirst = await bands(page);
+      assert.deepEqual(Object.keys(atFirst.shown), ["header", "frame", "bar"]);
+      assertEachBandHasItsOwnRoom(atFirst, "before the card is opened");
+      assert.ok(await line(page) <= ONE_LINE_AT_MOST, `the row is ${await line(page)} high`);
+      assert.match(await fold(page).innerText(), /^Decision 1 of 3/);
+      for (const by of [300, -60, 100000, -100000]) {
+        await scrollPage(page, by);
+        await settled();
+        assert.deepEqual(await bands(page), atFirst, `a bar moved after ${by}`);
+      }
+    });
+
+    test(`at ${size.join("x")} a tap on the row opens the card with its choices and Send, and a second tap folds it`, async (t) => {
+      const { page, settled } = await onPage(t, size, true, { staysFolded: true });
+      const atFirst = await bands(page);
+      await fold(page).tap();
+      await settled();
+      const open = await bands(page);
+      assertEachBandHasItsOwnRoom(open, "with the card open");
+      assert.ok(await bar(page).locator(".opt").first().isVisible());
+      assert.ok(await send(page).isVisible());
+      assert.ok(await outside(page).isVisible());
+      const inSight = size[1] < 390 ? 1 : 2;
+      const last = await bar(page).locator(".opt").nth(inSight - 1).boundingBox();
+      assert.ok(last.y + last.height <= open.shown.bar.bottom, `choice ${inSight} is not in sight: ${JSON.stringify([last, open.shown.bar])}`);
+      await fold(page).tap();
+      await settled();
+      assert.deepEqual(await bands(page), atFirst);
+    });
+  }
+
+  test("the open card leads from one decision to the next, and folded it says when only Send is left", async (t) => {
+    const { page, told, change } = await onPage(t, PHONE, true);
+    const picks = {};
+    for (const [nth, id] of IDS.entries()) {
+      await bar(page).getByRole("button", { name: new RegExp(`^Decision ${nth + 1} of 3`), expanded: true }).waitFor();
+      await page.waitForTimeout(TIME_TO_SEE);
+      await bar(page).locator(".opt").first().tap();
+      await told("pick", nth + 1);
+      picks[id] = "A";
+      change("one", () => ({ picks: { ...picks } }));
+      if (nth === IDS.length - 1) break;
+      await bar(page).locator(".next-open").waitFor();
+      await page.waitForTimeout(TIME_TO_SEE);
+      await bar(page).locator(".next-open").tap();
+    }
+    await page.locator("#done").getByText("All 3 answered.").waitFor();
+    assert.doesNotMatch(await fold(page).innerText(), /Ready to send/);
+    await fold(page).tap();
+    assert.match(await fold(page).innerText(), /Ready to send/);
+    assert.equal(await send(page).isVisible(), false);
+    await fold(page).tap();
+    await page.waitForTimeout(TIME_TO_SEE);
+    await send(page).tap();
+    await told("hold");
+  });
+
+  test("a plan that is opened with every answer given has its Send in sight", async (t) => {
+    const answered = { ...asked, picks: Object.fromEntries(IDS.map((id) => [id, "A"])) };
+    const { page } = await vega(t, { plans: [answered], artifacts: [shown] }, { body: SCENE, how: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    await page.getByRole("button", { name: OPEN }).tap();
+    await send(page).waitFor();
+  });
+
+  test("a step pressed in the head opens the card of that decision", async (t) => {
+    const { page } = await onPage(t, PHONE, true, { staysFolded: true });
+    await page.waitForTimeout(TIME_TO_SEE);
+    await page.locator("#steps .group > .step").nth(1).tap();
+    await bar(page).getByRole("button", { name: /^Decision 2 of 3/, expanded: true }).waitFor();
+    assert.ok(await bar(page).locator(".opt").first().isVisible());
+  });
+
+  test("a page that may reach the network says so over the folded row too, with its Stop", async (t) => {
+    const { page, settled } = await onPage(t, PHONE, true, { staysFolded: true, asks: ["api.example.com"] });
+    await page.getByRole("button", { name: "Once" }).tap();
+    await page.getByText("It may reach api.example.com.").waitFor();
+    await settled();
+    assert.equal(await fold(page).getAttribute("aria-expanded"), "false");
+    assert.ok(await page.getByText("It may reach api.example.com.").isVisible());
+    assert.ok(await page.getByRole("button", { name: "Stop" }).isVisible());
+    assertEachBandHasItsOwnRoom(await bands(page), "folded, with a page that may reach the network");
+  });
+
+  test("a written plan keeps its bar with Send where it is while you read", async (t) => {
+    const artifacts = [{ ...htmlPlan, path: "plan.md", copies: [{ ...htmlPlan.copies[0], markdown: true }] }];
+    const lines = Array.from({ length: 60 }, (_, nth) => said(`Berth ${nth + 1} is free until the tide turns.`));
+    const documents = new Proxy({}, { get: () => [...lines, { kind: "decision", id: IDS[0] }] });
+    const { page, settled } = await vega(t, { plans: [asked], artifacts }, { how: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, documents });
+    await page.getByRole("button", { name: OPEN }).tap();
+    await page.locator("#document p").first().waitFor();
+    await settled();
+    const atFirst = await page.locator("#done").boundingBox();
+    assert.ok(atFirst.y + atFirst.height >= PHONE[1] - 1, `something lies under the bar: ${JSON.stringify(atFirst)}`);
+    await page.locator("#document").evaluate((place) => place.scrollBy({ top: 400, behavior: "instant" }));
+    await settled();
+    assert.deepEqual(await page.locator("#done").boundingBox(), atFirst);
+  });
+
   test("the page keeps 70% of a phone with its choices folded and 40% with them open", async (t) => {
     const { page, settled } = await onPage(t, PHONE, true);
     const open = await bands(page);

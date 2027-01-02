@@ -4,7 +4,6 @@ import type { Call } from "./calls.ts";
 import { answer, answerInWords, count, decisionCard, type Desk, isReview, isStill, markChanged, markMoved, name, nextOpen, ownWordsBox, ownWordsOf, pickOf, propose, TIME_TO_SEE, timesSettled } from "./cards.ts";
 import { button, h, isField, keepTyping, part, redraw } from "./dom.ts";
 import { linked } from "./links.ts";
-import { bringBarsForAJump } from "./reading.ts";
 import { drawInterface, isInterface } from "./live.ts";
 import { HERE, isElsewhere } from "./place.ts";
 import { blocks, keyOf, type Opened, openPage, type Reach } from "./server.ts";
@@ -24,7 +23,8 @@ let latest = Symbol("none");
 let shownIn = "";
 let question = "";
 let onCard: string | null = null;
-let isFolded = false;
+const isOnPhone = matchMedia("(pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 500px)");
+let isFolded = isOnPhone.matches;
 let sendable = "";
 let sendableAt = 0;
 let answeredFrom: Element | null = null;
@@ -40,7 +40,7 @@ export interface Shell extends Desk {
 export function forget(): void {
   current = null;
   onCard = null;
-  isFolded = false;
+  isFolded = isOnPhone.matches;
   revision = null;
   answered = null;
 }
@@ -98,7 +98,6 @@ export function followKeysInPlan(): void {
 }
 
 export function goTo(plan: Plan, id: string): void {
-  bringBarsForAJump();
   current = id;
   answered = null;
   isFolded = false;
@@ -212,7 +211,6 @@ function revisions(artifact: Artifact, now: Copy | undefined, offersLive: boolea
   const step = (isNow: boolean, wanted: number | null, words: string) =>
     button(`step ${isNow ? "now" : ""}`, () => {
       revision = wanted;
-      bringBarsForAJump();
       shell.redraw();
     }, words);
   const shown = now?.revision ?? artifact.revision;
@@ -318,18 +316,18 @@ function drawPage(task: string, artifact: Artifact | undefined, copy: Copy | und
   redraw(over, [plan, item, plan && item && timesSettled(plan, item)], () => {
     if (!plan || !item) return [];
     const which = placeOf(plan, item);
-    return [foldOf(which), decisionCard(plan, item, which, shell, asksAbout(item, canAsk))];
+    return [foldOf(which, !next(plan)), decisionCard(plan, item, which, shell, asksAbout(item, canAsk))];
   });
   showFold(over);
   if (hadFocus) over.querySelector<HTMLElement>(".fold")?.focus({ preventScroll: true });
 }
 
-function foldOf(place: string): HTMLElement {
+function foldOf(place: string, isReady: boolean): HTMLElement {
   return button("fold", ({ currentTarget }) => {
     isFolded = !isFolded;
     markMoved();
     if (currentTarget instanceof HTMLElement && currentTarget.parentElement) showFold(currentTarget.parentElement);
-  }, place);
+  }, h("span", {}, place), isReady && h("b", { class: "ready" }, "Ready to send"));
 }
 
 function showFold(over: HTMLElement): void {

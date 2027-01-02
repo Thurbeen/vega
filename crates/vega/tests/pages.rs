@@ -274,31 +274,6 @@ fn an_open_page_runs_with_no_way_out_and_its_port_closes_with_it() {
     assert_eq!(ask(other.page(), SHOWN).0, 200);
 }
 
-const IN_A_FRAME: &str = "Accept: text/html,*/*\r\nSec-Fetch-Dest: iframe\r\n";
-
-#[test]
-fn a_framed_page_tells_how_far_it_is_scrolled_and_its_files_stay_as_declared() {
-    let html = "<p>page</p>";
-    let pages = pages_of(&[("site/index.html", html), ("site/a.js", "1")], "site");
-    let page = pages.open();
-    let (status, head, body) = ask(page.page(), IN_A_FRAME);
-    let text = String::from_utf8(body).expect("text");
-    assert_eq!(status, 200);
-    let told = text.strip_prefix(html).expect("the page comes first");
-    assert!(told.contains("scrolled"), "{told}");
-    assert!(
-        head.contains(&format!("Content-Length: {}\r\n", text.len())),
-        "{head}"
-    );
-    let holder = String::from_utf8(ask(&page.url(), SHOWN).2).expect("text");
-    assert!(holder.contains("scrolled"), "{holder}");
-
-    assert_eq!(ask(page.page(), SHOWN).2, html.as_bytes());
-    assert_eq!(ask(&format!("{}a.js", page.page()), IN_A_FRAME).2, b"1");
-    let part = format!("{IN_A_FRAME}Range: bytes=0-2\r\n");
-    assert_eq!(ask(page.page(), &part).2, b"<p>");
-}
-
 #[test]
 fn every_answer_of_a_page_carries_its_rules() {
     let pages = pages_of(&[("site/index.html", "<p>page</p>")], "site");
