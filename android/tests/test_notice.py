@@ -11,6 +11,7 @@ CRANE = ("crane.1", "crane", "Trust harbour?")
 HOST_SEEN_FROM_THE_EMULATOR = "10.0.2.2"
 AFTER_A_RESTART = 240
 WHILE_ANDROID_MUTES_A_SECOND_SOUND = 3
+WHILE_ANDROID_MAY_HOLD_A_LINE_BACK = 12
 QUIETER_AFTER_A_SOUND = "notification_cooldown_enabled"
 
 
@@ -18,13 +19,30 @@ def key(code):
     adb("shell", "input", "keyevent", code)
 
 
-def notice():
+def told_by_the_app(which):
     told = adb("shell", "dumpsys", "notification", "--noredact")
     for record in told.split("NotificationRecord(")[1:]:
-        if re.match(rf"\S+ pkg={re.escape(APP)} user=\S+ id=2 ", record):
+        if re.match(rf"\S+ pkg={re.escape(APP)} user=\S+ id={which} ", record):
             found = (re.search(rf"android\.{name}=\S+ \((.*)\)", record) for name in ("title", "text", "subText"))
             return tuple(words.group(1) if words else "" for words in found)
     return None
+
+
+def notice():
+    return told_by_the_app(2)
+
+
+def line_about_the_connection():
+    return told_by_the_app(1)
+
+
+def switch_off_the_line_about_the_connection():
+    adb(
+        "shell", "am", "start", "-a", "android.settings.CHANNEL_NOTIFICATION_SETTINGS",
+        "--es", "android.provider.extra.APP_PACKAGE", APP,
+        "--es", "android.provider.extra.CHANNEL_ID", "watching",
+    )
+    tap(until(lambda: next((n for n in nodes() if n.get("checkable") == "true"), None), "the switch of the channel"))
 
 
 def alerts():
@@ -272,6 +290,39 @@ class Notices(Watched):
         adb("shell", "pm", "revoke", APP, NOTIFY)
         until(lambda: self.vega.lines == 0, "the end of the connection")
         until(lambda: not watches(), "the end of the service")
+
+    def install_anew(self):
+        adb("uninstall", APP)
+        adb("install", str(APK))
+
+    def test_on_a_new_install_only_the_cards_are_told(self):
+        self.install_anew()
+        self.addCleanup(self.install_anew)
+        self.watch_from_behind()
+        time.sleep(WHILE_ANDROID_MAY_HOLD_A_LINE_BACK)
+        picture("the_shade_on_a_new_install")
+        self.assertIsNone(line_about_the_connection())
+        self.assertTrue(watches())
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
+
+    def test_the_line_about_the_connection_stays_off_and_cards_are_still_told(self):
+        self.addCleanup(self.install_anew)
+        self.watch_from_behind()
+        until(line_about_the_connection, "the line about the connection")
+        switch_off_the_line_about_the_connection()
+        until(lambda: line_about_the_connection() is None, "the end of the line")
+        key(HOME)
+        adb("shell", "am", "kill", APP)
+        self.start()
+        until(self.vega.shown, "the page")
+        key(HOME)
+        until(is_behind, "the app behind the home screen")
+        time.sleep(WHILE_ANDROID_MAY_HOLD_A_LINE_BACK)
+        self.assertIsNone(line_about_the_connection())
+        self.assertTrue(watches())
+        self.vega.tell(FERRY)
+        shows(("ferry asks", "Which berth for the ferry?", ""))
 
     def test_the_connection_follows_no_other_address(self):
         other = FakeVega()
