@@ -168,8 +168,6 @@ if [ -n "$uninstall" ]; then
 fi
 
 if [ "$harness" = vega ]; then
-	[ "$(uname -s)" != Darwin ] ||
-		die "VEGA's own program does not support macOS yet: it is released for Linux and Windows. Nothing was changed. Run this without --harness vega to keep a coding agent as VEGA"
 	command -v vega >/dev/null 2>&1 ||
 		die "vega is not on PATH: download it for your system from
   https://github.com/Thurbeen/vega/releases
