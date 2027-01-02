@@ -1010,6 +1010,8 @@ fn the_settings_are_read_when_asked_and_kept_on_the_task_of_vega() {
     assert!(!agents.contains(&json!("vega")), "a worker cannot run vega");
     assert_eq!(settings["plans"], "thurstack");
     assert_eq!(settings["address"], "https://vega.example.net:8445");
+    let what_goes = "what cleaning does, which the panel says in words";
+    vega.until(what_goes, |state| state["cleaning"]["read"] == true);
 
     vega.does(json!({"op": "plans", "with": "plan-mode"}));
     assert_eq!(vega.state()["settings"]["plans"], "plan-mode");

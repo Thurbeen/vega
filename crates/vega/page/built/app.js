@@ -4641,8 +4641,9 @@ ${reader}: `;
     if (!APP) return `VEGA ${version}`;
     return `VEGA ${version} · app ${APP}${RELEASE2.test(version) && isOlder(APP, version) ? ", older than VEGA" : ""}`;
   }
-  function whatIsCleaned({ pace, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }) {
+  function whatIsCleaned({ pace, read: read3, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }) {
     if (pace === "off") return "VEGA cleans nothing by itself.";
+    if (!read3) return "VEGA reads what goes when.";
     const [session, output, worker] = WAITS[pace];
     const goes = `A finished worker and its checkout go ${worker} after its work, when nothing is lost with them.`;
     const lines = [

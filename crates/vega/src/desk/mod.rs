@@ -703,12 +703,11 @@ impl Desk {
                 kept
             }
             Action::Cleaned {} => {
-                if !std::mem::replace(&mut self.reads_cleaned, true) {
-                    self.out.push(Effect::ReadCleaned);
-                }
+                self.read_cleaned();
                 Ok(())
             }
             Action::Settings {} => {
+                self.read_cleaned();
                 self.settings_with(None);
                 Ok(())
             }
@@ -771,6 +770,12 @@ impl Desk {
         self.out.push(Effect::Reply(done, acted));
     }
 
+    fn read_cleaned(&mut self) {
+        if !std::mem::replace(&mut self.reads_cleaned, true) {
+            self.out.push(Effect::ReadCleaned);
+        }
+    }
+
     fn settings_with(&mut self, change: Option<(Setting, String, Done)>) {
         self.out.push(Effect::Settings {
             vega: self.cfg.parent.clone(),
@@ -792,13 +797,13 @@ impl Desk {
     fn cleaning_view(&self) -> Value {
         let cleaning = self.cleaning.as_ref();
         json!({
-                    "pace": self.pace,
-                    "read": cleaning.is_some(),
-                    "endsSessions": cleaning.and_then(|one| one.ends_sessions),
-                    "removesOutput": clean::REMOVES_OUTPUT,
-                    "removesWorkers": cleaning.and_then(|one| one.removes_workers),
-                    "whyNoWorkerGoes": cleaning.and_then(|one| one.why_no_worker_goes),
-                    "done": cleaning.and_then(|one| one.done.as_ref()),
+            "pace": self.pace,
+            "read": cleaning.is_some(),
+            "endsSessions": cleaning.and_then(|one| one.ends_sessions),
+            "removesOutput": clean::REMOVES_OUTPUT,
+            "removesWorkers": cleaning.and_then(|one| one.removes_workers),
+            "whyNoWorkerGoes": cleaning.and_then(|one| one.why_no_worker_goes),
+            "done": cleaning.and_then(|one| one.done.as_ref()),
         })
     }
 

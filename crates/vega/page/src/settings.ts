@@ -31,8 +31,9 @@ function versionsOf({ version }: State): string {
   return `VEGA ${version} · app ${APP}${RELEASE.test(version) && isOlder(APP, version) ? ", older than VEGA" : ""}`;
 }
 
-function whatIsCleaned({ pace, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }: Cleaning): string {
+function whatIsCleaned({ pace, read, endsSessions, removesOutput, removesWorkers, whyNoWorkerGoes }: Cleaning): string {
   if (pace === "off") return "VEGA cleans nothing by itself.";
+  if (!read) return "VEGA reads what goes when.";
   const [session, output, worker] = WAITS[pace];
   const goes = `A finished worker and its checkout go ${worker} after its work, when nothing is lost with them.`;
   const lines = [
