@@ -18,6 +18,7 @@ use crate::home::{Home, Queue};
 use crate::inbox::{self, Inbox};
 use crate::pages::Outside;
 use crate::paths;
+use crate::settings;
 use crate::sign_in::{Seen, SignInWatch, Signing};
 use crate::web::{self, Hub, Limits};
 use crate::{core, pages};
@@ -235,6 +236,18 @@ impl Runner {
             Effect::ReadCleaned => {
                 let (fleet, msgs) = (self.fleet.beside_the_others(), self.msgs.clone());
                 thread::spawn(move || drop(msgs.send(Msg::Cleaning(clean::cleaning(&fleet)))));
+            }
+            Effect::Settings { vega, home, change } => {
+                let (fleet, msgs) = (self.fleet.beside_the_others(), self.msgs.clone());
+                thread::spawn(move || {
+                    let changed = change.map(|(setting, value, done)| {
+                        (done, settings::set(&fleet, &vega, setting, &value))
+                    });
+                    let _ = msgs.send(Msg::Settings(settings::read(&fleet, &vega, &home)));
+                    if let Some((done, changed)) = changed {
+                        drop(done.send(changed.map_err(super::conflict)));
+                    }
+                });
             }
             Effect::Order(order) => {
                 if let Some(cleaning) = &self.cleaning {

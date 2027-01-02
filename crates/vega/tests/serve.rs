@@ -13,6 +13,7 @@ use support::{
     ADAPTER, PATIENCE, Reply, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
     write_settled,
 };
+use vega::settings::{self, Setting};
 
 const PLAN: &str = "# Export\n\n## Queue\n\nJobs wait in a table.\n";
 
@@ -981,6 +982,79 @@ fn the_window_sets_the_pace_of_cleaning_and_lists_what_was_cleaned() {
     drop(vega);
     let vega = start(&scene, |_| {});
     assert_eq!(vega.state()["cleaning"]["pace"], "off");
+}
+
+#[test]
+fn the_settings_are_read_when_asked_and_kept_on_the_task_of_vega() {
+    let scene = scene();
+    let label = |key: &str| {
+        let tasks = scene.client.tasks().expect("the Tasks");
+        let own = tasks.into_iter().find(|task| task.name() == "vega");
+        let labels = own.expect("VEGA's own Task").metadata.labels;
+        labels.get(key).cloned().unwrap_or_default()
+    };
+    let vega = start(&scene, |_| {});
+    vega.url();
+    fs::write(
+        vega.home.join("address"),
+        r#"{"origin":"https://vega.example.net:8445","port":8745}"#,
+    )
+    .expect("an address");
+    assert_eq!(vega.state()["settings"], Value::Null);
+    vega.does(json!({"op": "settings"}));
+    let state = vega.until("the settings", |state| state["settings"].is_object());
+    let settings = &state["settings"];
+    assert_eq!(settings["agent"], "claude", "the agent of VEGA's own Task");
+    let agents = settings["agents"].as_array().expect("the agents");
+    assert!(agents.contains(&json!("claude")), "{agents:?}");
+    assert!(!agents.contains(&json!("vega")), "a worker cannot run vega");
+    assert_eq!(settings["plans"], "thurstack");
+    assert_eq!(settings["address"], "https://vega.example.net:8445");
+
+    vega.does(json!({"op": "plans", "with": "plan-mode"}));
+    assert_eq!(vega.state()["settings"]["plans"], "plan-mode");
+    assert_eq!(label("vega.fleet.dev/plans-with"), "plan-mode");
+    vega.does(json!({"op": "workers", "agent": "claude"}));
+    assert_eq!(label("vega.fleet.dev/workers-with"), "claude");
+    assert_eq!(vega.state()["settings"]["agent"], "claude");
+
+    for refused in [
+        json!({"op": "workers", "agent": "vega"}),
+        json!({"op": "workers", "agent": "no such agent"}),
+        json!({"op": "plans", "with": "../elsewhere"}),
+    ] {
+        let (status, _) = vega.act(refused.clone());
+        assert_eq!(status, 409, "{refused}");
+    }
+    assert_eq!(label("vega.fleet.dev/workers-with"), "claude");
+    assert_eq!(vega.state()["settings"]["plans"], "plan-mode");
+}
+
+#[test]
+fn a_choice_in_the_settings_wins_over_the_agent_the_installer_wrote() {
+    let scene = scene();
+    let own = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task", "metadata": {"name": "second"},
+        "spec": {"harness": "claude", "brief": "You are VEGA.", "workspace": [], "dispatch": false,
+            "env": {"VEGA_WORKER_HARNESS": "codex"}}});
+    scene.client.apply(&own).expect("a second VEGA");
+    let agent = || settings::read(&scene.client, "second", &scene.home("home")).agent;
+    assert_eq!(agent().as_deref(), Some("codex"));
+    let label = ("vega.fleet.dev/workers-with", "claude");
+    let told = scene.client.label("second", label.0, label.1);
+    told.expect("a label");
+    assert_eq!(agent().as_deref(), Some("claude"));
+}
+
+#[test]
+fn a_vega_without_a_task_has_no_settings_for_its_workers() {
+    let scene = scene();
+    let settings = settings::read(&scene.client, "nobody", &scene.home("home"));
+    assert_eq!((settings.agent, settings.plans), (None, None));
+    assert_eq!(settings.address, None);
+    for (setting, value) in [(Setting::Plans, "none"), (Setting::Agent, "claude")] {
+        let refused = settings::set(&scene.client, "nobody", setting, value);
+        assert!(refused.is_err(), "{setting:?}");
+    }
 }
 
 #[test]

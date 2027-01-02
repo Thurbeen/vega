@@ -24,6 +24,7 @@ pub mod reader;
 mod remove;
 mod removed;
 pub mod repository;
+pub mod settings;
 pub mod setup;
 mod sign_in;
 pub mod supplies;

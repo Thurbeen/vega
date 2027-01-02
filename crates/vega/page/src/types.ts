@@ -309,6 +309,14 @@ export interface State {
   paneWidth: number | null;
   opened: string | null;
   look: Look;
+  settings: Settings | null;
+}
+
+export interface Settings {
+  agent: string | null;
+  agents: string[];
+  plans: string | null;
+  address: string | null;
 }
 
 export interface Look {
@@ -321,6 +329,7 @@ export type Change = State & { from: number };
 export type Open =
   | { what: "nothing" }
   | { what: "earlier" }
+  | { what: "settings" }
   | { what: "thing"; request: string }
   | { what: "crew"; worker: string | null }
   | { what: "plan"; key: string }

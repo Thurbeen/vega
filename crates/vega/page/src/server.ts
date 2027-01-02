@@ -28,6 +28,9 @@ export type Action =
   | ({ op: "look" } & Look)
   | { op: "clean"; pace: Pace }
   | { op: "cleaned" }
+  | { op: "settings" }
+  | { op: "workers"; agent: string }
+  | { op: "plans"; with: string }
   | { op: "used" }
   | { op: "removal"; version: string; remove: boolean }
   | { op: "drop"; exchange: string }

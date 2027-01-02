@@ -13,6 +13,7 @@
   <svg viewBox="0 0 64 64" role="img" aria-label="VEGA"><rect width="64" height="64" rx="14" fill="#1a080a"/><g transform="translate(0 1)"><path d="M28.07 19.16L38.89 15.15M27.45 26.08L41.16 34.12M21.98 37.24L22.53 42.75" fill="none" stroke="#ff5c54" stroke-width="1.8" stroke-linecap="round"/><path d="M20.45 8.45L22.8 19.63L29.47 21.98L22.8 24.33L20.45 35.51L18.11 24.33L11.43 21.98L18.11 19.63Z" fill="#6eff6e"/><path d="M44.81 8L49.77 12.96L44.81 17.92L39.85 12.96Z" stroke-linejoin="round" fill="#1a080a" stroke="#6eff6e" stroke-width="2.2"/><path d="M46.61 32.35L51.57 37.31L46.61 42.27L41.65 37.31Z" stroke-linejoin="round" fill="#1a080a" stroke="#ffb627" stroke-width="2.2"/><path d="M23.16 44.08L28.12 49.04L23.16 54L18.2 49.04Z" stroke-linejoin="round" fill="#1a080a" stroke="#ff5c54" stroke-width="2.2"/></g></svg>
   <span class="space"></span>
   <div id="corner"><button type="button" id="workers" aria-keyshortcuts="W"></button><span id="loud"></span></div>
+  <button type="button" id="to-settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="7" x2="13.5" y2="7"/><line x1="18.5" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="5.5" y2="17"/><line x1="10.5" y1="17" x2="20" y2="17"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></svg></button>
 </header>
 <div id="pop" hidden></div>
 <main id="setup"></main>
@@ -58,9 +59,10 @@
 <aside id="earlier" aria-label="Earlier" tabindex="-1" hidden>
   <div class="head"><b>Earlier</b><button type="button" class="link" id="earlier-close"></button></div>
   <div id="earlier-work"></div>
-  <details id="earlier-cleaned"><summary>Clean up</summary><div id="cleaned"><div class="chips" id="paces" role="group" aria-label="Clean up"></div><p id="pace-means" role="status"></p><div id="cleaned-list"></div></div></details>
+  <details id="earlier-cleaned"><summary>What was cleaned</summary><div id="cleaned"><div id="cleaned-list"></div></div></details>
   <ul id="earlier-words"></ul>
 </aside>
+<aside id="settings" aria-label="Settings" tabindex="-1" hidden></aside>
 <aside id="thing" aria-label="Finished work" tabindex="-1" hidden></aside>
 <aside id="crew" aria-label="Workers" tabindex="-1" hidden></aside>
 <dialog id="sheet"></dialog>

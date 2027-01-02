@@ -150,9 +150,9 @@ nothing waits and no session runs, the sign of VEGA is drawn once; any key or cl
 keeps the day in `opened-on` in its home. None of this moves when the system asks
 for reduced motion.
 
-The window stands in a night sky, or in a dawn when it is light. `Ctrl K`, then
-"Calm", turns the sky and every motion off; the same list chooses dark or light by
-hand. VEGA keeps both in `look` in its home.
+The window stands in a night sky, or in a dawn when it is light. The
+[settings](#settings) turn the sky and every motion off, and choose dark or light by
+hand.
 
 What VEGA's agent reads and does stays out of the window:
 
@@ -317,9 +317,6 @@ or the corner           a mark, its Task's name, a state in words,    its reques
   Tab reaches the field; no key of its own does, since `/` is for the input of VEGA.
   `Ctrl K` finds a worker by the name of its Task too, after what the window can do,
   and opens it.
-- The foot of the list says which VEGA runs, as `vega version` does: `VEGA 0.68.0`. In
-  the [app for Android](android.md) it names the app too, and says so when the app is
-  older than VEGA: `VEGA 0.68.0 · app 0.61.0, older than VEGA`.
 - When nothing needs you, the sessions are in the sky too: the same workers, without the
   finished, the replaced and those you set aside. A green star works, an amber diamond waits for you, a red one is stuck, a
   hollow one waits, a dim point is asleep. A star keeps its place until the sky has to
@@ -661,7 +658,7 @@ under its own host alone.
 | `GET page/TASK/ARTIFACT/REVISION` | the address of a page, as a server-sent event; the page has it until this request ends. `page-once`, `page-for-task` and `page-never` in place of `page` answer what it asks to reach; `page-small` is a picture of it, which reaches nothing |
 | `GET live/TASK/ARTIFACT` | whether the interface a worker serves can be shown, its address and the rules of its frame |
 | `GET live-as-allowed/TASK/ARTIFACT/HOST` | the address of an interface at an outside address, as a server-sent event, or none while you have not said yes; `live-once`, `live-for-task` and `live-never` answer that. `HOST` is the host you saw: a yes for another one is refused |
-| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`, `removal`, `used`; on the first screen `install`, `signin`, `terminal` |
+| `POST act` | one action, as JSON: `say`, `stop`, `dismiss`, `looked`, `start`, `raw`, `decide`, `answer`, `pick`, `own`, `send`, `query`, `aside`, `hold`, `undo`, `read`, `ask`, `drop`, `comment`, `finish`, `resume`, `reply`, `tell`, `worker`, `leave`, `pane`, `look`, `opened`, `clean`, `cleaned`, `settings`, `workers`, `plans`, `removal`, `used`; on the first screen `install`, `signin`, `terminal` |
 
 The page sends `used` when a key, the pointer or the wheel is used in it, at most once in
 30 seconds. Input inside a page of a worker does not count.
@@ -979,6 +976,32 @@ and, on the same page:
 The page does not name a button like this one. That it is allowed is our
 reading: VEGA starts Anthropic's own flow and takes no part in it.
 
+## Settings
+
+The button with the two sliders, beside the workers in the head of the window, opens one
+panel. It is the same on a phone and on a computer, and `Ctrl K` finds it too. Each change
+counts at once, without a restart.
+
+| Setting | What it does | Where it is kept |
+| --- | --- | --- |
+| Colours | `System`, `Light` or `Dark` | `look` in VEGA's home |
+| Sky and motion | `Calm` turns the sky and every motion off | `look` in VEGA's home |
+| Agent | the coding agent of the next worker, from those Fleet finds on this computer | the label `vega.fleet.dev/workers-with` on VEGA's Task |
+| Plans made with | what makes the plans of the next worker, as `vega set plans.with` does | the label `vega.fleet.dev/plans-with` on VEGA's Task |
+| Finished workers | the pace of [cleaning](#clean-up) | VEGA's home |
+
+- Until you choose an agent there, the workers run the one the installer wrote as
+  `VEGA_WORKER_HARNESS`. A choice in the panel wins over it. Workers that exist keep theirs.
+- A value of `plans.with` that the panel does not offer, such as `skill:NAME`, is set in a
+  terminal. The panel shows it and keeps it. So are the plans of one repository.
+- The address for [another device](#on-another-device) is there to read. `vega set address`
+  changes it, at the next start of VEGA.
+- A value that cannot be saved says why in the panel, and the old one stays.
+- VEGA reads what a terminal changed when you open the panel.
+- The foot says which VEGA runs, as `vega version` does: `VEGA 0.68.0`. In the
+  [app for Android](android.md) it names the app too, and says so when the app is older
+  than VEGA: `VEGA 0.68.0 · app 0.61.0, older than VEGA`.
+
 ## Clean up
 
 A finished worker keeps its session, and with it an agent and its programs. VEGA
@@ -1082,10 +1105,9 @@ result ──10 min──▶ end the session ──▶ `vega clean` lists it, an
   `checkout -B` or `branch -D`, nor what it left with `checkout --orphan` or with
   `rebase BASE BRANCH`.
 - What was cleaned is kept on the Board `vega-cleaned` in Fleet, for a year or 10000
-  events. In the window, `Clean up` at the top of Earlier lists the newest 50 and sets the
-  pace: `On`, `Slower` or `Off`, the same setting as `vega clean --pace`. VEGA reads the
-  list, and a pace that was set in a terminal, when you open `Clean up`. A new pace also
-  holds for a pass that runs.
+  events. In the window, `What was cleaned` at the top of Earlier lists the newest 50. The
+  [settings](#settings) set the pace: `On`, `Slower` or `Off`, as `vega clean --pace` does.
+  A new pace also holds for a pass that runs.
 
 ## Remove VEGA
 

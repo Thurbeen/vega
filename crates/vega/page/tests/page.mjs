@@ -1179,10 +1179,17 @@ const pick = async (page, name) => {
 };
 const isSky = (page) => page.locator("#sky").isVisible();
 
+async function choose(page, group, name) {
+  const panel = page.locator("#settings");
+  if (!(await panel.isVisible())) await page.getByRole("button", { name: "Settings" }).click();
+  await panel.getByRole("group", { name: group }).getByRole("button", { name, exact: true }).click();
+  await panel.getByRole("button", { name: /^Close/ }).click();
+}
+
 test("Calm turns the sky, the glass and every motion off, and is kept by VEGA", async (t) => {
   const { page, show, told, until, settled } = await vega(t, { workers: [atWork("one")], asking: "Go", busy: true }, moving);
   assert.equal(await isSky(page), true);
-  await pick(page, "calm");
+  await choose(page, "Sky and motion", "Calm");
   assert.deepEqual(await told("look"), { op: "look", calm: true, theme: "system" });
   await until("no sky", async () => !(await isSky(page)));
   await motions(page);
@@ -1197,7 +1204,7 @@ test("Calm turns the sky, the glass and every motion off, and is kept by VEGA", 
     assert.deepEqual(await page.locator(raised).first().evaluate((one) => [getComputedStyle(one).transform, getComputedStyle(one).transitionDuration]), ["none", "0s"], hovered);
   }
   assert.equal(await page.locator("#document").evaluate((one) => getComputedStyle(one).scrollBehavior), "auto");
-  await pick(page, "sky and motion");
+  await choose(page, "Sky and motion", "On");
   await until("the sky", () => isSky(page));
 });
 
@@ -1205,18 +1212,18 @@ test("dark or light is chosen by hand, kept by VEGA, and given back to the syste
   const { page, told, until } = await vega(t, {}, { how: { colorScheme: "light" } });
   const ground = () => page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).colorScheme].join(" "));
   const light = await ground();
-  await pick(page, "dark colours");
+  await choose(page, "Colours", "Dark");
   assert.deepEqual(await told("look"), { op: "look", calm: false, theme: "dark" });
   await until("the dark", async () => (await ground()) === "rgb(18, 8, 10) dark");
-  await pick(page, "light colours");
+  await choose(page, "Colours", "Light");
   await until("the light", async () => (await ground()).endsWith(" light") && (await ground()).split(" l")[0] === light.split(" l")[0]);
   await page.emulateMedia({ colorScheme: "dark" });
   assert.ok((await ground()).endsWith(" light"), "the choice holds when the system changes");
-  await pick(page, "system");
+  await choose(page, "Colours", "System");
   await until("the dark of the system", async () => (await ground()).startsWith("rgb(18, 8, 10)"));
 });
 
-test("a choice of colours keeps the calm that another window chose while the palette was open", async (t) => {
+test("a choice of colours keeps the calm that another window chose while the settings were open", async (t) => {
   const { page, show, told } = await vega(t);
   await page.addInitScript(() => {
     window.EventSource = class extends EventSource {
@@ -1228,14 +1235,13 @@ test("a choice of colours keeps the calm that another window chose while the pal
   });
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.mode);
-  await page.keyboard.press("Control+k");
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.evaluate(() => {
     window.isCalmKnown = new Promise((done) => window.feed.addEventListener("message", ({ data }) => JSON.parse(data).look.calm && setTimeout(done)));
   });
   show({ look: { calm: true, theme: "system" } });
   await page.evaluate(() => window.isCalmKnown);
-  await page.keyboard.type("colours");
-  await page.keyboard.press("Enter");
+  await choose(page, "Colours", "Dark");
   assert.equal((await told("look")).calm, true);
 });
 
@@ -2747,7 +2753,7 @@ test("Earlier has one plain line for a finished request, and the rest on a click
   });
   await page.keyboard.press("n");
   const [sheet, thing] = [page.locator("#earlier"), page.locator("#thing")];
-  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc 2 finished Clean up What runs? Two. Done: hello, shipped. The worktree is clean.");
+  assert.equal(inWords(await sheet.innerText()), "Earlier Close · Esc 2 finished What was cleaned What runs? Two. Done: hello, shipped. The worktree is clean.");
   assert.deepEqual((await sheet.locator("#earlier-words > li").allInnerTexts()).map(inWords), ["What runs?", "Two.", "Done: hello, shipped. The worktree is clean."]);
   assert.equal(await sheet.getByText("Hello world: done").isVisible(), false);
   await sheet.getByText("2 finished").click();
@@ -6943,71 +6949,40 @@ test("a session opens its worker, by click and by Enter", async (t) => {
   assert.equal(await opened(), "csv says so");
 });
 
-test("Earlier sets how VEGA cleans up and lists what it cleaned", async (t) => {
+test("Earlier lists what VEGA cleaned, and says when it cannot", async (t) => {
   const at = new Date(2026, 0, 5, 12).getTime();
   const done = Array.from({ length: 7 }, (_, one) => ({ task: `worker-${one}`, what: "removed target/debug (2 MB)", at }));
-  const { page, acts, show, told, settled } = await vega(t, { cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done } });
-  await page.keyboard.press("n");
-  const place = page.locator("#earlier-cleaned");
-  const about = place.locator("[role=status]");
-  assert.equal(await about.isVisible(), false);
-  await place.getByText("Clean up", { exact: true }).click();
-  assert.match(await about.innerText(), /ends after 10 minutes.*goes 1 hour after/s);
-  assert.equal(await place.getByRole("button", { name: "On" }).getAttribute("aria-pressed"), "true");
-  assert.equal(await place.locator("li").count(), 7);
-  assert.match(await place.locator("li").first().innerText(), /^worker-0: removed target\/debug \(2 MB\)/);
-  await place.getByRole("button", { name: "Slower" }).click();
-  assert.deepEqual(await told("clean"), { op: "clean", pace: "slower" });
-  await settled();
-  assert.match(await about.innerText(), /ends after 1 day.*goes 7 days after/s);
-  await place.getByRole("button", { name: "Off" }).click();
-  await settled();
-  assert.equal(await about.innerText(), "VEGA cleans nothing by itself.");
-  assert.equal(await place.getByRole("button", { name: "Off" }).getAttribute("aria-pressed"), "true");
-  assert.equal(await place.getByRole("button", { name: "Off" }).evaluate((one) => one === document.activeElement), true);
-  show({ cleaning: { pace: "on", read: true, endsSessions: false, removesOutput: true, done: [] } });
-  await settled();
-  assert.match(await about.innerText(), /ends no session by itself/);
-  assert.match(await place.innerText(), /Nothing was cleaned yet\./);
-  show({ cleaning: { pace: "on", read: false, endsSessions: null, removesOutput: false, done: null } });
-  await settled();
-  assert.equal(await about.innerText(), "Its checkout stays.");
-  assert.match(await place.innerText(), /VEGA reads what was cleaned\./);
-  show({ cleaning: { pace: "on", read: true, endsSessions: null, removesOutput: true, done: null } });
-  await settled();
-  assert.match(await place.innerText(), /What was cleaned cannot be read now\./);
-  assert.equal(acts.filter(({ op }) => op === "clean").length, 2);
-});
-
-test("Earlier says when a finished worker goes, or why none does", async (t) => {
-  const cleaning = { pace: "on", read: true, endsSessions: true, removesOutput: true, removesWorkers: true, whyNoWorkerGoes: null, done: [] };
+  const cleaning = { pace: "on", read: true, endsSessions: true, removesOutput: true, done };
   const { page, show, settled } = await vega(t, { cleaning });
   await page.keyboard.press("n");
   const place = page.locator("#earlier-cleaned");
-  await place.getByText("Clean up", { exact: true }).click();
-  const says = async (words) => {
+  await place.getByText("What was cleaned", { exact: true }).click();
+  assert.equal(await place.locator("li").count(), 7);
+  assert.match(await place.locator("li").first().innerText(), /^worker-0: removed target\/debug \(2 MB\)/);
+  for (const [change, words] of [[{ done: [] }, /Nothing was cleaned yet\./], [{ read: false, done: null }, /VEGA reads what was cleaned\./], [{ done: null }, /What was cleaned cannot be read now\./]]) {
+    show({ cleaning: { ...cleaning, ...change } });
     await settled();
-    assert.ok((await place.locator("[role=status]").innerText()).endsWith(words));
-  };
-  await says("A finished worker and its checkout go 7 days after its work, when nothing is lost with them.");
-  show({ cleaning: { ...cleaning, pace: "slower" } });
-  await says("go 30 days after its work, when nothing is lost with them.");
-  const whyNoWorkerGoes = "VEGA removes no worker: the Fleet that runs cannot do it safely.";
-  show({ cleaning: { ...cleaning, removesWorkers: false, whyNoWorkerGoes } });
-  await says(whyNoWorkerGoes);
+    assert.match(await place.innerText(), words);
+  }
 });
 
-test("a pace that VEGA cannot keep is not shown as chosen", async (t) => {
-  const { page, told, settled } = await vega(t, {}, { refuses: ({ op }) => (op === "clean" ? "The disk is full." : "") });
-  await page.keyboard.press("Control+k");
-  await page.keyboard.type("clean up");
-  await page.keyboard.press("Enter");
-  const place = page.locator("#earlier-cleaned");
-  await place.getByRole("button", { name: "Off" }).click();
-  await told("clean");
-  await settled();
-  assert.equal(await place.getByRole("button", { name: "On" }).getAttribute("aria-pressed"), "true");
-  assert.match(await page.locator("#notice").innerText(), /The disk is full\./);
+test("the settings say what each pace cleans, or why a finished worker stays", async (t) => {
+  const cleaning = { pace: "on", read: true, endsSessions: true, removesOutput: true, removesWorkers: true, whyNoWorkerGoes: null, done: [] };
+  const { page, show, settled } = await vega(t, { cleaning });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const whyNoWorkerGoes = "VEGA removes no worker: the Fleet that runs cannot do it safely.";
+  for (const [change, words] of [
+    [{}, /ends after 10 minutes.*goes 1 hour after.*A finished worker and its checkout go 7 days after its work, when nothing is lost with them\.$/s],
+    [{ pace: "slower" }, /ends after 1 day.*goes 7 days after.*go 30 days after its work, when nothing is lost with them\.$/s],
+    [{ removesWorkers: false, whyNoWorkerGoes }, /cannot do it safely\.$/],
+    [{ endsSessions: false }, /ends no session by itself/],
+    [{ endsSessions: null, removesOutput: false }, /^Its checkout stays\.$/],
+    [{ pace: "off" }, /^VEGA cleans nothing by itself\.$/],
+  ]) {
+    show({ cleaning: { ...cleaning, ...change } });
+    await settled();
+    assert.match(await page.locator("#settings").getByRole("status").innerText(), words);
+  }
 });
 
 test("news from the cleaning does not make the list jump under a reader", async (t) => {
@@ -7015,20 +6990,15 @@ test("news from the cleaning does not make the list jump under a reader", async 
   const cleaning = { pace: "on", read: true, endsSessions: true, removesOutput: true, done };
   const { page, show, settled } = await vega(t, { cleaning });
   await page.keyboard.press("Control+k");
-  await page.keyboard.type("clean up");
+  await page.keyboard.type("what was cleaned");
   await page.keyboard.press("Enter");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Clean up");
-  await page.locator("#paces").getByRole("button", { name: "Slower" }).click();
-  await settled();
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "What was cleaned");
   const line = async () => (await page.locator("#cleaned-list li").filter({ hasText: /^worker-25:/ }).boundingBox()).y;
   await page.locator("#earlier").evaluate((sheet) => sheet.scrollTo(0, 600));
   const before = await line();
-  const means = await page.locator("#pace-means").elementHandle();
-  show({ cleaning: { ...cleaning, pace: "off", done: [{ task: "new", what: "ended its session", at: 2 }, ...done] } });
+  show({ cleaning: { ...cleaning, done: [{ task: "new", what: "ended its session", at: 2 }, ...done] } });
   await settled();
   assert.ok(Math.abs((await line()) - before) < 40, `the line moved from ${before} to ${await line()}`);
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Slower");
-  assert.equal(await means.evaluate((one) => one.isConnected && one.textContent), "VEGA cleans nothing by itself.");
 });
 
 test("VEGA reads what was cleaned each time it comes in sight, and only then", async (t) => {

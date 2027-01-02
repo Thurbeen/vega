@@ -17,7 +17,7 @@ export const today = () => new Date().toLocaleDateString("sv");
 export const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", version: "0.68.0", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "", away: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], opens: ["picture", "pdf", "text"], reads: true, asked: [], repositories: {}, threads: [], paneWidth: null,
-  look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
+  settings: null, look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
 };
 
 export const option = (key, label = `label ${key}`) => ({ key, label });
