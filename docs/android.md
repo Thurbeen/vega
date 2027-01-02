@@ -28,8 +28,8 @@ Android 11 or newer is needed.
   It may use nothing else of the phone. The camera is Android's own camera
   app, so VEGA needs no permission for it. The scripts of the page get no way into the app.
 - **The versions**: the screen with the address, and the ones that wait or name a trouble,
-  say `App 0.67.0` at their foot. In VEGA, the foot of the workers (the button in the
-  corner) says which VEGA runs and which app shows it. The app puts its version after a
+  say `App 0.67.0` at their foot. In VEGA, the foot of the settings (the button with the
+  two sliders) says which VEGA runs and which app shows it. The app puts its version after a
   `#` in the address of the page, which stays on the phone: neither your computer nor a
   page of a worker gets it.
 
@@ -63,8 +63,10 @@ the card is answered, anywhere ──▶ the notice goes, or counts one less
   waits for it. You find it in VEGA.
 - **One connection stays open** to your VEGA, and to nothing else: no service of another company is
   in between. Android shows a silent line for it, `Tells you when a card waits`; you may
-  swipe it away. It starts again after an update of the app, and after a restart of the phone
-  once you have unlocked it.
+  swipe it away. To keep it away, turn `Connection to VEGA` off in Android's notification
+  settings of the app and leave `Cards that wait for you` on: cards are still told. The
+  connection starts again after an update of the app, and after a restart of the phone once
+  you have unlocked it.
 - **When the connection breaks**, the app tries again after longer and longer pauses, 5 minutes
   at most, and at once when the network returns. A connection that has died without a word is
   noticed after 9 minutes of silence. A sleeping phone may look later than that.

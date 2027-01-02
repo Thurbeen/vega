@@ -13,6 +13,7 @@ use support::{
     ADAPTER, PATIENCE, Reply, Scene, fleet_bin, page, plan_folder, scene, soon, stand_in_named,
     write_settled,
 };
+use vega::settings::{self, Setting};
 
 const PLAN: &str = "# Export\n\n## Queue\n\nJobs wait in a table.\n";
 
@@ -984,6 +985,238 @@ fn the_window_sets_the_pace_of_cleaning_and_lists_what_was_cleaned() {
 }
 
 #[test]
+fn the_settings_are_read_when_asked_and_kept_on_the_task_of_vega() {
+    let scene = scene();
+    let label = |key: &str| {
+        let tasks = scene.client.tasks().expect("the Tasks");
+        let own = tasks.into_iter().find(|task| task.name() == "vega");
+        let labels = own.expect("VEGA's own Task").metadata.labels;
+        labels.get(key).cloned().unwrap_or_default()
+    };
+    let vega = start(&scene, |_| {});
+    vega.url();
+    fs::write(
+        vega.home.join("address"),
+        r#"{"origin":"https://vega.example.net:8445","port":8745}"#,
+    )
+    .expect("an address");
+    assert_eq!(vega.state()["settings"], Value::Null);
+    vega.does(json!({"op": "settings"}));
+    let state = vega.until("the settings", |state| state["settings"].is_object());
+    let settings = &state["settings"];
+    assert_eq!(settings["agent"], "claude", "the agent of VEGA's own Task");
+    let agents = settings["agents"].as_array().expect("the agents");
+    assert!(agents.contains(&json!("claude")), "{agents:?}");
+    assert!(!agents.contains(&json!("vega")), "a worker cannot run vega");
+    assert_eq!(settings["plans"], "thurstack");
+    assert_eq!(settings["address"], "https://vega.example.net:8445");
+    let what_goes = "what cleaning does, which the panel says in words";
+    vega.until(what_goes, |state| state["cleaning"]["read"] == true);
+
+    vega.does(json!({"op": "plans", "with": "plan-mode"}));
+    assert_eq!(vega.state()["settings"]["plans"], "plan-mode");
+    assert_eq!(label("vega.fleet.dev/plans-with"), "plan-mode");
+    vega.does(json!({"op": "workers", "agent": "claude"}));
+    assert_eq!(label("vega.fleet.dev/workers-with"), "claude");
+    assert_eq!(vega.state()["settings"]["agent"], "claude");
+
+    for refused in [
+        json!({"op": "workers", "agent": "vega"}),
+        json!({"op": "workers", "agent": "no such agent"}),
+        json!({"op": "plans", "with": "../elsewhere"}),
+    ] {
+        let (status, _) = vega.act(refused.clone());
+        assert_eq!(status, 409, "{refused}");
+    }
+    assert_eq!(label("vega.fleet.dev/workers-with"), "claude");
+    assert_eq!(vega.state()["settings"]["plans"], "plan-mode");
+}
+
+fn keeper(scene: &Scene, vega: &str) -> settings::Keeper {
+    let client = scene.client.beside_the_others();
+    settings::Keeper::new(client, vega.to_owned(), scene.home("home"))
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_agents_of_this_computer_are_offered_even_when_a_check_of_fleet_fails() {
+    let scene = scene();
+    let checks = json!({"checks": [
+        {"area": "harness", "name": "claude", "level": "ok"},
+        {"area": "harness", "name": "codex", "level": "warn"},
+        {"area": "runtime", "name": "far", "level": "fail"},
+    ]});
+    let cases = format!("*'doctor --json'*) echo '{checks}'; exit 1;;");
+    let wrapper = fleet_that(&scene, &cases);
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", &wrapper);
+    });
+    vega.does(json!({"op": "settings"}));
+    let state = vega.until("the settings", |state| state["settings"].is_object());
+    assert_eq!(state["settings"]["agents"], json!(["claude"]));
+    let (status, _) = vega.act(json!({"op": "workers", "agent": "codex"}));
+    assert_eq!(status, 409, "an agent that is not here");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_slow_read_of_the_settings_does_not_take_back_a_newer_choice() {
+    let scene = scene();
+    let [asked, go] = ["asked", "go"].map(|name| scene.home(name));
+    let cases = format!(
+        "*'doctor --json'*) echo asked >> '{}'; {};;",
+        asked.display(),
+        waits_for(&go)
+    );
+    let wrapper = fleet_that(&scene, &cases);
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", &wrapper);
+    });
+    vega.does(json!({"op": "settings"}));
+    soon("the slow read", || asked.exists().then_some(()));
+    std::thread::scope(|scope| {
+        let chosen = scope.spawn(|| vega.does(json!({"op": "plans", "with": "plan-mode"})));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        fs::write(&go, "").expect("the read goes on");
+        chosen.join().expect("a choice");
+    });
+    assert_eq!(vega.state()["settings"]["plans"], "plan-mode");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(vega.state()["settings"]["plans"], "plan-mode");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_goes_before_waiting_reads_and_one_that_waited_too_long_is_not_made() {
+    let scene = scene();
+    let [asked, go] = ["asked", "go"].map(|name| scene.home(name));
+    let cases = format!(
+        "*'doctor --json'*) echo asked >> '{}'; {};;",
+        asked.display(),
+        waits_for(&go)
+    );
+    let wrapper = fleet_that(&scene, &cases);
+    let client = vega::fleet::Client::new(scene.client.config(), Some(wrapper.into()));
+    let client = client.expect("a client");
+    let keeper = settings::Keeper::new(client, "vega".to_owned(), scene.home("home"));
+    let (told, news) = std::sync::mpsc::channel();
+    let orders = keeper.follow(move |one| drop(told.send(one)));
+    let asks = || {
+        let asks = fs::read_to_string(&asked).unwrap_or_default();
+        asks.lines().count()
+    };
+    let change = |value: &str, asked_at| {
+        let (done, _) = std::sync::mpsc::channel();
+        settings::Order::Change(settings::Change {
+            setting: Setting::Plans,
+            value: value.to_owned(),
+            asked_at,
+            done,
+        })
+    };
+    let now = std::time::Instant::now();
+    let long_ago = now.checked_sub(std::time::Duration::from_secs(60));
+    orders.send(settings::Order::Read).expect("a read");
+    soon("the slow read", || (asks() == 1).then_some(()));
+    for order in [
+        settings::Order::Read,
+        settings::Order::Read,
+        change("plan-mode", now),
+        change("none", long_ago.expect("a minute ago")),
+    ] {
+        orders.send(order).expect("an order");
+    }
+    fs::write(&go, "").expect("the read goes on");
+    drop(orders);
+    let all: Vec<_> = news.iter().collect();
+    let answers: Vec<_> = all
+        .iter()
+        .map(|one| one.answer.as_ref().map(|(_, answer)| answer.is_ok()))
+        .collect();
+    assert_eq!(answers, [None, Some(true), Some(false), None]);
+    assert_eq!(asks(), 2, "the reads that wait are one");
+    let last = all.last().expect("the last news");
+    assert_eq!(last.settings.plans.as_deref(), Some("plan-mode"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_change_fleet_made_but_called_failed_is_shown_as_it_is() {
+    let scene = scene();
+    let real = fleet_bin();
+    let real = std::path::Path::new(&real).display();
+    let wrapper = fleet_that(&scene, &format!("*'label '*) '{real}' \"$@\"; exit 1;;"));
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", &wrapper);
+    });
+    vega.does(json!({"op": "settings"}));
+    vega.until("the settings", |state| state["settings"].is_object());
+    let (status, _) = vega.act(json!({"op": "plans", "with": "none"}));
+    assert_eq!(status, 409);
+    vega.until("what Fleet has", |state| {
+        state["settings"]["plans"] == "none"
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn when_fleet_fails_the_settings_keep_their_values_and_say_why() {
+    let scene = scene();
+    let broken = scene.home("broken");
+    let cases = format!(
+        "*'list task'*|*'label '*) [ -e '{}' ] && echo 'the store is away' >&2 && exit 1;;",
+        broken.display()
+    );
+    let wrapper = fleet_that(&scene, &cases);
+    let vega = start(&scene, |command| {
+        command.env("FLEET_BIN", &wrapper);
+    });
+    vega.does(json!({"op": "settings"}));
+    vega.until("the settings", |state| state["settings"].is_object());
+    fs::write(&broken, "").expect("a broken Fleet");
+    let (status, why) = vega.act(json!({"op": "workers", "agent": "claude"}));
+    assert_eq!(status, 409);
+    assert!(why.contains("the store is away"), "{why}");
+    vega.does(json!({"op": "settings"}));
+    vega.until("the trouble", |state| state["settings"]["trouble"] != "");
+    let settings = vega.state()["settings"].clone();
+    assert_eq!(settings["agent"], "claude");
+    assert_eq!(settings["plans"], "thurstack");
+    let trouble = settings["trouble"].as_str().expect("what is wrong");
+    assert!(trouble.contains("the store is away"), "{trouble}");
+    fs::remove_file(&broken).expect("Fleet is back");
+    vega.does(json!({"op": "settings"}));
+    vega.until("no trouble", |state| state["settings"]["trouble"] == "");
+}
+
+#[test]
+fn a_choice_in_the_settings_wins_over_the_agent_the_installer_wrote() {
+    let scene = scene();
+    let own = json!({"apiVersion": "fleet/v1alpha1", "kind": "Task", "metadata": {"name": "second"},
+        "spec": {"harness": "claude", "brief": "You are VEGA.", "workspace": [], "dispatch": false,
+            "env": {"VEGA_WORKER_HARNESS": "codex"}}});
+    scene.client.apply(&own).expect("a second VEGA");
+    let agent = || keeper(&scene, "second").read().agent;
+    assert_eq!(agent().as_deref(), Some("codex"));
+    let label = ("vega.fleet.dev/workers-with", "claude");
+    let told = scene.client.label("second", label.0, label.1);
+    told.expect("a label");
+    assert_eq!(agent().as_deref(), Some("claude"));
+}
+
+#[test]
+fn a_vega_without_a_task_has_no_settings_for_its_workers() {
+    let scene = scene();
+    let settings = keeper(&scene, "nobody").read();
+    assert_eq!((settings.agent, settings.plans), (None, None));
+    assert_eq!(settings.address, None);
+    for (setting, value) in [(Setting::Plans, "none"), (Setting::Agent, "claude")] {
+        let refused = keeper(&scene, "nobody").set(setting, value);
+        assert!(refused.is_err(), "{setting:?}");
+    }
+}
+
+#[test]
 fn the_window_page_is_whole_and_takes_code_only_from_vega() {
     let scene = scene();
     let vega = start(&scene, |_| {});
@@ -1737,6 +1970,10 @@ fn the_look_outlives_vega_and_a_broken_one_is_the_first_look() {
     let chosen = json!({"calm": true, "theme": "dark"});
     vega.does(json!({"op": "look", "calm": true, "theme": "dark"}));
     vega.until("the look", |state| state["look"] == chosen);
+    vega.does(json!({"op": "look", "theme": "light"}));
+    let lighter = json!({"calm": true, "theme": "light"});
+    assert_eq!(vega.state()["look"], lighter, "the calm stays");
+    vega.does(json!({"op": "look", "theme": "dark"}));
     let kept = vega.home.join("look");
     fs::remove_file(vega.home.join("window-url")).expect("the address of the first");
     drop(vega);

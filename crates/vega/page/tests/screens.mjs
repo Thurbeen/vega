@@ -55,6 +55,7 @@ export const SCREENS = {
   workers: (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers)),
   "workers-filtered": (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers), pressOn("the field of the workers", (page) => page.getByPlaceholder("Find a Task")), type("w1")),
   worker: (t, on) => then(vega(t, { workers: manyWorkers, plans: [three[0]] }, on), pressOn("the workers", workers), pressOn("a worker", (page) => rows(page).first())),
+  settings: (t, on) => then(vega(t, { settings: { agent: "claude", agents: ["claude", "codex"], plans: "thurstack", address: "https://vega.example.net:8445" } }, on), pressOn("the settings", (page) => page.locator("#to-settings"))),
   earlier: (t, on) => then(vega(t, { log: told, finished: made }, on), pressOn("Earlier", (page) => page.locator("#to-earlier"))),
   result: (t, on) => then(vega(t, { news: true, finished: fullShelf }, on), pressOn("a result", (page) => page.locator("#shelf .tile").first())),
   plan: (t, on) => then(reviewing(t, {}, { ...long, ...on })),

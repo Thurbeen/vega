@@ -77,8 +77,9 @@ workspace, replacing every example value, and never echo the brief in a reply.
   `fleet get task "$FLEET_TASK" | jq -r .metadata.uid`.
 - `thurstack.dev/playbook` names the playbook the brief picks; leave it out
   when the router picks.
-- `harness` is your Task's `spec.env.VEGA_WORKER_HARNESS`, else its `spec.harness`
-  (workers never run `vega`), unless the user or the repository asks for another.
+- `harness` is your Task's `metadata.labels["vega.fleet.dev/workers-with"]`, else its
+  `spec.env.VEGA_WORKER_HARNESS`, else its `spec.harness`
+  (workers never run `vega`), unless the user or repository asks for another.
 - `env.FLEET_CONFIG` is the value of your own `FLEET_CONFIG`, so the worker's
   `fleet` commands reach this store.
 - Omit `host` to run on this machine; read

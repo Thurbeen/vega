@@ -994,6 +994,12 @@ pub fn fake_only(config: &str) -> bool {
     fake && !table.contains_key("runtimes")
 }
 
+struct Ended {
+    is_ok: bool,
+    out: Vec<u8>,
+    err: Vec<u8>,
+}
+
 impl Client {
     pub fn new(config: &Path, bin: Option<OsString>) -> Result<Self> {
         if config.as_os_str().is_empty() {
@@ -1040,6 +1046,22 @@ impl Client {
         env: &[(String, OsString)],
         input: Option<&str>,
     ) -> Result<Vec<u8>> {
+        let verb = args.first().copied().unwrap_or_default().to_owned();
+        let Ended { is_ok, out, err } = self.end_of(wait, args, env, input)?;
+        if !is_ok {
+            let why = clean(String::from_utf8_lossy(&err).trim());
+            return Err(Error::Refused { verb, why });
+        }
+        Ok(out)
+    }
+
+    fn end_of(
+        &self,
+        wait: Duration,
+        args: &[&str],
+        env: &[(String, OsString)],
+        input: Option<&str>,
+    ) -> Result<Ended> {
         let _turn = self
             .one_at_a_time
             .lock()
@@ -1111,11 +1133,8 @@ impl Client {
         };
         let out = out.recv_timeout(PIPE_GRACE).map_err(|_| slow())?;
         let err = err.recv_timeout(PIPE_GRACE).map_err(|_| slow())?;
-        if !status.success() {
-            let why = clean(String::from_utf8_lossy(&err).trim());
-            return Err(Error::Refused { verb, why });
-        }
-        Ok(out)
+        let is_ok = status.success();
+        Ok(Ended { is_ok, out, err })
     }
 
     fn parse<T: serde::de::DeserializeOwned>(verb: &str, raw: &[u8]) -> Result<T> {
@@ -1372,6 +1391,35 @@ impl Client {
         }
         let raw = self.run(&["version", "--json"])?;
         Self::parse::<Version>("version", &raw).map(|version| version.harnesses)
+    }
+
+    pub fn agents_for_workers(&self) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Doctor {
+            checks: Vec<Check>,
+        }
+        #[derive(Deserialize)]
+        struct Check {
+            area: String,
+            name: String,
+            level: String,
+        }
+        let told_even_when_a_check_fails =
+            self.end_of(USUAL_WAIT, &["doctor", "--json"], &[], None)?;
+        let Doctor { checks } = Self::parse("doctor", &told_even_when_a_check_fails.out)?;
+        let runs_vega = |name: &str| {
+            let profile = self.harness_profile(name);
+            let program = profile
+                .as_ref()
+                .and_then(|one| one.get("program")?.as_str());
+            Path::new(program.unwrap_or(name)).file_stem() == Some("vega".as_ref())
+        };
+        let is_here = |check: &Check| check.area == "harness" && check.level == "ok";
+        Ok(checks
+            .into_iter()
+            .filter(|check| is_here(check) && !runs_vega(&check.name))
+            .map(|check| check.name)
+            .collect())
     }
 
     pub fn restart(&self, task: &str) -> Result<()> {

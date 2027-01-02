@@ -27,8 +27,6 @@ const DEEDS: Record<Deed, { label: string; doing: string; done: string }> = {
 };
 
 const FIND = "Find a Task";
-const RELEASE = /^\d+\.\d+\.\d+$/;
-const APP = /^#app=(\d{1,5}\.\d{1,5}\.\d{1,5})$/.exec(location.hash)?.[1] ?? "";
 const FEW = 8;
 
 const HANDED_TO_VEGA = { label: "Start it again", doing: "Telling VEGA…", done: "VEGA looks at why, and starts a new worker if this one cannot go on." };
@@ -50,25 +48,12 @@ interface Finder {
   field: HTMLInputElement;
   none: HTMLElement;
   rows: HTMLElement;
-  versions: HTMLElement;
 }
 
 let finder: Finder | null = null;
 
 function sought(): string {
   return finder?.field.value.trim().toLowerCase() ?? "";
-}
-
-function isOlder(one: string, other: string): boolean {
-  const figures = (version: string) => version.split(".").map(Number);
-  const theirs = figures(other);
-  const [mine = 0, its = 0] = figures(one).map((figure, at) => [figure, theirs[at] ?? 0]).find(([ours, yours]) => ours !== yours) ?? [];
-  return mine < its;
-}
-
-function versionsOf({ version }: State): string {
-  if (!APP) return `VEGA ${version}`;
-  return `VEGA ${version} · app ${APP}${RELEASE.test(version) && isOlder(APP, version) ? ", older than VEGA" : ""}`;
 }
 
 function isSought({ name, title, line }: Worker): boolean {
@@ -160,7 +145,7 @@ function finderOf(shell: Table): Finder {
     },
   });
   const none = h("span", { class: "dim", role: "status" });
-  finder = { field, none, find: h("div", { class: "find" }, field, none), rows: h("div", { class: "rows" }), versions: h("p", { class: "versions" }) };
+  finder = { field, none, find: h("div", { class: "find" }, field, none), rows: h("div", { class: "rows" }) };
   return finder;
 }
 
@@ -178,11 +163,10 @@ function list({ workers }: State, crew: Crew, shell: Shell, none: HTMLElement): 
 
 function drawList(state: State, crew: Crew, shell: Table): boolean {
   const place = part("crew");
-  const { find, field, none, rows, versions } = finderOf(shell);
-  versions.textContent = versionsOf(state);
+  const { find, field, none, rows } = finderOf(shell);
   find.hidden = state.workers.length <= FEW;
   if (find.hidden) field.value = "";
-  const isOpened = redraw(place, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, CLOSE)), find, rows, versions]);
+  const isOpened = redraw(place, "list", () => [h("div", { class: "head" }, h("b", {}, "Workers"), button("link", shell.close, CLOSE)), find, rows]);
   return redraw(rows, [state.workers, sought()], () => list(state, crew, shell, none)) || isOpened;
 }
 

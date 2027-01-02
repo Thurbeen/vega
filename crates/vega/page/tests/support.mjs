@@ -17,7 +17,7 @@ export const today = () => new Date().toLocaleDateString("sv");
 export const quiet = {
   log: [], agent: "ready", name: "Claude", task: "vega", version: "0.68.0", busy: false, stopping: false, asking: "", answers: [], finished: [], news: false, fleetError: "", away: "",
   workers: [], ended: [], held: null, unsent: [], commands: [], requests: [], queued: [], plans: [], artifacts: [], opens: ["picture", "pdf", "text"], reads: true, asked: [], repositories: {}, threads: [], paneWidth: null,
-  look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
+  settings: null, look: { calm: false, theme: "system" }, cleaning: { pace: "on", read: true, endsSessions: true, removesOutput: true, done: [] },
 };
 
 export const option = (key, label = `label ${key}`) => ({ key, label });
@@ -81,7 +81,9 @@ export async function vega(t, more, { takes = () => 200, refuses = () => "", doc
     if (act.op === "aside") show({ ended: state.ended.filter((one) => one.key !== act.ended) });
     if (act.op === "pane") show({ paneWidth: act.width });
     if (act.op === "clean") show({ cleaning: { ...state.cleaning, pace: act.pace } });
-    if (act.op === "look") show({ look: { calm: act.calm, theme: act.theme } });
+    if (act.op === "look") show({ look: { calm: act.calm ?? state.look.calm, theme: act.theme ?? state.look.theme } });
+    if (act.op === "workers") show({ settings: { ...state.settings, agent: act.agent } });
+    if (act.op === "plans") show({ settings: { ...state.settings, plans: act.with } });
   };
   const server = createServer(async (request, response) => {
     const asset = ASSETS[request.url];

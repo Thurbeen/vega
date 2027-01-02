@@ -33,6 +33,7 @@ use crate::markdown::{self, Block};
 use crate::pages::{Copy, Interface};
 use crate::plan::{Outgoing, Review};
 use crate::reader::{Exchange, Scope};
+use crate::settings::{self, Setting, Settings};
 use crate::sign_in::Signing;
 use crate::text::clean_lines;
 use crate::web::Refusal;
@@ -218,13 +219,22 @@ pub enum Action {
         day: String,
     },
     Look {
-        calm: bool,
-        theme: Theme,
+        #[serde(default)]
+        calm: Option<bool>,
+        #[serde(default)]
+        theme: Option<Theme>,
     },
     Clean {
         pace: Pace,
     },
     Cleaned {},
+    Settings {},
+    Workers {
+        agent: String,
+    },
+    Plans {
+        with: String,
+    },
     Used {},
     Removal {
         version: String,
@@ -287,6 +297,7 @@ pub enum Msg {
     Act(Action, Done),
     Board(Result<Loaded, String>),
     Cleaning(Cleaning),
+    Settings(settings::Told),
     Removals(Vec<clean::Ask>),
     AgentStarted(Box<dyn Agent>),
     AgentFailed(String),
@@ -378,6 +389,7 @@ pub enum Effect {
     },
     EndSignIn,
     ReadCleaned,
+    Settings(settings::Order),
     Order(clean::Order),
     StartReader {
         id: u64,
@@ -425,6 +437,7 @@ pub struct Desk {
     pace: Pace,
     cleaning: Option<Cleaning>,
     reads_cleaned: bool,
+    settings: Option<Settings>,
     removals: Vec<clean::Ask>,
     arrived: Vec<String>,
     aside: BTreeSet<String>,
@@ -489,6 +502,7 @@ impl Desk {
             pace: home::pace(&cfg.home.dir),
             cleaning: None,
             reads_cleaned: false,
+            settings: None,
             removals: Vec::new(),
             cfg,
             board: Board::default(),
@@ -566,6 +580,14 @@ impl Desk {
                 self.pace = home::pace(&self.cfg.home.dir);
                 self.cleaning = Some(cleaning);
                 self.reads_cleaned = false;
+            }
+            Msg::Settings(settings::Told { settings, answer }) => {
+                self.pace = home::pace(&self.cfg.home.dir);
+                self.settings = Some(settings);
+                if let Some((done, answer)) = answer {
+                    let answer = answer.map_err(conflict);
+                    self.out.push(Effect::Reply(done, answer));
+                }
             }
             Msg::Removals(asks) => self.removals = asks,
             Msg::AgentStarted(agent) => {
@@ -675,7 +697,10 @@ impl Desk {
             }
             Action::Opened { day } => self.open_on(day),
             Action::Look { calm, theme } => {
-                let look = Look { calm, theme };
+                let look = Look {
+                    calm: calm.unwrap_or(self.look.calm),
+                    theme: theme.unwrap_or(self.look.theme),
+                };
                 let kept = self.cfg.home.keep_look(look).map_err(conflict);
                 if kept.is_ok() {
                     self.look = look;
@@ -683,10 +708,19 @@ impl Desk {
                 kept
             }
             Action::Cleaned {} => {
-                if !std::mem::replace(&mut self.reads_cleaned, true) {
-                    self.out.push(Effect::ReadCleaned);
-                }
+                self.read_cleaned();
                 Ok(())
+            }
+            Action::Settings {} => {
+                self.read_cleaned();
+                self.out.push(Effect::Settings(settings::Order::Read));
+                Ok(())
+            }
+            Action::Workers { agent } => {
+                return self.change(Setting::Agent, agent, done);
+            }
+            Action::Plans { with } => {
+                return self.change(Setting::Plans, with, done);
             }
             Action::Used {} => {
                 self.is_used(now);
@@ -741,6 +775,23 @@ impl Desk {
         self.out.push(Effect::Reply(done, acted));
     }
 
+    fn read_cleaned(&mut self) {
+        if !std::mem::replace(&mut self.reads_cleaned, true) {
+            self.out.push(Effect::ReadCleaned);
+        }
+    }
+
+    fn change(&mut self, setting: Setting, value: String, done: Done) {
+        let change = settings::Change {
+            setting,
+            value,
+            asked_at: Instant::now(),
+            done,
+        };
+        let order = settings::Order::Change(change);
+        self.out.push(Effect::Settings(order));
+    }
+
     fn open_on(&mut self, day: String) -> Result<(), Refusal> {
         let is_day = day.len() == 10 && day.bytes().all(|b| b.is_ascii_digit() || b == b'-');
         if !is_day {
@@ -749,6 +800,19 @@ impl Desk {
         self.cfg.home.keep_opened_on(&day).map_err(conflict)?;
         self.opened_on = Some(day);
         Ok(())
+    }
+
+    fn cleaning_view(&self) -> Value {
+        let cleaning = self.cleaning.as_ref();
+        json!({
+            "pace": self.pace,
+            "read": cleaning.is_some(),
+            "endsSessions": cleaning.and_then(|one| one.ends_sessions),
+            "removesOutput": clean::REMOVES_OUTPUT,
+            "removesWorkers": cleaning.and_then(|one| one.removes_workers),
+            "whyNoWorkerGoes": cleaning.and_then(|one| one.why_no_worker_goes),
+            "done": cleaning.and_then(|one| one.done.as_ref()),
+        })
     }
 
     pub fn view(&self) -> View {
@@ -804,15 +868,8 @@ impl Desk {
                 "paneWidth": self.pane_width,
                 "opened": self.opened_on,
                 "look": self.look,
-                "cleaning": {
-                    "pace": self.pace,
-                    "read": self.cleaning.is_some(),
-                    "endsSessions": self.cleaning.as_ref().and_then(|one| one.ends_sessions),
-                    "removesOutput": clean::REMOVES_OUTPUT,
-                    "removesWorkers": self.cleaning.as_ref().and_then(|one| one.removes_workers),
-                    "whyNoWorkerGoes": self.cleaning.as_ref().and_then(|one| one.why_no_worker_goes),
-                    "done": self.cleaning.as_ref().and_then(|one| one.done.as_ref()),
-                },
+                "settings": self.settings,
+                "cleaning": self.cleaning_view(),
             }),
             plans: self.plans_whole(),
             documents: self.documents(),

@@ -275,12 +275,12 @@ body[data-mode="quiet"]:has(#answer:not([hidden])):not(:has(.call)) :is(#convers
 .said.error { color: var(--accent); }
 .said p { margin: 0 0 8px; white-space: pre-wrap; } .said > :last-child, .said li > :last-child { margin-bottom: 0; }
 .said h2, .said h3, .said h4 { font-size: 14px; margin: 10px 0 4px; }
-#earlier, #thing, #crew { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: min(420px, 100%); overflow-y: auto; background: var(--card); border-left: 1px solid var(--line); box-shadow: 0 0 30px rgba(0, 0, 0, .16); padding: 12px 18px 24px; display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; outline: 0; }
-#earlier .head, #thing .head, #crew .head { display: flex; justify-content: space-between; align-items: baseline; }
-#earlier .head b, #thing .head b, #crew .head b { font-size: 14px; }
-#earlier .link, #thing .link, #crew .link { font-size: 12.5px; }
+#earlier, #settings, #thing, #crew { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: min(420px, 100%); overflow-y: auto; background: var(--card); border-left: 1px solid var(--line); box-shadow: 0 0 30px rgba(0, 0, 0, .16); padding: 12px 18px 24px; display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; outline: 0; }
+#earlier .head, #settings .head, #thing .head, #crew .head { display: flex; justify-content: space-between; align-items: baseline; }
+#earlier .head b, #settings .head b, #thing .head b, #crew .head b { font-size: 14px; }
+#earlier .link, #settings .link, #thing .link, #crew .link { font-size: 12.5px; }
 #earlier summary, #thing summary, #crew summary { cursor: pointer; overflow-wrap: anywhere; }
-#earlier p, #thing p { margin: 6px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
+#earlier p, #settings p, #thing p { margin: 6px 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
 #earlier-work > details > summary, #earlier-cleaned > summary { color: var(--muted); }
 #earlier-work:empty { display: none; }
 @media (pointer: coarse) {
@@ -367,7 +367,29 @@ body:not([data-mode="setup"]) #top > svg { display: none; }
 #crew input { width: 100%; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
 #crew input::placeholder { color: var(--muted); }
 #crew .rows { display: contents; }
-#crew .versions { margin: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#settings .refusal { margin: 0 0 6px; color: var(--accent); }
+#settings .refusal:empty { display: none; }
+#settings section { padding-bottom: 6px; }
+#settings h3 { margin: 0 0 2px; font: 600 10.5px/1.6 var(--display); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+#settings .setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }
+#settings .switches { display: flex; flex: none; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+#settings .switch { min-height: 30px; padding: 0 12px; border: 0; background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+#settings .switch + .switch { border-left: 1px solid var(--line); }
+#settings .switch[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+#settings .switch:focus-visible { outline-offset: -3px; }
+#settings select { min-width: 0; max-width: 62%; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); font: inherit; }
+#settings .address { color: var(--text); font-family: var(--display); font-size: 12px; user-select: all; -webkit-user-select: all; }
+#settings .versions { margin: auto 0 0; font-size: 12px; }
+@media (pointer: coarse) {
+  #settings .setting { min-height: 52px; }
+  #settings :is(.switch, select) { min-width: 44px; min-height: 44px; font-size: 14px; }
+  #settings :is(h3, code) { font-size: 12px; }
+  #settings select { font-size: 16px; }
+  #settings .link { min-height: 44px; }
+}
+#to-settings { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -8px -8px 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+#to-settings:hover { color: var(--text); }
+#top #to-settings svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 #crew .find span:not(:empty) { display: block; margin-top: 14px; }
 @media (pointer: coarse) { #crew input[name="find"] { min-height: 44px; font-size: 16px; } }
 #crew .note { margin: 0; padding-left: 9px; border-left: 3px solid var(--green); color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
@@ -400,7 +422,7 @@ body[data-mode="review"] #notice, body[data-mode="quiet"]:has(#calls .call) #not
 #review { display: none; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; }
 #setup { display: none; flex: 1; overflow-y: auto; padding: 24px; zoom: var(--text-scale); }
 body[data-mode="setup"] #setup { display: flex; }
-body[data-mode="setup"] #conversation, body[data-mode="setup"] #corner { display: none; }
+body[data-mode="setup"] #conversation, body[data-mode="setup"] :is(#corner, #to-settings, #earlier, #settings, #thing, #crew) { display: none; }
 #setup > div { width: 100%; max-width: 560px; margin: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 #setup h1 { font-family: var(--display); font-size: 19px; letter-spacing: -.02em; margin: 0; }
 #setup p { margin: 0; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }

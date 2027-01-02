@@ -1,6 +1,4 @@
 import { h, part } from "./dom.ts";
-import { act } from "./server.ts";
-import type { Deed } from "./sheet.ts";
 import type { Look } from "./types.ts";
 
 const DARK = "(prefers-color-scheme: dark)";
@@ -39,16 +37,6 @@ export function wear(look: Look): void {
   const isChanged = look.theme !== worn.theme;
   worn = look;
   if (isChanged) tellFrames();
-}
-
-export function lookDeeds(current: () => Look, tell: (why: string) => void): Deed[] {
-  const look = current();
-  const choose = (name: string, change: Partial<Look>) => ({ name, run: () => void act({ op: "look", ...current(), ...change }).then(tell) });
-  return [
-    isDark(look) ? choose("Light colours", { theme: "light" }) : choose("Dark colours", { theme: "dark" }),
-    ...(look.theme === "system" ? [] : [choose("Dark or light as the system says", { theme: "system" })]),
-    look.calm ? choose("Sky and motion again", { calm: false }) : choose("Calm: no sky, no motion", { calm: true }),
-  ];
 }
 
 export function scatterStars(): void {

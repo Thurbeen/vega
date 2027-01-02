@@ -15,7 +15,8 @@ import { drawReview, focusDecision, focusWayOn, followKeysInPlan, followPlaceOfC
 import { act, follow } from "./server.ts";
 import { drawSessions, followSessions, glyphOf, keepingTheStar, placeSky, returnToSession, showMoments } from "./sessions.ts";
 import { drawSetup, lost } from "./setup.ts";
-import { lookDeeds, scatterStars, wear } from "./sky.ts";
+import { scatterStars, wear } from "./sky.ts";
+import { drawSettings } from "./settings.ts";
 import { drawShelf, tileOf } from "./shelf.ts";
 import { type Deed, isPaletteKey, isSheetOpen, showKeys, showPalette, whenSheetCloses } from "./sheet.ts";
 import { open as openTheDay } from "./sign.ts";
@@ -42,7 +43,7 @@ const shell: Shell & Desk = {
     forget();
     closePop();
     render();
-    if (next.what === "earlier" || next.what === "thing" || next.what === "crew") {
+    if (next.what === "earlier" || next.what === "settings" || next.what === "thing" || next.what === "crew") {
       return part(next.what).focus({ preventScroll: true });
     }
     const plan = planOpen();
@@ -51,6 +52,7 @@ const shell: Shell & Desk = {
     part("document").focus({ preventScroll: true });
   },
   close() {
+    const isLeavingSettings = open.what === "settings";
     const isLeavingWorker = open.what === "crew" && part("crew").contains(document.activeElement);
     if (open.what === "plan" || open.what === "artifact") markStill();
     open = { what: "nothing" };
@@ -59,6 +61,7 @@ const shell: Shell & Desk = {
     render();
     hearKeys();
     returnToSession(isLeavingWorker);
+    if (isLeavingSettings) part("to-settings").focus({ preventScroll: true });
   },
   send(plan) {
     const [item] = plan.items;
@@ -131,6 +134,11 @@ function showCleaned(): void {
   openCleaned();
 }
 
+function showSettings(): void {
+  if (open.what === "settings") shell.close();
+  else shell.show({ what: "settings" });
+}
+
 function showWorkers(): void {
   if (open.what === "crew") shell.close();
   else shell.show({ what: "crew", worker: null });
@@ -145,9 +153,9 @@ function deeds(): Deed[] {
     ...(isDeckShown() ? deckDeeds(shell) : []),
     ...(isReviewing() ? [] : [{ name: "Workers", key: "W", run: showWorkers }]),
     { name: "Earlier: what was made and said", key: "N", run: () => shell.show({ what: "earlier" }) },
-    { name: "Clean up: how, and what was cleaned", run: showCleaned },
+    { name: "Settings: look, new workers, clean up, phone", run: () => shell.show({ what: "settings" }) },
+    { name: "What was cleaned", run: showCleaned },
     { name: "Keys", key: "?", run: showKeys },
-    ...(state ? lookDeeds(() => state!.look, shell.tell) : []),
     { name: "Open this conversation in Claude's own screen", run: () => askWhy("") },
   ];
 }
@@ -223,6 +231,10 @@ function isMeantForLostPage(event: KeyboardEvent): boolean {
   return isMeant;
 }
 
+function isForList(event: KeyboardEvent): boolean {
+  return event.target instanceof HTMLSelectElement && event.key !== "Escape" && !event.ctrlKey && !event.metaKey;
+}
+
 function render(): void {
   if (isSheetOpen() || isPressing()) return;
   const wasInPage = document.activeElement instanceof HTMLIFrameElement;
@@ -254,7 +266,8 @@ function draw(): void {
   drawCrew(state, open.what === "crew" ? open : null, shell);
   drawDeck(state, shell);
   drawEarlier(state, open.what === "earlier", shell);
-  drawCleaned(state, shell.tell);
+  drawCleaned(state);
+  drawSettings(state, open.what === "settings", showCleaned, shell);
   drawThing(state, open.what === "thing" ? open.request : null, shell);
   drawShelf(state, shell, showEarlier);
   part("to-earlier").classList.toggle("news", state.news);
@@ -519,7 +532,7 @@ ignoreInputMeantForAPage();
 document.addEventListener("visibilitychange", render);
 keepFocusFromPictures();
 document.addEventListener("keydown", (event) => {
-  if (isSheetOpen()) return;
+  if (isSheetOpen() || isForList(event)) return;
   if (isMeantForLostPage(event)) return event.preventDefault();
   const isReady = !!state && document.body.dataset.mode !== "setup";
   if (isPaletteKey(event) && isReady) {
@@ -562,6 +575,7 @@ document.addEventListener(
 part("answer").addEventListener("scroll", markTextAbove);
 part("earlier-work").addEventListener("toggle", render, true);
 part("to-earlier").addEventListener("click", showEarlier);
+part("to-settings").addEventListener("click", showSettings);
 part("earlier-close").addEventListener("click", shell.close);
 document.addEventListener("pointerdown", actInWindow, true);
 followPulls(shell);
