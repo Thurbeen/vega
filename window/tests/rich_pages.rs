@@ -127,17 +127,9 @@ fn framing(url: &str) -> String {
     )
 }
 
-fn past_the_question_about_webrtc(page: &Opened) -> String {
-    if cfg!(target_os = "macos") {
-        page.page().to_owned()
-    } else {
-        page.url()
-    }
-}
-
 fn framed(page: &Opened) -> String {
     let policy = format!("Content-Security-Policy: frame-src {FRAMES}\r\n");
-    html(&policy, &framing(&past_the_question_about_webrtc(page)))
+    html(&policy, &framing(&page.url()))
 }
 
 fn answer(stream: TcpStream, pages: &[(&str, String)], tell: &Sender<String>) {
@@ -190,6 +182,32 @@ fn open(home: &Path) -> Window {
         .spawn()
         .expect("the window starts");
     Window(child)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_all_the_same(_window: &Window) {}
+
+#[cfg(target_os = "macos")]
+fn show_all_the_same(window: &Window) {
+    const PRESS: &str = r#"function run([pid]) {
+        const window = Application("System Events").processes.whose({ unixId: Number(pid) })[0].windows[0];
+        const named = (part) => [part.title(), part.description()].includes("Show the page all the same");
+        const button = window.entireContents().find((part) => part.role() === "AXButton" && named(part));
+        button.actions["AXPress"].perform();
+    }"#;
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let pressed = Command::new("osascript")
+            .args(["-l", "JavaScript", "-e", PRESS, &window.0.id().to_string()])
+            .output()
+            .expect("osascript runs");
+        if pressed.status.success() {
+            return;
+        }
+        let why = String::from_utf8_lossy(&pressed.stderr);
+        assert!(Instant::now() < deadline, "the button: {why}");
+        thread::sleep(Duration::from_millis(500));
+    }
 }
 
 struct Scene {
@@ -245,7 +263,8 @@ fn a_page_shows_in_the_window_what_a_browser_shows() {
     scene.show("/window");
     let home = scene.home.path().to_owned();
     let told = listen(scene.listener, vec![("/window", framed(&page))]);
-    let _window = open(&home);
+    let window = open(&home);
+    show_all_the_same(&window);
     let report = loop {
         let said = told.recv_timeout(PATIENCE).expect("a report of the page");
         assert_ne!(said, "/outside", "the page reached the network");
@@ -254,10 +273,12 @@ fn a_page_shows_in_the_window_what_a_browser_shows() {
         }
     };
     let expected = |name: &str| {
-        !matches!(
-            name,
-            "WebGPU" | "the network" | "refused" | "a dialog over the window"
-        )
+        let is_missing_on_macos = matches!(name, "webm seeks" | "pdf in a page");
+        !(is_missing_on_macos && cfg!(target_os = "macos"))
+            && !matches!(
+                name,
+                "WebGPU" | "the network" | "refused" | "a dialog over the window"
+            )
     };
     let wrong: Vec<_> = report
         .as_object()
@@ -307,7 +328,8 @@ fn a_hostile_page_reaches_nothing_from_the_window() {
     let calls = UdpSocket::bind(at).expect("the same port for calls");
     calls.set_nonblocking(true).expect("it does not wait");
     let told = listen(scene.listener, served);
-    let _window = open(&home);
+    let window = open(&home);
+    show_all_the_same(&window);
     let mut seen = Vec::new();
     while seen.last().is_none_or(|said| said != "ran") {
         seen.push(told.recv_timeout(PATIENCE).expect("the page's own script"));
