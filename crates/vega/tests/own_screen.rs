@@ -21,6 +21,9 @@ use support::{ADAPTER, Scene, page, scene, soon, stand_in_named};
 const ROWS: NonZero<u16> = NonZero::new(24).expect("rows");
 const COLS: NonZero<u16> = NonZero::new(80).expect("columns");
 
+const OWNS_ITS_TERMINAL: &str = "import fcntl, os, sys, termios; os.setsid(); \
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0); os.execv(sys.argv[1], sys.argv[1:])";
+
 struct Terminal {
     keys: File,
     seen: Arc<Mutex<Vec<u8>>>,
@@ -136,9 +139,9 @@ fn vega_on(dir: &Path, history: &Path) -> Command {
     for name in ["claude", ADAPTER] {
         stand_in_named(&bin, name);
     }
-    let mut command = Command::new("setsid");
+    let mut command = Command::new("python3");
     command
-        .args(["--ctty", "--wait", env!("CARGO_BIN_EXE_vega")])
+        .args(["-c", OWNS_ITS_TERMINAL, env!("CARGO_BIN_EXE_vega")])
         .args(["--agent", "claude", "--resume", "s-1", "serve"])
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .env("FLEET_BIN", support::fleet_bin())
@@ -294,9 +297,9 @@ fn looks_at(scene: &Scene, script: &str) -> (Terminal, PathBuf) {
         fs::write(file, script).expect("a script");
         rustix::fs::chmod(file, Mode::RWXU).expect("it may run");
     }
-    let mut command = Command::new("setsid");
+    let mut command = Command::new("python3");
     command
-        .args(["--ctty", "--wait", env!("CARGO_BIN_EXE_vega")])
+        .args(["-c", OWNS_ITS_TERMINAL, env!("CARGO_BIN_EXE_vega")])
         .args(["look", "export"])
         .env("FLEET_BIN", fleet)
         .env("FLEET_CONFIG", scene.client.config())
