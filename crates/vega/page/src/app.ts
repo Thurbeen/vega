@@ -4,7 +4,7 @@ import { draw as drawBlocks } from "./blocks.ts";
 import { ignoreInputMeantForAPage } from "./calm.ts";
 import { type Command, commands, matching, ownCommand } from "./commands.ts";
 import { drawCrew, needsStart, stateOf } from "./crew.ts";
-import { calls, deckByKey, deckDeeds, drawDeck, followPulls, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
+import { calls, deckByKey, deckDeeds, drawDeck, followPulls, forgetWhatOthersEntered, growBack, hearKeys, hearNoKeys, isKnown, stopWriting, take } from "./deck.ts";
 import { button, followPresses, h, isField, isInSight, isPressing, part, redraw, starOfVega } from "./dom.ts";
 import { drawCleaned, openCleaned } from "./cleaned.ts";
 import { drawEarlier, drawThing, isFinishedWorkInView } from "./earlier.ts";
@@ -596,6 +596,7 @@ follow(
   },
   () => {
     if (document.body.dataset.mode === "setup") return lost();
+    forgetWhatOthersEntered();
     part("notice").dataset.lost = "yes";
     shell.tell("VEGA does not answer. This window waits for it.");
   },

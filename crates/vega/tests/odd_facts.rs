@@ -251,6 +251,24 @@ const UNREAD: &str =
     "VEGA cannot show “Export”: its worker declared it in a form VEGA cannot read.";
 
 #[test]
+fn a_reason_or_a_question_on_another_fact_changes_nothing() {
+    let scene = scene_with(&["exporter"]);
+    write_settled(&plan_folder(&scene, "exporter").join("plan.md"), PLAN);
+    let plan = json!({"kind": "Artifact", "id": "plan", "type": "plan", "title": "Export", "revision": 1,
+        "source": {"path": "plan.md"}, "questions": ["gate"], "reason": ["a", "b"]});
+    declares(&scene, "exporter", plan);
+    let ruling =
+        json!({"kind": "Ruling", "id": "r", "text": "Two tables.", "question": {"id": "gate"}});
+    declares(&scene, "exporter", ruling);
+    asks(&scene, "gate");
+    let vega = serves(&scene);
+    let state = vega.until("the plan", |state| plan_of(state, "gate").is_some());
+    let plan = plan_of(&state, "gate").expect("the plan");
+    assert_eq!(plan["approves"], true, "{plan}");
+    assert!(notices(&state).is_empty(), "{:?}", notices(&state));
+}
+
+#[test]
 fn a_plan_whose_next_revision_vega_cannot_read_is_no_longer_approved() {
     for (source, questions) in [
         (json!("plan.md"), json!(["gate"])),

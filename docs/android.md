@@ -44,7 +44,7 @@ whose deck shows the card.
 ```text
 a card waits ──▶ is VEGA in use on any screen? ──no──▶ the phone shows the notice
                               └─yes─▶ held back until 2 minutes after ──▶ it still waits: the notice
-the card is answered, anywhere ──▶ the notice goes, or counts one less
+the card is answered, anywhere, or its worker closes it ──▶ the notice goes, or counts one less
 ```
 
 - **Android asks once**, after the app has opened a VEGA for the first time (Android 13 or

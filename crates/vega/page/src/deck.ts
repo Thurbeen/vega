@@ -8,7 +8,7 @@ import type { Deed } from "./sheet.ts";
 import { bodyOf, hasSessions, heavens } from "./sessions.ts";
 import { endOpening, sign } from "./sign.ts";
 import { outside } from "./things.ts";
-import type { State } from "./types.ts";
+import type { Plan, State } from "./types.ts";
 
 const LEAST_TEXT = 63;
 const SWIPE = 50;
@@ -40,6 +40,15 @@ let cameUpOnSkyAt = -Infinity;
 let changedAt = 0;
 let shown: Call[] = [];
 type Words = "own" | "ask";
+interface Asked {
+  task: string;
+  entered: string[];
+}
+interface Gone {
+  card: string;
+  task: string;
+  texts: string[];
+}
 const ASK_HINT = `Your question to the worker${THEN_ENTER}`;
 let writing: string | null = null;
 let writes: Words = "own";
@@ -51,6 +60,8 @@ let isDeaf = false;
 let question = "";
 const given = new Map<string, { draft: string; text: string }>();
 const leaving = new Map<string, "asked" | "taken">();
+const asks = new Map<string, Asked>();
+const answered = new Map<string, Asked>();
 
 function asideInThisTab(): Map<string, string> {
   try {
@@ -96,8 +107,52 @@ export function calls(state: State, shell: Shell): Call[] {
 function heardFrom(state: State): void {
   if (state === known) return;
   known = state;
-  for (const { card } of state.unsent) if (!leaving.has(card)) giveBack(card);
+  for (const { card } of state.unsent) {
+    if (leaving.has(card)) continue;
+    move(card, answered, asks);
+    giveBack(card);
+  }
   for (const [card, how] of leaving) if (how === "taken" || state.held?.card === card) leaving.delete(card);
+}
+
+function typedFor(card: string): [words: Map<string, string>, draft: string, text: string][] {
+  const isItsOwn = (draft: string) => draft.startsWith(`${card}/`);
+  return [drafts, questions].flatMap((words) => [...words].filter(([draft, text]) => isItsOwn(draft) && text.trim()).map(([draft, text]): [Map<string, string>, string, string] => [words, draft, text.trim()]));
+}
+
+function takenAway(state: State): Gone[] {
+  if (!isKnown(state)) return [];
+  const isOpen = ({ key, sending }: Plan) => key !== state.held?.card && !leaving.has(key) && !sending;
+  for (const plan of state.plans) {
+    if (isOpen(plan)) asks.set(plan.key, { task: plan.task, entered: Object.values(plan.own) });
+    else if (asks.has(plan.key)) asks.set(plan.key, { task: plan.task, entered: [] });
+  }
+  return [...asks].filter(([card]) => !state.plans.some(({ key }) => key === card)).flatMap(([card, { task, entered }]) => {
+    const names = state.unsent.filter((one) => one.card === card).map(({ said }) => said);
+    const words = new Set([...entered, ...typedFor(card).map(([, , text]) => text)]);
+    const texts = [...words].filter((text) => !names.some((said) => isNamedIn(said, text)));
+    return texts.length ? [{ card, task, texts }] : [];
+  });
+}
+
+function isNamedIn(said: string, text: string): boolean {
+  return said.includes(`“${text}”`);
+}
+
+function forget(card: string, isMeant: (text: string) => boolean): void {
+  for (const [words, draft, text] of typedFor(card)) if (isMeant(text)) words.delete(draft);
+  const asked = asks.get(card);
+  if (asked) asks.set(card, { ...asked, entered: asked.entered.filter((text) => !isMeant(text)) });
+}
+
+export function forgetWhatOthersEntered(): void {
+  for (const known of [asks, answered]) for (const [card, asked] of known) known.set(card, { ...asked, entered: [] });
+}
+
+function move(card: string, from: Map<string, Asked>, to: Map<string, Asked>): void {
+  const asked = from.get(card);
+  if (asked) to.set(card, asked);
+  from.delete(card);
 }
 
 function giveBack(card: string): void {
@@ -133,6 +188,7 @@ function deliberately(answer: () => void, writes = false): (event: UIEvent) => v
 export async function take(shell: Shell, card: string, said: string, actions: Action[]): Promise<void> {
   if (leaving.has(card)) return;
   leaving.set(card, "asked");
+  move(card, asks, answered);
   given.delete(card);
   sendOff(card);
   shell.redraw();
@@ -141,6 +197,7 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
   if (why) {
     leaving.delete(card);
     callOff(card);
+    move(card, answered, asks);
     if (known?.held?.card !== returning) returning = card;
     giveBack(card);
   } else if (leaving.has(card)) {
@@ -152,6 +209,8 @@ export async function take(shell: Shell, card: string, said: string, actions: Ac
 function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
   press.disabled = true;
   returning = card;
+  const isUndo = known?.held?.card === card;
+  const said = known?.unsent.find((one) => one.card === card)?.said ?? "";
   void act({ op: "undo", card }).then((why) => {
     shell.tell(why);
     if (why) {
@@ -159,6 +218,8 @@ function takeBack(shell: Shell, card: string, press: HTMLButtonElement): void {
       if (returning === card) returning = null;
       return;
     }
+    if (isUndo) move(card, answered, asks);
+    else if (!known?.plans.some(({ key }) => key === card)) forget(card, (text) => isNamedIn(said, text));
     giveBack(card);
     shell.redraw();
   });
@@ -398,7 +459,7 @@ function drawCall(call: Call, shell: Shell): HTMLElement {
   );
 }
 
-function drawSent(state: State, shell: Shell): Node[] {
+function drawSent(state: State, gone: Gone[], shell: Shell): Node[] {
   const { held, unsent } = state;
   const back = (card: string, name: string) => {
     const press = button("link", () => takeBack(shell, card, press), name);
@@ -407,6 +468,13 @@ function drawSent(state: State, shell: Shell): Node[] {
   return [
     ...(held ? [h("span", {}, ...linked(`Answered ${held.said}. Sent in a moment. `), back(held.card, "Undo"))] : []),
     ...unsent.map(({ card, said, why }) => h("span", { class: "unsent" }, ...linked(`Not sent: ${said}. ${why} `), back(card, "Dismiss"))),
+    ...gone.map(({ card, task, texts }) => {
+      const dismiss = () => {
+        forget(card, () => true);
+        shell.redraw();
+      };
+      return h("span", { class: "unsent" }, "Not sent: ", h("span", { class: "typed" }, `${texts.map((text) => `“${text}”`).join(" ")} `), `${task} no longer asks this. `, button("link", dismiss, "Dismiss"));
+    }),
   ];
 }
 
@@ -488,7 +556,8 @@ export function drawDeck(state: State, shell: Shell): Call[] {
     return [arrow(-1, "‹", "Previous"), h("span", {}, `${at + 1} of ${shown.length}`), arrow(1, "›", "Next"), line];
   });
   if (waited && shown.length > waited && top === before) part("place").querySelectorAll("span").forEach((number) => play(number, "beat"));
-  redraw(part("sent"), [state.held, state.unsent], () => drawSent(state, shell));
+  const gone = takenAway(state);
+  redraw(part("sent"), [state.held, state.unsent, gone], () => drawSent(state, gone, shell));
   keepRoomOfUndo(!!state.held, top !== before);
   return shown;
 }

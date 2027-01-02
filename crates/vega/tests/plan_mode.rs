@@ -263,6 +263,16 @@ fn a_plan_whose_question_fleet_did_not_take_is_asked_again() {
     assert_eq!(declared(&scene, "Artifact").len(), 1);
 }
 
+#[test]
+fn a_plan_whose_question_was_closed_is_asked_again_as_its_next_revision() {
+    let scene = scene();
+    exits_plan_mode(&scene, PLAN);
+    let close = json!({"kind": "QuestionClosed", "id": "close-1", "question": "plan-r1", "reason": "Moot."});
+    scene.client.declare("exporter", &close).expect("the close");
+    exits_plan_mode(&scene, PLAN);
+    assert_eq!(declared(&scene, "Question")[1]["id"], "plan-r2");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_in_the_repository_takes_no_plan_out_of_it() {
