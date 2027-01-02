@@ -206,8 +206,6 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.system == 'true'
     uses: ./.github/workflows/macos-tests.yml
-    with:
-      systems: '["macos-26"]'
 
   page:
     name: Window page, part ${{ matrix.part }}
