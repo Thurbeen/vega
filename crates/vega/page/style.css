@@ -422,7 +422,7 @@ body[data-mode="review"] #notice, body[data-mode="quiet"]:has(#calls .call) #not
 #review { display: none; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; }
 #setup { display: none; flex: 1; overflow-y: auto; padding: 24px; zoom: var(--text-scale); }
 body[data-mode="setup"] #setup { display: flex; }
-body[data-mode="setup"] #conversation, body[data-mode="setup"] :is(#corner, #to-settings) { display: none; }
+body[data-mode="setup"] #conversation, body[data-mode="setup"] :is(#corner, #to-settings, #earlier, #settings, #thing, #crew) { display: none; }
 #setup > div { width: 100%; max-width: 560px; margin: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 #setup h1 { font-family: var(--display); font-size: 19px; letter-spacing: -.02em; margin: 0; }
 #setup p { margin: 0; font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; }

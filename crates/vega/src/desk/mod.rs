@@ -785,6 +785,7 @@ impl Desk {
         let change = settings::Change {
             setting,
             value,
+            asked_at: Instant::now(),
             done,
         };
         let order = settings::Order::Change(change);

@@ -1087,6 +1087,60 @@ fn a_slow_read_of_the_settings_does_not_take_back_a_newer_choice() {
 
 #[cfg(unix)]
 #[test]
+fn a_change_goes_before_waiting_reads_and_one_that_waited_too_long_is_not_made() {
+    let scene = scene();
+    let [asked, go] = ["asked", "go"].map(|name| scene.home(name));
+    let cases = format!(
+        "*'doctor --json'*) echo asked >> '{}'; {};;",
+        asked.display(),
+        waits_for(&go)
+    );
+    let wrapper = fleet_that(&scene, &cases);
+    let client = vega::fleet::Client::new(scene.client.config(), Some(wrapper.into()));
+    let client = client.expect("a client");
+    let keeper = settings::Keeper::new(client, "vega".to_owned(), scene.home("home"));
+    let (told, news) = std::sync::mpsc::channel();
+    let orders = keeper.follow(move |one| drop(told.send(one)));
+    let asks = || {
+        let asks = fs::read_to_string(&asked).unwrap_or_default();
+        asks.lines().count()
+    };
+    let change = |value: &str, asked_at| {
+        let (done, _) = std::sync::mpsc::channel();
+        settings::Order::Change(settings::Change {
+            setting: Setting::Plans,
+            value: value.to_owned(),
+            asked_at,
+            done,
+        })
+    };
+    let now = std::time::Instant::now();
+    let long_ago = now.checked_sub(std::time::Duration::from_secs(60));
+    orders.send(settings::Order::Read).expect("a read");
+    soon("the slow read", || (asks() == 1).then_some(()));
+    for order in [
+        settings::Order::Read,
+        settings::Order::Read,
+        change("plan-mode", now),
+        change("none", long_ago.expect("a minute ago")),
+    ] {
+        orders.send(order).expect("an order");
+    }
+    fs::write(&go, "").expect("the read goes on");
+    drop(orders);
+    let all: Vec<_> = news.iter().collect();
+    let answers: Vec<_> = all
+        .iter()
+        .map(|one| one.answer.as_ref().map(|(_, answer)| answer.is_ok()))
+        .collect();
+    assert_eq!(answers, [None, Some(true), Some(false), None]);
+    assert_eq!(asks(), 2, "the reads that wait are one");
+    let last = all.last().expect("the last news");
+    assert_eq!(last.settings.plans.as_deref(), Some("plan-mode"));
+}
+
+#[cfg(unix)]
+#[test]
 fn when_fleet_fails_the_settings_keep_their_values_and_say_why() {
     let scene = scene();
     let broken = scene.home("broken");
@@ -1104,6 +1158,8 @@ fn when_fleet_fails_the_settings_keep_their_values_and_say_why() {
     let (status, why) = vega.act(json!({"op": "workers", "agent": "claude"}));
     assert_eq!(status, 409);
     assert!(why.contains("the store is away"), "{why}");
+    vega.does(json!({"op": "settings"}));
+    vega.until("the trouble", |state| state["settings"]["trouble"] != "");
     let settings = vega.state()["settings"].clone();
     assert_eq!(settings["agent"], "claude");
     assert_eq!(settings["plans"], "thurstack");

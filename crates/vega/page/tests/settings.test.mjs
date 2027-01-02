@@ -151,12 +151,12 @@ describe("the settings panel", { concurrency: 2 }, () => {
 
   test("when Fleet does not answer, the panel says why and keeps what it read", async (t) => {
     const { page, show, settled } = await opened(t, { state: { settings: { ...settings, agent: null, plans: null, agents: [], trouble: "the store is away" } } });
-    assert.match(await panel(page).innerText(), /Fleet did not answer: the store is away/);
+    assert.match(await panel(page).innerText(), /Fleet did not answer when VEGA last asked: the store is away/);
     assert.doesNotMatch(await panel(page).innerText(), /does not show VEGA's own Task/);
     show({ settings: { ...settings, trouble: "the store is away" } });
     await settled();
     assert.equal(await field(page, "Agent").inputValue(), "claude");
-    assert.match(await panel(page).innerText(), /Fleet did not answer: the store is away/);
+    assert.match(await panel(page).innerText(), /Fleet did not answer when VEGA last asked: the store is away/);
     show({ settings: { ...settings, address: null, isAddressBroken: true } });
     await settled();
     assert.match(await panel(page).innerText(), /VEGA cannot read the address it keeps/);
@@ -181,5 +181,23 @@ describe("the settings panel", { concurrency: 2 }, () => {
     await settled();
     assert.match(await panel(page).innerText(), /Fleet does not show VEGA's own Task/);
     assert.equal(await panel(page).getByRole("combobox").count(), 0);
+  });
+
+  test("a panel that stays open while VEGA starts again is filled again", async (t) => {
+    const { page, show, told, settled, acts } = await opened(t);
+    await told("settings");
+    show({ settings: null });
+    await told("settings", 2);
+    show({ settings: null, asking: "Go" });
+    await settled();
+    assert.equal(acts.filter(({ op }) => op === "settings").length, 2, "it asks once");
+    show({ settings });
+    await field(page, "Agent").waitFor();
+  });
+
+  test("the first setup stands alone, whatever was open", async (t) => {
+    const { page } = await opened(t);
+    await page.evaluate(() => { document.body.dataset.mode = "setup"; });
+    assert.equal(await panel(page).isVisible(), false);
   });
 });

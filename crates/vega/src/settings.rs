@@ -1,6 +1,8 @@
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -11,6 +13,7 @@ use crate::plans_with;
 
 const WORKERS: &str = "vega.fleet.dev/workers-with";
 const WORKERS_AT_INSTALL: &str = "VEGA_WORKER_HARNESS";
+const LONGEST_WAIT_OF_A_CHANGE: Duration = Duration::from_secs(15);
 const USUAL_PLANS: &str = "thurstack";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,7 @@ pub struct Settings {
 pub struct Change {
     pub setting: Setting,
     pub value: String,
+    pub asked_at: Instant,
     pub done: Done,
 }
 
@@ -75,6 +79,34 @@ fn plans_of(own: &Task) -> String {
         .map_or_else(|| USUAL_PLANS.to_owned(), Clone::clone)
 }
 
+#[derive(Default)]
+struct Waiting {
+    changes: VecDeque<Change>,
+    is_read_asked: bool,
+}
+
+impl Waiting {
+    fn take_from(&mut self, ordered: &Receiver<Order>) -> bool {
+        if self.changes.is_empty() && !self.is_read_asked {
+            let Ok(order) = ordered.recv() else {
+                return false;
+            };
+            self.keep(order);
+        }
+        for order in ordered.try_iter() {
+            self.keep(order);
+        }
+        true
+    }
+
+    fn keep(&mut self, order: Order) {
+        match order {
+            Order::Read => self.is_read_asked = true,
+            Order::Change(change) => self.changes.push_back(change),
+        }
+    }
+}
+
 impl Keeper {
     pub fn new(client: Client, vega: String, home: PathBuf) -> Self {
         Self {
@@ -88,25 +120,28 @@ impl Keeper {
     pub fn follow(mut self, tell: impl Fn(Told) + Send + 'static) -> Sender<Order> {
         let (orders, ordered) = mpsc::channel();
         thread::spawn(move || {
-            for order in ordered {
-                let answer = match order {
-                    Order::Read => None,
-                    Order::Change(Change {
-                        setting,
-                        value,
-                        done,
-                    }) => Some((done, self.set(setting, &value))),
-                };
-                let settings = if answer.is_some() {
-                    self.read_own_task();
-                    self.settings.clone()
-                } else {
-                    self.read()
-                };
+            let mut waiting = Waiting::default();
+            while waiting.take_from(&ordered) {
+                let answer = waiting.changes.pop_front().map(|change| self.make(change));
+                if answer.is_none() {
+                    waiting.is_read_asked = false;
+                    self.read();
+                }
+                let settings = self.settings.clone();
                 tell(Told { settings, answer });
             }
         });
         orders
+    }
+
+    fn make(&mut self, change: Change) -> (Done, Result<(), String>) {
+        let is_late = change.asked_at.elapsed() > LONGEST_WAIT_OF_A_CHANGE;
+        let made = if is_late {
+            Err("Fleet takes too long to answer. Try again later.".to_owned())
+        } else {
+            self.set(change.setting, &change.value)
+        };
+        (change.done, made)
     }
 
     pub fn read(&mut self) -> Settings {

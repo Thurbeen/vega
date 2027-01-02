@@ -23,6 +23,7 @@ interface Panel {
 
 let panel: Panel | null = null;
 let isOpen = false;
+let wasRead = false;
 
 function isOlder(one: string, other: string): boolean {
   const figures = (version: string) => version.split(".").map(Number);
@@ -102,7 +103,7 @@ function list(name: string, actionFor: (value: string) => Action, tell: Shell["t
 
 function whyNotRead(settings: Settings | null): string {
   if (!settings) return "VEGA reads this.";
-  if (settings.trouble) return `Fleet did not answer: ${settings.trouble}`;
+  if (settings.trouble) return `Fleet did not answer when VEGA last asked: ${settings.trouble}`;
   return settings.agent === null ? "Fleet does not show VEGA's own Task, so these cannot be set here." : "";
 }
 
@@ -173,11 +174,13 @@ export function drawSettings(state: State, isShown: boolean, showCleaned: () => 
   const place = part("settings");
   place.hidden = !isShown;
   const isOpened = isShown && !isOpen;
+  const isForgotten = wasRead && !state.settings;
   isOpen = isShown;
+  wasRead = !!state.settings;
   if (!isShown) return;
   panel ??= build(place, showCleaned, shell);
   panel.draw(state);
-  if (!isOpened) return;
-  panel.open();
+  if (isOpened) panel.open();
+  if (!isOpened && !isForgotten) return;
   void act({ op: "settings" }).then((why) => why && shell.tell(why));
 }

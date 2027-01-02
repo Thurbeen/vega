@@ -4625,6 +4625,7 @@ ${reader}: `;
   var WAITS = { on: ["10 minutes", "1 hour", "7 days"], slower: ["1 day", "7 days", "30 days"] };
   var panel = null;
   var isOpen3 = false;
+  var wasRead = false;
   function isOlder(one, other) {
     const figures2 = (version) => version.split(".").map(Number);
     const theirs = figures2(other);
@@ -4697,7 +4698,7 @@ ${reader}: `;
   }
   function whyNotRead(settings) {
     if (!settings) return "VEGA reads this.";
-    if (settings.trouble) return `Fleet did not answer: ${settings.trouble}`;
+    if (settings.trouble) return `Fleet did not answer when VEGA last asked: ${settings.trouble}`;
     return settings.agent === null ? "Fleet does not show VEGA's own Task, so these cannot be set here." : "";
   }
   function ofPhone(settings) {
@@ -4763,12 +4764,14 @@ ${reader}: `;
     const place2 = part("settings");
     place2.hidden = !isShown;
     const isOpened = isShown && !isOpen3;
+    const isForgotten = wasRead && !state2.settings;
     isOpen3 = isShown;
+    wasRead = !!state2.settings;
     if (!isShown) return;
     panel ??= build(place2, showCleaned2, shell3);
     panel.draw(state2);
-    if (!isOpened) return;
-    panel.open();
+    if (isOpened) panel.open();
+    if (!isOpened && !isForgotten) return;
     void act({ op: "settings" }).then((why) => why && shell3.tell(why));
   }
 
