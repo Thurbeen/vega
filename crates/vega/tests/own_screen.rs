@@ -33,22 +33,23 @@ impl Terminal {
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).expect("a terminal");
         grantpt(&master).expect("the terminal is granted");
         unlockpt(&master).expect("the terminal is unlocked");
+        let name = ptsname(&master, Vec::new()).expect("the terminal has a name");
+        let side = || {
+            rustix::fs::open(&name, OFlags::RDWR | OFlags::NOCTTY, Mode::empty())
+                .expect("the terminal opens")
+        };
         let size = Winsize {
             ws_row: ROWS.get(),
             ws_col: COLS.get(),
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
-        tcsetwinsize(&master, size).expect("the terminal has a size");
-        let name = ptsname(&master, Vec::new()).expect("the terminal has a name");
-        let side = || -> Stdio {
-            let opened = rustix::fs::open(&name, OFlags::RDWR | OFlags::NOCTTY, Mode::empty());
-            opened.expect("the terminal opens").into()
-        };
+        let screen = side();
+        tcsetwinsize(&screen, size).expect("the terminal has a size");
         let child = command
-            .stdin(side())
-            .stdout(side())
-            .stderr(side())
+            .stdin(Stdio::from(side()))
+            .stdout(Stdio::from(side()))
+            .stderr(Stdio::from(screen))
             .spawn()
             .expect("vega starts");
         let keys = File::from(master);

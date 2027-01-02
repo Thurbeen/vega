@@ -128,7 +128,7 @@ kill -9 "$before"
 passes
 after=$(vega_pane | cut -d' ' -f3)
 check "Fleet brought VEGA back after a kill" '[ -n "$after" ] && [ "$after" != "$before" ]'
-check "it resumed the same conversation" 'tr "\0" " " </proc/"$after"/cmdline | grep -q -- "--resume $talk"'
+check "it resumed the same conversation" 'ps -wwo args= -p "$after" | grep -q -- "--resume $talk"'
 check "the window has a new address, and the brief is still no message of yours" 'until_true "window state >/dev/null" && brief_is_quiet'
 if [ "$agent" = claude ]; then
 	check "the earlier conversation is back" 'until_true "shows \"typed in the window\""'
